@@ -23,6 +23,7 @@ import { pluginUiModule } from "./plugin-ui";
 import { projectsModule } from "./projects";
 import { settingsModule } from "./settings";
 import { skillsModule } from "./skills";
+import { tabsModule } from "./tabs";
 import { threadControlsModule } from "./thread-controls";
 import { threadMenuModule } from "./thread-menu";
 import { timelineModule } from "./timeline";
@@ -31,6 +32,7 @@ export const builtinModules: UiModule[] = [
   overviewModule,
   liveModule,
   timelineModule,
+  tabsModule,
   changesModule,
   lineageModule,
   forkModule,

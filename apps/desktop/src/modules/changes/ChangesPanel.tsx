@@ -8,6 +8,7 @@ import { plural } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { ChangedFiles } from "./ChangedFiles";
 import { ChangesDiff } from "./ChangesDiff";
+import { FileHeadActions } from "./FileHeadActions";
 import { CommentsBar, ReviewBar, useReview } from "./review";
 import { ScopePicker, nothingChanged, picking } from "./ScopePicker";
 import { useChanges } from "./useChanges";
@@ -55,6 +56,7 @@ export function ChangesPanel({ thread }: ThreadContext) {
           reader={reader}
           state={state}
           review={review}
+          fileActions={(path, changed) => <FileHeadActions thread={thread} path={path} changed={changed} />}
           inset={12}
           bar={(go) => <CommentsBar thread={thread} review={review} paths={order} go={go} compact />}
           lead={(jump) => (
@@ -62,7 +64,7 @@ export function ChangesPanel({ thread }: ThreadContext) {
               {count === 0 ? (
                 <p className="text-sm text-muted-foreground">{nothingChanged(state)}</p>
               ) : (
-                <ChangedFiles changes={changes} open={jump} />
+                <ChangedFiles changes={changes} open={jump} actions={(path, changed) => <FileHeadActions thread={thread} path={path} changed={changed} />} />
               )}
               <ReviewBar thread={thread} review={review} />
             </div>

@@ -7,6 +7,8 @@ import { type ComponentType, useSyncExternalStore } from "react";
 
 import type { Item, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
+import type { OpenTab, TabParams } from "../state/openTabs";
+import { store } from "../state/store";
 import type { Timing } from "../state/durations";
 import type { ThreadGroup } from "../state/selectors";
 import type { Timeline } from "../state/timeline";
@@ -78,6 +80,32 @@ export type Block = AppBlock | ThreadBlock;
 export function blockApplies(block: Block, context: ThreadContext): boolean {
   return block.scope === "app" || (block.when?.(context) ?? true);
 }
+
+/** What a tab of a kind is drawn with: its thread, its parameters and the tab itself. */
+export type TabProps<P extends TabParams = TabParams> = ThreadContext & {
+  params: P;
+  /** `opened` counts the times it was asked for: a view may scroll again to `params.line`. */
+  tab: OpenTab;
+};
+
+/**
+ * A kind of tab the user opens in a thread's view, by an action, as many as they
+ * like: one file, the diff of one file. Unlike a block it is not placed by the
+ * layout; it stands after the thread's own tabs and can be closed. Any module may
+ * open one with `ui.openTab` without knowing the module that draws it.
+ */
+export type TabKind<P extends TabParams = TabParams> = {
+  /** Unique among kinds; saved with each open tab. */
+  kind: string;
+  /** Tells tabs of the kind apart: opening one whose key is open shows that one. */
+  key: (params: P) => string;
+  /** Short: the tab's label. */
+  title: (params: P) => string;
+  /** The tooltip: the whole path, say. Absent: the title. */
+  hint?: (params: P) => string;
+  icon?: ComponentType<{ className?: string }>;
+  render: ComponentType<TabProps<P>>;
+};
 
 /** A count on a view's button. */
 export type ViewBadge = {
@@ -250,6 +278,7 @@ type Snapshot = {
   groupActions: readonly GroupAction[];
   completions: readonly ComposerCompletion[];
   items: ReadonlyMap<string, ItemRenderer>;
+  tabKinds: ReadonlyMap<string, TabKind>;
   dialog: DialogRenderer | null;
 };
 
@@ -266,6 +295,7 @@ export class UiRegistry {
     groupActions: [],
     completions: [],
     items: new Map(),
+    tabKinds: new Map(),
     dialog: null,
   };
   private listeners = new Set<() => void>();
@@ -376,6 +406,35 @@ export class UiRegistry {
       else items.delete(key);
       this.update({ items });
     });
+  }
+
+  /** Draw tabs of a kind. One with the same `kind` is replaced. */
+  tabKind<P extends TabParams>(kind: TabKind<P>): () => void {
+    const entry = kind as unknown as TabKind;
+    this.update({ tabKinds: new Map(this.snapshot.tabKinds).set(kind.kind, entry) });
+    return this.track(() => {
+      if (this.snapshot.tabKinds.get(kind.kind) !== entry) return;
+      const tabKinds = new Map(this.snapshot.tabKinds);
+      tabKinds.delete(kind.kind);
+      this.update({ tabKinds });
+    });
+  }
+
+  /** Whether some module draws tabs of `kind` now. */
+  hasTabKind = (kind: string): boolean => this.snapshot.tabKinds.has(kind);
+
+  /**
+   * Open a tab of `kind` in a thread's view and show it, going to the thread if
+   * another is shown (`select: false` leaves it in the background). A tab with the
+   * same key is shown instead of a second. Says whether anyone draws the kind.
+   */
+  openTab(threadId: string, tab: { kind: string; params: TabParams }, options: { select?: boolean } = {}): boolean {
+    const kind = this.snapshot.tabKinds.get(tab.kind);
+    if (!kind) return false;
+    const app = store();
+    app.openTab(threadId, { kind: tab.kind, key: kind.key(tab.params), params: tab.params });
+    if ((options.select ?? true) && app.getState().selected !== threadId) app.select(threadId);
+    return true;
   }
 
   showDialog(dialog: DialogRenderer): void {

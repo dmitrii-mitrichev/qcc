@@ -84,6 +84,7 @@ works as a screen, a tab or a panel tab.
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
 | A block: a screen, a sidebar section, a thread tab, a side panel tab or a chip beside the composer | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills` |
+| A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/changes` (`diff`) |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
@@ -123,6 +124,41 @@ them. The store mirrors the daemon's `provider.limits` (kept current by
 `limits.updated`) and asks the agents again (`refreshLimits`) when it connects or the
 details open and the numbers are older than five minutes; what to show, how worrying
 it is and how old it is comes from `state/limits.ts`.
+
+### Open tabs
+
+A thread's view has two sorts of tabs. Its blocks (the `thread.tabs` slot: Timeline,
+Agents, Changes, plugins' tabs) stand on the left, are always there and are placed by
+the layout. After a separator stand the tabs the user **opened**: instances of a kind
+of tab, made by an action (a click on a file), each closed by its cross, the middle
+button, `Ctrl+W` (`modules/tabs`) or its right-click menu (close, close others, close
+all); a row too long for the window scrolls sideways. A module draws a kind:
+
+```tsx
+ui.tabKind<{ path: string; line?: number }>({
+  kind: "file",
+  key: ({ path }) => path,            // the same key again shows that tab, not a second
+  title: ({ path }) => basename(path),
+  hint: ({ path }) => path,           // the tooltip
+  icon: FileTextIcon,
+  render: ({ thread, params, tab }) => <FileViewer thread={thread} path={params.path} line={params.line} />,
+});
+```
+
+and any module opens one without knowing who draws it:
+`ui.openTab(thread.id, { kind: "file", params: { path, line } })`. It says whether the
+kind is drawn at all, goes to the thread unless `{ select: false }`, and on a key
+already open shows that tab with the new `params`; `tab.opened` counts the times it was
+asked for, so a view can scroll to `params.line` again. There are no preview tabs:
+each open is a tab of its own, deduplicated by key.
+
+Each thread keeps its open tabs and the tab it shows (a block's id or an open tab's) in
+the store (`threadTabs`, pure logic in `state/openTabs.ts`), saved in the window's
+storage (`qcc.thread-tabs`), so a thread comes back on the tab it was left on, after a
+restart too. `params` must therefore be JSON. Tabs of a kind no module draws any more are
+dropped at start (`dropUnknownTabKinds`); the tabs of archived threads and of threads the
+daemon no longer lists are forgotten. Closing the tab shown shows its right neighbour,
+else its left one, else the block shown last.
 
 Header controls, menu entries and item renderers are not blocks: they are small parts of
 a frame the shell already draws, not units the user would move.

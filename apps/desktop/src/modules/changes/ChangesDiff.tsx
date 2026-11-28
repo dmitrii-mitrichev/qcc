@@ -56,6 +56,9 @@ const LEAD_LINES = 4;
  */
 const UNDER_HEADER = 31 + LINE_HEIGHT;
 
+/** Draws the buttons a view adds to a file's header. */
+export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
+
 /** Where the first row in sight was, to keep it in place when rows above it change. */
 type Anchor = { key: string; offset: number; header: string; headerOffset: number };
 
@@ -67,6 +70,7 @@ export function ChangesDiff({
   bar,
   inset,
   focus,
+  fileActions,
 }: {
   reader: ThreadChangesReader;
   state: ChangesState;
@@ -79,6 +83,8 @@ export function ChangesDiff({
   inset: number;
   /** A place to bring into view, asked for from elsewhere (a reviewer's finding). */
   focus?: ChangesFocus | null;
+  /** Buttons at the end of a file's header, before its own. */
+  fileActions?: FileActions;
 }) {
   const owner = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -334,6 +340,7 @@ export function ChangesDiff({
                 review={review}
                 toggle={toggle}
                 showWhole={showWhole}
+                fileActions={fileActions}
               />
             </div>
           </div>
@@ -390,6 +397,7 @@ export function ChangesDiff({
                     review={review}
                     toggle={toggle}
                     showWhole={showWhole}
+                    fileActions={fileActions}
                   />
                 </div>
               </div>
@@ -548,6 +556,7 @@ function PinnedRow({
   review,
   toggle,
   showWhole,
+  fileActions,
 }: {
   row: Exclude<DiffRow, { kind: "line" }>;
   /** Drawn over the top of the view as the file scrolls under it, rather than in its place. */
@@ -558,6 +567,7 @@ function PinnedRow({
   review: Review;
   toggle: (path: string, open: boolean) => void;
   showWhole: (path: string, on: boolean) => void;
+  fileActions?: FileActions;
 }) {
   switch (row.kind) {
     case "file": {
@@ -585,6 +595,7 @@ function PinnedRow({
             {tag && <span className="tag">{tag}</span>}
             {additions !== undefined && additions !== null && <DiffStat additions={additions} deletions={deletions} />}
           </Button>
+          {fileActions && <span className="my-auto mr-1 flex flex-none items-center">{fileActions(row.path, changed)}</span>}
           {canShowWhole && (
             <Button
               variant="ghost"

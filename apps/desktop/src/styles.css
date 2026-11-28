@@ -617,7 +617,7 @@ textarea {
   overflow: hidden;
 }
 
-.changed-files button {
+.changed-files button:not([data-slot]) {
   display: flex;
   align-items: center;
   gap: 9px;
@@ -633,7 +633,7 @@ textarea {
   border-top: 1px solid var(--border);
 }
 
-.changed-files button:hover {
+.changed-files li:hover {
   background: var(--panel);
 }
 

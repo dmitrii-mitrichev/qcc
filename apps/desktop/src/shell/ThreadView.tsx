@@ -3,12 +3,14 @@ import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 
 import type { ThreadId } from "../api/protocol.gen";
 import { SIDE_PANEL_WIDTH, THREAD_MIN } from "../state/layout";
+import { tabsOf } from "../state/openTabs";
 import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } from "../state/selectors";
 import { SIDE_PANEL_BESIDE, store, useApp } from "../state/store";
 import { ResizeHandle } from "../ui/kit";
 import { BlockContent, BlockMenu, useSlot } from "../ui/blocks";
 import { type ThreadContext, blockApplies, useUi } from "../ui/registry";
 import { tailPath } from "../util/format";
+import { type ShownTab, ThreadTabBar } from "./ThreadTabBar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
@@ -37,7 +39,8 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [beside, overlay]);
-  const chosen = useApp((state) => state.threadTab);
+  const threadTabs = useApp((state) => tabsOf(state.threadTabs, threadId));
+  const kinds = useUi((snapshot) => snapshot.tabKinds);
 
   const provider = useMemo(() => (thread ? findProvider(plugins, thread.provider) : undefined), [plugins, thread]);
   const children = useMemo(() => childrenOf(Object.values(threads), threadId), [threads, threadId]);
@@ -47,7 +50,18 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const context: ThreadContext = { thread, timeline, provider, parent, children };
   const tabs = allTabs.filter((tab) => blockApplies(tab, context));
   const actions = allActions.filter((action) => action.when?.(context) ?? true);
-  const tab = tabs.find((candidate) => candidate.id === chosen) ?? tabs[0];
+  // An open tab of a kind nobody draws now is not shown; the store forgets it at start.
+  const opened: ShownTab[] = threadTabs.open.flatMap((tab) => {
+    const kind = kinds.get(tab.kind);
+    return kind ? [{ tab, kind }] : [];
+  });
+  const shownOpen = opened.find(({ tab }) => tab.id === threadTabs.active);
+  const tab = shownOpen
+    ? null
+    : (tabs.find((candidate) => candidate.id === threadTabs.active) ??
+      tabs.find((candidate) => candidate.id === threadTabs.block) ??
+      tabs[0]);
+  const activeId = shownOpen?.tab.id ?? tab?.id;
   const panels = allPanels.filter((panel) => blockApplies(panel, context));
   const panel = panels.find((candidate) => candidate.id === sidePanel.tab) ?? panels[0];
   const attention = attentionOf(thread);
@@ -89,22 +103,14 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
             )}
           </div>
         </header>
-        {tabs.length > 1 && tab && (
-          <Tabs value={tab.id} onValueChange={(value) => store().openThreadTab(String(value))} className="border-b px-4">
-            <TabsList variant="line" className="h-10">
-              {tabs.map((candidate) => (
-                <BlockMenu
-                  key={candidate.id}
-                  block={candidate}
-                  render={<TabsTrigger value={candidate.id} className="flex-none px-2.5 after:bg-primary" />}
-                >
-                  {candidate.title}
-                </BlockMenu>
-              ))}
-            </TabsList>
-          </Tabs>
+        {(tabs.length > 1 || opened.length > 0) && activeId && (
+          <ThreadTabBar threadId={threadId} blocks={tabs} open={opened} active={activeId} />
         )}
-        {tab ? (
+        {shownOpen ? (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <shownOpen.kind.render key={shownOpen.tab.id} {...context} params={shownOpen.tab.params} tab={shownOpen.tab} />
+          </div>
+        ) : tab ? (
           // A block that scrolls by itself fills this; one that does not scrolls in it.
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <BlockContent block={tab} context={context} />

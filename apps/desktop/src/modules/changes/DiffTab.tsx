@@ -1,0 +1,78 @@
+import { FoldVerticalIcon, RefreshCwIcon, UnfoldVerticalIcon } from "lucide-react";
+import { useEffect } from "react";
+
+import { isBinary } from "../../state/changes";
+import type { TabProps } from "../../ui/registry";
+import { DiffStat, DiffView } from "../../ui/kit";
+import { Button } from "@/components/ui/button";
+import { FileHeadActions } from "./FileHeadActions";
+import { useChanges } from "./useChanges";
+
+export type DiffTabParams = { path: string };
+
+/**
+ * The diff of one changed file in a tab of its own: read through the same reader as
+ * the Changes tab, so it keeps up as the agent goes on editing it.
+ */
+export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
+  const { path } = params;
+  const { reader, state, changes, error, loading, reload } = useChanges(thread);
+  const changed = changes?.files.find((file) => file.path === path);
+  const diff = state.diffs.get(path);
+  const file = diff && (diff.state === "read" || diff.state === "reading") ? diff.file : undefined;
+  const whole = state.full.has(path);
+  const canShowWhole = changed?.kind === "modified" && !isBinary(changed) && !file?.binary;
+
+  // Asked again whenever the reader moves on: it reads the file when it is new or stale.
+  useEffect(() => reader.want([path]), [reader, state, path]);
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-none items-center gap-2 border-b bg-muted py-1.5 pr-2 pl-4 text-sm">
+        <span className="diff-path min-w-0 truncate" title={path}>
+          {path}
+        </span>
+        {changed?.additions !== undefined && changed.additions !== null && (
+          <DiffStat additions={changed.additions} deletions={changed.deletions ?? 0} />
+        )}
+        <span className="flex-1" />
+        <FileHeadActions thread={thread} path={path} changed={changed} diffTab={false} />
+        {canShowWhole && (
+          <Button
+            variant="ghost"
+            size="icon-xs"
+            aria-pressed={whole}
+            className="aria-pressed:bg-background"
+            title={whole ? "Show only the changes" : "Show the whole file"}
+            onClick={() => reader.setFull(path, !whole)}
+          >
+            {whole ? <FoldVerticalIcon /> : <UnfoldVerticalIcon />}
+          </Button>
+        )}
+        <Button variant="ghost" size="icon-xs" disabled={loading} title="Read the changes again" onClick={reload}>
+          <RefreshCwIcon className={loading ? "animate-spin" : undefined} />
+        </Button>
+      </div>
+      {error && <div className="notice error m-3">{error}</div>}
+      <div className="min-h-0 flex-1 overflow-auto p-3">
+        {!changes ? (
+          <p className="text-sm text-muted-foreground">{loading ? "Reading changes…" : ""}</p>
+        ) : !changed ? (
+          <p className="text-sm text-muted-foreground">This file has no changes now.</p>
+        ) : isBinary(changed) ? (
+          <p className="text-sm text-muted-foreground">A binary file: there is no diff to show.</p>
+        ) : diff?.state === "failed" ? (
+          <div className="notice error">{diff.error}</div>
+        ) : file ? (
+          file.lines.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No change in the text (its mode, perhaps).</p>
+          ) : (
+            <DiffView files={[file]} bare />
+          )
+        ) : (
+          <p className="text-sm text-muted-foreground">Reading the diff…</p>
+        )}
+      </div>
+    </div>
+  );
+}

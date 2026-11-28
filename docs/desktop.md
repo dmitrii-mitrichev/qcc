@@ -135,6 +135,15 @@ puts the entry in (`/name ` or `@path `) instead of sending, Tab does the same e
 folder it puts in `@folder/` and goes on listing what is inside, and Escape closes the list until
 the next word. A path with spaces is written in quotes.
 
+The tabs of a thread come in two sorts. Its own tabs (Timeline, Agents, Changes and plugins' tabs)
+stand on the left and are always there; where they go is the [block layout](#block-layout). After a
+thin separator come the tabs you open, such as the diff of one file (the diff button on a file in
+Changes). Opening one that is already open shows it rather than a second one. An
+open tab closes with its cross, the middle mouse button or `Ctrl+W`; its right-click menu has Close,
+Close others and Close all. When they no longer fit, the row scrolls sideways. Each thread
+remembers its open tabs and the tab it shows, also across restarts: switching threads brings each
+back where you left it. Archiving a thread forgets its tabs.
+
 A command's or tool's output unfolds to its first 12 lines with "Show all N lines" under them;
 it has no scrolling of its own, so the wheel always scrolls the timeline. What you open or close
 stays where it is on the screen: the timeline stops following the end until you scroll.
@@ -177,7 +186,8 @@ commits, a picker at the start of the header (on the tab and in the right panel)
 to the uncommitted work, to one commit, or to a run of them: shift-click a second row. The
 uncommitted work is a row too, so "this commit and everything after it" is one shift-click. When
 the agent amends or rebases away a commit you were looking at, the view goes back to all the
-changes. The button at the end of a changed file's header shows the whole file, with the changes
+changes. Next to each changed file (in the list and in its header) a button opens the diff of that
+file alone in a tab of its own, kept current as the agent works. The button at the end of a changed file's header shows the whole file, with the changes
 marked in place, and scrolls to the first of them; pressed again, it goes back to the changes
 alone. It is per file, kept while you switch between parts of the work, and the whole file is
 read again when the agent changes it. While you scroll, the header of the file at the top stays

@@ -56,6 +56,7 @@ import { readJson, readText, saveJson, saveText } from "../util/storage";
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
 import { noteUiChange, type UiChanges } from "./uiChanges";
 import type { ChangesFocus } from "./focus";
+import * as tabs from "./openTabs";
 
 const SHOW_EXAMPLES = "qcc.show-example-plugins";
 const SEEN = "qcc.seen";
@@ -64,6 +65,7 @@ const FOLDED_GROUPS = "qcc.collapsed-groups";
 const SIDE_PANEL = "qcc.side-panel";
 const SIDEBAR_WIDTH = "qcc.sidebar-width";
 const BLOCK_LAYOUT = "qcc.block-layout";
+const THREAD_TABS = "qcc.thread-tabs";
 
 /** The panel at the right of a thread: whether it is open, which tab it shows, how wide it is. */
 export type SidePanel = { open: boolean; tab: string | null; width: number };
@@ -142,9 +144,8 @@ export type AppState = {
   /** Sidebar groups (`ThreadGroup.key`) that show only their heading. */
   foldedGroups: ReadonlySet<string>;
   sidePanel: SidePanel;
-  /** The tab chosen in the selected thread's view, by block id. Null: its first tab.
-   * Not remembered: another thread opens on its first tab. */
-  threadTab: string | null;
+  /** Each thread's open tabs and the tab it shows; see `openTabs.ts`. Remembered. */
+  threadTabs: tabs.TabsByThread;
   /** How wide the thread list at the left is, in pixels. */
   sidebarWidth: number;
   /** Where the user put blocks, over their default places; see `blocks.ts`. */
@@ -205,7 +206,7 @@ export class AppStore {
     collapsed: readStringSet(COLLAPSED),
     foldedGroups: readStringSet(FOLDED_GROUPS),
     sidePanel: readSidePanel(),
-    threadTab: null,
+    threadTabs: tabs.parseTabs(readJson(THREAD_TABS)),
     sidebarWidth: clampWidth(readJson(SIDEBAR_WIDTH), SIDEBAR),
     blockLayout: parseLayout(readJson(BLOCK_LAYOUT)),
     sideOverlay: false,
@@ -298,6 +299,12 @@ export class AppStore {
       ]);
       if (this.watch !== watch) return;
       this.mergeThreads(list.threads);
+      // The listing has every thread: the tabs of those not in it, or archived, go.
+      const listed = new Map(list.threads.map((thread) => [thread.id, thread]));
+      this.setThreadTabs(tabs.prune(this.state.threadTabs, (id) => {
+        const thread = listed.get(id);
+        return thread !== undefined && !thread.archived;
+      }));
       this.set({
         projects: projects.projects,
         settings,
@@ -356,6 +363,11 @@ export class AppStore {
       if (!known || known.last_seq <= thread.last_seq) next[thread.id] = thread;
     }
     this.set({ threads: next });
+    const archived = threads.filter((thread) => thread.archived && thread.id in this.state.threadTabs);
+    if (archived.length > 0) {
+      const gone = new Set(archived.map((thread) => thread.id));
+      this.setThreadTabs(tabs.prune(this.state.threadTabs, (id) => !gone.has(id)));
+    }
     if (this.firstRun) {
       this.firstRun = false;
       this.setSeen(seenEverything(Object.values(next)));
@@ -637,9 +649,45 @@ export class AppStore {
     if (sidePanel.width !== this.state.sidePanel.width) this.set({ sidePanel });
   };
 
+  private setThreadTabs(threadTabs: tabs.TabsByThread) {
+    if (threadTabs === this.state.threadTabs) return;
+    saveJson(THREAD_TABS, tabs.serializeTabs(threadTabs));
+    this.set({ threadTabs });
+  }
+
   /** Show a tab of the selected thread's view, by its block's id. */
   openThreadTab = (tab: string | null) => {
-    if (tab !== this.state.threadTab) this.set({ threadTab: tab });
+    if (this.state.selected) this.showTab(this.state.selected, tab);
+  };
+
+  /** Show a tab of a thread's view: a block's, by its id, or an open tab's. */
+  showTab = (threadId: ThreadId, id: string | null) => {
+    this.setThreadTabs(tabs.activate(this.state.threadTabs, threadId, id));
+  };
+
+  /**
+   * Open a tab of a kind some module draws (`ui.openTab` gives the key) in a thread's
+   * view and show it; one with the same key is shown instead of a second.
+   */
+  openTab = (threadId: ThreadId, tab: { kind: string; key: string; params: tabs.TabParams }) => {
+    this.setThreadTabs(tabs.open(this.state.threadTabs, threadId, tab));
+  };
+
+  closeTabs = (threadId: ThreadId, ids: readonly string[]) => {
+    this.setThreadTabs(tabs.close(this.state.threadTabs, threadId, ids));
+  };
+
+  closeOtherTabs = (threadId: ThreadId, keep: string) => {
+    this.setThreadTabs(tabs.closeOthers(this.state.threadTabs, threadId, keep));
+  };
+
+  closeAllTabs = (threadId: ThreadId) => {
+    this.setThreadTabs(tabs.closeAll(this.state.threadTabs, threadId));
+  };
+
+  /** Forget the tabs of kinds no module draws now; called once the modules are in. */
+  dropUnknownTabKinds = (known: (kind: string) => boolean) => {
+    this.setThreadTabs(tabs.withKnownKinds(this.state.threadTabs, known));
   };
 
   /** Show the side panel, wherever it fits, on a tab of it. */
@@ -705,7 +753,7 @@ export class AppStore {
     if (place.view !== this.state.view) this.set({ view: place.view });
     const threadId = place.thread;
     if (threadId === this.state.selected) return;
-    this.set({ selected: threadId, loading: false, threadTab: null });
+    this.set({ selected: threadId, loading: false });
     // A thread lists leave out (a plugin's service thread) is read on its own.
     if (threadId !== null && !this.state.threads[threadId]) void this.readThread(threadId);
     this.selectedHold?.();

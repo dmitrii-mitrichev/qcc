@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
+import type { Api } from "../api/api";
 import type { Item, Thread } from "../api/protocol.gen";
+import { AppStore, provideStore } from "../state/store";
 import { UiRegistry, blockApplies, itemKey, matchesShortcut } from "./registry";
 
 const Nothing = () => null;
@@ -109,5 +111,41 @@ describe("group actions", () => {
     expect(registry.getSnapshot().groupActions.map((item) => item.id)).toEqual(["new", "edit"]);
     registry.deactivate("b");
     expect(registry.getSnapshot().groupActions.map((item) => item.id)).toEqual(["edit"]);
+  });
+
+  it("opens tabs of a registered kind in a thread, one per key", () => {
+    const api: Api = {
+      call: (() => new Promise(() => {})) as Api["call"],
+      onNotification: () => () => {},
+      onDaemonState: () => () => {},
+      daemonState: () => new Promise(() => {}),
+    };
+    const app = new AppStore(api, (run) => run());
+    provideStore(app);
+    const ui = new UiRegistry();
+    expect(ui.openTab("t1", { kind: "file", params: { path: "a.rs" } })).toBe(false);
+
+    ui.activate({
+      id: "files",
+      activate: (ui) =>
+        void ui.tabKind<{ path: string; line?: number }>({
+          kind: "file",
+          key: (params) => params.path,
+          title: (params) => params.path,
+          render: Nothing,
+        }),
+    });
+    expect(ui.hasTabKind("file")).toBe(true);
+    expect(ui.openTab("t1", { kind: "file", params: { path: "a.rs" } })).toBe(true);
+    expect(ui.openTab("t1", { kind: "file", params: { path: "a.rs", line: 4 } })).toBe(true);
+    expect(ui.openTab("t1", { kind: "file", params: { path: "b.rs" } })).toBe(true);
+    const tabs = app.getState().threadTabs.t1;
+    expect(tabs?.open.map((tab) => tab.params)).toEqual([{ path: "a.rs", line: 4 }, { path: "b.rs" }]);
+    expect(app.getState().selected).toBe("t1");
+
+    ui.deactivate("files");
+    expect(ui.hasTabKind("file")).toBe(false);
+    app.dropUnknownTabKinds(ui.hasTabKind);
+    expect(app.getState().threadTabs.t1).toBeUndefined();
   });
 });

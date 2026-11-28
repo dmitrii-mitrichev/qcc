@@ -8,6 +8,7 @@ import { plural } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { ChangedFiles } from "./ChangedFiles";
 import { ChangesDiff } from "./ChangesDiff";
+import { FileHeadActions } from "./FileHeadActions";
 import { DeliverButtons } from "./DeliverButtons";
 import { CommentsBar, ReviewBar, useReview } from "./review";
 import { ScopePicker, nothingChanged, picking } from "./ScopePicker";
@@ -67,6 +68,7 @@ export function ChangesView({ thread }: { thread: Thread }) {
           reader={reader}
           state={state}
           review={review}
+          fileActions={(path, changed) => <FileHeadActions thread={thread} path={path} changed={changed} />}
           focus={focus}
           inset={20}
           bar={(go) => <CommentsBar thread={thread} review={review} paths={order} go={go} />}
@@ -75,7 +77,7 @@ export function ChangesView({ thread }: { thread: Thread }) {
               {changes.files.length === 0 ? (
                 <p className="hint">{nothingChanged(state)}</p>
               ) : (
-                <ChangedFiles changes={changes} open={jump} />
+                <ChangedFiles changes={changes} open={jump} actions={(path, changed) => <FileHeadActions thread={thread} path={path} changed={changed} />} />
               )}
               <ReviewBar thread={thread} review={review} />
             </div>
