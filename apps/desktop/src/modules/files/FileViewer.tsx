@@ -8,11 +8,12 @@ import { utf16Offset, wordAt, wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
 import { CopyButton, FileBase, Markdown } from "../../ui/kit";
-import { type SourceDocument, type TabProps, useUi } from "../../ui/registry";
+import { type SourceDocument, type TabProps, useTabPosition, useUi } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { SourceStatusList } from "../../ui/kit/SourceCode";
 import { type SourceSurface, useSourceSurface } from "../../ui/kit/sourceSessions";
+import { filePosition } from "./position";
 import { SourceLines } from "./SourceLines";
 
 /**
@@ -107,6 +108,30 @@ function useCaret(
 }
 
 /**
+ * Tell back and forward where the user is in the file, should they go elsewhere
+ * (`filePosition`); only clicks since the tab was last asked for count. Call before
+ * `useCaret`, whose click is one since then.
+ */
+function usePosition(
+  props: Pick<TabProps<FileTabParams>, "thread" | "params" | "tab">,
+  document: SourceDocument | null,
+  surface: SourceSurface,
+) {
+  const { params, tab } = props;
+  const { sessions } = surface;
+  const clicksBefore = useRef(0);
+  useEffect(() => {
+    clicksBefore.current = sessions.clicks;
+  }, [sessions, tab.opened]);
+  useTabPosition(props, () => {
+    if (!document) return params;
+    const click = sessions.lastClick;
+    const since = click && click.id === document.id && sessions.clicks > clicksBefore.current ? click : null;
+    return filePosition(params, document.lines, since, sessions.visible?.(document.id) ?? null);
+  });
+}
+
+/**
  * A file of the thread's directory, read only: text with line numbers, highlighted
  * by its language, at a line when asked; markdown drawn or as source; a picture
  * as itself; anything else as its size.
@@ -133,6 +158,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const context = { thread, path, ...(line ? { line } : {}), ...(document ? { document } : {}) };
   const documents = useMemo(() => (document ? [document] : []), [document]);
   const surface = useSourceSurface(documents);
+  usePosition({ thread, params, tab }, document, surface);
   const caret = useCaret(document, surface, line, params.column, tab.opened);
 
   return (

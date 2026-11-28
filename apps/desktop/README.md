@@ -163,6 +163,20 @@ dropped at start (`dropUnknownTabKinds`); the tabs of archived threads and of th
 daemon no longer lists are forgotten. Closing the tab shown shows its right neighbour,
 else its left one, else the block shown last.
 
+Back and forward (`state/history.ts`, driven by the store) remember a `Place`: the thread or
+screen and, in a thread, the tab it showed — a block's id, or an open tab's kind, key and
+`params`, enough to open it again if it was closed. Selecting a thread, `store().showTab`
+on the thread shown and `ui.openTab` (hence `openFile`) are places gone to; a module needs
+no code of its own for that. `ui.openTab(…, { record: false })` changes a tab where it
+stands instead (a switch of the tab's own view: it updates the current place, adds none).
+A tab that has a spot within itself tells it with `useTabPosition(props, read)` from
+`ui/registry.ts`: `read` returns the tab's `params` as they would open it at that spot,
+and the store asks it the moment before the user goes elsewhere (and before back or
+forward), so the place left is where they were. The file viewer answers with the last
+click since it was asked for (line and column, so the word is marked again) or the line
+in view (`modules/files/position.ts`). Going back to a place opens its tab with those
+`params`, which bumps `tab.opened` and scrolls there.
+
 ### Files and paths
 
 `modules/files` draws the `file` kind of tab (`FileViewer.tsx`: `thread.read_file`, lines

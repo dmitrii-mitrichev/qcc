@@ -406,6 +406,16 @@ the heading of the group in view stays at the top.
 Between opened threads and screens, as in a browser: `Alt+←` / `Alt+→`, the side mouse buttons, or
 the arrows in the sidebar header.
 
+Within a thread, the history also remembers its tabs: showing another tab (Timeline, Changes, …),
+opening a file or a diff (a link in the timeline, the file tree, a Usages row, a symbol in the
+outline) and going to a definition (`Ctrl`+click or `F12`, in another file or in the same one) are
+each a step. Before you leave a file, the history notes where you were in it: the spot you last
+clicked (so going back marks that word again) or else the line in view. Back goes to that thread
+and tab, opens the tab again if you closed it, and scrolls the file to that line; forward goes back
+to the definition. Moving between a word's occurrences with `F3` / `Shift+F3`, scrolling and a
+tab's own switches (Usages' whole-word and case toggles) are not steps. The last 100 places are
+kept, and only while the window is open.
+
 ### Settings
 
 Agents: one folded card per agent. Its header shows the name, a short summary of what its new

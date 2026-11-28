@@ -3,7 +3,7 @@
 // plugin's panel does, so nothing built in has a private way in. Blocks say what
 // they are and where they go by default; which slot shows them is the layout's call.
 
-import { type ComponentType, useSyncExternalStore } from "react";
+import { type ComponentType, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import type { Item, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
@@ -605,14 +605,23 @@ export class UiRegistry {
   /**
    * Open a tab of `kind` in a thread's view and show it, going to the thread if
    * another is shown (`select: false` leaves it in the background). A tab with the
-   * same key is shown instead of a second. Says whether anyone draws the kind.
+   * same key is shown instead of a second. It is a place gone to, for back and
+   * forward, with where the tab left was within itself (see `useTabPosition`);
+   * `record: false` changes the tab where it is instead (a switch of its own view).
+   * Says whether anyone draws the kind.
    */
-  openTab(threadId: string, tab: { kind: string; params: TabParams }, options: { select?: boolean } = {}): boolean {
+  openTab(
+    threadId: string,
+    tab: { kind: string; params: TabParams },
+    options: { select?: boolean; record?: boolean } = {},
+  ): boolean {
     const kind = this.snapshot.tabKinds.get(tab.kind);
     if (!kind) return false;
-    const app = store();
-    app.openTab(threadId, { kind: tab.kind, key: kind.key(tab.params), params: tab.params });
-    if ((options.select ?? true) && app.getState().selected !== threadId) app.select(threadId);
+    store().openTab(
+      threadId,
+      { kind: tab.kind, key: kind.key(tab.params), params: tab.params },
+      { select: options.select ?? true, record: options.record ?? true },
+    );
     return true;
   }
 
@@ -623,6 +632,21 @@ export class UiRegistry {
   closeDialog = (): void => {
     this.update({ dialog: null });
   };
+}
+
+/**
+ * Tell back and forward where an open tab is within itself: `read` gives the tab's
+ * parameters as they would open it at that spot again (a file at the line clicked
+ * or in view). Asked the moment before the user goes elsewhere from the tab.
+ */
+export function useTabPosition(props: Pick<TabProps, "thread" | "tab">, read: () => TabParams | null): void {
+  const reader = useRef(read);
+  useLayoutEffect(() => {
+    reader.current = read;
+  });
+  const threadId = props.thread.id;
+  const tabId = props.tab.id;
+  useEffect(() => store().trackTabPosition(threadId, tabId, () => reader.current()), [threadId, tabId]);
 }
 
 /** The one registry of the window. */

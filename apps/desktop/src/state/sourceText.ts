@@ -153,3 +153,8 @@ export function utf16Offset(text: string, points: number): number {
   }
   return offset;
 }
+
+/** How many code points (characters, as a column counts them from 0) stand before UTF-16 `offset` of `text`. */
+export function codePoints(text: string, offset: number): number {
+  return [...text.slice(0, offset)].length;
+}

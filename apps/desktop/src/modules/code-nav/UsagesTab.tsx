@@ -88,7 +88,7 @@ export function UsagesTab({ thread, params }: TabProps<UsagesTabParams>) {
   const more = moreLimit(limit);
   // The tab's parameters hold the switches, so the tab comes back as it was left.
   const set = (patch: Partial<UsagesTabParams>) =>
-    ui.openTab(thread.id, { kind: USAGES_TAB, params: { ...params, ...patch } });
+    ui.openTab(thread.id, { kind: USAGES_TAB, params: { ...params, ...patch } }, { record: false });
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

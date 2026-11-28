@@ -31,6 +31,12 @@ export class SourceSessions {
   private hovered: string | null = null;
   /** Set by the view: how to bring a line of a document into view. */
   reveal: Reveal | null = null;
+  /** Set by the view: the first and last lines of a document in view, if it is drawn. */
+  visible: ((id: string) => { first: number; last: number } | null) | null = null;
+  /** Clicks on the documents' text so far, to tell one since some moment. */
+  clicks = 0;
+  /** Where the last click on a document's text was: where the user is in the view. */
+  lastClick: { id: string; line: number; column: number } | null = null;
 
   /** `changed` is called when some session's decorations or status changed. */
   constructor(private changed: () => void) {}
@@ -111,6 +117,8 @@ export class SourceSessions {
     const entry = this.entries.get(id);
     if (!entry) return;
     this.active = id;
+    this.clicks++;
+    this.lastClick = { id, line: click.position.line, column: click.position.column };
     for (const session of entry.sessions) session.click?.(click);
   }
 

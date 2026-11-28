@@ -88,10 +88,18 @@ export function SourceLines({
       const shown = top >= element.scrollTop && top + LINE_HEIGHT <= element.scrollTop + element.clientHeight;
       if (!shown) virtualizer.scrollToIndex(number - 1, { align: "center" });
     };
+    sessions.visible = () => {
+      const element = scroller.current;
+      if (!element || lines.length === 0) return null;
+      const first = Math.min(Math.floor(element.scrollTop / LINE_HEIGHT) + 1, lines.length);
+      const last = Math.min(Math.floor((element.scrollTop + element.clientHeight - 1) / LINE_HEIGHT) + 1, lines.length);
+      return { first, last: Math.max(first, last) };
+    };
     return () => {
       sessions.reveal = null;
+      sessions.visible = null;
     };
-  }, [sessions, virtualizer]);
+  }, [sessions, virtualizer, lines.length]);
 
   const decorations = surface.byLine(id);
   const ruler = useMemo(() => [...decorations].filter(([, list]) => list.some((one) => one.ruler)).map(([number]) => number), [decorations]);

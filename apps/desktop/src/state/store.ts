@@ -44,7 +44,7 @@ import type {
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
 import { type Layout, currentBlockId, parseLayout } from "./blocks";
-import { type History, type Place, startHistory, step, visit } from "./history";
+import { type History, type Place, type TabPlace, amend, settle, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { SIDEBAR, SIDE_PANEL_WIDTH, clampWidth } from "./layout";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
@@ -436,6 +436,8 @@ export class AppStore {
 
   /** The selected thread's hold. */
   private selectedHold: (() => void) | null = null;
+  /** Where open tabs are within themselves, by thread and tab; see `trackTabPosition`. */
+  private positions = new Map<string, () => tabs.TabParams | null>();
 
   private async followLive(threadId: ThreadId) {
     const entry = this.followed.get(threadId);
@@ -661,18 +663,83 @@ export class AppStore {
     if (this.state.selected) this.showTab(this.state.selected, tab);
   };
 
-  /** Show a tab of a thread's view: a block's, by its id, or an open tab's. */
+  /**
+   * Show a tab of a thread's view: a block's, by its id, or an open tab's. On the
+   * thread shown it is a place gone to, for back and forward.
+   */
   showTab = (threadId: ThreadId, id: string | null) => {
-    this.setThreadTabs(tabs.activate(this.state.threadTabs, threadId, id));
+    const change = (state: tabs.TabsByThread) => tabs.activate(state, threadId, id);
+    if (threadId === this.state.selected) this.goToThread(threadId, change);
+    else this.setThreadTabs(change(this.state.threadTabs));
   };
 
   /**
    * Open a tab of a kind some module draws (`ui.openTab` gives the key) in a thread's
-   * view and show it; one with the same key is shown instead of a second.
+   * view and show it; one with the same key is shown instead of a second. With
+   * `select` it goes to the thread too, and with `record` (the default) the tab is a
+   * place gone to, for back and forward. Unrecorded, the place it changes (the tab's
+   * switches) stays one place.
    */
-  openTab = (threadId: ThreadId, tab: { kind: string; key: string; params: tabs.TabParams }) => {
-    this.setThreadTabs(tabs.open(this.state.threadTabs, threadId, tab));
+  openTab = (
+    threadId: ThreadId,
+    tab: { kind: string; key: string; params: tabs.TabParams },
+    options: { select?: boolean; record?: boolean } = {},
+  ) => {
+    const change = (state: tabs.TabsByThread) => tabs.open(state, threadId, tab);
+    const shown = threadId === this.state.selected;
+    if ((options.record ?? true) && (shown || options.select)) {
+      this.goToThread(threadId, change);
+      return;
+    }
+    this.setThreadTabs(change(this.state.threadTabs));
+    if (shown) this.set({ history: amend(this.state.history, this.here()) });
+    else if (options.select) this.select(threadId);
   };
+
+  /**
+   * Tell where a tab of a thread is within itself (a file's line and column) when
+   * asked: before going elsewhere, so back comes to it, `read` gives the tab's
+   * parameters as they would open it there again. Returns a function that stops it.
+   */
+  trackTabPosition = (threadId: ThreadId, tabId: string, read: () => tabs.TabParams | null): (() => void) => {
+    const key = positionKey(threadId, tabId);
+    this.positions.set(key, read);
+    return () => {
+      if (this.positions.get(key) === read) this.positions.delete(key);
+    };
+  };
+
+  /**
+   * Where a thread's view is: the tab it shows, an open one where it is in it, as
+   * the tab says (`within`) or as it was asked for (a tab just opened, not drawn yet).
+   */
+  private tabPlace(threadId: ThreadId, within = true): TabPlace | null {
+    const { open, active } = tabs.tabsOf(this.state.threadTabs, threadId);
+    if (active === null) return null;
+    const tab = open.find((candidate) => candidate.id === active);
+    if (!tab) return { id: active };
+    const params = (within ? this.positions.get(positionKey(threadId, active))?.() : null) ?? tab.params;
+    return { id: active, open: { kind: tab.kind, key: tab.key, params } };
+  }
+
+  /** Where the user is now. */
+  private here(): Place {
+    const { selected, view } = this.state;
+    return selected === null ? { thread: null, view } : { thread: selected, view, tab: this.tabPlace(selected) };
+  }
+
+  /**
+   * Go to a thread, its tabs changed (one shown or opened), as a place for back and
+   * forward; where the user was is remembered first, as they left it.
+   */
+  private goToThread(threadId: ThreadId, change: (state: tabs.TabsByThread) => tabs.TabsByThread = (state) => state) {
+    this.set({ history: settle(this.state.history, this.here()) });
+    // Only a tab opened or shown here is new: one shown already is where it is.
+    const before = this.state.threadTabs;
+    this.setThreadTabs(change(before));
+    const changed = this.state.threadTabs !== before;
+    this.go({ thread: threadId, view: this.state.view, tab: this.tabPlace(threadId, !changed) }, true);
+  }
 
   closeTabs = (threadId: ThreadId, ids: readonly string[]) => {
     this.setThreadTabs(tabs.close(this.state.threadTabs, threadId, ids));
@@ -725,28 +792,44 @@ export class AppStore {
   toggleGroup = (key: string) => this.foldGroups([key], !this.state.foldedGroups.has(key));
 
   select = (threadId: ThreadId | null) => {
-    this.go({ thread: threadId, view: this.state.view }, true);
+    if (threadId === null) {
+      this.set({ history: settle(this.state.history, this.here()) });
+      this.go({ thread: null, view: this.state.view }, true);
+    } else this.goToThread(threadId);
   };
 
   /** Open a thread's changes at a file, and a line of it as it is now. */
   openChangesAt = (threadId: ThreadId, path: string, line: number | null) => {
-    this.select(threadId);
-    this.openThreadTab("changes");
+    this.goToThread(threadId, (state) => tabs.activate(state, threadId, "changes"));
     const seq = (this.state.changesFocus?.seq ?? 0) + 1;
     this.set({ changesFocus: { threadId, path, line, seq } });
   };
 
   /** Leave the selected thread for one of the app's own screens. */
   openView = (view: string) => {
+    this.set({ history: settle(this.state.history, this.here()) });
     this.go({ thread: null, view }, true);
   };
 
-  /** Go back (`-1`) or forward (`1`) through the places visited. */
+  /**
+   * Go back (`-1`) or forward (`1`) through the places visited: to the thread or
+   * screen, and the tab it showed, opened again if it was closed, as it was left.
+   */
   navigate = (by: -1 | 1) => {
-    const next = step(this.state.history, by);
+    const next = step(amend(this.state.history, this.here()), by);
     if (!next) return;
     this.set({ history: next.history });
-    this.go(next.place, false);
+    const { place } = next;
+    if (place.thread !== null && place.tab !== undefined) {
+      const threadId = place.thread;
+      const { tab } = place;
+      this.setThreadTabs(
+        tab?.open
+          ? tabs.open(this.state.threadTabs, threadId, tab.open)
+          : tabs.activate(this.state.threadTabs, threadId, tab?.id ?? null),
+      );
+    }
+    this.go(place, false);
   };
 
   private go(place: Place, record: boolean) {
@@ -1119,6 +1202,10 @@ export class AppStore {
     );
     return new Set(found.filter((id): id is ThreadId => id !== null));
   }
+}
+
+function positionKey(threadId: ThreadId, tabId: string): string {
+  return `${threadId}\n${tabId}`;
 }
 
 let appStore: AppStore | null = null;
