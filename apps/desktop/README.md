@@ -209,9 +209,11 @@ viewer, a diff tab and a file's header in Changes or in a diff show. It gets `cl
 text (`SourceClick`: the document, so whether a file or a diff and whose path, the position,
 the line's `origin`, the word under it judged by `state/sourceText.ts` — null on blank or
 punctuation — and the mouse event; none while text is being selected) and `key`s pressed while
-the view has focus (true takes the key). `modules/code-nav` marks the places of the clicked word
-with it; a new look is a new `SourceDecorationKind`, and a parser's definitions are another
-decorator, which can open a file at the line a click's `origin` names. A `status()` may also be
+the view has focus (true takes the key), and, while Ctrl (Cmd) is held, `hover`s: the word under
+the mouse (`SourceHover`, from `hoverSource`/`leaveSource`), null once the mouse leaves the text
+or the key is let go. `modules/code-nav` marks the places of the clicked word with it
+(`occurrences.ts`) and goes to definitions (`definitionSession.tsx`); a new look is a new
+`SourceDecorationKind` (`link` underlines the word a Ctrl+click would follow). A `status()` may also be
 a button (`{ text, title, run }`): views draw the list with `SourceStatusList`
 (`SourceCode.tsx`), buttons as spans that keep the press from the header under them (a diff's
 file header folds on a click).
@@ -230,6 +232,42 @@ row opens the `file` tab with `{ path, line, column }`: `column` (from 1, in cha
 file is read (`useCaret` in `FileViewer.tsx`) and take the focus, so the word is marked and F3
 works at once — which links with a column (`openFile`) get too. Ctrl/Cmd+click is left for going
 to a definition.
+
+### Code navigation with tree-sitter
+
+Go to definition and the outline work the way GitHub's search-based code navigation does:
+tree-sitter grammars and their `queries/tags.scm`, no language server and no index.
+
+- `lib/treeSitterGrammars.ts` lists the grammars by the highlighter's language name: Rust,
+  TypeScript, TSX, JavaScript (and JSX), Go, Python, Java and Kotlin. Each is the prebuilt
+  `.wasm` its npm package ships (`tree-sitter-rust`, …, `@tree-sitter-grammars/tree-sitter-kotlin`)
+  and that package's `queries/tags.scm`, imported with Vite's `?url` and `?raw`, so the
+  lockfile pins grammar, query and `web-tree-sitter` together and `pnpm install` is all a build
+  needs. All grammars are MIT. Their install scripts (native Node bindings) are off in
+  `pnpm-workspace.yaml`. `lib/tags/*.scm` are patterns of ours on top of upstream's
+  (constants, enums, type aliases, fields, Rust's `impl` blocks as outline containers) and the
+  whole of Kotlin's, whose grammar ships no tags query.
+- `lib/tags.ts` (`Tagger`) parses a file and turns the query's `@definition.<kind>` captures and
+  their `@name` into `Tag`s: name, kind (made finer from the node: `struct`, `enum`, `trait`,
+  a function in a type is a `method`), the name's span, and `depth` by nesting. It runs in
+  `lib/tags.worker.ts`; the window asks through `lib/tagsClient.ts` (`fileTags`), which keeps
+  the last 64 files' tags by path and text. The worker fetches the `.wasm` assets, so the CSP in
+  `tauri.conf.json` allows `'wasm-unsafe-eval'` and `connect-src 'self'`. The tests
+  (`lib/tags.test.ts`) run the same code under node, reading the `.wasm` from `node_modules`.
+- `modules/code-nav/definitions.ts` finds a name's definitions: the tags of the document looked
+  from (a file; not a diff, whose lines are not a file), else `thread.search` for the name as a
+  whole word and the tags of at most 40 of the files it names, the same language and nearer
+  directories first; in other languages only when the language's family (TS/JS, Java/Kotlin)
+  has none. `definitionSession.tsx` calls it on Ctrl/Cmd+click or F12, opens the one found,
+  offers several in `DefinitionPicker.tsx`, says "No definition" in the status for a moment.
+  `Outline.tsx` is a `ui.fileAction` (the `FileContext` carries the viewer's `document`).
+
+To add a language: add its grammar package with an exact version (it must ship a `.wasm` of an
+ABI the pinned `web-tree-sitter` reads: 13–15 for 0.27), list it under `allowBuilds: false` in
+`pnpm-workspace.yaml`, add an entry to `grammars` (its `.wasm` and query sources, plus a
+`lib/tags/<lang>.scm` for what upstream leaves out), make sure `state/languages.ts` maps its
+extensions, and add a case to `lib/tags.test.ts`. A language whose query does not compile
+fails that test.
 
 Paths in the timeline become links through `ui/kit/FileLinks.tsx`, which knows neither the
 viewer nor the thread it is in. The thread view wraps its content in `ThreadFiles`, which says

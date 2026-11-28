@@ -7,7 +7,7 @@ import { languageOfPath } from "../../state/languages";
 import { diffLines } from "../../state/sourceLines";
 import { wordChars } from "../../state/sourceText";
 import type { SourceDocument } from "../registry";
-import { CodeText, type CodeToken, SourceStatusList, clickSource, keySource } from "./SourceCode";
+import { CodeText, type CodeToken, SourceStatusList, clickSource, hoverSource, keySource, leaveSource } from "./SourceCode";
 import { type SourceSurface, useSourceSurface } from "./sourceSessions";
 import { loadHighlighter } from "@/lib/highlighter";
 import { Button } from "@/components/ui/button";
@@ -273,6 +273,8 @@ export function DiffView({
       className="diff outline-none"
       tabIndex={0}
       onClick={(event) => clickSource(event, sessions)}
+      onMouseMove={(event) => hoverSource(event, sessions)}
+      onMouseLeave={() => leaveSource(sessions)}
       onKeyDown={(event) => keySource(event, sessions)}
     >
       {files.map((file, index) => {

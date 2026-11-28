@@ -10,6 +10,7 @@ import {
   type SourceDecoration,
   type SourceDecorator,
   type SourceDocument,
+  type SourceHover,
   type SourceSession,
   type SourceStatus,
   type SourceView,
@@ -27,6 +28,7 @@ export class SourceSessions {
   private entries = new Map<string, Entry>();
   private decorators: readonly SourceDecorator[] = [];
   private active: string | null = null;
+  private hovered: string | null = null;
   /** Set by the view: how to bring a line of a document into view. */
   reveal: Reveal | null = null;
 
@@ -63,6 +65,7 @@ export class SourceSessions {
       for (const session of entry.sessions) session.dispose?.();
       this.entries.delete(id);
       if (this.active === id) this.active = null;
+      if (this.hovered === id) this.hovered = null;
       dropped = true;
     }
     if (dropped) this.changed();
@@ -111,6 +114,24 @@ export class SourceSessions {
     for (const session of entry.sessions) session.click?.(click);
   }
 
+  /**
+   * The mouse over a document's text with Ctrl (Cmd) held, or (null) not any more:
+   * the sessions of the document it was over hear that it left.
+   */
+  hover(id: string | null, hover: SourceHover | null): void {
+    if (this.hovered !== null && this.hovered !== id) {
+      for (const session of this.entries.get(this.hovered)?.sessions ?? []) session.hover?.(null);
+    }
+    this.hovered = id;
+    if (id === null) return;
+    for (const session of this.entries.get(id)?.sessions ?? []) session.hover?.(hover);
+  }
+
+  /** Whether the mouse was last over some document's text with Ctrl (Cmd) held. */
+  get hovering(): boolean {
+    return this.hovered !== null;
+  }
+
   /** A key pressed in the view: whether a session of the last clicked document took it. */
   key(event: KeyboardEvent): boolean {
     const entry = this.active === null ? undefined : this.entries.get(this.active);
@@ -121,6 +142,7 @@ export class SourceSessions {
     for (const entry of this.entries.values()) for (const session of entry.sessions) session.dispose?.();
     this.entries.clear();
     this.active = null;
+    this.hovered = null;
   }
 }
 

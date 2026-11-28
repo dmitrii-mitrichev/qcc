@@ -37,7 +37,7 @@ import {
 import type { Token } from "@/lib/highlightProtocol";
 import { type InView, diffHighlights } from "@/lib/diffHighlights";
 import { DiffStat, diffDocument } from "../../ui/kit";
-import { CodeText, SourceStatusList, clickSource, keySource } from "../../ui/kit/SourceCode";
+import { CodeText, SourceStatusList, clickSource, hoverSource, keySource, leaveSource } from "../../ui/kit/SourceCode";
 import { useSourceSurface } from "../../ui/kit/sourceSessions";
 import type { SourceDecoration, SourceDocument, SourceStatus } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
@@ -366,6 +366,8 @@ export function ChangesDiff({
         className="min-h-0 flex-1 overflow-auto outline-none [overflow-anchor:none]"
         onScroll={remember}
         onClick={(event) => clickSource(event, sessions)}
+        onMouseMove={(event) => hoverSource(event, sessions)}
+        onMouseLeave={() => leaveSource(sessions)}
         onKeyDown={(event) => keySource(event, sessions)}
       >
         {stuck && stuckRow?.kind === "file" && (

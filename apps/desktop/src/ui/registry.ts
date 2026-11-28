@@ -126,7 +126,13 @@ export type ThreadAction = {
 };
 
 /** What a control beside a file of a thread is given: the file, relative to the thread's directory. */
-export type FileContext = { thread: Thread; path: string; line?: number };
+export type FileContext = {
+  thread: Thread;
+  path: string;
+  line?: number;
+  /** The file's text as the viewer draws it, once read and when shown as source. */
+  document?: SourceDocument;
+};
 
 /** A control in the header of a file the window shows (the file viewer): open it elsewhere. */
 export type FileAction = {
@@ -189,12 +195,23 @@ export type SourceClick = {
 };
 
 /**
+ * Where the mouse is over the text of a line while Ctrl (Cmd on macOS) is held:
+ * what a click there would be.
+ */
+export type SourceHover = {
+  document: SourceDocument;
+  position: SourcePosition;
+  /** The word under the mouse; null over space, punctuation or past the line's end. */
+  word: Word | null;
+};
+
+/**
  * How a decoration looks. The views own the look (colors from the theme), so
  * decorations of different modules agree in every view; a new look is a new kind
  * here. `occurrence`: a place the chosen word stands; `occurrence-current`: the one
- * gone to, stressed.
+ * gone to, stressed; `link`: a word a Ctrl+click would follow, under the mouse.
  */
-export type SourceDecorationKind = "occurrence" | "occurrence-current";
+export type SourceDecorationKind = "occurrence" | "occurrence-current" | "link";
 
 /** A span of one line to mark; it cuts through the highlighter's tokens. */
 export type SourceDecoration = Found & {
@@ -233,6 +250,11 @@ export type SourceSession = {
    */
   status?(): SourceStatus | null;
   click?(click: SourceClick): void;
+  /**
+   * The mouse moved over the document's text with Ctrl (Cmd) held; null once it
+   * left the text or the key was let go of (as far as a move shows).
+   */
+  hover?(hover: SourceHover | null): void;
   /** True: the key was handled, and neither the other sessions nor the window see it. */
   key?(event: KeyboardEvent): boolean;
   /** The file or the diff was read again and `view.document` has its new lines. */

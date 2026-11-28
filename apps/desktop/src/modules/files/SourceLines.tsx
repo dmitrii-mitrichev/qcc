@@ -1,7 +1,7 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef, useState } from "react";
 
-import { CodeText, clickSource, keySource } from "../../ui/kit/SourceCode";
+import { CodeText, clickSource, hoverSource, keySource, leaveSource } from "../../ui/kit/SourceCode";
 import type { SourceSurface } from "../../ui/kit/sourceSessions";
 import type { SourceDocument } from "../../ui/registry";
 import { type HighlightToken, loadHighlighter } from "@/lib/highlighter";
@@ -102,6 +102,8 @@ export function SourceLines({
         ref={scroller}
         tabIndex={0}
         onClick={(event) => clickSource(event, sessions)}
+        onMouseMove={(event) => hoverSource(event, sessions)}
+        onMouseLeave={() => leaveSource(sessions)}
         onKeyDown={(event) => keySource(event, sessions)}
         className="min-h-0 flex-1 overflow-auto font-[family-name:var(--mono)] text-[12.5px] outline-none"
       >

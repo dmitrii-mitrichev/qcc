@@ -122,7 +122,6 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
     if (line !== undefined) setRendered(false);
   }, [line, tab.opened]);
   const actions = useUi((snapshot) => snapshot.fileActions);
-  const context = { thread, path, ...(line ? { line } : {}) };
   const asSource = !markdown || !rendered;
   const text = shown?.content.kind === "text" ? shown.content.text : null;
   const lines = useMemo(() => (text === null ? null : fileLines(splitLines(text))), [text]);
@@ -131,6 +130,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
     const language = languageOfPath(path);
     return { id: path, view: "file", thread, path, language, ...lines, wordChars: wordChars(language) };
   }, [thread, path, lines, asSource]);
+  const context = { thread, path, ...(line ? { line } : {}), ...(document ? { document } : {}) };
   const documents = useMemo(() => (document ? [document] : []), [document]);
   const surface = useSourceSurface(documents);
   const caret = useCaret(document, surface, line, params.column, tab.opened);

@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils";
 export const DECORATION_CLASSES: Record<SourceDecorationKind, string> = {
   occurrence: "rounded-[2px] bg-(--blue)/20",
   "occurrence-current": "rounded-[2px] bg-(--blue)/40 ring-1 ring-(--blue)",
+  link: "cursor-pointer underline decoration-(--blue) underline-offset-2",
 };
 
 /** A colored piece of a line, as the highlighter or the diff worker gives it. */
@@ -113,6 +114,40 @@ export function clickSource(event: MouseEvent<HTMLElement>, sessions: SourceSess
     word: column === null ? null : wordAt(text, column, document.wordChars),
     event: event.nativeEvent,
   });
+}
+
+/**
+ * Hand the place under the mouse to the sessions while Ctrl (Cmd) is held, so a
+ * word can show it is a link; let go of, or off the text, they hear null.
+ */
+export function hoverSource(event: MouseEvent<HTMLElement>, sessions: SourceSessions): void {
+  const held = event.ctrlKey || event.metaKey;
+  if (!held || event.buttons !== 0) {
+    if (sessions.hovering) sessions.hover(null, null);
+    return;
+  }
+  const target = event.target as Element;
+  const row = target.closest<HTMLElement>("[data-source-line]");
+  const id = row?.dataset.sourceDoc;
+  const document = id === undefined ? undefined : sessions.document(id);
+  const code = target.closest<HTMLElement>("[data-source-code]");
+  if (!row || id === undefined || !document || !code || !row.contains(code)) {
+    if (sessions.hovering) sessions.hover(null, null);
+    return;
+  }
+  const line = Number(row.dataset.sourceLine);
+  const text = document.lines[line - 1] ?? "";
+  const column = caretColumn(code, event.clientX, event.clientY);
+  sessions.hover(id, {
+    document,
+    position: { line, column: column ?? text.length },
+    word: column === null ? null : wordAt(text, column, document.wordChars),
+  });
+}
+
+/** The mouse left a view of code: no word under it is a link any more. */
+export function leaveSource(sessions: SourceSessions): void {
+  if (sessions.hovering) sessions.hover(null, null);
 }
 
 /**

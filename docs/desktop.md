@@ -202,7 +202,8 @@ the file's header says which of how many (`2/5`), **F3** or **Enter** (with **Sh
 goes from one to the next within the file, **Esc** clears, and **Shift+F12** or **Usages** lists
 where it stands in all the thread's files (see [Files](#files)). The same works in a diff tab and in
 the diff of an edit in the timeline. Only the lines shown count: a folded file has none, and
-with **Show the whole file** the whole file does.
+with **Show the whole file** the whole file does. **Ctrl+click** and **F12** go to a definition as in
+[Files](#files).
 
 ### Files
 
@@ -238,6 +239,22 @@ ends a turn. A search shows at most 500 matches at first; when it stops early, t
 Changes, a diff tab, an edit in the timeline): it searches the files as they are now.
 
 A link to a file with a line and a column (`src/a.rs:12:5`) puts the caret there the same way.
+
+**Ctrl+click** (**Cmd+click** on macOS) on a name goes to its definition; **F12** does the same
+for the word clicked last. While Ctrl (Cmd) is held, the name under the mouse is underlined. The
+definition is looked for first in the file itself, then in the thread's other files that have
+the name as a whole word (at most 40 of them, the same language and nearby folders first): one
+opens at its line, several are offered in a short list to pick from (path, line, kind and the
+line of code), and if there is none the header says so for a moment. The same works in diffs,
+from added, deleted and context lines alike, looking in the files as they are now. Next to the
+path, the **Outline** button lists the file's symbols — functions, methods, types, modules,
+constants — nested as in the code and filtered as you type; picking one goes to its line.
+
+Both read the code with tree-sitter grammars, the way GitHub's code navigation does, not with a
+language server: they know what is defined where by its syntax, not by its types, so a method
+call on a value finds every method of that name in the thread. Supported languages: Rust,
+TypeScript and TSX, JavaScript and JSX, Go, Python, Java and Kotlin. Other files keep
+Ctrl+click free and have no outline.
 
 Files open from:
 
