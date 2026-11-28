@@ -4,6 +4,7 @@ import { useEffect, useMemo } from "react";
 import { isBinary } from "../../state/changes";
 import type { TabProps } from "../../ui/registry";
 import { DiffStat, DiffView, diffDocument, diffDocumentId } from "../../ui/kit";
+import { SourceStatusList } from "../../ui/kit/SourceCode";
 import { useSourceSurface } from "../../ui/kit/sourceSessions";
 import { Button } from "@/components/ui/button";
 import { FileHeadActions } from "./FileHeadActions";
@@ -41,12 +42,7 @@ export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
           <DiffStat additions={changed.additions} deletions={changed.deletions ?? 0} />
         )}
         <span className="flex-1" />
-        {id &&
-          surface.status(id).map((said, index) => (
-            <span key={index} className="flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
-              {said}
-            </span>
-          ))}
+        {id && <SourceStatusList status={surface.status(id)} />}
         <FileHeadActions thread={thread} path={path} changed={changed} diffTab={false} />
         {canShowWhole && (
           <Button

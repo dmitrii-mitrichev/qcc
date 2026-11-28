@@ -203,6 +203,12 @@ export type SourceDecoration = Found & {
   ruler?: boolean;
 };
 
+/**
+ * What a session says in the header of its document: a few words (`3/17`), or a
+ * button — words that do something when pressed, such as opening a list of usages.
+ */
+export type SourceStatus = string | { text: string; title?: string; run: () => void };
+
 /** What a decorator's session can do with the view of its document. */
 export type SourceView = {
   /** The document as it is now: it changes when the file or the diff is read again. */
@@ -221,8 +227,11 @@ export type SourceView = {
 export type SourceSession = {
   /** Every decoration over the document; the view draws those of the lines in sight. */
   decorations?(): readonly SourceDecoration[];
-  /** A few words for the header of the file or the diff, such as `3/17`; null shows nothing. */
-  status?(): string | null;
+  /**
+   * A few words for the header of the file or the diff, such as `3/17`, or a button
+   * there; null shows nothing.
+   */
+  status?(): SourceStatus | null;
   click?(click: SourceClick): void;
   /** True: the key was handled, and neither the other sessions nor the window see it. */
   key?(event: KeyboardEvent): boolean;

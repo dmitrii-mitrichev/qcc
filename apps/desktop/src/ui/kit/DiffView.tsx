@@ -7,7 +7,7 @@ import { languageOfPath } from "../../state/languages";
 import { diffLines } from "../../state/sourceLines";
 import { wordChars } from "../../state/sourceText";
 import type { SourceDocument } from "../registry";
-import { CodeText, type CodeToken, clickSource, keySource } from "./SourceCode";
+import { CodeText, type CodeToken, SourceStatusList, clickSource, keySource } from "./SourceCode";
 import { type SourceSurface, useSourceSurface } from "./sourceSessions";
 import { loadHighlighter } from "@/lib/highlighter";
 import { Button } from "@/components/ui/button";
@@ -155,11 +155,11 @@ const DiffFileView = memo(function DiffFileView({
           <span className="diff-path">{file.path}</span>
           {statusLabel[file.status] && <span className="tag">{statusLabel[file.status]}</span>}
           <DiffStat additions={file.additions} deletions={file.deletions} />
-          {status.map((said, index) => (
-            <span key={index} className="ml-auto font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
-              {said}
+          {status.length > 0 && (
+            <span className="ml-auto flex items-center gap-1.5">
+              <SourceStatusList status={status} />
             </span>
-          ))}
+          )}
         </CollapsibleTrigger>
       )}
       <CollapsibleContent>

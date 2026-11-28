@@ -1,20 +1,26 @@
 import { FileTextIcon, RefreshCwIcon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FileContent, Thread } from "../../api/protocol.gen";
 import { languageOfPath } from "../../state/languages";
 import { fileLines, splitLines } from "../../state/sourceLines";
-import { wordChars } from "../../state/sourceText";
+import { utf16Offset, wordAt, wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
 import { CopyButton, FileBase, Markdown } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useUi } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
+import { SourceStatusList } from "../../ui/kit/SourceCode";
 import { type SourceSurface, useSourceSurface } from "../../ui/kit/sourceSessions";
 import { SourceLines } from "./SourceLines";
 
-export type FileTabParams = { path: string; line?: number };
+/**
+ * `column` (from 1, in characters, as `path:line:column` is read; only with `line`)
+ * puts the caret there once the file is read: the source decorators get it as a
+ * click, so the word there is marked as if the user had clicked it.
+ */
+export type FileTabParams = { path: string; line?: number; column?: number };
 
 type Read =
   | { state: "reading"; previous?: Loaded }
@@ -70,6 +76,37 @@ function useFile(thread: Thread, path: string) {
 }
 
 /**
+ * Put the caret at `line`:`column` once each time the tab is asked for (`opened`)
+ * with one, as soon as the file is read: a click there for the decorators. Says
+ * whether there is a caret to put, for the view to take the focus (keys go to it).
+ */
+function useCaret(
+  document: SourceDocument | null,
+  surface: SourceSurface,
+  line: number | undefined,
+  column: number | undefined,
+  opened: number,
+): boolean {
+  const placed = useRef<number | null>(null);
+  const wanted = line !== undefined && column !== undefined;
+  useEffect(() => {
+    if (!wanted || !document || placed.current === opened) return;
+    placed.current = opened;
+    const text = document.lines[line - 1];
+    if (text === undefined) return;
+    const at = utf16Offset(text, column - 1);
+    surface.sessions.click(document.id, {
+      document,
+      position: { line, column: at },
+      origin: document.origin(line),
+      word: wordAt(text, at, document.wordChars),
+      event: new MouseEvent("click"),
+    });
+  }, [wanted, document, surface.sessions, line, column, opened]);
+  return wanted;
+}
+
+/**
  * A file of the thread's directory, read only: text with line numbers, highlighted
  * by its language, at a line when asked; markdown drawn or as source; a picture
  * as itself; anything else as its size.
@@ -96,6 +133,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   }, [thread, path, lines, asSource]);
   const documents = useMemo(() => (document ? [document] : []), [document]);
   const surface = useSourceSurface(documents);
+  const caret = useCaret(document, surface, line, params.column, tab.opened);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -107,12 +145,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
         {shown && <span className="flex-none text-xs text-muted-foreground">{formatSize(shown.size)}</span>}
         <CopyButton text={path} label="Copy the path" className="size-6" />
         <span className="flex-1" />
-        {document &&
-          surface.status(document.id).map((said, index) => (
-            <span key={index} className="flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
-              {said}
-            </span>
-          ))}
+        {document && <SourceStatusList status={surface.status(document.id)} />}
         {markdown && shown?.content.kind === "text" && (
           <span className="flex flex-none items-center rounded-md border bg-background p-0.5" role="group" aria-label="Show">
             {(["rendered", "source"] as const).map((mode) => (
@@ -155,6 +188,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           path={path}
           line={line}
           opened={tab.opened}
+          focus={caret}
           source={asSource}
           document={document}
           surface={surface}
@@ -174,6 +208,7 @@ function Content(props: {
   path: string;
   line: number | undefined;
   opened: number;
+  focus: boolean;
   source: boolean;
   document: SourceDocument | null;
   surface: SourceSurface;
@@ -214,6 +249,7 @@ function Content(props: {
           document={props.document}
           line={props.line}
           opened={props.opened}
+          focus={props.focus}
           surface={props.surface}
         />
       );

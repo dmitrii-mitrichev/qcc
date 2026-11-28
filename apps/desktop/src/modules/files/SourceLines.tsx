@@ -48,11 +48,14 @@ export function SourceLines({
   document,
   line,
   opened,
+  focus = false,
   surface,
 }: {
   document: SourceDocument;
   line?: number;
   opened: number;
+  /** Take the focus when brought to `line`, for keys to go to the decorators at once. */
+  focus?: boolean;
   surface: SourceSurface;
 }) {
   const { id, lines, language } = document;
@@ -71,8 +74,10 @@ export function SourceLines({
 
   // Asked for again (`opened`) at the same line, it scrolls there again.
   useEffect(() => {
-    if (target !== undefined) virtualizer.scrollToIndex(target - 1, { align: "center" });
-  }, [target, opened, virtualizer]);
+    if (target === undefined) return;
+    virtualizer.scrollToIndex(target - 1, { align: "center" });
+    if (focus) scroller.current?.focus({ preventScroll: true });
+  }, [target, opened, focus, virtualizer]);
 
   const { sessions } = surface;
   useEffect(() => {

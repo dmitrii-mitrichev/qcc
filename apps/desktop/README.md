@@ -210,8 +210,26 @@ text (`SourceClick`: the document, so whether a file or a diff and whose path, t
 the line's `origin`, the word under it judged by `state/sourceText.ts` — null on blank or
 punctuation — and the mouse event; none while text is being selected) and `key`s pressed while
 the view has focus (true takes the key). `modules/code-nav` marks the places of the clicked word
-with it; a new look is a new `SourceDecorationKind`, and a panel of usages or a parser's
-definitions are more decorators, which can open a file at the line a click's `origin` names.
+with it; a new look is a new `SourceDecorationKind`, and a parser's definitions are another
+decorator, which can open a file at the line a click's `origin` names. A `status()` may also be
+a button (`{ text, title, run }`): views draw the list with `SourceStatusList`
+(`SourceCode.tsx`), buttons as spans that keep the press from the header under them (a diff's
+file header folds on a click).
+
+The usages of a word are a second decorator of `modules/code-nav` (`usages.ts`), asked before
+the occurrences so it sees Escape too: it remembers the word clicked last in each document and
+offers a **Usages** status button and Shift+F12, which open a tab of kind `usages`
+(`UsagesTabParams`: `word`, `from` — the path clicked in, listed first — `wholeWord`,
+`caseSensitive`, `limit`; one tab per word, its switches kept in its parameters). The tab
+(`UsagesTab.tsx`) calls `thread.search`, again on the same moments the file viewer reads its file
+again, and draws each line with `CodeText`, the matches as `occurrence` marks. The daemon counts
+columns in characters and may cut a long line (`text_start`); `matchSpan` turns that into UTF-16
+offsets of the line shown and `groupUsages` makes the files and rows (both tested). A click on a
+row opens the `file` tab with `{ path, line, column }`: `column` (from 1, in characters, as
+`path:line:column` is read) makes the viewer hand the decorators a click at that place once the
+file is read (`useCaret` in `FileViewer.tsx`) and take the focus, so the word is marked and F3
+works at once — which links with a column (`openFile`) get too. Ctrl/Cmd+click is left for going
+to a definition.
 
 Paths in the timeline become links through `ui/kit/FileLinks.tsx`, which knows neither the
 viewer nor the thread it is in. The thread view wraps its content in `ThreadFiles`, which says

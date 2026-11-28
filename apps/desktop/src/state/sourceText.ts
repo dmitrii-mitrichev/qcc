@@ -141,3 +141,15 @@ export function pieces<S>(tokens: readonly { content: string; style?: S }[], mar
   }
   return out;
 }
+
+/**
+ * The UTF-16 offset into `text` of its `points`-th code point (a column counted in
+ * characters, as ripgrep and editors count, from 0), at most the text's length.
+ */
+export function utf16Offset(text: string, points: number): number {
+  let offset = 0;
+  for (let count = 0; count < points && offset < text.length; count++) {
+    offset += (text.codePointAt(offset) ?? 0) > 0xffff ? 2 : 1;
+  }
+  return offset;
+}

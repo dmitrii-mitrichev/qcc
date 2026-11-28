@@ -7,8 +7,9 @@
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, memo } from "react";
 
 import { type Mark, pieces, wordAt } from "../../state/sourceText";
-import type { SourceDecoration, SourceDecorationKind } from "../registry";
+import type { SourceDecoration, SourceDecorationKind, SourceStatus } from "../registry";
 import type { SourceSessions } from "./sourceSessions";
+import { Button } from "@/components/ui/button";
 import { TOKEN_CLASS } from "@/lib/highlighter";
 import { cn } from "@/lib/utils";
 
@@ -124,4 +125,39 @@ export function keySource(event: KeyboardEvent<HTMLElement>, sessions: SourceSes
     event.preventDefault();
     event.stopPropagation();
   }
+}
+
+/**
+ * What the decorators' sessions say about a document, for its header: words as they
+ * are, buttons as small ghost buttons. Drawn as spans, as a diff's file header is a
+ * button itself; a press does not reach it (it would fold the file).
+ */
+export function SourceStatusList({ status, className }: { status: readonly SourceStatus[]; className?: string }) {
+  return status.map((said, index) =>
+    typeof said === "string" ? (
+      <span
+        key={index}
+        className={cn("flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums", className)}
+      >
+        {said}
+      </span>
+    ) : (
+      <Button
+        key={index}
+        render={<span />}
+        nativeButton={false}
+        variant="ghost"
+        size="xs"
+        title={said.title}
+        className={cn("h-5 flex-none px-1.5 text-xs text-muted-foreground", className)}
+        onClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          said.run();
+        }}
+      >
+        {said.text}
+      </Button>
+    ),
+  );
 }

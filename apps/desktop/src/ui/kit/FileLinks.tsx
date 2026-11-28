@@ -61,10 +61,11 @@ function useFilesDrawn(): boolean {
   return useUi((snapshot) => snapshot.tabKinds.has(FILE_TAB));
 }
 
-/** Open a thread's file in the viewer, at a line. Says whether anyone draws files. */
+/** Open a thread's file in the viewer, at a line (and column). Says whether anyone draws files. */
 export function openFile(threadId: string, ref: FileRef): boolean {
-  const params: { path: string; line?: number } = { path: ref.path };
+  const params: { path: string; line?: number; column?: number } = { path: ref.path };
   if (ref.line !== undefined) params.line = ref.line;
+  if (ref.line !== undefined && ref.column !== undefined) params.column = ref.column;
   return ui.openTab(threadId, { kind: FILE_TAB, params });
 }
 

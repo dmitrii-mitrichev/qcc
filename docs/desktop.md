@@ -199,7 +199,8 @@ very large files stay unhighlighted.
 A click on a word in a diff marks where else it stands in that file's diff — on added, deleted
 and context lines alike, not in other files and not in hunk headers — as in [Files](#files):
 the file's header says which of how many (`2/5`), **F3** or **Enter** (with **Shift**, back)
-goes from one to the next within the file, **Esc** clears. The same works in a diff tab and in
+goes from one to the next within the file, **Esc** clears, and **Shift+F12** or **Usages** lists
+where it stands in all the thread's files (see [Files](#files)). The same works in a diff tab and in
 the diff of an edit in the timeline. Only the lines shown count: a folded file has none, and
 with **Show the whole file** the whole file does.
 
@@ -221,6 +222,22 @@ of how many it is (`3/17`) and ticks beside the scrollbar show where the others 
 **Enter** goes to the next one, with **Shift** to the previous, round past either end, while the
 file has focus; **Esc** or a click on blank space after a line clears the marks. Selecting text with the
 mouse leaves them as they are, so text can still be copied.
+
+**Shift+F12**, or the **Usages** button the header shows beside the count, lists where the
+clicked word stands in all the thread's files, in a tab of the thread (`Usages: <word>`; one
+per word). It is a plain text search, as ripgrep does it (what `.gitignore` leaves out is not
+searched), not a language server's: a name in a comment or a string counts too. The list is by
+file, the file the word was clicked in first, each with how many times; each line shows its
+number and its text, highlighted by the file's language, with the word marked (a very long line
+is cut around it). A click on a line opens the file there with the word marked, as if clicked
+in it, so **F3** goes on through that file at once. The header says how many matches in how
+many files and has switches for **Whole word** and **Match case** (both on at first) and a
+button that searches again; the search also runs again as the agent edits files and when it
+ends a turn. A search shows at most 500 matches at first; when it stops early, the count says
+`500+` and **Search for more** asks for more, up to 5,000. The same works from a diff (in
+Changes, a diff tab, an edit in the timeline): it searches the files as they are now.
+
+A link to a file with a line and a column (`src/a.rs:12:5`) puts the caret there the same way.
 
 Files open from:
 

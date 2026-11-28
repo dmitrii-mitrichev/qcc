@@ -37,9 +37,9 @@ import {
 import type { Token } from "@/lib/highlightProtocol";
 import { type InView, diffHighlights } from "@/lib/diffHighlights";
 import { DiffStat, diffDocument } from "../../ui/kit";
-import { CodeText, clickSource, keySource } from "../../ui/kit/SourceCode";
+import { CodeText, SourceStatusList, clickSource, keySource } from "../../ui/kit/SourceCode";
 import { useSourceSurface } from "../../ui/kit/sourceSessions";
-import type { SourceDecoration, SourceDocument } from "../../ui/registry";
+import type { SourceDecoration, SourceDocument, SourceStatus } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 import type { Review } from "./review";
 
@@ -625,7 +625,7 @@ function PinnedRow({
   showWhole: (path: string, on: boolean) => void;
   fileActions?: FileActions;
   /** What the source decorators say about the file (`3/17`), in its header. */
-  status?: readonly string[];
+  status?: readonly SourceStatus[];
 }) {
   switch (row.kind) {
     case "file": {
@@ -653,11 +653,7 @@ function PinnedRow({
             {tag && <span className="tag">{tag}</span>}
             {additions !== undefined && additions !== null && <DiffStat additions={additions} deletions={deletions} />}
           </Button>
-          {status?.map((said, index) => (
-            <span key={index} className="my-auto mr-1.5 flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
-              {said}
-            </span>
-          ))}
+          {status && <SourceStatusList status={status} className="my-auto mr-1.5" />}
           {fileActions && <span className="my-auto mr-1 flex flex-none items-center">{fileActions(row.path, changed)}</span>}
           {canShowWhole && (
             <Button

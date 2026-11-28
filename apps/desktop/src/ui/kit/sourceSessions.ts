@@ -11,6 +11,7 @@ import {
   type SourceDecorator,
   type SourceDocument,
   type SourceSession,
+  type SourceStatus,
   type SourceView,
   useUi,
 } from "../registry";
@@ -93,8 +94,8 @@ export class SourceSessions {
     return sessions.flatMap((session) => session.decorations?.() ?? NONE);
   }
 
-  status(id: string): string[] {
-    const said: string[] = [];
+  status(id: string): SourceStatus[] {
+    const said: SourceStatus[] = [];
     for (const session of this.entries.get(id)?.sessions ?? []) {
       const status = session.status?.();
       if (status) said.push(status);
@@ -131,7 +132,7 @@ export type SourceSurface = {
   sessions: SourceSessions;
   /** A document's decorations by line. */
   byLine(id: string): ReadonlyMap<number, readonly SourceDecoration[]>;
-  status(id: string): readonly string[];
+  status(id: string): readonly SourceStatus[];
 };
 
 const EMPTY = new Map<number, readonly SourceDecoration[]>();
