@@ -1,0 +1,10 @@
+# The tree-sitter grammars are taken for the prebuilt `.wasm` files their packages
+# ship; their install scripts would build native Node bindings nothing here uses.
+allowBuilds:
+  "@tree-sitter-grammars/tree-sitter-kotlin": false
+  tree-sitter-go: false
+  tree-sitter-java: false
+  tree-sitter-javascript: false
+  tree-sitter-python: false
+  tree-sitter-rust: false
+  tree-sitter-typescript: false
