@@ -1,6 +1,6 @@
 // Opening the directory a thread works in (its worktree, for a thread in one) in
 // the user's editor: a button in the thread's header, an entry of its menu and a
-// command. The backend finds and starts the editor; see src-tauri/src/editor.rs.
+// command; and a file of it, from a button beside the file where it is shown. The backend finds and starts the editor; see src-tauri/src/editor.rs.
 
 import { isTauri } from "@tauri-apps/api/core";
 import { SquareArrowOutUpRightIcon } from "lucide-react";
@@ -10,7 +10,7 @@ import type { Thread } from "../../api/protocol.gen";
 import { directoryExists, openInEditor } from "../../api/editor";
 import { editorTarget } from "../../state/editor";
 import { store } from "../../state/store";
-import type { ThreadContext, UiModule } from "../../ui/registry";
+import type { FileContext, ThreadContext, UiModule } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { getEditor, useEditor } from "./preference";
@@ -73,6 +73,28 @@ function OpenInEditorButton({ thread }: ThreadContext) {
   );
 }
 
+/** The button beside a file the window shows: open that file in the editor. */
+function OpenFileInEditorButton({ thread, path }: FileContext) {
+  const command = useEditor();
+  const editor = command ? command.split(/\s+/)[0] : "the editor";
+  const file = `${thread.cwd.replace(/\/+$/, "")}/${path}`;
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      title={`Open ${path} in ${editor}`}
+      aria-label="Open in editor"
+      onClick={() =>
+        void openInEditor(file, getEditor()).catch((error: unknown) =>
+          store().showError(`Cannot open ${file} in an editor: ${errorMessage(error)}`),
+        )
+      }
+    >
+      <SquareArrowOutUpRightIcon />
+    </Button>
+  );
+}
+
 function selectedThread(): Thread | undefined {
   const { selected, threads } = store().getState();
   return selected ? threads[selected] : undefined;
@@ -89,6 +111,7 @@ export const openInEditorModule: UiModule = {
       order: 1000,
       render: OpenInEditorButton,
     });
+    ui.fileAction({ id: "open-in-editor", order: 100, render: OpenFileInEditorButton });
     ui.threadMenuItem({
       id: "open-in-editor",
       title: "Open in editor",

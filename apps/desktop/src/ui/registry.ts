@@ -124,6 +124,17 @@ export type ThreadAction = {
   render: ComponentType<ThreadContext>;
 };
 
+/** What a control beside a file of a thread is given: the file, relative to the thread's directory. */
+export type FileContext = { thread: Thread; path: string; line?: number };
+
+/** A control in the header of a file the window shows (the file viewer): open it elsewhere. */
+export type FileAction = {
+  id: string;
+  order: number;
+  when?: (context: FileContext) => boolean;
+  render: ComponentType<FileContext>;
+};
+
 export type ItemRendererProps = {
   item: Item;
   thread: Thread;
@@ -279,6 +290,7 @@ type Snapshot = {
   completions: readonly ComposerCompletion[];
   items: ReadonlyMap<string, ItemRenderer>;
   tabKinds: ReadonlyMap<string, TabKind>;
+  fileActions: readonly FileAction[];
   dialog: DialogRenderer | null;
 };
 
@@ -296,6 +308,7 @@ export class UiRegistry {
     completions: [],
     items: new Map(),
     tabKinds: new Map(),
+    fileActions: [],
     dialog: null,
   };
   private listeners = new Set<() => void>();
@@ -376,6 +389,15 @@ export class UiRegistry {
       actions: [...this.snapshot.actions.filter((other) => other.id !== action.id), action].sort(byOrder),
     });
     return this.track(() => this.update({ actions: this.snapshot.actions.filter((other) => other !== action) }));
+  }
+
+  fileAction(action: FileAction): () => void {
+    this.update({
+      fileActions: [...this.snapshot.fileActions.filter((other) => other.id !== action.id), action].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ fileActions: this.snapshot.fileActions.filter((other) => other !== action) }),
+    );
   }
 
   composerCompletion(source: ComposerCompletion): () => void {

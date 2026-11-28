@@ -47,11 +47,17 @@ const STDERR_TAIL: usize = 600;
 /// What opened the directory, for the app to tell the user.
 pub type Opened = String;
 
-/// Open `dir` with `command` (the user's setting; empty or absent: find an editor).
-pub fn open(dir: &Path, command: Option<&str>) -> Result<Opened, String> {
-    if !dir.is_dir() {
-        return Err(format!("{} does not exist", dir.display()));
-    }
+/// Open `path`, a directory or a file in one, with `command` (the user's setting;
+/// empty or absent: find an editor). The editor starts in the directory: the
+/// file's own, for a file.
+pub fn open(path: &Path, command: Option<&str>) -> Result<Opened, String> {
+    let dir = if path.is_dir() {
+        path
+    } else if path.is_file() {
+        path.parent().unwrap_or(path)
+    } else {
+        return Err(format!("{} does not exist", path.display()));
+    };
     let dirs = search_path();
     let command = command.map(str::trim).filter(|command| !command.is_empty());
     let (program, words) = match command {
@@ -69,14 +75,14 @@ pub fn open(dir: &Path, command: Option<&str>) -> Result<Opened, String> {
         None => match detect_in(dirs) {
             Some(program) => (program, Vec::new()),
             None => {
-                tauri_plugin_opener::open_path(dir, None::<&str>)
-                    .map_err(|error| format!("cannot open {}: {error}", dir.display()))?;
+                tauri_plugin_opener::open_path(path, None::<&str>)
+                    .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
                 return Ok("the system's default app".into());
             }
         },
     };
     let name = program.file_name().unwrap_or(program.as_os_str()).to_string_lossy().into_owned();
-    spawn(&program, &arguments(&words, dir), dir, dirs)?;
+    spawn(&program, &arguments(&words, path), dir, dirs)?;
     Ok(name)
 }
 
@@ -181,8 +187,9 @@ fn split_command(command: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
-/// The editor's arguments: `{path}` in a word stands for the directory; a command
-/// that does not mention it gets the directory as its last argument.
+/// The editor's arguments: `{path}` in a word stands for what is opened (the
+/// directory, or a file); a command that does not mention it gets it as its last
+/// argument.
 fn arguments(words: &[String], dir: &Path) -> Vec<OsString> {
     if !words.iter().any(|word| word.contains(PATH_PLACEHOLDER)) {
         let mut args: Vec<OsString> = words.iter().map(OsString::from).collect();

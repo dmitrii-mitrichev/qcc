@@ -117,8 +117,9 @@ async fn show_notification(
         .map_err(|error| error.to_string())?
 }
 
-/// Open a thread's directory in the user's editor: `command` is the one set in the
-/// app's settings, absent or empty to find one. Says what opened it.
+/// Open a thread's directory, or a file in it, in the user's editor: `command` is
+/// the one set in the app's settings, absent or empty to find one. Says what
+/// opened it.
 #[tauri::command]
 async fn open_in_editor(path: String, command: Option<String>) -> Result<String, String> {
     // Finding the editor may ask a login shell, and starting it waits a moment to
