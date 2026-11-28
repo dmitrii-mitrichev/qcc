@@ -1,6 +1,6 @@
 // MCP servers: a screen to set up the ones qcc gives every agent and to see how
-// they and the agents' own servers are doing, and a tab with the servers of one
-// thread's session.
+// they and the agents' own servers are doing, and a tab of the side panel with the
+// servers of one thread's session: a setting of the thread, glanced at beside it.
 
 import { ServerIcon } from "lucide-react";
 
@@ -24,11 +24,13 @@ export const mcpModule: UiModule = {
       render: McpView,
     });
     registry.block({
-      id: "thread.mcp",
+      // Not `thread.mcp`, its id as a tab of the thread: a layout that placed that
+      // one somewhere does not hold this one there.
+      id: "mcp.panel",
       title: "MCP",
       hint: "Switch MCP servers for this thread",
       scope: "thread",
-      placement: { slot: "thread.tabs", order: 30 },
+      placement: { slot: "thread.panel", order: 60 },
       // Shown wherever there is a server to switch: reported, kept off, or set up in qcc.
       when: ({ thread }) =>
         (thread.mcp_servers ?? []).length > 0 ||

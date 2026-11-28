@@ -14,8 +14,8 @@ export function ThreadMcp({ thread, provider }: { thread: Thread; provider: Prov
   const live = provider?.capabilities.mcp_live ?? false;
 
   return (
-    <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 py-5">
-      <p className="text-[13px] text-muted-foreground">
+    <div className="flex w-full flex-col gap-3 px-3 py-3">
+      <p className="text-xs text-muted-foreground">
         What the agent says about the MCP servers of its session. Servers set up in qcc can be turned off for this
         thread alone, not the threads it starts;{" "}
         {live
@@ -23,11 +23,11 @@ export function ThreadMcp({ thread, provider }: { thread: Thread; provider: Prov
           : "the agent's session starts again with the change, after the running turn if there is one, and goes on where it was."}{" "}
         The agent's own servers are shown as it reports them: change those in the agent itself.
       </p>
-      <ul className="flex flex-col divide-y rounded-lg border">
+      <ul className="flex flex-col divide-y rounded-lg border bg-card">
         {rows.map((row) => (
-          <li key={row.name} className="flex flex-col gap-1 px-4 py-2.5">
+          <li key={row.name} className="flex flex-col gap-1 px-3 py-2">
             <div className="flex items-center gap-2">
-              <span className={`font-mono text-sm font-semibold${row.off ? " text-muted-foreground" : ""}`}>{row.name}</span>
+              <span className={`min-w-0 truncate font-mono text-[13px] font-semibold${row.off ? " text-muted-foreground" : ""}`}>{row.name}</span>
               {row.ours ? (
                 <Badge variant="secondary" title="Set up in qcc">
                   qcc

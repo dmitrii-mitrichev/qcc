@@ -1,5 +1,6 @@
 // Skills: a screen with the skills plugins offer agents and a switch for all
-// threads, a tab that switches them in one thread, and the composer's `/` list.
+// threads, a tab of the side panel that switches them in one thread, and the
+// composer's `/` list.
 
 import { SparklesIcon } from "lucide-react";
 
@@ -22,11 +23,12 @@ export const skillsModule: UiModule = {
       render: SkillsView,
     });
     registry.block({
-      id: "thread.skills",
+      // Not `thread.skills`, its id as a tab of the thread, as for `mcp.panel`.
+      id: "skills.panel",
       title: "Skills",
       hint: "Switch skills for this thread",
       scope: "thread",
-      placement: { slot: "thread.tabs", order: 35 },
+      placement: { slot: "thread.panel", order: 65 },
       when: () => {
         const state = store().getState();
         return visibleSkills(state.skills, state.plugins).length > 0;

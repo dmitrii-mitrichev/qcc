@@ -133,7 +133,8 @@ for what is worth glancing at while reading the timeline. By default
 request, compactions, tokens the thread spent over all its sessions), Activity (turns and
 their times, messages, commands, files, and from `state/tools.ts` the tools, MCP calls by
 server, skills and programs used) and Details (agent, model, permissions, session,
-directory, dates). The numbers come from `state/stats.ts`, folded from the same events
+directory, dates); `modules/mcp` and `modules/skills` add the thread's MCP servers and skills
+with their switches for this thread (blocks `mcp.panel`, `skills.panel`). The numbers come from `state/stats.ts`, folded from the same events
 as the timeline. `modules/context` adds Context (block `context.window`): how full the
 window is and what it holds, from `state/context.ts` — the agent's own breakdown
 (`context/usage` events, or the thread's projection while the timeline loads), else a

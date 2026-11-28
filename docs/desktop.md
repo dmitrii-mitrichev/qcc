@@ -221,6 +221,8 @@ to the agent.
   and read files, tools, MCP calls by server, skills used and programs run (count, failures; the
   tooltip has the average and longest time).
 - "Details": agent, model, effort, permission mode, session id, directory and environment, dates.
+- "MCP" and "Skills": the thread's settings, with switches for this thread alone (see
+  [MCP servers](#mcp-servers) and [Skills](#skills)).
 - "Reviewers" (the `reviewers` plugin): **Run a review**, how each reviewer of the running round
   gets on, and the findings of every round with their status (open, sent, fixed, dismissed),
   grouped by reviewer or severity; `file:line` opens that line in Changes; findings are sent,
@@ -365,14 +367,14 @@ an add dialog (a program with arguments and environment, or HTTP with headers); 
 server, in how many threads it is ready or failed, and why. Below are the servers the agents take
 from their own configs. Changes are written to the daemon immediately and reach running threads
 too: Claude Code takes them at once, Codex and opencode after the current turn (see
-[Changes reach running sessions](agents.md#changes-reach-running-sessions)). A thread has an "MCP" tab
-with the status of each server of its session and switches next to the qcc servers that turn them
-off in this thread only.
+[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The right panel of a
+thread has an "MCP" tab with the status of each server of its session and switches next to the qcc
+servers that turn them off in this thread only.
 
 ### Skills
 
-The "Skills" screen and the palette: plugin skills with a switch for all threads. A thread has a
-"Skills" tab with switches for that thread only.
+The "Skills" screen and the palette: plugin skills with a switch for all threads. The right panel
+of a thread has a "Skills" tab with switches for that thread only.
 
 ### Agents started by agents
 

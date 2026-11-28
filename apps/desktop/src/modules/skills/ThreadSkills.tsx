@@ -16,17 +16,17 @@ export function ThreadSkills({ thread }: { thread: Thread }) {
   const rows = useMemo(() => threadSkills(thread, visibleSkills(all, plugins), settings), [thread, all, plugins, settings]);
 
   return (
-    <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 py-5">
-      <p className="text-[13px] text-muted-foreground">
+    <div className="flex w-full flex-col gap-3 px-3 py-3">
+      <p className="text-xs text-muted-foreground">
         The skills this thread's sessions are told about, for this thread alone, not the threads it starts. One turned
         on reaches the running session with the next message. One turned off is left out from the thread's next session:
         the agent may have read it already.
       </p>
-      <ul className="flex flex-col divide-y rounded-lg border">
+      <ul className="flex flex-col divide-y rounded-lg border bg-card">
         {rows.map(({ skill, on, offForAll }) => (
-          <li key={skill.name} className="flex flex-col gap-1 px-4 py-2.5">
+          <li key={skill.name} className="flex flex-col gap-1 px-3 py-2">
             <div className="flex items-center gap-2">
-              <span className={`font-mono text-sm font-semibold${on ? "" : " text-muted-foreground"}`}>{skill.name}</span>
+              <span className={`min-w-0 truncate font-mono text-[13px] font-semibold${on ? "" : " text-muted-foreground"}`}>{skill.name}</span>
               {skill.on_request && <Badge variant="secondary">on request</Badge>}
               <span className="flex-1" />
               <Switch

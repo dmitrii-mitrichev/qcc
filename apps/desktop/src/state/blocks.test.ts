@@ -84,6 +84,17 @@ describe("block layout", () => {
     expect(ids(blocksIn(later, layout, "views"))).toEqual(["live", "overview", "metrics"]);
   });
 
+  it("loads a layout that names blocks no module offers any more", () => {
+    // `thread.skills` and `thread.mcp` were thread tabs once; a layout from then still loads.
+    const layout = parseLayout({
+      "thread.skills": { slot: "thread.tabs", order: 5 },
+      "thread.mcp": { slot: null, order: 0 },
+      changes: { slot: "thread.tabs", order: -1 },
+    });
+    expect(ids(blocksIn(blocks, layout, "thread.tabs"))).toEqual(["changes", "timeline"]);
+    expect(ids(arrange(blocks, layout).hidden)).toEqual(["extra"]);
+  });
+
   it("resets one block", () => {
     const layout = moveBlock(blocks, {}, "usage", null);
     expect(ids(blocksIn(blocks, resetBlock(layout, "usage"), "thread.panel"))).toEqual(["usage", "details"]);
