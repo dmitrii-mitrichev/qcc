@@ -45,17 +45,18 @@ export function DefinitionPicker({
                 close();
                 pick(definition);
               }}
-              className="flex-col items-stretch gap-0.5"
             >
-              <span className="flex min-w-0 items-baseline gap-2">
-                <span className="diff-path min-w-0 truncate">
-                  {definition.path}:{definition.line}
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="flex min-w-0 items-baseline gap-2">
+                  <span className="diff-path min-w-0 flex-1 truncate">
+                    {definition.path}:{definition.line}
+                  </span>
+                  <span className="flex-none text-xs text-muted-foreground">{definition.kind}</span>
                 </span>
-                <span className="flex-none text-xs text-muted-foreground">{definition.kind}</span>
+                <code className="truncate font-[family-name:var(--mono)] text-xs text-muted-foreground">
+                  {definition.text.trim()}
+                </code>
               </span>
-              <code className="truncate font-[family-name:var(--mono)] text-xs text-muted-foreground">
-                {definition.text.trim()}
-              </code>
             </CommandItem>
           ))}
         </CommandList>
