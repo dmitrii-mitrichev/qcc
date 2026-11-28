@@ -1,23 +1,28 @@
 //! Files where a thread works: the app's viewer and file tree read them
-//! (`thread.read_file`, `thread.list_dir`, `thread.stat`), and so does the
+//! (`thread.read_file`, `thread.list_dir`, `thread.stat`) and search them for a
+//! word (`thread.search`), and so does the
 //! `files` import, by which plugins read text files there and in their own data
 //! folder. Nothing outside those folders is read, whatever a path says.
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
+use grep_matcher::Matcher as _;
+use grep_regex::{RegexMatcher, RegexMatcherBuilder};
+use grep_searcher::{BinaryDetection, Searcher, SearcherBuilder, Sink, SinkMatch};
 use qcc_domain::guess_mime;
 use qcc_plugin_host::FileRoot;
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
-    FileContent, PathMatch, ThreadListDirParams, ThreadListDirResult, ThreadPathsParams,
-    ThreadPathsResult, ThreadReadFileParams, ThreadReadFileResult, ThreadStatParams,
-    ThreadStatResult,
+    FileContent, PathMatch, SearchMatch, ThreadListDirParams, ThreadListDirResult,
+    ThreadPathsParams, ThreadPathsResult, ThreadReadFileParams, ThreadReadFileResult,
+    ThreadSearchParams, ThreadSearchResult, ThreadStatParams, ThreadStatResult,
 };
 
 use super::{Core, Responder, thread_not_found};
-use crate::paths::{DEFAULT_LIMIT, MAX_LIMIT, list_dir};
+use crate::paths::{DEFAULT_LIMIT, MAX_LIMIT, list_dir, slashed, walker};
 
 /// The largest file a plugin reads whole.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -33,6 +38,26 @@ const SNIFF_BYTES: usize = 8 * 1024;
 
 /// The most paths one `thread.stat` asks about.
 const MAX_STAT_PATHS: usize = 1000;
+
+/// The matches `thread.search` returns unless asked for fewer or more.
+const DEFAULT_SEARCH_MATCHES: usize = 500;
+
+/// The most matches `thread.search` returns.
+const MAX_SEARCH_MATCHES: usize = 5000;
+
+/// Larger files are not searched: they are rarely code, and the viewer would not
+/// open them as text anyway.
+const MAX_SEARCH_FILE_BYTES: u64 = DEFAULT_TEXT_BYTES;
+
+/// A search stops after this long, so a thread working in a home folder does not
+/// have the whole disk read.
+const MAX_SEARCH_TIME: Duration = Duration::from_secs(10);
+
+/// A matched line longer than this many characters is cut around the match.
+const MAX_LINE_CHARS: usize = 300;
+
+/// How much of a cut line comes before its match, in characters.
+const LINE_LEAD_CHARS: usize = 100;
 
 fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
@@ -99,6 +124,25 @@ impl Core {
         }
         tokio::task::spawn_blocking(move || {
             responder.reply(Ok(ThreadStatResult { found: stat(&root, &p.paths) }))
+        });
+    }
+
+    /// `thread.search`, off the core task: it reads every file of the directory.
+    pub(super) fn thread_search(&self, p: ThreadSearchParams, responder: Responder) {
+        let root = match self.thread_root(&p.thread_id) {
+            Ok(root) => root,
+            Err(error) => return responder.reply::<ThreadSearchResult>(Err(error)),
+        };
+        let matcher = match word_matcher(&p.query, p.whole_word, p.case_sensitive) {
+            Ok(matcher) => matcher,
+            Err(error) => return responder.reply::<ThreadSearchResult>(Err(error)),
+        };
+        let limit = p
+            .limit
+            .map_or(DEFAULT_SEARCH_MATCHES, |limit| (limit as usize).clamp(1, MAX_SEARCH_MATCHES));
+        tokio::task::spawn_blocking(move || {
+            let (matches, incomplete) = search(&root, &matcher, limit, MAX_SEARCH_TIME);
+            responder.reply(Ok(ThreadSearchResult { matches, incomplete }));
         });
     }
 
@@ -271,6 +315,135 @@ fn stat(root: &Path, paths: &[String]) -> Vec<PathMatch> {
         .collect()
 }
 
+/// A matcher of `query` as a literal. A whole word is asked for by a word boundary
+/// at each end that is a word character: `foo(` must not follow a word character,
+/// but may be followed by anything.
+fn word_matcher(
+    query: &str,
+    whole_word: bool,
+    case_sensitive: bool,
+) -> Result<RegexMatcher, RpcError> {
+    if query.is_empty() {
+        return Err(invalid("the query is empty"));
+    }
+    if query.contains(['\n', '\r']) {
+        return Err(invalid("the query must fit in one line"));
+    }
+    let boundary = |c: Option<char>| {
+        if whole_word && c.is_some_and(regex_syntax::is_word_character) { r"\b" } else { "" }
+    };
+    let pattern = format!(
+        "{}{}{}",
+        boundary(query.chars().next()),
+        regex_syntax::escape(query),
+        boundary(query.chars().next_back())
+    );
+    RegexMatcherBuilder::new()
+        .case_insensitive(!case_sensitive)
+        .line_terminator(Some(b'\n'))
+        .build(&pattern)
+        .map_err(|error| invalid(format!("cannot search for {query:?}: {error}")))
+}
+
+/// The first `limit` matches under `root`, in the walk's order (by path, segment
+/// by segment), and whether there were more or the walk ran out of `budget`. A
+/// root that is not there has none.
+fn search(
+    root: &Path,
+    matcher: &RegexMatcher,
+    limit: usize,
+    budget: Duration,
+) -> (Vec<SearchMatch>, bool) {
+    let started = Instant::now();
+    let Ok(root) = root.canonicalize() else {
+        return (Vec::new(), false);
+    };
+    // Files are read whole and binary ones skipped before the searcher sees them.
+    let mut searcher =
+        SearcherBuilder::new().line_number(true).binary_detection(BinaryDetection::none()).build();
+    let mut matches = Vec::new();
+    for entry in walker(&root).sort_by_file_name(Ord::cmp).build().flatten() {
+        if started.elapsed() > budget {
+            return (matches, true);
+        }
+        // Links are not followed: one may lead out of the root, and one that stays
+        // inside leads to what the walk finds where it points anyway.
+        if entry.path_is_symlink() || !entry.file_type().is_some_and(|t| t.is_file()) {
+            continue;
+        }
+        let Some(relative) = entry.path().strip_prefix(&root).ok().and_then(Path::to_str) else {
+            continue;
+        };
+        let Some(bytes) = searchable(entry.path()) else { continue };
+        let mut sink =
+            Collect { matcher, path: slashed(relative), matches: &mut matches, wanted: limit + 1 };
+        // A file that fails to search halfway keeps the matches found before.
+        let _ = searcher.search_slice(matcher, &bytes, &mut sink);
+        if matches.len() > limit {
+            matches.truncate(limit);
+            return (matches, true);
+        }
+    }
+    (matches, false)
+}
+
+/// The bytes of a file worth searching: not too large, and text (no NUL byte).
+fn searchable(path: &Path) -> Option<Vec<u8>> {
+    let file = std::fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > MAX_SEARCH_FILE_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    // The file may have grown since it was measured.
+    file.take(MAX_SEARCH_FILE_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= MAX_SEARCH_FILE_BYTES && !bytes.contains(&0)).then_some(bytes)
+}
+
+/// Gathers each match on the lines the searcher reports, up to `wanted` in all.
+struct Collect<'a> {
+    matcher: &'a RegexMatcher,
+    path: String,
+    matches: &'a mut Vec<SearchMatch>,
+    wanted: usize,
+}
+
+impl Sink for Collect<'_> {
+    type Error = std::io::Error;
+
+    fn matched(&mut self, _: &Searcher, found: &SinkMatch<'_>) -> Result<bool, Self::Error> {
+        let line = found.bytes();
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let number = found.line_number().unwrap_or(0) as u32;
+        let chars = |bytes: &[u8]| String::from_utf8_lossy(bytes).chars().count();
+        let text: Vec<char> = String::from_utf8_lossy(line).chars().collect();
+        let mut spans = Vec::new();
+        self.matcher
+            .find_iter(line, |m| {
+                spans.push((chars(&line[..m.start()]), chars(&line[m.start()..m.end()])));
+                self.matches.len() + spans.len() < self.wanted
+            })
+            .map_err(std::io::Error::other)?;
+        for (start, length) in spans {
+            let (text_start, line_text) = if text.len() <= MAX_LINE_CHARS {
+                (0, text.iter().collect())
+            } else {
+                let from = start.saturating_sub(LINE_LEAD_CHARS).min(text.len() - MAX_LINE_CHARS);
+                (from, text[from..from + MAX_LINE_CHARS].iter().collect())
+            };
+            self.matches.push(SearchMatch {
+                path: self.path.clone(),
+                line: number,
+                column: start as u32 + 1,
+                length: length as u32,
+                line_text,
+                text_start: text_start as u32,
+            });
+        }
+        Ok(self.matches.len() < self.wanted)
+    }
+}
+
 /// `relative` under `root`, if it is there. A path that climbs out, by `..`, by
 /// being absolute or through a link, is refused; one that does not exist is `None`.
 fn inside(root: &Path, relative: &str) -> Result<Option<PathBuf>, String> {
@@ -425,5 +598,115 @@ mod tests {
         let inner = read_dir(root, "src").unwrap();
         let paths: Vec<&str> = inner.entries.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, ["src/deep", "src/lib.rs"], "the root's .gitignore holds below it");
+    }
+
+    fn found(root: &Path, query: &str, whole_word: bool, case_sensitive: bool) -> Vec<String> {
+        let matcher = word_matcher(query, whole_word, case_sensitive).unwrap();
+        let (matches, incomplete) = search(root, &matcher, 100, MAX_SEARCH_TIME);
+        assert!(!incomplete);
+        matches
+            .into_iter()
+            .map(|m| format!("{}:{}:{}+{}", m.path, m.line, m.column, m.length))
+            .collect()
+    }
+
+    #[test]
+    fn a_word_is_found_by_its_bounds_and_its_case() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.rs"), "foo foobar _foo foo_bar a.foo(x) Foo\nxfoo( foo(\n")
+            .unwrap();
+
+        assert_eq!(found(root, "foo", true, true), ["a.rs:1:1+3", "a.rs:1:27+3", "a.rs:2:7+3"]);
+        assert_eq!(
+            found(root, "foo", true, false),
+            ["a.rs:1:1+3", "a.rs:1:27+3", "a.rs:1:34+3", "a.rs:2:7+3"]
+        );
+        assert_eq!(found(root, "foo", false, true).len(), 7, "every foo, inside words too");
+        // Only an end that is a word character needs a boundary.
+        assert_eq!(found(root, "foo(", true, true), ["a.rs:1:27+4", "a.rs:2:7+4"]);
+        // The query is a literal, not a pattern.
+        assert_eq!(found(root, "a.foo", true, true), ["a.rs:1:25+5"]);
+        assert!(found(root, "f.o", false, true).is_empty());
+        assert!(word_matcher("", true, true).is_err());
+        assert!(word_matcher("a\nb", true, true).is_err());
+    }
+
+    #[test]
+    fn columns_count_characters_and_long_lines_are_cut_around_the_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let long = format!("{}needle{}", "x ".repeat(500), " y".repeat(500));
+        std::fs::write(root.join("a.txt"), format!("привет needle\r\n{long}\n")).unwrap();
+
+        let matcher = word_matcher("needle", true, true).unwrap();
+        let (matches, _) = search(root, &matcher, 10, MAX_SEARCH_TIME);
+        assert_eq!(matches[0].column, 8);
+        assert_eq!(matches[0].line_text, "привет needle", "without its line ending");
+        assert_eq!(matches[0].text_start, 0);
+        let cut = &matches[1];
+        assert_eq!((cut.line, cut.column, cut.length), (2, 1001, 6));
+        assert_eq!(cut.line_text.chars().count(), MAX_LINE_CHARS);
+        let at = (cut.column - 1 - cut.text_start) as usize;
+        let shown: String = cut.line_text.chars().skip(at).take(6).collect();
+        assert_eq!(shown, "needle");
+    }
+
+    #[test]
+    fn a_search_reads_what_git_sees_and_nothing_outside() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("root");
+        for path in ["src/a/x.rs", "src/a.rs", "node_modules/m.js", "target/t.rs", "build/b.rs"] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "word\n").unwrap();
+        }
+        std::fs::create_dir_all(root.join(".github")).unwrap();
+        std::fs::write(root.join(".github/ci.yml"), "word\n").unwrap();
+        std::fs::write(root.join(".gitignore"), "/build\n*.log\n").unwrap();
+        std::fs::write(root.join("trace.log"), "word\n").unwrap();
+        std::fs::write(root.join("blob.bin"), b"word\n\0").unwrap();
+        let big = format!("word\n{}", "x".repeat(MAX_SEARCH_FILE_BYTES as usize));
+        std::fs::write(root.join("big.txt"), big).unwrap();
+        std::fs::create_dir(dir.path().join("outside")).unwrap();
+        std::fs::write(dir.path().join("outside/o.rs"), "word\n").unwrap();
+        std::fs::write(dir.path().join("secret"), "word\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            symlink(dir.path().join("outside"), root.join("outside-link")).unwrap();
+            symlink(dir.path().join("secret"), root.join("secret-link")).unwrap();
+            symlink(root.join("src/a.rs"), root.join("inner-link")).unwrap();
+        }
+
+        assert_eq!(
+            found(&root, "word", true, true),
+            [".github/ci.yml:1:1+4", "src/a/x.rs:1:1+4", "src/a.rs:1:1+4"],
+            "by path segment by segment; ignored, binary, large and linked files left out"
+        );
+        assert!(found(&dir.path().join("missing"), "word", true, true).is_empty());
+    }
+
+    #[test]
+    fn a_search_stops_at_its_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::write(root.join("a.txt"), "w w\nw\n").unwrap();
+        std::fs::write(root.join("b.txt"), "w\nw\n").unwrap();
+        let matcher = word_matcher("w", true, true).unwrap();
+        let at = |limit| {
+            let (matches, incomplete) = search(root, &matcher, limit, MAX_SEARCH_TIME);
+            let lines: Vec<String> =
+                matches.iter().map(|m| format!("{}:{}:{}", m.path, m.line, m.column)).collect();
+            (lines, incomplete)
+        };
+        assert_eq!(at(2), (vec!["a.txt:1:1".to_owned(), "a.txt:1:3".to_owned()], true));
+        assert!(at(4).1, "one match is left out");
+        let (all, incomplete) = at(5);
+        assert!(!incomplete, "exactly as many as the limit is complete");
+        assert_eq!(all.len(), 5);
+        assert_eq!(all[4], "b.txt:2:1");
+        let (_, incomplete) = search(root, &matcher, 100, Duration::ZERO);
+        assert!(incomplete, "a search out of time says so");
     }
 }

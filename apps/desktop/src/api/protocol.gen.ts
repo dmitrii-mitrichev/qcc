@@ -1203,6 +1203,30 @@ export type RpcError = {
 	data?: Value | null,
 };
 
+export type SearchMatch = {
+	/**  Relative to the working directory, `/`-separated. */
+	path: string,
+	/**  1-based. */
+	line: number,
+	/**
+	 *  Where the match starts in its line, 1-based, in characters (Unicode scalar
+	 *  values, not bytes or UTF-16 units), as `path:line:column` is read.
+	 */
+	column: number,
+	/**  How long the match is, in characters. */
+	length: number,
+	/**
+	 *  The line, without its line ending. A line longer than 300 characters is
+	 *  cut to that many around the match; `text_start` says where the cut begins.
+	 */
+	line_text: string,
+	/**
+	 *  The characters of the line left out before `line_text`; the match starts
+	 *  at character `column - 1 - text_start` of `line_text`.
+	 */
+	text_start?: number,
+};
+
 /**  What to do with a message that arrives while a turn is running. */
 export type SendMode = 
 /**  Deliver it as its own turn once the running one ends. */
@@ -1708,6 +1732,35 @@ export type ThreadResult = {
 	thread: Thread,
 };
 
+export type ThreadSearchParams = {
+	thread_id: ThreadId,
+	/**  The text to find, taken literally; not empty, and within one line. */
+	query: string,
+	/**
+	 *  Only where the query is not part of a longer identifier: a word character
+	 *  (a letter, digit or `_`) at either end of the query must not be next to
+	 *  another one. True when absent.
+	 */
+	whole_word?: boolean,
+	/**  Letters must match in case. True when absent. */
+	case_sensitive?: boolean,
+	/**  At most this many matches; 500 when absent, never more than 5000. */
+	limit?: number | null,
+};
+
+export type ThreadSearchResult = {
+	/**
+	 *  By path, compared segment by segment (`src/a/x.rs` before `src/a.rs`), then
+	 *  by line and column. Every match is its own entry, several on one line too.
+	 */
+	matches: SearchMatch[],
+	/**
+	 *  The search stopped early, at the limit or after 10 seconds of walking a
+	 *  large directory: there are more matches than these.
+	 */
+	incomplete?: boolean,
+};
+
 export type ThreadSendParams = {
 	thread_id: ThreadId,
 	text: string,
@@ -2181,6 +2234,7 @@ export type Methods = {
 	"thread.read_file": { params: ThreadReadFileParams; result: ThreadReadFileResult },
 	"thread.list_dir": { params: ThreadListDirParams; result: ThreadListDirResult },
 	"thread.stat": { params: ThreadStatParams; result: ThreadStatResult },
+	"thread.search": { params: ThreadSearchParams; result: ThreadSearchResult },
 	"provider.commands": { params: ProviderCommandsParams; result: ProviderCommandsResult },
 	"thread.diff": { params: ThreadDiffParams; result: ThreadDiffResult },
 	"thread.deliver": { params: ThreadDeliverParams; result: ThreadDeliverResult },

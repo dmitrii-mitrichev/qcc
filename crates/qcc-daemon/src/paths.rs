@@ -145,7 +145,7 @@ impl PathIndex {
 }
 
 /// A walk of `root` as git sees it, without the folders in [`SKIPPED_DIRS`].
-fn walker(root: &Path) -> ignore::WalkBuilder {
+pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
     let mut builder = ignore::WalkBuilder::new(root);
     builder
         // Dotfiles such as `.github/` or `.claude/` are worth pointing at; what
@@ -208,7 +208,7 @@ pub fn list_dir(root: &Path, dir: &Path, asked: &str) -> (Vec<DirEntry>, bool) {
     (entries, incomplete)
 }
 
-fn slashed(relative: &str) -> String {
+pub(crate) fn slashed(relative: &str) -> String {
     if std::path::MAIN_SEPARATOR == '/' {
         relative.to_owned()
     } else {

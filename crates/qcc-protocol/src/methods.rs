@@ -749,6 +749,80 @@ pub struct ThreadStatResult {
 }
 
 method!(
+    /// Find a word in the files under a thread's working directory: where else a
+    /// name is used, for the app's file viewer. The query is a literal, never a
+    /// pattern, and matches within one line. Files are walked as for
+    /// `thread.list_dir` (what `.gitignore` leaves out, `.git`, `node_modules`,
+    /// `target` and the like are skipped), whether or not the directory is a git
+    /// repository. Binary files (with a NUL byte) and files over 2 MiB are not
+    /// searched, and symbolic links are not followed, so nothing outside the
+    /// directory is read. A directory that is not there yet (its environment is
+    /// being prepared) has no matches.
+    ThreadSearch, "thread.search", ThreadSearchParams => ThreadSearchResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadSearchParams {
+    pub thread_id: ThreadId,
+    /// The text to find, taken literally; not empty, and within one line.
+    pub query: String,
+    /// Only where the query is not part of a longer identifier: a word character
+    /// (a letter, digit or `_`) at either end of the query must not be next to
+    /// another one. True when absent.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub whole_word: bool,
+    /// Letters must match in case. True when absent.
+    #[serde(default = "yes", skip_serializing_if = "is_true")]
+    pub case_sensitive: bool,
+    /// At most this many matches; 500 when absent, never more than 5000.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadSearchResult {
+    /// By path, compared segment by segment (`src/a/x.rs` before `src/a.rs`), then
+    /// by line and column. Every match is its own entry, several on one line too.
+    pub matches: Vec<SearchMatch>,
+    /// The search stopped early, at the limit or after 10 seconds of walking a
+    /// large directory: there are more matches than these.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SearchMatch {
+    /// Relative to the working directory, `/`-separated.
+    pub path: String,
+    /// 1-based.
+    pub line: u32,
+    /// Where the match starts in its line, 1-based, in characters (Unicode scalar
+    /// values, not bytes or UTF-16 units), as `path:line:column` is read.
+    pub column: u32,
+    /// How long the match is, in characters.
+    pub length: u32,
+    /// The line, without its line ending. A line longer than 300 characters is
+    /// cut to that many around the match; `text_start` says where the cut begins.
+    pub line_text: String,
+    /// The characters of the line left out before `line_text`; the match starts
+    /// at character `column - 1 - text_start` of `line_text`.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub text_start: u32,
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+method!(
     /// Everything a thread changed in its environment, as one unified diff; with
     /// `paths`, only those files.
     ThreadDiff, "thread.diff", ThreadDiffParams => ThreadDiffResult

@@ -62,6 +62,7 @@ qcc thread diff <thread-id> --full src/a.rs     # the whole file as context, not
 qcc thread paths <thread-id> cmpsr  # files and folders in its directory by a fuzzy query, best first
 qcc thread ls <thread-id> src       # one folder of its directory, as the app's file tree shows it
 qcc thread cat <thread-id> src/a.rs # a text file of its directory, as the app's viewer reads it
+qcc thread search <thread-id> run_app  # where a word is used in its files: path:line:column: text
 qcc thread archive <thread-id>     # release the session, delete the worktree, remove the thread from the list
                                    # (and the threads started under it; --no-descendants: only this one)
 ```
@@ -98,6 +99,16 @@ qcc thread archive <thread-id>     # release the session, delete the worktree, r
   under the link's path. `cat` prints text up to 2 MiB (`--max-bytes`, up
   to 16 MiB) and refuses pictures, binary files and larger ones, saying which; with `--json` a
   picture comes base64-encoded with its type.
+- `thread search` finds a word in the files of the thread's working directory (method
+  `thread.search`), the way the app's viewer looks up where a name is used. The query is literal
+  text, not a pattern, within one line. By default it matches only as a whole identifier (a letter,
+  digit or `_` at its end must not touch another one) and only in its case; `--partial` and
+  `--ignore-case` lift that. Files are walked as `ls` sees them, git repository or not: what git
+  ignores and the same folders are left out, and so are binary files, files over 2 MiB and symbolic
+  links. Matches come by path, then line and column; the column is 1-based and counts characters.
+  At most 500 matches (`--limit`, up to 5000); a search also stops after 10 seconds, and says so
+  when it stops early. A line over 300 characters is cut around its match (`text_start` in
+  `--json` tells how much of it is left out before).
 - The whole patch is limited to 2 MB, and a large lockfile can push the other files out of it, so
   `thread diff` accepts paths: the app reads the diff a few files at a time, the ones that are
   visible. `--full` makes each file one hunk from its first line to its last; the 2 MB limit

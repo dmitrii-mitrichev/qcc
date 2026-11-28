@@ -47,6 +47,10 @@ tempfile = "3"
 uuid = { version = "1", features = ["v7"] }
 base64 = "0.22"
 ignore = "0.4"
+grep-matcher = "0.1"
+grep-regex = "0.1"
+grep-searcher = "0.1"
+regex-syntax = "0.8"
 jiff = "0.2"
 specta = { version = "=2.0.0-rc.28", features = ["derive", "serde_json"] }
 specta-typescript = "=0.0.15"

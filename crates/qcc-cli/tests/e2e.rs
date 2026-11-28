@@ -2964,6 +2964,52 @@ fn the_app_reads_lists_and_finds_a_threads_files_and_nothing_outside() {
 }
 
 #[test]
+fn a_word_is_found_in_a_threads_files_and_nowhere_outside() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(&dir.path().join("data"));
+    let work = dir.path().join("work");
+    for (path, text) in [
+        ("src/main.rs", "fn main() {\n    run_app();\n}\n"),
+        ("src/app.rs", "pub fn run_app() {}\nfn run_application() {}\n"),
+        ("src/old.log", "run_app\n"),
+    ] {
+        let path = work.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::write(work.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(dir.path().join("secret.rs"), "run_app\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("secret.rs"), work.join("away.rs")).unwrap();
+    let work = work.to_str().unwrap();
+    let output = daemon.qcc(&["thread", "spawn", "--provider", "echo", "--cwd", work, "--json"]);
+    assert!(output.ok, "{}", output.stderr);
+    let thread = output.json()["thread"]["id"].as_str().unwrap().to_owned();
+
+    let found = daemon.qcc(&["thread", "search", &thread, "run_app"]);
+    assert!(found.ok, "{}", found.stderr);
+    assert_eq!(
+        found.stdout.lines().collect::<Vec<_>>(),
+        ["src/app.rs:1:8: pub fn run_app() {}", "src/main.rs:2:5:     run_app();"]
+    );
+    let partial = daemon.qcc(&["thread", "search", &thread, "RUN_APP", "--partial", "-i"]);
+    assert_eq!(partial.stdout.lines().count(), 3, "{}", partial.stdout);
+    let json = daemon.qcc(&["thread", "search", &thread, "run_app", "--limit", "1", "--json"]);
+    assert_eq!(
+        json.json(),
+        serde_json::json!({
+            "matches": [{
+                "path": "src/app.rs", "line": 1, "column": 8, "length": 7,
+                "line_text": "pub fn run_app() {}",
+            }],
+            "incomplete": true,
+        })
+    );
+    assert!(!daemon.qcc(&["thread", "search", &thread, ""]).ok, "an empty query is refused");
+    daemon.stop();
+}
+
+#[test]
 fn the_composer_finds_a_threads_paths_and_its_agents_skills_there() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(&dir.path().join("data"));

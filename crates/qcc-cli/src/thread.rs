@@ -14,12 +14,12 @@ use qcc_client::protocol::methods::{
     ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams,
     ThreadList, ThreadListDir, ThreadListDirParams, ThreadListParams, ThreadPaths,
     ThreadPathsParams, ThreadReadFile, ThreadReadFileParams, ThreadRename, ThreadRenameParams,
-    ThreadReset, ThreadResetParams, ThreadSend, ThreadSendParams, ThreadSetAgent,
-    ThreadSetAgentParams, ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode, ThreadSetModeParams,
-    ThreadSetParent, ThreadSetParentParams, ThreadSetProject, ThreadSetProjectParams,
-    ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams, ThreadStop,
-    ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue, ThreadUnqueueParams,
-    ThreadWait, ThreadWaitParams,
+    ThreadReset, ThreadResetParams, ThreadSearch, ThreadSearchParams, ThreadSend, ThreadSendParams,
+    ThreadSetAgent, ThreadSetAgentParams, ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode,
+    ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
+    ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams,
+    ThreadStop, ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
+    ThreadUnqueueParams, ThreadWait, ThreadWaitParams,
 };
 use qcc_client::protocol::paths;
 use qcc_client::{Client, EventStream};
@@ -352,6 +352,23 @@ pub(crate) enum ThreadCommand {
         /// Relative to the working directory; the directory itself without it.
         #[arg(default_value = "")]
         path: String,
+    },
+    /// Find a word in the files of a thread's working directory, as the app's
+    /// viewer looks up where a name is used: one match a line, as
+    /// `path:line:column: text`. The query is literal text, not a pattern; what git
+    /// ignores, binary files and files over 2 MiB are left out.
+    Search {
+        thread: String,
+        query: String,
+        /// Match inside longer identifiers too, not only the whole word.
+        #[arg(long)]
+        partial: bool,
+        /// Let letters match in either case.
+        #[arg(short, long)]
+        ignore_case: bool,
+        /// At most this many matches (500 by default, up to 5000).
+        #[arg(long)]
+        limit: Option<u32>,
     },
     /// Print everything a thread changed in its environment as a unified diff.
     Diff {
@@ -883,6 +900,30 @@ pub(crate) async fn run(
                 }
                 if result.incomplete {
                     out("(the folder is too large to search whole; some paths are missing)");
+                }
+            }
+        }
+
+        ThreadCommand::Search { thread, query, partial, ignore_case, limit } => {
+            let params = ThreadSearchParams {
+                thread_id: ThreadId::new(thread),
+                query,
+                whole_word: !partial,
+                case_sensitive: !ignore_case,
+                limit,
+            };
+            let result = client.call::<ThreadSearch>(params).await?;
+            if json {
+                print_json(&result)?;
+            } else {
+                for found in &result.matches {
+                    out(format!(
+                        "{}:{}:{}: {}",
+                        found.path, found.line, found.column, found.line_text
+                    ));
+                }
+                if result.incomplete {
+                    out("(the search stopped early; there are more matches)");
                 }
             }
         }

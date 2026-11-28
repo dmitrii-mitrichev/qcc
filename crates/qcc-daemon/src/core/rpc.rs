@@ -13,12 +13,13 @@ use qcc_protocol::methods::{
     ProviderSkills, SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment,
     ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
     ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
-    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset, ThreadSend, ThreadSetAgent,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
-    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
-    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
-    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult,
+    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset, ThreadSearch, ThreadSend,
+    ThreadSetAgent, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill,
+    ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
+    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
+    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
+    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -249,6 +250,10 @@ impl Core {
             },
             ThreadListDir::NAME => match params::<ThreadListDir>(raw) {
                 Ok(p) => self.thread_list_dir(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadSearch::NAME => match params::<ThreadSearch>(raw) {
+                Ok(p) => self.thread_search(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ThreadStat::NAME => match params::<ThreadStat>(raw) {

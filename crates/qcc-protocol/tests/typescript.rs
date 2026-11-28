@@ -76,6 +76,7 @@ fn generate() -> String {
         .method::<ThreadReadFile>()
         .method::<ThreadListDir>()
         .method::<ThreadStat>()
+        .method::<ThreadSearch>()
         .method::<ProviderCommands>()
         .method::<ThreadDiff>()
         .method::<ThreadDeliver>()
