@@ -53,6 +53,7 @@ export function ChangesPanel({ thread }: ThreadContext) {
       {changes && (
         <ChangesDiff
           key={thread.id}
+          thread={thread}
           reader={reader}
           state={state}
           review={review}

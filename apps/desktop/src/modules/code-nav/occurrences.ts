@@ -1,4 +1,5 @@
-// The places the word under a click stands in the file: marked, the one gone to
+// The places the word under a click stands in the document (a file, or the lines of
+// one file's diff): marked, the one gone to
 // stressed, and F3 / Enter (with Shift, backwards) to go from one to the next.
 
 import { type Found, findWord } from "../../state/sourceText";

@@ -1,13 +1,23 @@
 import { describe, expect, it } from "vitest";
 
+import { parseDiff } from "../../state/diff";
+import { diffLines, fileLines } from "../../state/sourceLines";
 import { wordChars, wordAt } from "../../state/sourceText";
 import type { SourceDocument, SourceSession, SourceView } from "../../ui/registry";
 import { nearest, occurrencesSession, step } from "./occurrences";
 
-function viewOf(lines: string[]) {
+function viewOf(lines: string[], document?: Partial<SourceDocument>) {
   const reveals: number[] = [];
   const view = {
-    document: { lines, language: null, wordChars: wordChars(null), path: "a.rs" } as unknown as SourceDocument,
+    document: {
+      id: "a.rs",
+      view: "file",
+      path: "a.rs",
+      language: null,
+      wordChars: wordChars(null),
+      ...fileLines(lines),
+      ...document,
+    } as SourceDocument,
     reveal: (line: number) => reveals.push(line),
     changed: () => {},
   } satisfies SourceView;
@@ -17,6 +27,8 @@ function viewOf(lines: string[]) {
 function click(session: SourceSession, view: SourceView, line: number, column: number) {
   const text = view.document.lines[line - 1]!;
   session.click!({
+    document: view.document,
+    origin: view.document.origin(line),
     position: { line, column },
     word: wordAt(text, column, view.document.wordChars),
     event: {} as MouseEvent,
@@ -75,6 +87,37 @@ describe("occurrences", () => {
     view.document = { ...view.document, lines: ["b"] };
     session.documentChanged!();
     expect(session.status!()).toBeNull();
+  });
+});
+
+describe("occurrences in a diff", () => {
+  const diff = parseDiff(
+    [
+      "diff --git a/a.rs b/a.rs",
+      "--- a/a.rs",
+      "+++ b/a.rs",
+      "@@ -1,3 +1,3 @@ fn total(total: u32)",
+      " let total = 0;",
+      "-total += 1;",
+      "+total += 2;",
+      "@@ -9,1 +9,1 @@",
+      " return total;",
+    ].join("\n"),
+  )[0]!;
+
+  it("marks the word on added, deleted and context lines, not in hunk headers", () => {
+    const { view, reveals } = viewOf([], { view: "diff", ...diffLines(diff) });
+    const session = occurrencesSession(view);
+    click(session, view, 2, 5);
+    expect(session.decorations!().map((mark) => [mark.line, view.document.origin(mark.line)?.change])).toEqual([
+      [2, "context"],
+      [3, "del"],
+      [4, "add"],
+      [6, "context"],
+    ]);
+    session.key!(key("F3", true));
+    expect(session.status!()).toBe("4/4");
+    expect(reveals).toEqual([6]);
   });
 });
 

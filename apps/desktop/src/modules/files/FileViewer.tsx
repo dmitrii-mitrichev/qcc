@@ -1,8 +1,9 @@
 import { FileTextIcon, RefreshCwIcon } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 
 import type { FileContent, Thread } from "../../api/protocol.gen";
 import { languageOfPath } from "../../state/languages";
+import { fileLines, splitLines } from "../../state/sourceLines";
 import { wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
@@ -10,8 +11,8 @@ import { CopyButton, FileBase, Markdown } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useUi } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
-import { SourceLines, splitLines } from "./SourceLines";
-import { type SourceDecorations, useSourceSessions } from "./sourceSessions";
+import { type SourceSurface, useSourceSurface } from "../../ui/kit/sourceSessions";
+import { SourceLines } from "./SourceLines";
 
 export type FileTabParams = { path: string; line?: number };
 
@@ -87,14 +88,14 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const context = { thread, path, ...(line ? { line } : {}) };
   const asSource = !markdown || !rendered;
   const text = shown?.content.kind === "text" ? shown.content.text : null;
-  const lines = useMemo(() => (text === null ? null : splitLines(text)), [text]);
+  const lines = useMemo(() => (text === null ? null : fileLines(splitLines(text))), [text]);
   const document = useMemo<SourceDocument | null>(() => {
     if (!lines || !asSource) return null;
     const language = languageOfPath(path);
-    return { thread, path, language, lines, wordChars: wordChars(language) };
+    return { id: path, view: "file", thread, path, language, ...lines, wordChars: wordChars(language) };
   }, [thread, path, lines, asSource]);
-  const reveal = useRef<((line: number) => void) | null>(null);
-  const decorations = useSourceSessions(document, reveal);
+  const documents = useMemo(() => (document ? [document] : []), [document]);
+  const surface = useSourceSurface(documents);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -107,7 +108,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
         <CopyButton text={path} label="Copy the path" className="size-6" />
         <span className="flex-1" />
         {document &&
-          decorations.status.map((said, index) => (
+          surface.status(document.id).map((said, index) => (
             <span key={index} className="flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
               {said}
             </span>
@@ -156,8 +157,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           opened={tab.opened}
           source={asSource}
           document={document}
-          decorations={decorations}
-          reveal={reveal}
+          surface={surface}
         />
       )}
     </div>
@@ -176,8 +176,7 @@ function Content(props: {
   opened: number;
   source: boolean;
   document: SourceDocument | null;
-  decorations: SourceDecorations;
-  reveal: RefObject<((line: number) => void) | null>;
+  surface: SourceSurface;
 }) {
   const { content, size, path } = props;
   switch (content.kind) {
@@ -215,8 +214,7 @@ function Content(props: {
           document={props.document}
           line={props.line}
           opened={props.opened}
-          decorations={props.decorations}
-          reveal={props.reveal}
+          surface={props.surface}
         />
       );
   }

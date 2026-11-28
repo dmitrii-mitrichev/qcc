@@ -1,11 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { type KeyboardEvent, type MouseEvent, type RefObject, memo, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
-import { type Mark, pieces, wordAt } from "../../state/sourceText";
-import type { SourceDecorationKind, SourceDocument } from "../../ui/registry";
-import type { SourceDecorations } from "./sourceSessions";
-import { type HighlightToken, TOKEN_CLASS, loadHighlighter } from "@/lib/highlighter";
-import { cn } from "@/lib/utils";
+import { CodeText, clickSource, keySource } from "../../ui/kit/SourceCode";
+import type { SourceSurface } from "../../ui/kit/sourceSessions";
+import type { SourceDocument } from "../../ui/registry";
+import { type HighlightToken, loadHighlighter } from "@/lib/highlighter";
 
 /** Past this many lines a file is shown plain: highlighting it would stall the window. */
 export const HIGHLIGHT_UP_TO = 5000;
@@ -18,19 +17,6 @@ const MARKED_GUTTER = {
   background:
     "linear-gradient(color-mix(in srgb, var(--brand) 15%, transparent), color-mix(in srgb, var(--brand) 15%, transparent)), var(--background)",
 };
-
-/** How each kind of decoration looks, from the theme's colors. */
-const DECORATION_CLASSES: Record<SourceDecorationKind, string> = {
-  occurrence: "rounded-[2px] bg-(--blue)/20",
-  "occurrence-current": "rounded-[2px] bg-(--blue)/40 ring-1 ring-(--blue)",
-};
-
-/** Split text into the lines the viewer numbers: a final line end does not start another. */
-export function splitLines(text: string): string[] {
-  const all = text.split("\n");
-  if (all.length > 1 && all.at(-1) === "") all.pop();
-  return all;
-}
 
 function useTokens(lines: readonly string[], language: string | null): HighlightToken[][] | null {
   const wanted = lines.length > HIGHLIGHT_UP_TO ? null : language;
@@ -53,80 +39,23 @@ function useTokens(lines: readonly string[], language: string | null): Highlight
 
 type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
 
-type CaretDocument = Document & {
-  caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null;
-  caretRangeFromPoint?: (x: number, y: number) => Range | null;
-};
-
-/**
- * The column of a line's text a click at (x, y) puts the caret at, or null when the
- * click is past the end of the text (on the blank after it) or not over it.
- */
-function caretColumn(code: HTMLElement, x: number, y: number): number | null {
-  const doc = code.ownerDocument as CaretDocument;
-  let node: Node | null = null;
-  let offset = 0;
-  if (doc.caretPositionFromPoint) {
-    const position = doc.caretPositionFromPoint(x, y);
-    if (position) ({ offsetNode: node, offset } = position);
-  } else if (doc.caretRangeFromPoint) {
-    const range = doc.caretRangeFromPoint(x, y);
-    if (range) [node, offset] = [range.startContainer, range.startOffset];
-  }
-  if (!node || !code.contains(node)) return null;
-  const whole = doc.createRange();
-  whole.selectNodeContents(code);
-  if (x > whole.getBoundingClientRect().right) return null;
-  const before = doc.createRange();
-  before.setStart(code, 0);
-  before.setEnd(node, offset);
-  return before.toString().length;
-}
-
-/** One line's code: its tokens as they are, or cut where its decorations start and end. */
-const Code = memo(function Code({
-  text,
-  tokens,
-  marks,
-}: {
-  text: string;
-  tokens: readonly HighlightToken[] | undefined;
-  marks: readonly Mark[] | undefined;
-}) {
-  if (!marks) {
-    if (!tokens) return <>{text}</>;
-    return tokens.map((token, index) => (
-      <span key={index} style={token.style} className={TOKEN_CLASS}>
-        {token.content}
-      </span>
-    ));
-  }
-  return pieces(tokens ?? [{ content: text }], marks).map((piece, index) => (
-    <span key={index} style={piece.style} className={cn(piece.style && TOKEN_CLASS, ...piece.marks)}>
-      {piece.text}
-    </span>
-  ));
-});
-
 /**
  * A document's lines, numbered, only those in view drawn; `line` is brought into
  * view and marked. Decorations stand over the text; a click on it and keys pressed
- * while it has focus go to the decorators' sessions.
+ * while it has focus go to the decorators' sessions (`ui/kit/SourceCode.tsx`).
  */
 export function SourceLines({
   document,
   line,
   opened,
-  decorations,
-  reveal,
+  surface,
 }: {
   document: SourceDocument;
   line?: number;
   opened: number;
-  decorations: SourceDecorations;
-  reveal: RefObject<((line: number) => void) | null>;
+  surface: SourceSurface;
 }) {
-  const { lines, language, wordChars } = document;
+  const { id, lines, language } = document;
   const tokens = useTokens(lines, language);
   const scroller = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({
@@ -145,8 +74,9 @@ export function SourceLines({
     if (target !== undefined) virtualizer.scrollToIndex(target - 1, { align: "center" });
   }, [target, opened, virtualizer]);
 
+  const { sessions } = surface;
   useEffect(() => {
-    reveal.current = (number) => {
+    sessions.reveal = (_, number) => {
       const element = scroller.current;
       if (!element) return;
       const top = (number - 1) * LINE_HEIGHT;
@@ -154,57 +84,20 @@ export function SourceLines({
       if (!shown) virtualizer.scrollToIndex(number - 1, { align: "center" });
     };
     return () => {
-      reveal.current = null;
+      sessions.reveal = null;
     };
-  }, [reveal, virtualizer]);
+  }, [sessions, virtualizer]);
 
-  const marks = useMemo(() => {
-    const byLine = new Map<number, Mark[]>();
-    for (const [number, list] of decorations.byLine) {
-      byLine.set(
-        number,
-        list.map((decoration) => ({
-          start: decoration.start,
-          end: decoration.end,
-          className: DECORATION_CLASSES[decoration.kind],
-        })),
-      );
-    }
-    return byLine;
-  }, [decorations.byLine]);
-
-  const onClick = (event: MouseEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    // A click that ends a selection leaves it for copying.
-    const selection = window.getSelection();
-    if (selection && !selection.isCollapsed && selection.toString() !== "") return;
-    const target = event.target as Element;
-    const row = target.closest<HTMLElement>("[data-line]");
-    const number = row ? Number(row.dataset.line) : lines.length;
-    const text = lines[number - 1] ?? "";
-    const code = target.closest<HTMLElement>("[data-code]");
-    const column = code ? caretColumn(code, event.clientX, event.clientY) : null;
-    decorations.click({
-      position: { line: number, column: column ?? text.length },
-      word: column === null ? null : wordAt(text, column, wordChars),
-      event: event.nativeEvent,
-    });
-  };
-
-  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (decorations.key(event.nativeEvent)) {
-      event.preventDefault();
-      event.stopPropagation();
-    }
-  };
+  const decorations = surface.byLine(id);
+  const ruler = useMemo(() => [...decorations].filter(([, list]) => list.some((one) => one.ruler)).map(([number]) => number), [decorations]);
 
   return (
     <div className="relative flex min-h-0 flex-1">
       <div
         ref={scroller}
         tabIndex={0}
-        onClick={onClick}
-        onKeyDown={onKeyDown}
+        onClick={(event) => clickSource(event, sessions)}
+        onKeyDown={(event) => keySource(event, sessions)}
         className="min-h-0 flex-1 overflow-auto font-[family-name:var(--mono)] text-[12.5px] outline-none"
       >
         <div className="relative min-w-full" style={{ height: virtualizer.getTotalSize(), width: `${widest + width + 9}ch` }}>
@@ -213,7 +106,8 @@ export function SourceLines({
             return (
               <div
                 key={item.key}
-                data-line={number}
+                data-source-doc={id}
+                data-source-line={number}
                 className={`absolute left-0 flex w-full whitespace-pre ${number === target ? "bg-(--brand)/15" : ""}`}
                 style={{ top: item.start, height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}
               >
@@ -224,15 +118,15 @@ export function SourceLines({
                 >
                   {number}
                 </span>
-                <span data-code="" className="pr-6">
-                  <Code text={lines[item.index]!} tokens={tokens?.[item.index]} marks={marks.get(number)} />
+                <span data-source-code="" className="pr-6">
+                  <CodeText text={lines[item.index]!} tokens={tokens?.[item.index]} decorations={decorations.get(number)} />
                 </span>
               </div>
             );
           })}
         </div>
       </div>
-      {decorations.ruler.length > 0 && <Ruler lines={decorations.ruler} count={lines.length} />}
+      {ruler.length > 0 && <Ruler lines={ruler} count={lines.length} />}
     </div>
   );
 }

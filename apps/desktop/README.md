@@ -87,7 +87,7 @@ works as a screen, a tab or a panel tab.
 | A block: a screen, a sidebar section, a thread tab, a side panel tab or a chip beside the composer | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills` |
 | A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
-| Marks over a file the viewer shows as source, fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
+| Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
@@ -177,20 +177,41 @@ when answers come back out of order. The viewer's header draws the
 registered `ui.fileAction`s, each given the thread and the file's path; `modules/open-in-editor`
 adds its button there.
 
-A file shown as source (`SourceLines.tsx`) is open to `ui.sourceDecorator`s. Each viewer
-attaches a session of every decorator (`attach(view)`, `sourceSessions.ts`) and gives it a
-`SourceView`: the `document` (thread, path, language, lines, what counts as a word in that
-language), `reveal(line)` and `changed()`. The session answers with `decorations()` — spans
-of a line (`line` from 1, UTF-16 `start`/`end`) of a `kind` whose look the viewer owns
-(`DECORATION_CLASSES`, theme colors), optionally with a tick on the scrollbar (`ruler`) — and
-a `status()` for the header (`3/17`). It gets `click`s on the text (the position and the word
-under it, judged by `state/sourceText.ts`; none while text is being selected, and the word is
-null on blank or punctuation), `key`s pressed while the viewer has focus (true takes the key),
-`documentChanged()` when the file is read again and `dispose()`. Decorations cut through
-shiki's tokens (`pieces`), so they work on highlighted and on plain files alike; only the lines
-drawn are cut. `modules/code-nav` marks the places of the clicked word with it; a new look is
-a new `SourceDecorationKind`, and a panel of usages or a parser's definitions are more
-decorators of the same kind.
+Code the window draws is open to `ui.sourceDecorator`s, in every view that draws it: the file
+viewer (`modules/files/SourceLines.tsx`) and the diffs (`ui/kit/DiffView.tsx`, used by a diff
+tab and by edits in the timeline, and `modules/changes/ChangesDiff.tsx`). What they share is
+in `ui/kit`:
+
+- A view hands its documents to `useSourceSurface` (`sourceSessions.ts`). A `SourceDocument`
+  is the file in the viewer (`view: "file"`) or one open file of a diff (`view: "diff"`, one
+  document per file; folded and binary files are none): its id, thread, path, language,
+  `lines` and `origin(line)` — where a line stands in the file (`oldLine`/`newLine`, and for a
+  diff `change`: `add`, `del` or `context`). A diff's lines are those drawn, in order, with
+  hunk headers and notes as empty lines of no origin (`state/sourceLines.ts`: `diffLines`,
+  `fileLines`).
+- `SourceSessions` attaches a session of every decorator to each document as it comes
+  (`attach(view)`; the `SourceView` has the `document`, `reveal(line)` and `changed()`), calls
+  `documentChanged()` when its lines change and `dispose()` when it goes. A click goes to the
+  document clicked and makes it the one keys go to.
+- `SourceCode.tsx` draws a line with its marks (`CodeText`: decorations cut through the
+  highlighter's tokens with `pieces` from `state/sourceText.ts`, so highlighted and plain code
+  alike, only the lines drawn) and turns clicks and keys into `SourceClick`s (`clickSource`,
+  `keySource`). A view marks each row with `data-source-doc` and `data-source-line` and the
+  code's own text (no gutter, no `+`/`−`) with `data-source-code`; a click outside the rows is
+  not the decorators', and keys count only when pressed on the view itself, not in a field
+  inside it. Each view sets `sessions.reveal` to bring a line of a document into view its own
+  way (the virtualizer, the stuck header of Changes, `scrollIntoView`).
+
+A session answers with `decorations()` — spans of a line (`line` from 1, UTF-16 `start`/`end`)
+of a `kind` whose look the views own (`DECORATION_CLASSES`, theme colors), optionally with a
+tick on the file viewer's scrollbar (`ruler`) — and a `status()` (`3/17`) that the file
+viewer, a diff tab and a file's header in Changes or in a diff show. It gets `click`s on the
+text (`SourceClick`: the document, so whether a file or a diff and whose path, the position,
+the line's `origin`, the word under it judged by `state/sourceText.ts` — null on blank or
+punctuation — and the mouse event; none while text is being selected) and `key`s pressed while
+the view has focus (true takes the key). `modules/code-nav` marks the places of the clicked word
+with it; a new look is a new `SourceDecorationKind`, and a panel of usages or a parser's
+definitions are more decorators, which can open a file at the line a click's `origin` names.
 
 Paths in the timeline become links through `ui/kit/FileLinks.tsx`, which knows neither the
 viewer nor the thread it is in. The thread view wraps its content in `ThreadFiles`, which says

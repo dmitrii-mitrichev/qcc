@@ -1,6 +1,6 @@
 // The shared building blocks. Modules draw with these, so everything in the window
 // looks like one app.
-export { type DiffAddon, DiffStat, DiffView, scrollToFile } from "./DiffView";
+export { type DiffAddon, DiffStat, DiffView, diffDocument, diffDocumentId, scrollToFile } from "./DiffView";
 export { Markdown } from "./Markdown";
 export { FILE_TAB, FileBase, FileLink, OpenFileButton, ThreadFiles, openFile, useFileRef } from "./FileLinks";
 export { CommandTrace, DataTrace, ItemTrace, ReasoningTrace, ToolTrace } from "./AgentTrace";

@@ -1,9 +1,10 @@
 import { FoldVerticalIcon, RefreshCwIcon, UnfoldVerticalIcon } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 
 import { isBinary } from "../../state/changes";
 import type { TabProps } from "../../ui/registry";
-import { DiffStat, DiffView } from "../../ui/kit";
+import { DiffStat, DiffView, diffDocument, diffDocumentId } from "../../ui/kit";
+import { useSourceSurface } from "../../ui/kit/sourceSessions";
 import { Button } from "@/components/ui/button";
 import { FileHeadActions } from "./FileHeadActions";
 import { useChanges } from "../../ui/kit/useChanges";
@@ -22,6 +23,10 @@ export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
   const file = diff && (diff.state === "read" || diff.state === "reading") ? diff.file : undefined;
   const whole = state.full.has(path);
   const canShowWhole = changed?.kind === "modified" && !isBinary(changed) && !file?.binary;
+  // Its code is a source document here, so the decorators' status stands in this header.
+  const id = file && diffDocumentId(file, 0);
+  const documents = useMemo(() => (file && id && !file.binary ? [diffDocument(thread, file, id)] : []), [thread, file, id]);
+  const surface = useSourceSurface(documents);
 
   // Asked again whenever the reader moves on: it reads the file when it is new or stale.
   useEffect(() => reader.want([path]), [reader, state, path]);
@@ -36,6 +41,12 @@ export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
           <DiffStat additions={changed.additions} deletions={changed.deletions ?? 0} />
         )}
         <span className="flex-1" />
+        {id &&
+          surface.status(id).map((said, index) => (
+            <span key={index} className="flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
+              {said}
+            </span>
+          ))}
         <FileHeadActions thread={thread} path={path} changed={changed} diffTab={false} />
         {canShowWhole && (
           <Button
@@ -67,7 +78,7 @@ export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
           file.lines.length === 0 ? (
             <p className="text-sm text-muted-foreground">No change in the text (its mode, perhaps).</p>
           ) : (
-            <DiffView files={[file]} bare />
+            <DiffView files={[file]} thread={thread} bare surface={surface} />
           )
         ) : (
           <p className="text-sm text-muted-foreground">Reading the diff…</p>

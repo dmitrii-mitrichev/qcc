@@ -136,16 +136,39 @@ export type FileAction = {
   render: ComponentType<FileContext>;
 };
 
-/** A file the viewer shows as text, with line numbers: what a source decorator works on. */
+/**
+ * Where a line drawn stands in the versions of its file. In a file viewer a line is
+ * the file as it is now (`newLine` only); in a diff an added line has only `newLine`,
+ * a deleted one only `oldLine`, a line of context both.
+ */
+export type SourceLine = {
+  change?: "add" | "del" | "context";
+  /** Its number in the version before the change: the left side of a diff. */
+  oldLine?: number;
+  /** Its number in the file as it is now. */
+  newLine?: number;
+};
+
+/**
+ * Code the window draws, with line numbers, that a source decorator works on: a file
+ * in the file viewer, or one file's diff (in Changes, a diff tab, an edit in the
+ * timeline). A diff's lines are those drawn, in order: added, deleted and context
+ * lines of every hunk, the hunk headers among them as empty lines that are not code.
+ */
 export type SourceDocument = {
+  /** Unique among the documents of one view. */
+  id: string;
+  view: "file" | "diff";
   thread: Thread;
-  /** Relative to the thread's directory. */
+  /** Relative to the thread's directory, as the daemon gave it. */
   path: string;
   /** The highlighter's name for its language (`state/languages.ts`), null when not known. */
   language: string | null;
-  /** Its lines without their ends; line `n` of the viewer is `lines[n - 1]`. */
+  /** Its lines without their ends; line `n` of the document is `lines[n - 1]`. */
   lines: readonly string[];
-  /** What counts as a word in its language, as the viewer judges the word under a click. */
+  /** Where line `n` stands in the file; null for a line that is not code (a hunk header). */
+  origin(line: number): SourceLine | null;
+  /** What counts as a word in its language, as the view judges the word under a click. */
   wordChars: WordChars;
 };
 
@@ -154,7 +177,11 @@ export type SourcePosition = { line: number; column: number };
 
 /** A click on the text of a line (not on its number, not while text is being selected). */
 export type SourceClick = {
+  /** The document clicked: whether a file or a diff, and whose path. */
+  document: SourceDocument;
   position: SourcePosition;
+  /** Where the line clicked stands in the file; null on a hunk header. */
+  origin: SourceLine | null;
   /** The word the click is on or just after; null on space, punctuation or past the line's end. */
   word: Word | null;
   /** For modifiers: Ctrl+click may come to mean something else than a click. */
@@ -162,9 +189,9 @@ export type SourceClick = {
 };
 
 /**
- * How a decoration looks. The viewer owns the look (colors from the theme), so
- * decorations of different modules agree; a new look is a new kind here.
- * `occurrence`: a place the chosen word stands; `occurrence-current`: the one
+ * How a decoration looks. The views own the look (colors from the theme), so
+ * decorations of different modules agree in every view; a new look is a new kind
+ * here. `occurrence`: a place the chosen word stands; `occurrence-current`: the one
  * gone to, stressed.
  */
 export type SourceDecorationKind = "occurrence" | "occurrence-current";
@@ -176,9 +203,9 @@ export type SourceDecoration = Found & {
   ruler?: boolean;
 };
 
-/** What a decorator's session can do with the viewer it is attached to. */
+/** What a decorator's session can do with the view of its document. */
 export type SourceView = {
-  /** The document as it is now: it changes when the file is read again. */
+  /** The document as it is now: it changes when the file or the diff is read again. */
   readonly document: SourceDocument;
   /** Bring a line into view, if it is not; centered when it has to scroll. */
   reveal(line: number): void;
@@ -187,33 +214,34 @@ export type SourceView = {
 };
 
 /**
- * One decorator's state for one viewer. The viewer asks it for decorations and a
- * status as it draws, and hands it the user's clicks on the text and keys pressed
- * while the viewer has focus.
+ * One decorator's state for one document. The view asks it for decorations and a
+ * status as it draws, and hands it the user's clicks on the document's text and the
+ * keys pressed while the view has focus and this document was the last clicked.
  */
 export type SourceSession = {
-  /** Every decoration over the document; the viewer draws those of the lines in view. */
+  /** Every decoration over the document; the view draws those of the lines in sight. */
   decorations?(): readonly SourceDecoration[];
-  /** A few words for the viewer's header, such as `3/17`; null shows nothing. */
+  /** A few words for the header of the file or the diff, such as `3/17`; null shows nothing. */
   status?(): string | null;
   click?(click: SourceClick): void;
   /** True: the key was handled, and neither the other sessions nor the window see it. */
   key?(event: KeyboardEvent): boolean;
-  /** The file was read again and `view.document` has its new lines. */
+  /** The file or the diff was read again and `view.document` has its new lines. */
   documentChanged?(): void;
-  /** The viewer closed or stopped showing source. */
+  /** The document is no longer drawn: closed, folded, or no longer changed. */
   dispose?(): void;
 };
 
 /**
- * Something that watches a file shown as source and marks spans of it: the places a
- * word stands, later the usages of a symbol or its definition. Each viewer showing
- * source attaches its own session; sessions are asked in `order`.
+ * Something that watches code the window draws and marks spans of it: the places a
+ * word stands, later the usages of a symbol or its definition. Each document drawn
+ * (a file in the viewer, a file's diff) gets its own session; sessions are asked in
+ * `order`.
  */
 export type SourceDecorator = {
   id: string;
   order: number;
-  /** Absent: attached to every file shown as source. */
+  /** Absent: attached to every document. */
   when?: (document: SourceDocument) => boolean;
   attach(view: SourceView): SourceSession;
 };
@@ -485,7 +513,7 @@ export class UiRegistry {
     );
   }
 
-  /** Decorate files the viewer shows as source. One with the same id is replaced. */
+  /** Decorate code the window draws: files and diffs. One with the same id is replaced. */
   sourceDecorator(decorator: SourceDecorator): () => void {
     this.update({
       sourceDecorators: [
