@@ -11,7 +11,7 @@ import { ChangesDiff } from "./ChangesDiff";
 import { FileHeadActions } from "./FileHeadActions";
 import { CommentsBar, ReviewBar, useReview } from "./review";
 import { ScopePicker, nothingChanged, picking } from "./ScopePicker";
-import { useChanges } from "./useChanges";
+import { useChanges } from "../../ui/kit/useChanges";
 
 /**
  * The diff beside the timeline: what the agent has changed so far, kept current while

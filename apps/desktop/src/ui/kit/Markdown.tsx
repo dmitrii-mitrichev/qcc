@@ -1,15 +1,61 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { memo } from "react";
+import { type ReactNode, createContext, memo, useContext } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { FileLink, useFileRef } from "./FileLinks";
 import { MermaidDiagram } from "./MermaidDiagram";
+
+/** Code inside a block (```), as opposed to inline code. */
+const InBlock = createContext(false);
+
+/** Inside a link already: code there is not made a link of its own. */
+const InLink = createContext(false);
+
+const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
+
+/**
+ * A link to a path, `src/a.rs#L12` or `/abs/path.md`: one into the thread's
+ * directory opens the file viewer; any other stays inert, since the app is no
+ * file browser.
+ */
+function LocalLink({ href, children }: { href: string; children: ReactNode }) {
+  const target = useFileRef(href, false);
+  if (target) {
+    return (
+      <FileLink target={target} className={FILE_LINK}>
+        <InLink.Provider value={true}>{children}</InLink.Provider>
+      </FileLink>
+    );
+  }
+  return (
+    <a href={href} title={href} onClick={(event) => event.preventDefault()}>
+      <InLink.Provider value={true}>{children}</InLink.Provider>
+    </a>
+  );
+}
+
+/** Inline code that names a file of the thread, `src/a.rs:12`, is a link to it; once known to be there. */
+function InlineCode({ className, text, children }: { className?: string; text: string | null; children: ReactNode }) {
+  const linked = useContext(InLink);
+  const target = useFileRef(linked ? "" : (text ?? ""), text !== null && !linked);
+  const code = <code className={className}>{children}</code>;
+  if (!target || text === null || linked) return code;
+  return (
+    <FileLink target={target} className={FILE_LINK}>
+      {code}
+    </FileLink>
+  );
+}
 
 // Agent output is untrusted: links leave through the system browser instead of
 // navigating the app, and images are never fetched.
 const components: Components = {
   a({ href, children }) {
     const external = href !== undefined && /^https?:\/\//.test(href);
+    if (href && !external && !/^[a-z][a-z0-9+.-]*:/i.test(href.replace(/^file:/, ""))) {
+      return <LocalLink href={href}>{children}</LocalLink>;
+    }
     return (
       <a
         href={href}
@@ -20,7 +66,7 @@ const components: Components = {
           if (external) openUrl(href).catch((error) => console.error(`cannot open ${href}:`, error));
         }}
       >
-        {children}
+        <InLink.Provider value={true}>{children}</InLink.Provider>
       </a>
     );
   },
@@ -34,11 +80,21 @@ const components: Components = {
     if (code?.type === "element" && code.tagName === "code" && isMermaid(code.properties?.className)) {
       return <>{children}</>;
     }
-    return <pre>{children}</pre>;
+    return (
+      <pre>
+        <InBlock.Provider value={true}>{children}</InBlock.Provider>
+      </pre>
+    );
   },
-  code({ className, children }) {
+  code: function Code({ className, children }) {
+    const block = useContext(InBlock);
     if (isMermaid(className)) return <MermaidDiagram source={String(children).replace(/\n$/, "")} />;
-    return <code className={className}>{children}</code>;
+    if (block) return <code className={className}>{children}</code>;
+    return (
+      <InlineCode className={className} text={typeof children === "string" ? children : null}>
+        {children}
+      </InlineCode>
+    );
   },
 };
 

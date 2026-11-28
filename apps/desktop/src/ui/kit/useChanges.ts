@@ -1,3 +1,6 @@
+// The changes of a thread as views read them: the Changes tab and panel, the diff
+// of one file, the file tree's marks. One reader per thread, shared by all of them.
+
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
 import type { ChangeScope, Thread } from "../../api/protocol.gen";

@@ -5,6 +5,7 @@ import type { UiModule } from "../ui/registry";
 import { automationsModule } from "./automations";
 import { changesModule } from "./changes";
 import { contextModule } from "./context";
+import { filesModule } from "./files";
 import { forkModule } from "./fork";
 import { insightsModule } from "./insights";
 import { lineageModule } from "./lineage";
@@ -34,6 +35,7 @@ export const builtinModules: UiModule[] = [
   timelineModule,
   tabsModule,
   changesModule,
+  filesModule,
   lineageModule,
   forkModule,
   threadControlsModule,

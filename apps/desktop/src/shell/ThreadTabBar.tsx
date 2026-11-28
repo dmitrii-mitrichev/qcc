@@ -40,11 +40,12 @@ export function ThreadTabBar(props: {
 
   return (
     <Tabs value={active} onValueChange={(value) => store().showTab(threadId, String(value))} className="border-b px-4">
-      {/* Too many to fit: the row scrolls sideways (the wheel too), the bar does not wrap. */}
+      {/* Too many to fit: the row scrolls sideways, by the wheel and to the tab shown; no
+          scrollbar, which would cross the tabs' underline. It does not wrap. */}
       <TabsList
         ref={list}
         variant="line"
-        className="h-10 w-full justify-start! overflow-x-auto overflow-y-hidden [scrollbar-width:thin]"
+        className="h-10 w-full justify-start! overflow-x-auto overflow-y-hidden [scrollbar-width:none]"
         onWheel={(event) => {
           if (event.deltaY !== 0 && event.currentTarget.scrollWidth > event.currentTarget.clientWidth) {
             event.currentTarget.scrollLeft += event.deltaY;
@@ -87,8 +88,9 @@ function OpenTabTrigger({ threadId, tab, kind }: { threadId: ThreadId; tab: Open
             title={kind.hint?.(tab.params) ?? kind.title(tab.params)}
             className="group/tab max-w-56 flex-none gap-1 pr-1 pl-2 after:bg-primary"
             // The middle button would start the webview's autoscroll; it closes instead.
+            // On release, as WebKitGTK does not send `auxclick` everywhere.
             onMouseDown={(event: MouseEvent) => event.button === 1 && event.preventDefault()}
-            onAuxClick={onMiddle}
+            onMouseUp={onMiddle}
           />
         }
       >

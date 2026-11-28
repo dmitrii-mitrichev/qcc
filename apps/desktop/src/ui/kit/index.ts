@@ -2,6 +2,7 @@
 // looks like one app.
 export { type DiffAddon, DiffStat, DiffView, scrollToFile } from "./DiffView";
 export { Markdown } from "./Markdown";
+export { FILE_TAB, FileBase, FileLink, OpenFileButton, ThreadFiles, openFile, useFileRef } from "./FileLinks";
 export { CommandTrace, DataTrace, ItemTrace, ReasoningTrace, ToolTrace } from "./AgentTrace";
 export { StatusMark } from "./StatusMark";
 export { Duration } from "./Duration";
@@ -20,3 +21,4 @@ export { ProjectIconView, projectIconLabel } from "./ProjectIcon";
 export { CopyButton } from "./CopyButton";
 export { ItemMenu } from "./ItemMenu";
 export { AgentMarkView } from "./AgentMark";
+export { useChanges } from "./useChanges";

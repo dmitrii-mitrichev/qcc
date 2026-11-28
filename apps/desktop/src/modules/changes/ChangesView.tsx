@@ -12,7 +12,7 @@ import { FileHeadActions } from "./FileHeadActions";
 import { DeliverButtons } from "./DeliverButtons";
 import { CommentsBar, ReviewBar, useReview } from "./review";
 import { ScopePicker, nothingChanged, picking } from "./ScopePicker";
-import { useChanges } from "./useChanges";
+import { useChanges } from "../../ui/kit/useChanges";
 
 export function ChangesView({ thread }: { thread: Thread }) {
   const { reader, state, changes, error, loading, active, totals, reload, setScope } = useChanges(thread);

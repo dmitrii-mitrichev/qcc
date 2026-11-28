@@ -63,6 +63,8 @@ export function ItemTrace(props: {
   open?: boolean;
   /** Classes of the title, for a command's monospace. */
   titleClassName?: string;
+  /** Small buttons after the line, outside what folds it: open the file it is about. */
+  actions?: ReactNode;
   children?: ReactNode;
 }) {
   // Kept while the item is scrolled out of the timeline.
@@ -88,7 +90,16 @@ export function ItemTrace(props: {
       {end && <TraceDescription>{end}</TraceDescription>}
     </TraceLine>
   );
-  if (!hasContent(props.children)) return <Trace>{line}</Trace>;
+  const withActions = (head: ReactNode) =>
+    props.actions ? (
+      <div className="flex w-fit max-w-full min-w-0 items-center gap-1">
+        {head}
+        {props.actions}
+      </div>
+    ) : (
+      head
+    );
+  if (!hasContent(props.children)) return <Trace>{withActions(line)}</Trace>;
   return (
     <Trace>
       <TraceCollapsible
@@ -98,7 +109,7 @@ export function ItemTrace(props: {
           setChosen(open);
         }}
       >
-        <TraceCollapsibleTrigger ref={trigger}>{line}</TraceCollapsibleTrigger>
+        {withActions(<TraceCollapsibleTrigger ref={trigger}>{line}</TraceCollapsibleTrigger>)}
         <TraceCollapsibleContent>{props.children}</TraceCollapsibleContent>
       </TraceCollapsible>
     </Trace>
@@ -182,6 +193,7 @@ export function ToolTrace(props: {
   input?: unknown;
   output?: string | null;
   timing?: Timing;
+  actions?: ReactNode;
 }) {
   // An empty object says nothing a reader needs to unfold.
   const hasInput =
@@ -189,7 +201,14 @@ export function ToolTrace(props: {
     props.input !== null &&
     !(typeof props.input === "object" && Object.keys(props.input).length === 0);
   return (
-    <ItemTrace icon={props.icon} title={props.title} hint={props.hint} status={props.status} timing={props.timing}>
+    <ItemTrace
+      icon={props.icon}
+      title={props.title}
+      hint={props.hint}
+      status={props.status}
+      timing={props.timing}
+      actions={props.actions}
+    >
       {hasInput || props.output ? (
         <div className="flex flex-col gap-2">
           {hasInput && <Code name="input" text={JSON.stringify(props.input, null, 2)} language="json" />}

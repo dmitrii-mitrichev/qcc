@@ -6,7 +6,7 @@ import type { TabProps } from "../../ui/registry";
 import { DiffStat, DiffView } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
 import { FileHeadActions } from "./FileHeadActions";
-import { useChanges } from "./useChanges";
+import { useChanges } from "../../ui/kit/useChanges";
 
 export type DiffTabParams = { path: string };
 

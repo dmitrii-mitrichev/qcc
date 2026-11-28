@@ -1,12 +1,12 @@
 import { FileDiffIcon, FileTextIcon } from "lucide-react";
 
 import type { ChangedFile, Thread } from "../../api/protocol.gen";
+import { FILE_TAB } from "../../ui/kit";
 import { ui, useUi } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 
-/** The kinds of tab a changed file opens in: its diff (this module's), the file (whoever draws files). */
+/** The kind of tab of a file's diff, this module's; a file itself opens in `FILE_TAB`, whoever draws it. */
 export const DIFF_TAB = "diff";
-const FILE_TAB = "file";
 
 /**
  * Buttons on a changed file: open its diff in a tab of its own, and open the file

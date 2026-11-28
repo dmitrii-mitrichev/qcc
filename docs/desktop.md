@@ -137,8 +137,8 @@ the next word. A path with spaces is written in quotes.
 
 The tabs of a thread come in two sorts. Its own tabs (Timeline, Agents, Changes and plugins' tabs)
 stand on the left and are always there; where they go is the [block layout](#block-layout). After a
-thin separator come the tabs you open, such as the diff of one file (the diff button on a file in
-Changes). Opening one that is already open shows it rather than a second one. An
+thin separator come the tabs you open: a file (see [Files](#files)) or the diff of one file (the
+diff button on a file in Changes). Opening one that is already open shows it rather than a second one. An
 open tab closes with its cross, the middle mouse button or `Ctrl+W`; its right-click menu has Close,
 Close others and Close all. When they no longer fit, the row scrolls sideways. Each thread
 remembers its open tabs and the tab it shows, also across restarts: switching threads brings each
@@ -196,6 +196,37 @@ always at hand. Code in diffs — here and in
 edits in the timeline — is highlighted by the file's language (by extension or name). Collapsed and
 very large files stay unhighlighted.
 
+### Files
+
+A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the thread,
+read only: text with line numbers, highlighted by its language (files over 5,000 lines stay
+plain), at the line asked for, which is marked and scrolled to. A markdown file is drawn, with a
+switch to its source; its links to other files of the directory open them too. A picture is shown
+as itself; a binary file, or text over 2 MiB, only says its size. The header has the path, a
+button that copies it, **Open in editor** (the editor of [Open in editor](#open-in-editor), on that
+file) and a button that reads the file again. The file is also read again as the agent edits
+files and when it ends a turn.
+
+Files open from:
+
+- the **Files** tab of the right panel: the directory as git sees it (what `.gitignore` leaves
+  out, `.git`, `node_modules`, `target` and the like are not listed), a folder read when it is
+  unfolded. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in Changes) and so are
+  the folders they are in. It is read again when the agent ends a turn and by its button;
+- paths in the timeline: in an agent's markdown, a link to a local path, and inline code that
+  names a file of the directory, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
+  `src/lib.rs#L42` (with the line); inline code becomes a link only once the file is known to be
+  there (the app asks the daemon about the paths of a timeline together and remembers the
+  answers; what was missing is asked again after the agent's turn). A step that works on a file
+  (an edit, a read, a tool whose input names a file, such as `Read` or `Write`) has a file button
+  at the end of its line. Absolute paths inside the thread's directory count, and so do those
+  inside the folder a worktree was made from, which stand for the same file of the worktree;
+  paths outside the directory are not opened;
+- the file button on a changed file in Changes.
+
+A path to another place is never read: the daemon refuses paths that leave the directory by `..`,
+by being absolute or through a symbolic link.
+
 ### Line comments
 
 A button next to the line number in a diff (on the Changes tab and in the right panel) opens a
@@ -245,6 +276,9 @@ In a narrow window the panel opens over the thread, and `Esc` closes it. This is
 layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).
 
 ### Open in editor
+
+The file viewer has the same button for its file: the editor opens the file, started in the
+file's folder.
 
 The button left of the side panel's in the thread header (`Ctrl+Shift+E`, "Open in editor" in
 the thread menu, or the palette) opens the directory the thread works in: its `cwd`, which for a

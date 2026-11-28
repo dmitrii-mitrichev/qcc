@@ -6,7 +6,7 @@ import { SIDE_PANEL_WIDTH, THREAD_MIN } from "../state/layout";
 import { tabsOf } from "../state/openTabs";
 import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } from "../state/selectors";
 import { SIDE_PANEL_BESIDE, store, useApp } from "../state/store";
-import { ResizeHandle } from "../ui/kit";
+import { ResizeHandle, ThreadFiles } from "../ui/kit";
 import { BlockContent, BlockMenu, useSlot } from "../ui/blocks";
 import { type ThreadContext, blockApplies, useUi } from "../ui/registry";
 import { tailPath } from "../util/format";
@@ -67,6 +67,8 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const attention = attentionOf(thread);
 
   return (
+    // Paths drawn anywhere in the thread's view lead to its files.
+    <ThreadFiles thread={thread}>
     <div ref={frame} className="relative flex min-h-0 flex-1">
       <div className="thread min-w-0">
         <header className="thread-head">
@@ -163,6 +165,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
         </aside>
       )}
     </div>
+    </ThreadFiles>
   );
 }
 

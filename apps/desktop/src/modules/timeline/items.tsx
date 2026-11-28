@@ -1,6 +1,7 @@
 import { FilePenIcon, FileTextIcon, ListTodoIcon, SearchIcon, WrenchIcon } from "lucide-react";
 
 import { parseDiff } from "../../state/diff";
+import { toolFileRef } from "../../state/filePaths";
 import { relativePath } from "../../util/format";
 import {
   CommandTrace,
@@ -10,6 +11,7 @@ import {
   ItemMenu,
   ItemTrace,
   Markdown,
+  OpenFileButton,
   ReasoningTrace,
   StatusMark,
   ToolTrace,
@@ -110,6 +112,7 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
             )
           }
           open={lines > 0 && lines <= 30}
+          actions={<OpenFileButton path={item.path} />}
         >
           {files.length > 0 ? <DiffView files={files} bare /> : null}
         </ItemTrace>
@@ -123,11 +126,14 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
           hint={item.path}
           status={item.status}
           timing={timing}
+          actions={<OpenFileButton path={item.path} />}
         />
       );
     case "search":
       return <ToolTrace icon={<SearchIcon />} title={`Search ${item.query}`} hint={item.query} status={item.status} timing={timing} />;
-    case "tool":
+    case "tool": {
+      // The file a tool works on, whatever the agent calls the tool: a key of its input says.
+      const file = toolFileRef(item.input);
       return (
         <ToolTrace
           icon={<WrenchIcon />}
@@ -141,8 +147,10 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
           input={item.input}
           output={item.output}
           timing={timing}
+          actions={file && <OpenFileButton path={file.path} line={file.line} />}
         />
       );
+    }
     case "extension":
       return null;
   }

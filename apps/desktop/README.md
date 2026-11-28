@@ -5,13 +5,14 @@ The control panel for qcc: a Tauri window over the daemon's API.
 ```
 src-tauri/        the backend: one connection to qccd, requests and notifications passed through;
                   system notifications (notifications.rs), which the webview cannot show, and
-                  starting the user's editor on a directory (editor.rs)
+                  starting the user's editor on a directory or a file (editor.rs)
 src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
                   delegated threads (children.ts: states, counts, filters of the Agents tab)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
 src/ui/kit/       shared building blocks: Markdown, DiffView, InteractionPrompt,
-                  ItemTrace and its kin (the AI Elements Terminal, Tool and Reasoning patterns)
+                  ItemTrace and its kin (the AI Elements Terminal, Tool and Reasoning patterns),
+                  links to a thread's files (FileLinks), the reader of its changes (useChanges)
 src/components/ui shadcn components, added with the shadcn CLI and owned by us from then on
 src/shell/        the frame: sidebar, thread frame, command palette
 src/modules/      every feature, each a module that registers contributions
@@ -83,8 +84,9 @@ works as a screen, a tab or a panel tab.
 
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
-| A block: a screen, a sidebar section, a thread tab, a side panel tab or a chip beside the composer | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills` |
-| A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/changes` (`diff`) |
+| A block: a screen, a sidebar section, a thread tab, a side panel tab or a chip beside the composer | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills` |
+| A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
+| A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
@@ -159,6 +161,29 @@ restart too. `params` must therefore be JSON. Tabs of a kind no module draws any
 dropped at start (`dropUnknownTabKinds`); the tabs of archived threads and of threads the
 daemon no longer lists are forgotten. Closing the tab shown shows its right neighbour,
 else its left one, else the block shown last.
+
+### Files and paths
+
+`modules/files` draws the `file` kind of tab (`FileViewer.tsx`: `thread.read_file`, lines
+virtualized and highlighted with shiki, markdown drawn through `ui/kit/Markdown` or as
+source, pictures from their bytes) and puts the **Files** block in the side panel
+(`FileTree.tsx`: `thread.list_dir` per folder as it is unfolded, the changed files marked
+from the same reader as Changes, `useChanges` in `ui/kit`). The viewer's header draws the
+registered `ui.fileAction`s, each given the thread and the file's path; `modules/open-in-editor`
+adds its button there.
+
+Paths in the timeline become links through `ui/kit/FileLinks.tsx`, which knows neither the
+viewer nor the thread it is in. The thread view wraps its content in `ThreadFiles`, which says
+which thread paths belong to; `Markdown` links local paths and inline code
+(`useFileRef`), `ItemTrace` takes `actions` after its line, where `modules/timeline` puts an
+`OpenFileButton` for an edit, a read or a tool whose input names a file (`toolFileRef`). A
+link opens the `file` kind with `ui.openTab`, so without a module drawing files paths stay
+text. What text is a path and where it leads in the thread (`src/a.rs:12`, `#L12`, absolute
+paths inside the directory or inside the folder a worktree was made from, relative ones from a
+markdown file's folder via `FileBase`) is `state/filePaths.ts`. Inline code is a link only once
+`thread.stat` said the file is there: `state/fileExistence.ts` gathers the paths asked about in
+a moment into one request per thread and keeps the answers, forgetting what was missing when
+the agent stops.
 
 Header controls, menu entries and item renderers are not blocks: they are small parts of
 a frame the shell already draws, not units the user would move.
