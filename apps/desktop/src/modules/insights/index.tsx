@@ -1,18 +1,17 @@
-// The side panel's built-in tabs: what was spent and how the context filled,
-// what the agent did, and the thread's facts in one place.
+// The side panel's built-in tabs: what the agent did, and the thread's own
+// settings (where it works, its session, its MCP servers and skills) in one place.
 
 import type { ThreadBlock, UiModule } from "../../ui/registry";
 import { ActivityPanel } from "./ActivityPanel";
-import { DetailsPanel } from "./DetailsPanel";
-import { UsagePanel } from "./UsagePanel";
+import { ThreadPanel } from "./ThreadPanel";
 
 export const insightsModule: UiModule = {
   id: "insights",
   activate(ui) {
     const panel = (id: string, title: string, order: number, render: ThreadBlock["render"]) =>
       ui.block({ id, title, scope: "thread", placement: { slot: "thread.panel", order }, render });
-    panel("insights.usage", "Usage", 0, UsagePanel);
     panel("insights.activity", "Activity", 10, ActivityPanel);
-    panel("insights.details", "Details", 20, DetailsPanel);
+    // Took the place of `insights.details`, `mcp.panel` and `skills.panel` (see `RETIRED_BLOCKS`).
+    panel("insights.thread", "Thread", 20, ThreadPanel);
   },
 };

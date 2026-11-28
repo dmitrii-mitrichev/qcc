@@ -2,11 +2,13 @@ import { ChevronRightIcon } from "lucide-react";
 import { useState } from "react";
 
 import { type ContextView, GROUPS, type Group, type Part, contextOf, share } from "../../state/context";
+import { type ThreadStats, type UsagePoint, contextUsed, threadTotal } from "../../state/stats";
 import type { ThreadContext } from "../../ui/registry";
-import { compactNumber } from "../../util/format";
+import { compactNumber, plural } from "../../util/format";
 import { Fact, Quiet, Section } from "../insights/Facts";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
 /** The fill of each group: the palette's series in a fixed order, the rest gray. */
 const FILL: Record<Group, string> = {
@@ -24,44 +26,61 @@ const percentText = (tokens: number, window: number | null) => {
   return value > 0 && value < 1 ? "<1%" : `${Math.round(value)}%`;
 };
 
+/** The chart keeps to the latest requests: older ones would be slivers. */
+const CHART_POINTS = 48;
+
+const time = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+
 export function ContextPanel({ thread, timeline, provider }: ThreadContext) {
   const view = contextOf(thread, timeline?.stats);
-  if (!view) {
-    return (
-      <Section title="Context">
-        <Quiet>The agent has not said how full its context is yet.</Quiet>
-      </Section>
-    );
-  }
+  const stats = timeline?.stats;
   const breaksDown = provider?.capabilities.context_usage ?? false;
   return (
     <>
-      <Headline view={view} />
-      <Parts view={view} />
-      {view.deferred.length > 0 && (
-        <Section title="Loaded when needed" aside="not in the window">
-          {view.deferred.map((part) => (
-            <PartRow key={part.id} part={part} window={view.window} />
-          ))}
+      {view ? (
+        <>
+          <Headline view={view} breaksDown={breaksDown} />
+          <Parts view={view} />
+          {view.deferred.length > 0 && (
+            <Section title="Loaded when needed" aside="not in the window">
+              {view.deferred.map((part) => (
+                <PartRow key={part.id} part={part} window={view.window} />
+              ))}
+            </Section>
+          )}
+        </>
+      ) : (
+        <Section title="Context">
+          <Quiet>{timeline ? "The agent has not said how full its context is yet." : "Loading…"}</Quiet>
         </Section>
       )}
-      {view.estimated && (
-        <Section title="About these numbers">
-          <Quiet>
-            {breaksDown
-              ? "The agent has not broken its context down yet; until it does, the parts are reckoned from its token usage."
-              : "This agent does not break its context down. The parts are reckoned from its token usage: the smallest request of the conversation is taken as what it starts with."}
-          </Quiet>
-        </Section>
+      {stats && stats.usage.length > 1 && (
+        <ContextChart points={stats.usage} limit={stats.usage.at(-1)!.usage.model_context_window ?? null} />
       )}
+      {stats && stats.compactions.length > 0 && <Compactions compactions={stats.compactions} />}
+      {stats && <Spent stats={stats} />}
     </>
   );
 }
 
-function Headline({ view }: { view: ContextView }) {
+/** Why the numbers are a guess, for the badge's tooltip. */
+const estimateNote = (breaksDown: boolean) =>
+  breaksDown
+    ? "The agent has not broken its context down yet; until it does, the parts are reckoned from its token usage."
+    : "This agent does not break its context down. The parts are reckoned from its token usage: the smallest request of the conversation is taken as what it starts with.";
+
+function Headline({ view, breaksDown }: { view: ContextView; breaksDown: boolean }) {
   const percent = share(view.used, view.window);
+  const badge = view.estimated ? (
+    <Tooltip>
+      <TooltipTrigger delay={300} render={<Badge variant="outline" />}>
+        estimate
+      </TooltipTrigger>
+      <TooltipContent className="max-w-64">{estimateNote(breaksDown)}</TooltipContent>
+    </Tooltip>
+  ) : undefined;
   return (
-    <Section title="Context window" aside={view.estimated ? <Badge variant="outline">estimate</Badge> : undefined}>
+    <Section title="Context window" aside={badge}>
       <div className="flex items-baseline justify-between gap-2">
         <span className="text-2xl font-semibold tabular-nums">
           {percent !== null ? `${Math.round(percent)}%` : compactNumber(view.used)}
@@ -71,6 +90,76 @@ function Headline({ view }: { view: ContextView }) {
         </span>
       </div>
       <Bar view={view} />
+    </Section>
+  );
+}
+
+/** Context held at each request of the conversation: how fast it fills. */
+function ContextChart({ points, limit }: { points: readonly UsagePoint[]; limit: number | null }) {
+  const [hovered, setHovered] = useState<number | null>(null);
+  const shown = points.slice(-CHART_POINTS);
+  const offset = points.length - shown.length;
+  const values = shown.map((point) => contextUsed(point.usage));
+  const scale = Math.max(limit ?? 0, ...values, 1);
+  const focus = hovered ?? values.length - 1;
+  const point = shown[focus]!;
+  return (
+    <Section title="Per request" aside={plural(points.length, "request")}>
+      <div className="text-xs text-muted-foreground tabular-nums">
+        #{offset + focus + 1} · {time(point.ts)} · {exact(values[focus]!)} tokens
+        {limit ? ` · ${Math.round((values[focus]! / limit) * 100)}%` : ""}
+      </div>
+      <div
+        className="flex h-16 items-end gap-[2px] border-b border-border"
+        role="img"
+        aria-label={`Context per request, the latest ${compactNumber(values.at(-1)!)} tokens`}
+        onMouseLeave={() => setHovered(null)}
+      >
+        {values.map((value, index) => (
+          <div
+            key={offset + index}
+            className="flex h-full max-w-4 min-w-0 flex-1 items-end"
+            onMouseEnter={() => setHovered(index)}
+          >
+            <div
+              className={`w-full rounded-t-[4px] ${index === focus ? "bg-primary" : "bg-primary/45"}`}
+              style={{ height: `${Math.max(2, (value / scale) * 100)}%` }}
+            />
+          </div>
+        ))}
+      </div>
+      {limit && <div className="text-right text-xs text-muted-foreground">full height: {compactNumber(limit)}</div>}
+    </Section>
+  );
+}
+
+function Compactions({ compactions }: { compactions: ThreadStats["compactions"] }) {
+  return (
+    <Section title="Compactions" aside={plural(compactions.length, "time")}>
+      {compactions
+        .slice(-3)
+        .reverse()
+        .map(({ ts, compaction }) => (
+          <Fact key={ts} label={`${time(ts)}${compaction.automatic ? " · auto" : ""}`}>
+            {compaction.tokens_before != null && compaction.tokens_after != null
+              ? `${compactNumber(compaction.tokens_before)} → ${compactNumber(compaction.tokens_after)}`
+              : "—"}
+          </Fact>
+        ))}
+    </Section>
+  );
+}
+
+/** Everything the thread's sessions spent, as one number. */
+function Spent({ stats }: { stats: ThreadStats }) {
+  const total = threadTotal(stats);
+  const tokens = total.input_tokens + total.output_tokens + (total.cached_input_tokens ?? 0);
+  if (tokens === 0) return null;
+  return (
+    <Section title="Spent in this thread">
+      <Fact label="All sessions" title={`${exact(tokens)} tokens`}>
+        {compactNumber(tokens)} tokens
+      </Fact>
     </Section>
   );
 }

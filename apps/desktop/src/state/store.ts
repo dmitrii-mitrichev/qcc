@@ -43,7 +43,7 @@ import type {
 } from "../api/protocol.gen";
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
-import { type Layout, parseLayout } from "./blocks";
+import { type Layout, currentBlockId, parseLayout } from "./blocks";
 import { type History, type Place, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { SIDEBAR, SIDE_PANEL_WIDTH, clampWidth } from "./layout";
@@ -84,7 +84,8 @@ function readSidePanel(): SidePanel {
   const saved = readJson(SIDE_PANEL);
   if (saved && typeof saved === "object") {
     const { open, tab, width } = saved as Record<string, unknown>;
-    return { open: open !== false, tab: typeof tab === "string" ? tab : null, width: clampWidth(width, SIDE_PANEL_WIDTH) };
+    // A tab that was retired opens the one that took its place.
+    return { open: open !== false, tab: typeof tab === "string" ? currentBlockId(tab) : null, width: clampWidth(width, SIDE_PANEL_WIDTH) };
   }
   return { open: true, tab: null, width: SIDE_PANEL_WIDTH.initial };
 }

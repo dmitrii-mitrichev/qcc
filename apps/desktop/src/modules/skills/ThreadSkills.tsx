@@ -8,6 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SKILLS_VIEW } from "./SkillsView";
 
+/** Whether there is a skill to switch for a thread. */
+export function useHasThreadSkills(): boolean {
+  return useApp((state) => visibleSkills(state.skills, state.plugins).length > 0);
+}
+
 /** Which skills the thread's sessions get, with switches for this thread alone. */
 export function ThreadSkills({ thread }: { thread: Thread }) {
   const all = useApp((state) => state.skills);
@@ -16,11 +21,12 @@ export function ThreadSkills({ thread }: { thread: Thread }) {
   const rows = useMemo(() => threadSkills(thread, visibleSkills(all, plugins), settings), [thread, all, plugins, settings]);
 
   return (
-    <div className="flex w-full flex-col gap-3 px-3 py-3">
-      <p className="text-xs text-muted-foreground">
-        The skills this thread's sessions are told about, for this thread alone, not the threads it starts. One turned
-        on reaches the running session with the next message. One turned off is left out from the thread's next session:
-        the agent may have read it already.
+    <div className="flex w-full flex-col gap-2">
+      <p
+        className="text-xs text-muted-foreground"
+        title="Not in the threads it starts. One turned on reaches the running session with the next message; one turned off is left out from the next session, as the agent may have read it already."
+      >
+        For this thread alone.
       </p>
       <ul className="flex flex-col divide-y rounded-lg border bg-card">
         {rows.map(({ skill, on, offForAll }) => (

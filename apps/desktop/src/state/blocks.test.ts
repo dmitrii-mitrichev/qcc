@@ -1,6 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { type BlockInfo, type Layout, arrange, blocksIn, dropIndex, fits, moveBlock, parseLayout, resetBlock } from "./blocks";
+import {
+  type BlockInfo,
+  type Layout,
+  arrange,
+  blocksIn,
+  currentBlockId,
+  dropIndex,
+  fits,
+  moveBlock,
+  parseLayout,
+  resetBlock,
+} from "./blocks";
 
 const blocks: BlockInfo[] = [
   { id: "overview", scope: "app", placement: { slot: "views", order: 0 } },
@@ -112,6 +123,19 @@ describe("block layout", () => {
         e: "views",
       }),
     ).toEqual({ a: { slot: "sidebar", order: 3 }, b: { slot: null, order: 0 } });
+  });
+
+  it("forgets retired blocks but keeps unknown ones", () => {
+    expect(
+      parseLayout({
+        "insights.usage": { slot: null, order: 0 },
+        "mcp.panel": { slot: "thread.tabs", order: 4 },
+        "plugin:notes/thread": { slot: null, order: 0 },
+      }),
+    ).toEqual({ "plugin:notes/thread": { slot: null, order: 0 } });
+    expect(currentBlockId("insights.details")).toBe("insights.thread");
+    expect(currentBlockId("insights.usage")).toBe("context.window");
+    expect(currentBlockId("changes.panel")).toBe("changes.panel");
   });
 
   it("finds where a dragged block lands among the others", () => {

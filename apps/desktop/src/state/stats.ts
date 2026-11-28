@@ -148,14 +148,8 @@ export function turnSummary(turns: readonly TurnRecord[]): TurnSummary {
 }
 
 export type Activity = {
-  userMessages: number;
-  agentMessages: number;
   commands: number;
   failedCommands: number;
-  /** Distinct paths, in the order first touched. */
-  filesChanged: readonly string[];
-  filesRead: readonly string[];
-  searches: number;
   questions: number;
   unanswered: number;
   errors: number;
@@ -163,68 +157,20 @@ export type Activity = {
 
 /** What the agent did, counted from the timeline; its tools are counted in `tools.ts`. */
 export function activityOf(entries: readonly Entry[]): Activity {
-  let userMessages = 0;
-  let agentMessages = 0;
-  let commands = 0;
-  let failedCommands = 0;
-  let searches = 0;
-  let questions = 0;
-  let unanswered = 0;
-  let errors = 0;
-  const changed = new Set<string>();
-  const read = new Set<string>();
+  const activity: Activity = { commands: 0, failedCommands: 0, questions: 0, unanswered: 0, errors: 0 };
   for (const entry of entries) {
-    switch (entry.kind) {
-      case "user":
-        if (!entry.queued) userMessages += 1;
-        break;
-      case "interaction":
-        questions += 1;
-        if (!entry.resolution || entry.resolution.type === "cancelled") unanswered += 1;
-        break;
-      case "notice":
-        if (entry.level === "error") errors += 1;
-        break;
-      case "item": {
-        const { item } = entry;
-        switch (item.type) {
-          case "agentMessage":
-            agentMessages += 1;
-            break;
-          case "command":
-            commands += 1;
-            if (item.status === "failed" || (item.exit_code != null && item.exit_code !== 0)) failedCommands += 1;
-            break;
-          case "fileChange":
-            changed.add(item.path);
-            break;
-          case "fileRead":
-            read.add(item.path);
-            break;
-          case "search":
-            searches += 1;
-            break;
-          default:
-            break;
-        }
-        break;
-      }
-      case "conversation":
-        break;
+    if (entry.kind === "interaction") {
+      activity.questions += 1;
+      if (!entry.resolution || entry.resolution.type === "cancelled") activity.unanswered += 1;
+    } else if (entry.kind === "notice") {
+      if (entry.level === "error") activity.errors += 1;
+    } else if (entry.kind === "item" && entry.item.type === "command") {
+      const item = entry.item;
+      activity.commands += 1;
+      if (item.status === "failed" || (item.exit_code != null && item.exit_code !== 0)) activity.failedCommands += 1;
     }
   }
-  return {
-    userMessages,
-    agentMessages,
-    commands,
-    failedCommands,
-    filesChanged: [...changed],
-    filesRead: [...read],
-    searches,
-    questions,
-    unanswered,
-    errors,
-  };
+  return activity;
 }
 
 /**

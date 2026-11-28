@@ -3,17 +3,17 @@ import { useMemo } from "react";
 import { activityOf, turnSummary } from "../../state/stats";
 import { type ToolRow, byServer, ofKind, rowLabel, toolsOfTimeline } from "../../state/tools";
 import type { ThreadContext } from "../../ui/registry";
-import { baseName, elapsed, plural, relativePath } from "../../util/format";
+import { elapsed, plural } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Fact, Quiet, Section } from "./Facts";
 
-/** Tools and files listed by name before the rest is only counted. */
+/** Tools listed by name before the rest is only counted. */
 const LISTED = 6;
 
 /** Echo and quick answers take less than a second; "0s" would read as nothing. */
 const duration = (ms: number) => (ms > 0 && ms < 1000 ? "<1s" : elapsed(ms));
 
-export function ActivityPanel({ thread, timeline }: ThreadContext) {
+export function ActivityPanel({ timeline }: ThreadContext) {
   const activity = useMemo(() => activityOf(timeline?.entries ?? []), [timeline?.entries]);
   const tools = useMemo(() => toolsOfTimeline(timeline?.entries ?? []), [timeline?.entries]);
   const turns = useMemo(() => turnSummary(timeline?.stats.turns ?? []), [timeline?.stats.turns]);
@@ -38,37 +38,19 @@ export function ActivityPanel({ thread, timeline }: ThreadContext) {
           </>
         )}
       </Section>
-      <Section title="Conversation">
-        <Fact label="Your messages">{activity.userMessages}</Fact>
-        <Fact label="Agent messages">{activity.agentMessages}</Fact>
-        {activity.questions > 0 && (
-          <Fact label="Questions and approvals">
-            {activity.questions}
-            {activity.unanswered > 0 && ` (${activity.unanswered} unanswered)`}
-          </Fact>
-        )}
-        {activity.errors > 0 && <Fact label="Errors">{activity.errors}</Fact>}
-      </Section>
-      <Section title="Work">
-        <Fact label="Commands">
-          {activity.commands}
-          {activity.failedCommands > 0 && ` (${activity.failedCommands} failed)`}
-        </Fact>
-        <Fact label="Files changed">{activity.filesChanged.length}</Fact>
-        <Fact label="Files read">{activity.filesRead.length}</Fact>
-        <Fact label="Searches">{activity.searches}</Fact>
-      </Section>
-      {activity.filesChanged.length > 0 && (
-        <Section title="Changed files">
-          <ul className="flex flex-col gap-0.5 text-sm">
-            {activity.filesChanged.slice(0, LISTED).map((path) => (
-              <li key={path} className="truncate" title={path}>
-                {relativePath(path, thread.cwd) === path ? baseName(path) : relativePath(path, thread.cwd)}
-              </li>
-            ))}
-          </ul>
-          {activity.filesChanged.length > LISTED && (
-            <Quiet>and {plural(activity.filesChanged.length - LISTED, "more file")}</Quiet>
+      {(activity.errors > 0 || activity.unanswered > 0 || activity.commands > 0) && (
+        <Section title="Work">
+          {activity.errors > 0 && <Fact label="Errors">{activity.errors}</Fact>}
+          {activity.unanswered > 0 && (
+            <Fact label="Unanswered questions" title={`Of ${activity.questions} questions and approvals in all`}>
+              {activity.unanswered}
+            </Fact>
+          )}
+          {activity.commands > 0 && (
+            <Fact label="Commands">
+              {activity.commands}
+              {activity.failedCommands > 0 && <span className="text-destructive"> · {activity.failedCommands} failed</span>}
+            </Fact>
           )}
         </Section>
       )}

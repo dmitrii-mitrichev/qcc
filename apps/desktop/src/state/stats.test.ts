@@ -87,14 +87,7 @@ describe("stats", () => {
       item({ type: "tool", name: "web" }, "t3"),
       item({ type: "agentMessage", text: "done" }, "m1"),
     );
-    expect(activityOf(entries)).toMatchObject({
-      userMessages: 1,
-      agentMessages: 1,
-      commands: 2,
-      failedCommands: 1,
-      filesChanged: ["/w/a.rs"],
-      filesRead: ["/w/b.rs"],
-    });
+    expect(activityOf(entries)).toEqual({ commands: 2, failedCommands: 1, questions: 0, unanswered: 0, errors: 0 });
   });
 
   it("count edits and commands once they settle", () => {

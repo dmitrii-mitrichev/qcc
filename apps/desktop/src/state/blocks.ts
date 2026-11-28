@@ -134,12 +134,30 @@ function prune(blocks: readonly BlockInfo[], layout: Record<string, Placement>):
 
 const SLOT_IDS = new Set<string>(SLOTS.map((slot) => slot.id));
 
+/**
+ * Built-in blocks that are gone for good, with the block that took their place.
+ * Unlike a plugin's block, which may come back, these never do: a stored layout
+ * drops what it said of them rather than keep it forever, and what pointed at one
+ * (the side panel's tab) opens its successor.
+ */
+export const RETIRED_BLOCKS: Readonly<Record<string, string>> = {
+  "insights.usage": "context.window",
+  "insights.details": "insights.thread",
+  "mcp.panel": "insights.thread",
+  "skills.panel": "insights.thread",
+};
+
+/** The block that stands for `id` now: its successor if it was retired, else itself. */
+export function currentBlockId(id: string): string {
+  return Object.hasOwn(RETIRED_BLOCKS, id) ? RETIRED_BLOCKS[id]! : id;
+}
+
 /** A layout read back from storage: anything malformed is left out rather than trusted. */
 export function parseLayout(value: unknown): Layout {
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaultLayout;
   const layout: Record<string, Placement> = {};
   for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (!entry || typeof entry !== "object") continue;
+    if (!entry || typeof entry !== "object" || Object.hasOwn(RETIRED_BLOCKS, id)) continue;
     const { slot, order } = entry as Record<string, unknown>;
     if (typeof order !== "number" || !Number.isFinite(order)) continue;
     if (slot === null || (typeof slot === "string" && SLOT_IDS.has(slot))) {

@@ -194,14 +194,18 @@ a frame the shell already draws, not units the user would move.
 
 The side panel stays in view beside whichever thread tab is open, so it is the place
 for what is worth glancing at while reading the timeline. By default
-`modules/insights` puts three tabs there: Usage (the last request, the context at each
-request, compactions, tokens the thread spent over all its sessions), Activity (turns and
-their times, messages, commands, files, and from `state/tools.ts` the tools, MCP calls by
-server, skills and programs used) and Details (agent, model, permissions, session,
-directory, dates); `modules/mcp` and `modules/skills` add the thread's MCP servers and skills
-with their switches for this thread (blocks `mcp.panel`, `skills.panel`). The numbers come from `state/stats.ts`, folded from the same events
+it holds Changes and Files (below), Context and, from `modules/insights`, Activity (turns and
+their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
+calls by server, skills and programs used) and Thread (directory, environment, project,
+session, the parent, then the thread's MCP servers and skills with their switches, drawn by
+`ThreadMcp` and `ThreadSkills` of `modules/mcp` and `modules/skills`). What the header shows
+(agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
+were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`) are listed in
+`RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
+one opens its successor. The numbers come from `state/stats.ts`, folded from the same events
 as the timeline. `modules/context` adds Context (block `context.window`): how full the
-window is and what it holds, from `state/context.ts` — the agent's own breakdown
+window is and what it holds, the context at each request, compactions and the tokens the thread
+spent over all its sessions; from `state/context.ts` — the agent's own breakdown
 (`context/usage` events, or the thread's projection while the timeline loads), else a
 reckoning from the usage reports marked as an estimate. Each part keeps one color group
 whatever else the window holds. The Metrics view adds up the same tool rows across threads

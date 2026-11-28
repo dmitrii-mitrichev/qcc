@@ -248,22 +248,24 @@ to the agent.
 
 `Ctrl+B` or a button in the thread header. Tabs:
 
-- "Usage": the breakdown of the last request (input, cache, output), a chart of the context per
-  request in the current conversation, context compactions, and how many tokens the thread spent
-  over all sessions.
-- "Context": the window fill and a bar of its parts (conversation, system prompt and tools, MCP,
-  memory/skills/agents; the compaction buffer hatched), a list of parts with their share of the
-  window and expandable contents, with the "loaded when needed" parts separate. For agents without
-  a breakdown, an estimate marked "estimate" (see
-  [What the context is made of](agents.md#what-the-context-is-made-of)).
 - "Changes": the diff next to the timeline for a thread in a worktree or in its own git checkout,
   re-read as the agent edits files and runs commands.
-- "Activity": turns (completed, failed, interrupted, working time), messages, commands, changed
-  and read files, tools, MCP calls by server, skills used and programs run (count, failures; the
-  tooltip has the average and longest time).
-- "Details": agent, model, effort, permission mode, session id, directory and environment, dates.
-- "MCP" and "Skills": the thread's settings, with switches for this thread alone (see
-  [MCP servers](#mcp-servers) and [Skills](#skills)).
+- "Files": the tree of the thread's directory (see [Files](#files)).
+- "Context": the window fill and a bar of its parts (conversation, system prompt and tools, MCP,
+  memory/skills/agents; the compaction buffer hatched), a list of parts with their share of the
+  window and expandable contents, with the "loaded when needed" parts separate. Below, a chart of
+  the context per request in the current conversation, context compactions, and the tokens the
+  thread spent over all its sessions in one line. For agents without a breakdown, an estimate
+  marked "estimate"; its tooltip says how it is reckoned (see
+  [What the context is made of](agents.md#what-the-context-is-made-of)).
+- "Activity": turns (running for, completed, failed, interrupted, working time, average and
+  longest turn), errors and unanswered questions or approvals, commands and how many failed, then
+  tools, MCP calls by server, skills used and programs run (count, failures; the tooltip has the
+  average and longest time).
+- "Thread": where the thread works (directory, environment, source, project), the agent's session
+  id with a copy button, the thread that started it, and the thread's MCP servers and skills with
+  switches for this thread alone (see [MCP servers](#mcp-servers) and [Skills](#skills)). The agent,
+  model, effort and permissions are in the thread header.
 - "Reviewers" (the `reviewers` plugin): **Run a review**, how each reviewer of the running round
   gets on, and the findings of every round with their status (open, sent, fixed, dismissed),
   grouped by reviewer or severity; `file:line` opens that line in Changes; findings are sent,
@@ -412,13 +414,13 @@ server, in how many threads it is ready or failed, and why. Below are the server
 from their own configs. Changes are written to the daemon immediately and reach running threads
 too: Claude Code takes them at once, Codex and opencode after the current turn (see
 [Changes reach running sessions](agents.md#changes-reach-running-sessions)). The right panel of a
-thread has an "MCP" tab with the status of each server of its session and switches next to the qcc
+thread has the "MCP servers" section of its "Thread" tab with the status of each server of its session and switches next to the qcc
 servers that turn them off in this thread only.
 
 ### Skills
 
 The "Skills" screen and the palette: plugin skills with a switch for all threads. The right panel
-of a thread has a "Skills" tab with switches for that thread only.
+of a thread has the "Skills" section of its "Thread" tab with switches for that thread only.
 
 ### Agents started by agents
 
@@ -451,7 +453,7 @@ Screens, thread tabs, right panel tabs and plugin tabs are blocks, and you decid
 goes. Slots: the screen buttons at the top of the sidebar and at its foot (MCP, Skills, Settings),
 sections at the bottom of the sidebar (collapsible), thread tabs, right panel tabs, and chips under
 the input field (a block there is a chip that opens it in a popover). A block that needs a thread
-(the timeline, Changes, Usage…) can be placed only in thread slots; the rest (Live, Metrics, plugin
+(the timeline, Changes, Context…) can be placed only in thread slots; the rest (Live, Metrics, plugin
 screens…) can go anywhere, for example Live as a sidebar section or Metrics as a thread tab. To
 change the layout: Settings → Layout (drag by the handle, arrows, slot choice, "Hidden",
 "Reset layout"), or right-click a screen button, a tab or a sidebar section ("Move to…", "Hide",

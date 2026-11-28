@@ -1,15 +1,13 @@
 // Skills: a screen with the skills plugins offer agents and a switch for all
-// threads, a tab of the side panel that switches them in one thread, and the
-// composer's `/` list.
+// threads, and the composer's `/` list. They are switched for one thread in the
+// side panel's Thread tab (`ThreadSkills`).
 
 import { SparklesIcon } from "lucide-react";
 
-import { visibleSkills } from "../../state/skills";
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
 import { commandCompletion, skillCompletion } from "./completion";
 import { SKILLS_VIEW, SkillsView } from "./SkillsView";
-import { ThreadSkills } from "./ThreadSkills";
 
 export const skillsModule: UiModule = {
   id: "core.skills",
@@ -21,19 +19,6 @@ export const skillsModule: UiModule = {
       placement: { slot: "views.foot", order: 95 },
       icon: SparklesIcon,
       render: SkillsView,
-    });
-    registry.block({
-      // Not `thread.skills`, its id as a tab of the thread, as for `mcp.panel`.
-      id: "skills.panel",
-      title: "Skills",
-      hint: "Switch skills for this thread",
-      scope: "thread",
-      placement: { slot: "thread.panel", order: 65 },
-      when: () => {
-        const state = store().getState();
-        return visibleSkills(state.skills, state.plugins).length > 0;
-      },
-      render: ({ thread }) => <ThreadSkills thread={thread} />,
     });
     registry.composerCompletion(skillCompletion);
     registry.composerCompletion(commandCompletion);

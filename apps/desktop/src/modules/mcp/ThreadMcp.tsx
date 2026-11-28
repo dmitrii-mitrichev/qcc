@@ -1,11 +1,20 @@
-import type { ProviderInfo, Thread } from "../../api/protocol.gen";
-import { threadMcpRows } from "../../state/mcp";
+import type { ProviderInfo, Settings, Thread } from "../../api/protocol.gen";
+import { mcpServersOf, threadMcpRows } from "../../state/mcp";
 import { store, useApp } from "../../state/store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { McpStateMark } from "./McpState";
 import { MCP_VIEW } from "./open";
+
+/** Whether the thread has an MCP server to show or switch: reported, kept off, or set up in qcc. */
+export function hasThreadMcp(thread: Thread, settings: Settings | undefined): boolean {
+  return (
+    (thread.mcp_servers ?? []).length > 0 ||
+    (thread.mcp_disabled ?? []).length > 0 ||
+    mcpServersOf(settings).some(([, server]) => !server.disabled)
+  );
+}
 
 /** The MCP servers of the thread's session, and switches that keep qcc's off in this thread. */
 export function ThreadMcp({ thread, provider }: { thread: Thread; provider: ProviderInfo | undefined }) {
@@ -14,14 +23,16 @@ export function ThreadMcp({ thread, provider }: { thread: Thread; provider: Prov
   const live = provider?.capabilities.mcp_live ?? false;
 
   return (
-    <div className="flex w-full flex-col gap-3 px-3 py-3">
-      <p className="text-xs text-muted-foreground">
-        What the agent says about the MCP servers of its session. Servers set up in qcc can be turned off for this
-        thread alone, not the threads it starts;{" "}
-        {live
-          ? "the switch takes effect at once."
-          : "the agent's session starts again with the change, after the running turn if there is one, and goes on where it was."}{" "}
-        The agent's own servers are shown as it reports them: change those in the agent itself.
+    <div className="flex w-full flex-col gap-2">
+      <p
+        className="text-xs text-muted-foreground"
+        title={`Not in the threads it starts. ${
+          live
+            ? "The switch takes effect at once."
+            : "The session starts again with the change, after the running turn, and goes on where it was."
+        } Change the agent's own servers in the agent itself.`}
+      >
+        Servers set up in qcc switch for this thread alone.
       </p>
       <ul className="flex flex-col divide-y rounded-lg border bg-card">
         {rows.map((row) => (

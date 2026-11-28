@@ -439,7 +439,7 @@ the skills:
 A running session learns about a skill turned on in its thread right away, as a note on the next
 message. A skill turned off disappears with the thread's next session: what the agent has already
 read cannot be taken back. A thread's choice is not passed to its children. In the app: the
-"Skills" screen with a switch for all threads, and the "Skills" tab of a thread.
+"Skills" screen with a switch for all threads, and the "Thread" tab of a thread's right panel.
 
 The `qcc-orchestration` skill and the commands of the `orchestration` plugin are described in
 [Orchestration](orchestration.md#the-orchestration-plugin).

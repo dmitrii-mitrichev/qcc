@@ -1,5 +1,6 @@
 // What a thread's context window holds: a side panel tab with the window's parts,
-// as the agent says or, failing that, as reckoned from its usage.
+// as the agent says or, failing that, as reckoned from its usage, how it filled
+// request by request, and what the thread spent.
 
 import { GaugeIcon } from "lucide-react";
 
@@ -14,7 +15,7 @@ export const contextModule: UiModule = {
       title: "Context",
       hint: "How full the context window is and what it holds",
       scope: "thread",
-      placement: { slot: "thread.panel", order: 2 },
+      placement: { slot: "thread.panel", order: 8 },
       icon: GaugeIcon,
       render: ContextPanel,
     });
