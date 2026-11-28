@@ -256,7 +256,7 @@ fn read_dir(root: &Path, relative: &str) -> Result<ThreadListDirResult, RpcError
         return Err(invalid(format!("{relative} is not a folder")));
     }
     let root = root.canonicalize().map_err(|_| not_found())?;
-    let (entries, incomplete) = list_dir(&root, &dir);
+    let (entries, incomplete) = list_dir(&root, &dir, &normalized(relative));
     Ok(ThreadListDirResult { entries, incomplete })
 }
 
@@ -388,6 +388,15 @@ mod tests {
                 .map(|e| (e.name, e.link))
                 .collect();
             assert_eq!(names, [("src".to_owned(), false), ("inner-link".to_owned(), true)]);
+            // A folder reached through a link lists its entries under the link.
+            symlink(root.join("src"), root.join("src-link")).unwrap();
+            let through: Vec<String> = read_dir(&root, "./src-link")
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|e| e.path)
+                .collect();
+            assert_eq!(through, ["src-link/a.rs"]);
         }
     }
 

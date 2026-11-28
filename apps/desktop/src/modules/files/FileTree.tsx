@@ -1,7 +1,18 @@
 import { ChevronRightIcon, FileIcon, FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { ChangeKind, DirEntry, Thread } from "../../api/protocol.gen";
+import type { ChangeKind, Thread } from "../../api/protocol.gen";
+import {
+  type Dir,
+  EMPTY_TREE,
+  type FileTree,
+  type TreeRow,
+  finishRead,
+  shownDirs,
+  startRead,
+  toggle,
+  treeRows,
+} from "../../state/fileTree";
 import { openTabId, tabsOf } from "../../state/openTabs";
 import { changesShown } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
@@ -11,12 +22,11 @@ import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-type Dir = { state: "reading"; entries?: readonly DirEntry[] } | { state: "read"; entries: readonly DirEntry[]; incomplete: boolean } | { state: "failed"; error: string };
-
-type Tree = { expanded: ReadonlySet<string>; dirs: ReadonlyMap<string, Dir> };
-
 /** Each thread's tree as it was left, so the panel coming back shows it at once. */
-const memory = new Map<string, Tree>();
+const memory = new Map<string, FileTree>();
+
+/** Tells reads apart, so an answer overtaken by a later read of its folder is dropped. */
+let reads = 0;
 
 const NO_CHANGES: ReadonlyMap<string, ChangeKind> = new Map();
 
@@ -48,35 +58,32 @@ function TreeWithChanges({ thread }: { thread: Thread }) {
 }
 
 function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<string, ChangeKind> }) {
-  const [tree, setTree] = useState<Tree>(() => memory.get(thread.id) ?? { expanded: new Set(), dirs: new Map() });
+  const [tree, setTree] = useState<FileTree>(() => memory.get(thread.id) ?? EMPTY_TREE);
   const latest = useRef(tree);
   latest.current = tree;
   useEffect(() => {
     memory.set(thread.id, tree);
   }, [thread.id, tree]);
 
+  // Every change goes through the latest tree: answers and clicks interleave.
   const read = useCallback(
     (path: string) => {
-      setTree((before) => {
-        const known = before.dirs.get(path);
-        const entries = known && known.state !== "failed" ? known.entries : undefined;
-        return { ...before, dirs: new Map(before.dirs).set(path, { state: "reading", entries }) };
-      });
+      const ticket = ++reads;
+      setTree((before) => startRead(before, path, ticket));
       store()
         .api.call("thread.list_dir", { thread_id: thread.id, path })
         .then(
           (result): Dir => ({ state: "read", entries: result.entries, incomplete: result.incomplete ?? false }),
           (error: unknown): Dir => ({ state: "failed", error: errorMessage(error) }),
         )
-        .then((dir) => setTree((before) => ({ ...before, dirs: new Map(before.dirs).set(path, dir) })));
+        .then((dir) => setTree((before) => finishRead(before, path, ticket, dir)));
     },
     [thread.id],
   );
 
-  // Every folder in view read again: on a click, and when the agent ends a turn.
+  // The folders in view read again: on a click, and when the agent ends a turn.
   const readAll = useCallback(() => {
-    read("");
-    for (const path of latest.current.expanded) read(path);
+    for (const path of shownDirs(latest.current)) read(path);
   }, [read]);
   // Once the agent stops; a turn too quick to be seen working still moves `last_seq`.
   const settled = thread.status === "active" ? null : thread.last_seq;
@@ -90,13 +97,11 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
     if (settled !== null) readAll();
   }, [settled, read, readAll]);
 
-  const toggle = (path: string) => {
-    const expanded = new Set(tree.expanded);
-    if (!expanded.delete(path)) {
-      expanded.add(path);
-      if (tree.dirs.get(path)?.state !== "read") read(path);
-    }
-    setTree({ ...tree, expanded });
+  const flip = (path: string) => {
+    const next = toggle(latest.current, path);
+    latest.current = next.tree;
+    setTree(next.tree);
+    if (next.read) read(path);
   };
 
   // Folders with a changed file somewhere under them.
@@ -111,65 +116,61 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
   const root = tree.dirs.get("");
   const busy = [...tree.dirs.values()].some((dir) => dir.state === "reading");
 
-  const rows = (path: string, depth: number): React.ReactNode[] => {
-    const dir = tree.dirs.get(path);
-    if (!dir) return [];
-    if (dir.state === "failed") {
-      return [
-        <li key={`${path}:error`} className="truncate py-0.5 text-xs text-destructive" style={{ paddingLeft: indent(depth) }} title={dir.error}>
-          {dir.error}
-        </li>,
-      ];
+  const rows = useMemo(() => treeRows(tree), [tree]);
+  const draw = (row: TreeRow) => {
+    const style = { paddingLeft: indent(row.depth) };
+    switch (row.kind) {
+      case "failed":
+        return (
+          <li key={`${row.path}\0failed`} className="truncate py-0.5 text-xs text-destructive" style={style} title={row.error}>
+            {row.error}
+          </li>
+        );
+      case "reading":
+        return (
+          <li key={`${row.path}\0reading`} className="py-0.5 text-xs text-muted-foreground" style={style}>
+            Reading…
+          </li>
+        );
+      case "more":
+        return (
+          <li key={`${row.path}\0more`} className="py-0.5 text-xs text-muted-foreground" style={style}>
+            More entries are not listed.
+          </li>
+        );
+      case "entry": {
+        const { entry, path, open } = row;
+        const kind = changed.get(path);
+        const marked = entry.dir && changedDirs.has(path);
+        const shown = !entry.dir && active === openTabId(FILE_TAB, path);
+        const Icon = entry.dir ? (open ? FolderOpenIcon : FolderIcon) : FileIcon;
+        return (
+          // Keyed by the row's path, which `treeRows` shows once at most.
+          <li key={path}>
+            <button
+              type="button"
+              data-slot="tree-row"
+              className={cn(
+                "flex w-full items-center gap-1.5 rounded-sm py-0.5 pr-2 text-left text-[13px] hover:bg-background",
+                shown && "bg-background font-medium",
+              )}
+              style={style}
+              title={entry.link ? `${path} (a link)` : path}
+              aria-expanded={entry.dir ? open : undefined}
+              onClick={() => (entry.dir ? flip(path) : openFile(thread.id, { path }))}
+            >
+              <ChevronRightIcon
+                className={cn("size-3 flex-none text-muted-foreground transition-transform", open && "rotate-90", !entry.dir && "invisible")}
+              />
+              <Icon className="size-3.5 flex-none text-muted-foreground" />
+              <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", kind && kindColor[kind])}>{entry.name}</span>
+              {kind && <span className={cn("flex-none font-mono text-[11px] font-semibold", kindColor[kind])}>{kindMark[kind]}</span>}
+              {marked && <span className="size-1.5 flex-none rounded-full bg-(--orange)" title="Changed files inside" />}
+            </button>
+          </li>
+        );
+      }
     }
-    const entries = dir.entries ?? [];
-    if (dir.state === "reading" && entries.length === 0) {
-      return [
-        <li key={`${path}:reading`} className="py-0.5 text-xs text-muted-foreground" style={{ paddingLeft: indent(depth) }}>
-          Reading…
-        </li>,
-      ];
-    }
-    const out: React.ReactNode[] = [];
-    for (const entry of entries) {
-      const open = entry.dir && tree.expanded.has(entry.path);
-      const kind = changed.get(entry.path);
-      const marked = entry.dir && changedDirs.has(entry.path);
-      const shown = !entry.dir && active === openTabId(FILE_TAB, entry.path);
-      const Icon = entry.dir ? (open ? FolderOpenIcon : FolderIcon) : FileIcon;
-      out.push(
-        <li key={entry.path}>
-          <button
-            type="button"
-            data-slot="tree-row"
-            className={cn(
-              "flex w-full items-center gap-1.5 rounded-sm py-0.5 pr-2 text-left text-[13px] hover:bg-background",
-              shown && "bg-background font-medium",
-            )}
-            style={{ paddingLeft: indent(depth) }}
-            title={entry.link ? `${entry.path} (a link)` : entry.path}
-            aria-expanded={entry.dir ? open : undefined}
-            onClick={() => (entry.dir ? toggle(entry.path) : openFile(thread.id, { path: entry.path }))}
-          >
-            <ChevronRightIcon
-              className={cn("size-3 flex-none text-muted-foreground transition-transform", open && "rotate-90", !entry.dir && "invisible")}
-            />
-            <Icon className="size-3.5 flex-none text-muted-foreground" />
-            <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", kind && kindColor[kind])}>{entry.name}</span>
-            {kind && <span className={cn("flex-none font-mono text-[11px] font-semibold", kindColor[kind])}>{kindMark[kind]}</span>}
-            {marked && <span className="size-1.5 flex-none rounded-full bg-(--orange)" title="Changed files inside" />}
-          </button>
-        </li>,
-      );
-      if (open) out.push(...rows(entry.path, depth + 1));
-    }
-    if (dir.state === "read" && dir.incomplete) {
-      out.push(
-        <li key={`${path}:more`} className="py-0.5 text-xs text-muted-foreground" style={{ paddingLeft: indent(depth) }}>
-          More entries are not listed.
-        </li>,
-      );
-    }
-    return out;
   };
 
   return (
@@ -186,7 +187,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
         {root?.state === "read" && root.entries.length === 0 ? (
           <p className="p-3 text-sm text-muted-foreground">The directory is empty.</p>
         ) : (
-          <ul className="flex flex-col">{rows("", 0)}</ul>
+          <ul className="flex flex-col">{rows.map(draw)}</ul>
         )}
       </div>
     </div>

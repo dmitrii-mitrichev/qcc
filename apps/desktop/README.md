@@ -168,7 +168,11 @@ else its left one, else the block shown last.
 virtualized and highlighted with shiki, markdown drawn through `ui/kit/Markdown` or as
 source, pictures from their bytes) and puts the **Files** block in the side panel
 (`FileTree.tsx`: `thread.list_dir` per folder as it is unfolded, the changed files marked
-from the same reader as Changes, `useChanges` in `ui/kit`). The viewer's header draws the
+from the same reader as Changes, `useChanges` in `ui/kit`). What is unfolded, what each
+folder held and the rows that shows are `state/fileTree.ts`: a row's path is its folder's
+path and its name, so a folder reached through a link (`.claude/skills` to `.agents/skills`)
+has rows of its own, each path is shown once, and only the latest read of a folder counts
+when answers come back out of order. The viewer's header draws the
 registered `ui.fileAction`s, each given the thread and the file's path; `modules/open-in-editor`
 adds its button there.
 

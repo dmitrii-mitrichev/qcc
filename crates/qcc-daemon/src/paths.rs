@@ -167,7 +167,12 @@ pub const MAX_DIR_ENTRIES: usize = 5_000;
 /// them: what git ignores and [`SKIPPED_DIRS`] are left out, and so are links
 /// that lead out of `root`. Folders first, then by name; whether there were more
 /// than [`MAX_DIR_ENTRIES`].
-pub fn list_dir(root: &Path, dir: &Path) -> (Vec<DirEntry>, bool) {
+///
+/// Each entry's path is `asked` (the folder's path as the caller named it,
+/// `/`-separated, empty for the root) and its name: a folder reached through a
+/// link lists its entries under the link, not under where the link leads, or a
+/// tree that shows both would show the same paths twice.
+pub fn list_dir(root: &Path, dir: &Path, asked: &str) -> (Vec<DirEntry>, bool) {
     let mut entries = Vec::new();
     let mut incomplete = false;
     for entry in walker(dir).max_depth(Some(1)).build().flatten() {
@@ -179,8 +184,6 @@ pub fn list_dir(root: &Path, dir: &Path) -> (Vec<DirEntry>, bool) {
             break;
         }
         let Some(name) = entry.file_name().to_str() else { continue };
-        let Ok(relative) = entry.path().strip_prefix(root) else { continue };
-        let Some(relative) = relative.to_str() else { continue };
         let link = entry.path_is_symlink();
         // A link is shown as what it leads to, and only if that is inside the root.
         let metadata = if link {
@@ -195,7 +198,7 @@ pub fn list_dir(root: &Path, dir: &Path) -> (Vec<DirEntry>, bool) {
         let dir = metadata.is_dir();
         entries.push(DirEntry {
             name: name.to_owned(),
-            path: slashed(relative),
+            path: if asked.is_empty() { name.to_owned() } else { format!("{asked}/{name}") },
             dir,
             link,
             size: (!dir).then_some(metadata.len()),
