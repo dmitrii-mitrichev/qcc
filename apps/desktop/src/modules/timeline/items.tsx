@@ -114,7 +114,7 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
           open={lines > 0 && lines <= 30}
           actions={<OpenFileButton path={item.path} />}
         >
-          {files.length > 0 ? <DiffView files={files} bare /> : null}
+          {files.length > 0 ? <DiffView files={files} thread={thread} bare /> : null}
         </ItemTrace>
       );
     }

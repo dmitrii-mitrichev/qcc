@@ -1,0 +1,148 @@
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+import { CodeText, clickSource, keySource } from "../../ui/kit/SourceCode";
+import type { SourceSurface } from "../../ui/kit/sourceSessions";
+import type { SourceDocument } from "../../ui/registry";
+import { type HighlightToken, loadHighlighter } from "@/lib/highlighter";
+
+/** Past this many lines a file is shown plain: highlighting it would stall the window. */
+export const HIGHLIGHT_UP_TO = 5000;
+
+/** The height of a line of code, fixed so the list of lines can be virtualized. */
+const LINE_HEIGHT = 20;
+
+/** The gutter of the line asked for: the line's tint over the page's color. */
+const MARKED_GUTTER = {
+  background:
+    "linear-gradient(color-mix(in srgb, var(--brand) 15%, transparent), color-mix(in srgb, var(--brand) 15%, transparent)), var(--background)",
+};
+
+function useTokens(lines: readonly string[], language: string | null): HighlightToken[][] | null {
+  const wanted = lines.length > HIGHLIGHT_UP_TO ? null : language;
+  const [loaded, setLoaded] = useState<{ language: string; highlighter: Highlighter } | null>(null);
+  useEffect(() => {
+    if (!wanted) return;
+    let stale = false;
+    loadHighlighter(wanted)
+      .then((highlighter) => {
+        if (!stale && highlighter) setLoaded({ language: wanted, highlighter });
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [wanted]);
+  const highlighter = loaded && loaded.language === wanted ? loaded.highlighter : null;
+  return useMemo(() => (highlighter ? highlighter.tokens(lines.join("\n")) : null), [highlighter, lines]);
+}
+
+type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
+
+/**
+ * A document's lines, numbered, only those in view drawn; `line` is brought into
+ * view and marked. Decorations stand over the text; a click on it and keys pressed
+ * while it has focus go to the decorators' sessions (`ui/kit/SourceCode.tsx`).
+ */
+export function SourceLines({
+  document,
+  line,
+  opened,
+  surface,
+}: {
+  document: SourceDocument;
+  line?: number;
+  opened: number;
+  surface: SourceSurface;
+}) {
+  const { id, lines, language } = document;
+  const tokens = useTokens(lines, language);
+  const scroller = useRef<HTMLDivElement>(null);
+  const virtualizer = useVirtualizer({
+    count: lines.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => LINE_HEIGHT,
+    overscan: 20,
+  });
+  const width = String(lines.length).length;
+  // The lines stand absolutely, so the widest of them sets the width to scroll across.
+  const widest = useMemo(() => lines.reduce((most, text) => Math.max(most, text.length), 0), [lines]);
+  const target = line !== undefined ? Math.min(Math.max(line, 1), lines.length) : undefined;
+
+  // Asked for again (`opened`) at the same line, it scrolls there again.
+  useEffect(() => {
+    if (target !== undefined) virtualizer.scrollToIndex(target - 1, { align: "center" });
+  }, [target, opened, virtualizer]);
+
+  const { sessions } = surface;
+  useEffect(() => {
+    sessions.reveal = (_, number) => {
+      const element = scroller.current;
+      if (!element) return;
+      const top = (number - 1) * LINE_HEIGHT;
+      const shown = top >= element.scrollTop && top + LINE_HEIGHT <= element.scrollTop + element.clientHeight;
+      if (!shown) virtualizer.scrollToIndex(number - 1, { align: "center" });
+    };
+    return () => {
+      sessions.reveal = null;
+    };
+  }, [sessions, virtualizer]);
+
+  const decorations = surface.byLine(id);
+  const ruler = useMemo(() => [...decorations].filter(([, list]) => list.some((one) => one.ruler)).map(([number]) => number), [decorations]);
+
+  return (
+    <div className="relative flex min-h-0 flex-1">
+      <div
+        ref={scroller}
+        tabIndex={0}
+        onClick={(event) => clickSource(event, sessions)}
+        onKeyDown={(event) => keySource(event, sessions)}
+        className="min-h-0 flex-1 overflow-auto font-[family-name:var(--mono)] text-[12.5px] outline-none"
+      >
+        <div className="relative min-w-full" style={{ height: virtualizer.getTotalSize(), width: `${widest + width + 9}ch` }}>
+          {virtualizer.getVirtualItems().map((item) => {
+            const number = item.index + 1;
+            return (
+              <div
+                key={item.key}
+                data-source-doc={id}
+                data-source-line={number}
+                className={`absolute left-0 flex w-full whitespace-pre ${number === target ? "bg-(--brand)/15" : ""}`}
+                style={{ top: item.start, height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}
+              >
+                <span
+                  className="sticky left-0 flex-none bg-background pr-3 pl-3 text-right text-muted-foreground/70 select-none"
+                  // Opaque over the code scrolled under it, and as marked as the rest of its line.
+                  style={{ width: `${width + 3}ch`, ...(number === target ? MARKED_GUTTER : {}) }}
+                >
+                  {number}
+                </span>
+                <span data-source-code="" className="pr-6">
+                  <CodeText text={lines[item.index]!} tokens={tokens?.[item.index]} decorations={decorations.get(number)} />
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      {ruler.length > 0 && <Ruler lines={ruler} count={lines.length} />}
+    </div>
+  );
+}
+
+/** Ticks over the scrollbar's track where the decorated lines are; nearby lines share one. */
+function Ruler({ lines, count }: { lines: readonly number[]; count: number }) {
+  const ticks = useMemo(() => {
+    const seen = new Set<number>();
+    for (const line of lines) seen.add(Math.round(((line - 0.5) / count) * 400));
+    return [...seen];
+  }, [lines, count]);
+  return (
+    <div className="pointer-events-none absolute top-0 right-0 bottom-0 w-1.5" aria-hidden>
+      {ticks.map((tick) => (
+        <div key={tick} className="absolute right-0 h-0.5 w-full bg-(--blue)/80" style={{ top: `${tick / 4}%` }} />
+      ))}
+    </div>
+  );
+}

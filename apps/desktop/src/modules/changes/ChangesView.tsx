@@ -65,6 +65,7 @@ export function ChangesView({ thread }: { thread: Thread }) {
       {changes && (
         <ChangesDiff
           key={thread.id}
+          thread={thread}
           reader={reader}
           state={state}
           review={review}

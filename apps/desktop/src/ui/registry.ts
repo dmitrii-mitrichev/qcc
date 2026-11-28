@@ -7,6 +7,7 @@ import { type ComponentType, useSyncExternalStore } from "react";
 
 import type { Item, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
+import type { Found, Word, WordChars } from "../state/sourceText";
 import type { OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
 import type { Timing } from "../state/durations";
@@ -133,6 +134,116 @@ export type FileAction = {
   order: number;
   when?: (context: FileContext) => boolean;
   render: ComponentType<FileContext>;
+};
+
+/**
+ * Where a line drawn stands in the versions of its file. In a file viewer a line is
+ * the file as it is now (`newLine` only); in a diff an added line has only `newLine`,
+ * a deleted one only `oldLine`, a line of context both.
+ */
+export type SourceLine = {
+  change?: "add" | "del" | "context";
+  /** Its number in the version before the change: the left side of a diff. */
+  oldLine?: number;
+  /** Its number in the file as it is now. */
+  newLine?: number;
+};
+
+/**
+ * Code the window draws, with line numbers, that a source decorator works on: a file
+ * in the file viewer, or one file's diff (in Changes, a diff tab, an edit in the
+ * timeline). A diff's lines are those drawn, in order: added, deleted and context
+ * lines of every hunk, the hunk headers among them as empty lines that are not code.
+ */
+export type SourceDocument = {
+  /** Unique among the documents of one view. */
+  id: string;
+  view: "file" | "diff";
+  thread: Thread;
+  /** Relative to the thread's directory, as the daemon gave it. */
+  path: string;
+  /** The highlighter's name for its language (`state/languages.ts`), null when not known. */
+  language: string | null;
+  /** Its lines without their ends; line `n` of the document is `lines[n - 1]`. */
+  lines: readonly string[];
+  /** Where line `n` stands in the file; null for a line that is not code (a hunk header). */
+  origin(line: number): SourceLine | null;
+  /** What counts as a word in its language, as the view judges the word under a click. */
+  wordChars: WordChars;
+};
+
+/** A place in a source document: `line` from 1, `column` a UTF-16 offset into it. */
+export type SourcePosition = { line: number; column: number };
+
+/** A click on the text of a line (not on its number, not while text is being selected). */
+export type SourceClick = {
+  /** The document clicked: whether a file or a diff, and whose path. */
+  document: SourceDocument;
+  position: SourcePosition;
+  /** Where the line clicked stands in the file; null on a hunk header. */
+  origin: SourceLine | null;
+  /** The word the click is on or just after; null on space, punctuation or past the line's end. */
+  word: Word | null;
+  /** For modifiers: Ctrl+click may come to mean something else than a click. */
+  event: MouseEvent;
+};
+
+/**
+ * How a decoration looks. The views own the look (colors from the theme), so
+ * decorations of different modules agree in every view; a new look is a new kind
+ * here. `occurrence`: a place the chosen word stands; `occurrence-current`: the one
+ * gone to, stressed.
+ */
+export type SourceDecorationKind = "occurrence" | "occurrence-current";
+
+/** A span of one line to mark; it cuts through the highlighter's tokens. */
+export type SourceDecoration = Found & {
+  kind: SourceDecorationKind;
+  /** Also a tick on the scrollbar's track, at its line. */
+  ruler?: boolean;
+};
+
+/** What a decorator's session can do with the view of its document. */
+export type SourceView = {
+  /** The document as it is now: it changes when the file or the diff is read again. */
+  readonly document: SourceDocument;
+  /** Bring a line into view, if it is not; centered when it has to scroll. */
+  reveal(line: number): void;
+  /** Say that `decorations` or `status` changed: the viewer asks for them again. */
+  changed(): void;
+};
+
+/**
+ * One decorator's state for one document. The view asks it for decorations and a
+ * status as it draws, and hands it the user's clicks on the document's text and the
+ * keys pressed while the view has focus and this document was the last clicked.
+ */
+export type SourceSession = {
+  /** Every decoration over the document; the view draws those of the lines in sight. */
+  decorations?(): readonly SourceDecoration[];
+  /** A few words for the header of the file or the diff, such as `3/17`; null shows nothing. */
+  status?(): string | null;
+  click?(click: SourceClick): void;
+  /** True: the key was handled, and neither the other sessions nor the window see it. */
+  key?(event: KeyboardEvent): boolean;
+  /** The file or the diff was read again and `view.document` has its new lines. */
+  documentChanged?(): void;
+  /** The document is no longer drawn: closed, folded, or no longer changed. */
+  dispose?(): void;
+};
+
+/**
+ * Something that watches code the window draws and marks spans of it: the places a
+ * word stands, later the usages of a symbol or its definition. Each document drawn
+ * (a file in the viewer, a file's diff) gets its own session; sessions are asked in
+ * `order`.
+ */
+export type SourceDecorator = {
+  id: string;
+  order: number;
+  /** Absent: attached to every document. */
+  when?: (document: SourceDocument) => boolean;
+  attach(view: SourceView): SourceSession;
 };
 
 export type ItemRendererProps = {
@@ -291,6 +402,7 @@ type Snapshot = {
   items: ReadonlyMap<string, ItemRenderer>;
   tabKinds: ReadonlyMap<string, TabKind>;
   fileActions: readonly FileAction[];
+  sourceDecorators: readonly SourceDecorator[];
   dialog: DialogRenderer | null;
 };
 
@@ -309,6 +421,7 @@ export class UiRegistry {
     items: new Map(),
     tabKinds: new Map(),
     fileActions: [],
+    sourceDecorators: [],
     dialog: null,
   };
   private listeners = new Set<() => void>();
@@ -397,6 +510,19 @@ export class UiRegistry {
     });
     return this.track(() =>
       this.update({ fileActions: this.snapshot.fileActions.filter((other) => other !== action) }),
+    );
+  }
+
+  /** Decorate code the window draws: files and diffs. One with the same id is replaced. */
+  sourceDecorator(decorator: SourceDecorator): () => void {
+    this.update({
+      sourceDecorators: [
+        ...this.snapshot.sourceDecorators.filter((other) => other.id !== decorator.id),
+        decorator,
+      ].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ sourceDecorators: this.snapshot.sourceDecorators.filter((other) => other !== decorator) }),
     );
   }
 

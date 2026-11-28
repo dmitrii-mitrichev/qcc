@@ -196,6 +196,13 @@ always at hand. Code in diffs — here and in
 edits in the timeline — is highlighted by the file's language (by extension or name). Collapsed and
 very large files stay unhighlighted.
 
+A click on a word in a diff marks where else it stands in that file's diff — on added, deleted
+and context lines alike, not in other files and not in hunk headers — as in [Files](#files):
+the file's header says which of how many (`2/5`), **F3** or **Enter** (with **Shift**, back)
+goes from one to the next within the file, **Esc** clears. The same works in a diff tab and in
+the diff of an edit in the timeline. Only the lines shown count: a folded file has none, and
+with **Show the whole file** the whole file does.
+
 ### Files
 
 A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the thread,
@@ -206,6 +213,14 @@ as itself; a binary file, or text over 2 MiB, only says its size. The header has
 button that copies it, **Open in editor** (the editor of [Open in editor](#open-in-editor), on that
 file) and a button that reads the file again. The file is also read again as the agent edits
 files and when it ends a turn.
+
+A click on a word of the source (a name, a number: letters of any script, digits and `_`, with
+`$` in JavaScript and PHP and `-` in CSS, Nix and Lisps) marks every place the same word stands
+in the file, whole and with the same case; the one clicked is stressed, the header says which
+of how many it is (`3/17`) and ticks beside the scrollbar show where the others are. **F3** or
+**Enter** goes to the next one, with **Shift** to the previous, round past either end, while the
+file has focus; **Esc** or a click on blank space after a line clears the marks. Selecting text with the
+mouse leaves them as they are, so text can still be copied.
 
 Files open from:
 

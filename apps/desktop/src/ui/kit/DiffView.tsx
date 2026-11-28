@@ -1,8 +1,14 @@
 import { ChevronRightIcon, MessageSquarePlusIcon } from "lucide-react";
-import { Fragment, type ReactNode, memo, useEffect, useMemo, useState } from "react";
+import { Fragment, type ReactNode, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { Thread } from "../../api/protocol.gen";
 import { type DiffFile, highlightRuns } from "../../state/diff";
 import { languageOfPath } from "../../state/languages";
+import { diffLines } from "../../state/sourceLines";
+import { wordChars } from "../../state/sourceText";
+import type { SourceDocument } from "../registry";
+import { CodeText, type CodeToken, clickSource, keySource } from "./SourceCode";
+import { type SourceSurface, useSourceSurface } from "./sourceSessions";
 import { loadHighlighter } from "@/lib/highlighter";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -51,12 +57,23 @@ export function DiffStat({ additions, deletions }: { additions: number; deletion
 
 type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
 
+/** The id of the `index`th file of a diff view, as a source document. */
+export function diffDocumentId(file: DiffFile, index: number): string {
+  return `${index}:${file.path}`;
+}
+
+/** A file's diff as the source decorators see it: the lines drawn, in order. */
+export function diffDocument(thread: Thread, file: DiffFile, id: string): SourceDocument {
+  const language = languageOfPath(file.path);
+  return { id, view: "diff", thread, path: file.path, language, ...diffLines(file), wordChars: wordChars(language) };
+}
+
 /**
  * The lines of `file` highlighted in the language its name suggests, by index in
  * `file.lines`; null until the highlighter is loaded, and for a file in a language
  * it does not know. Only an open file is highlighted, so folded ones cost nothing.
  */
-function useHighlightedLines(file: DiffFile, open: boolean): (ReactNode[] | undefined)[] | null {
+function useHighlightedLines(file: DiffFile, open: boolean): (CodeToken[] | undefined)[] | null {
   const language = file.binary || file.lines.length > HIGHLIGHT_UP_TO ? null : languageOfPath(file.path);
   const [loaded, setLoaded] = useState<{ language: string; highlighter: Highlighter } | null>(null);
   const wanted = open ? language : null;
@@ -77,9 +94,9 @@ function useHighlightedLines(file: DiffFile, open: boolean): (ReactNode[] | unde
   const highlighter = loaded && loaded.language === wanted ? loaded.highlighter : null;
   return useMemo(() => {
     if (!highlighter) return null;
-    const lines: (ReactNode[] | undefined)[] = new Array(file.lines.length);
+    const lines: (CodeToken[] | undefined)[] = new Array(file.lines.length);
     for (const run of highlightRuns(file)) {
-      const highlighted = highlighter.highlight(run.text).lines;
+      const highlighted = highlighter.tokens(run.text);
       run.indices.forEach((index, at) => {
         lines[index] = highlighted[at];
       });
@@ -105,22 +122,32 @@ function AddonRow({ children }: { children: ReactNode }) {
 
 const DiffFileView = memo(function DiffFileView({
   file,
+  id,
   bare,
+  open,
+  fold,
   addon,
+  surface,
 }: {
   file: DiffFile;
+  /** Its id as a source document. */
+  id: string;
   bare: boolean;
+  open: boolean;
+  fold: (id: string, open: boolean) => void;
   addon?: DiffAddon;
+  surface: SourceSurface;
 }) {
-  const [open, setOpen] = useState(file.lines.length <= FOLD_ABOVE);
-  const highlighted = useHighlightedLines(file, open || bare);
+  const highlighted = useHighlightedLines(file, open);
+  const decorations = surface.byLine(id);
+  const status = bare ? [] : surface.status(id);
   return (
     <Collapsible
       render={<section />}
       className="diff-file"
       data-diff-path={bare ? undefined : file.path}
-      open={open || bare}
-      onOpenChange={setOpen}
+      open={open}
+      onOpenChange={(next) => fold(id, next)}
     >
       {!bare && (
         <CollapsibleTrigger className="diff-file-head group cursor-pointer">
@@ -128,6 +155,11 @@ const DiffFileView = memo(function DiffFileView({
           <span className="diff-path">{file.path}</span>
           {statusLabel[file.status] && <span className="tag">{statusLabel[file.status]}</span>}
           <DiffStat additions={file.additions} deletions={file.deletions} />
+          {status.map((said, index) => (
+            <span key={index} className="ml-auto font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
+              {said}
+            </span>
+          ))}
         </CollapsibleTrigger>
       )}
       <CollapsibleContent>
@@ -140,12 +172,12 @@ const DiffFileView = memo(function DiffFileView({
               return (
                 <Fragment key={index}>
                   {line.kind === "hunk" || line.kind === "note" ? (
-                    <tr className={line.kind}>
+                    <tr className={line.kind} data-source-doc={id} data-source-line={index + 1}>
                       <td className="no" colSpan={2} />
                       <td className="code">{line.text}</td>
                     </tr>
                   ) : (
-                    <tr className={`${line.kind} group/line`}>
+                    <tr className={`${line.kind} group/line`} data-source-doc={id} data-source-line={index + 1}>
                       <td className="no relative">
                         {pickable && (
                           <Button
@@ -164,7 +196,9 @@ const DiffFileView = memo(function DiffFileView({
                       <td className="no">{line.newNo}</td>
                       <td className="code">
                         <span className="sign">{line.kind === "add" ? "+" : line.kind === "del" ? "−" : " "}</span>
-                        {highlighted?.[index] ?? line.text}
+                        <span data-source-code="">
+                          <CodeText text={line.text} tokens={highlighted?.[index]} decorations={decorations.get(index + 1)} />
+                        </span>
                       </td>
                     </tr>
                   )}
@@ -179,13 +213,83 @@ const DiffFileView = memo(function DiffFileView({
   );
 });
 
-/** `bare` drops the per-file headers: for the diff of one file shown under its name. */
-export function DiffView({ files, bare = false, addon }: { files: DiffFile[]; bare?: boolean; addon?: DiffAddon }) {
+const NO_DOCUMENTS: readonly SourceDocument[] = [];
+
+/**
+ * `bare` drops the per-file headers: for the diff of one file shown under its name.
+ * The open files are source documents (`diffDocument`): a click on a word and the
+ * keys pressed in the diff go to the source decorators. A view that shows their
+ * status itself (a diff tab's header) passes its own `surface` over the same
+ * documents.
+ */
+export function DiffView({
+  files,
+  thread,
+  bare = false,
+  addon,
+  surface: given,
+}: {
+  files: DiffFile[];
+  thread: Thread;
+  bare?: boolean;
+  addon?: DiffAddon;
+  surface?: SourceSurface;
+}) {
+  // What the user folded or opened, over each file's default.
+  const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
+  const fold = useCallback((id: string, open: boolean) => setOpened((current) => new Map(current).set(id, open)), []);
+  const isOpen = (file: DiffFile, id: string) => bare || (opened.get(id) ?? file.lines.length <= FOLD_ABOVE);
+  const documents = useMemo(
+    () =>
+      given
+        ? NO_DOCUMENTS
+        : files.flatMap((file, index) => {
+            const id = diffDocumentId(file, index);
+            return isOpen(file, id) && !file.binary ? [diffDocument(thread, file, id)] : [];
+          }),
+    // `isOpen` reads only `bare` and `opened`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [given, files, thread, bare, opened],
+  );
+  const own = useSourceSurface(documents);
+  const surface = given ?? own;
+  const { sessions } = surface;
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    sessions.reveal = (id, line) => {
+      const row = container.current?.querySelector(
+        `[data-source-doc="${CSS.escape(id)}"][data-source-line="${line}"]`,
+      );
+      row?.scrollIntoView({ block: "nearest" });
+    };
+    return () => {
+      sessions.reveal = null;
+    };
+  }, [sessions]);
+
   return (
-    <div className="diff">
-      {files.map((file, index) => (
-        <DiffFileView key={`${index}:${file.path}`} file={file} bare={bare} addon={addon} />
-      ))}
+    <div
+      ref={container}
+      className="diff outline-none"
+      tabIndex={0}
+      onClick={(event) => clickSource(event, sessions)}
+      onKeyDown={(event) => keySource(event, sessions)}
+    >
+      {files.map((file, index) => {
+        const id = diffDocumentId(file, index);
+        return (
+          <DiffFileView
+            key={id}
+            file={file}
+            id={id}
+            bare={bare}
+            open={isOpen(file, id)}
+            fold={fold}
+            addon={addon}
+            surface={surface}
+          />
+        );
+      })}
     </div>
   );
 }

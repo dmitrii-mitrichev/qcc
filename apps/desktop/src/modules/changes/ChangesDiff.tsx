@@ -18,7 +18,7 @@ import {
   useSyncExternalStore,
 } from "react";
 
-import type { ChangedFile, LineComment } from "../../api/protocol.gen";
+import type { ChangedFile, LineComment, Thread } from "../../api/protocol.gen";
 import { type ChangesState, type ThreadChangesReader, isBinary } from "../../state/changes";
 import type { CommentStop } from "../../state/commentNav";
 import type { DiffFile, DiffLine } from "../../state/diff";
@@ -36,7 +36,10 @@ import {
 } from "../../state/diffRows";
 import type { Token } from "@/lib/highlightProtocol";
 import { type InView, diffHighlights } from "@/lib/diffHighlights";
-import { DiffStat } from "../../ui/kit";
+import { DiffStat, diffDocument } from "../../ui/kit";
+import { CodeText, clickSource, keySource } from "../../ui/kit/SourceCode";
+import { useSourceSurface } from "../../ui/kit/sourceSessions";
+import type { SourceDecoration, SourceDocument } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 import type { Review } from "./review";
 
@@ -63,6 +66,7 @@ export type FileActions = (path: string, changed: ChangedFile | undefined) => Re
 type Anchor = { key: string; offset: number; header: string; headerOffset: number };
 
 export function ChangesDiff({
+  thread,
   reader,
   state,
   review,
@@ -72,6 +76,7 @@ export function ChangesDiff({
   focus,
   fileActions,
 }: {
+  thread: Thread;
   reader: ThreadChangesReader;
   state: ChangesState;
   review: Review;
@@ -175,6 +180,38 @@ export function ChangesDiff({
   }, [owner, rows, first, last, fileOf]);
   useEffect(() => () => diffHighlights.show(owner, []), [owner]);
   useSyncExternalStore(diffHighlights.subscribe, diffHighlights.getVersion);
+
+  // Each open file whose diff is read is a source document, by its path: a click on
+  // a word and the keys pressed here go to the source decorators.
+  const documents = useMemo(() => {
+    const open: SourceDocument[] = [];
+    for (const row of rows) {
+      if (row.kind !== "file" || !row.open) continue;
+      const file = fileOf(row.path);
+      if (file && !file.binary) open.push(diffDocument(thread, file, row.path));
+    }
+    return open;
+  }, [rows, fileOf, thread]);
+  const surface = useSourceSurface(documents);
+  const { sessions } = surface;
+  useEffect(() => {
+    sessions.reveal = (path, line) => {
+      const element = scrollRef.current;
+      const key = `l:${path}:${line - 1}`;
+      const at = rowsRef.current.findIndex((row) => row.key === key);
+      const start = virtualizer.measurementsCache[at + 1]?.start;
+      if (!element || at < 0 || start === undefined) return;
+      const top = element.scrollTop;
+      // In sight is under the file's header stuck over the top of the view.
+      if (start >= top + UNDER_HEADER - LINE_HEIGHT && start + LINE_HEIGHT <= top + element.clientHeight) return;
+      const offset = Math.round(element.clientHeight / 2);
+      anchor.current = { key, offset, header: `f:${path}`, headerOffset: 0 };
+      element.scrollTop = start - offset;
+    };
+    return () => {
+      sessions.reveal = null;
+    };
+  }, [sessions, virtualizer]);
 
   const jump = useCallback(
     (path: string) => {
@@ -323,7 +360,14 @@ export function ChangesDiff({
   return (
     <div data-changes-view className="flex min-h-0 flex-1 flex-col">
       {bar?.(goToComment)}
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto [overflow-anchor:none]" onScroll={remember}>
+      <div
+        ref={scrollRef}
+        tabIndex={0}
+        className="min-h-0 flex-1 overflow-auto outline-none [overflow-anchor:none]"
+        onScroll={remember}
+        onClick={(event) => clickSource(event, sessions)}
+        onKeyDown={(event) => keySource(event, sessions)}
+      >
         {stuck && stuckRow?.kind === "file" && (
           // No height of its own, so the rows under it keep their places.
           <div className="pointer-events-none sticky top-0 left-0 z-10 h-0" style={{ width: viewWidth || "100%" }}>
@@ -341,6 +385,7 @@ export function ChangesDiff({
                 toggle={toggle}
                 showWhole={showWhole}
                 fileActions={fileActions}
+                status={surface.status(stuckRow.path)}
               />
             </div>
           </div>
@@ -372,6 +417,7 @@ export function ChangesDiff({
                   index={row.index}
                   line={line}
                   tokens={diffHighlights.tokens(file, row.index)}
+                  decorations={surface.byLine(row.path).get(row.index + 1)}
                   gutter={gutter}
                   inset={inset}
                   viewWidth={viewWidth}
@@ -398,6 +444,7 @@ export function ChangesDiff({
                     toggle={toggle}
                     showWhole={showWhole}
                     fileActions={fileActions}
+                    status={row.kind === "file" ? surface.status(row.path) : undefined}
                   />
                 </div>
               </div>
@@ -468,6 +515,7 @@ const LineRow = memo(function LineRow({
   index,
   line,
   tokens,
+  decorations,
   gutter,
   inset,
   viewWidth,
@@ -478,6 +526,8 @@ const LineRow = memo(function LineRow({
   index: number;
   line: DiffLine;
   tokens: Token[] | undefined;
+  /** The source decorators' marks over the line. */
+  decorations: readonly SourceDecoration[] | undefined;
   gutter: string;
   inset: number;
   /** The width of the view, which the file's box takes, whatever the line's. */
@@ -487,7 +537,12 @@ const LineRow = memo(function LineRow({
 }) {
   const number = "flex-none pr-1.5 text-right text-muted-foreground opacity-70 select-none";
   return (
-    <div className="absolute top-0 left-0 flex w-full" style={{ height: LINE_HEIGHT, transform: `translateY(${start}px)` }}>
+    <div
+      className="absolute top-0 left-0 flex w-full"
+      style={{ height: LINE_HEIGHT, transform: `translateY(${start}px)` }}
+      data-source-doc={file.path}
+      data-source-line={index + 1}
+    >
       {/* The file's box is as wide as the view, like its header, while the lines may
           be wider and scroll sideways under it: the box's sides are drawn stuck over
           the line, and its margins hide what scrolls past them, so a long line stays
@@ -532,13 +587,13 @@ const LineRow = memo(function LineRow({
             </span>
             <span className="flex-1 px-1.5">
               <span className="inline-block w-[1.4ch] text-muted-foreground select-none">{signOf[line.kind]}</span>
-              {tokens
-                ? tokens.map(([content, style], at) => (
-                    <span key={at} style={style as CSSProperties} className="text-(--shiki-light) dark:text-(--shiki-dark)">
-                      {content}
-                    </span>
-                  ))
-                : line.text}
+              <span data-source-code="">
+                <CodeText
+                  text={line.text}
+                  tokens={tokens?.map(([content, style]) => ({ content, style: style as CSSProperties }))}
+                  decorations={decorations}
+                />
+              </span>
             </span>
           </>
         )}
@@ -557,6 +612,7 @@ function PinnedRow({
   toggle,
   showWhole,
   fileActions,
+  status,
 }: {
   row: Exclude<DiffRow, { kind: "line" }>;
   /** Drawn over the top of the view as the file scrolls under it, rather than in its place. */
@@ -568,6 +624,8 @@ function PinnedRow({
   toggle: (path: string, open: boolean) => void;
   showWhole: (path: string, on: boolean) => void;
   fileActions?: FileActions;
+  /** What the source decorators say about the file (`3/17`), in its header. */
+  status?: readonly string[];
 }) {
   switch (row.kind) {
     case "file": {
@@ -595,6 +653,11 @@ function PinnedRow({
             {tag && <span className="tag">{tag}</span>}
             {additions !== undefined && additions !== null && <DiffStat additions={additions} deletions={deletions} />}
           </Button>
+          {status?.map((said, index) => (
+            <span key={index} className="my-auto mr-1.5 flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
+              {said}
+            </span>
+          ))}
           {fileActions && <span className="my-auto mr-1 flex flex-none items-center">{fileActions(row.path, changed)}</span>}
           {canShowWhole && (
             <Button
