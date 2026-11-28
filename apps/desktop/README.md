@@ -87,6 +87,7 @@ works as a screen, a tab or a panel tab.
 | A block: a screen, a sidebar section, a thread tab, a side panel tab or a chip beside the composer | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills` |
 | A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
+| Marks over a file the viewer shows as source, fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
@@ -175,6 +176,21 @@ has rows of its own, each path is shown once, and only the latest read of a fold
 when answers come back out of order. The viewer's header draws the
 registered `ui.fileAction`s, each given the thread and the file's path; `modules/open-in-editor`
 adds its button there.
+
+A file shown as source (`SourceLines.tsx`) is open to `ui.sourceDecorator`s. Each viewer
+attaches a session of every decorator (`attach(view)`, `sourceSessions.ts`) and gives it a
+`SourceView`: the `document` (thread, path, language, lines, what counts as a word in that
+language), `reveal(line)` and `changed()`. The session answers with `decorations()` — spans
+of a line (`line` from 1, UTF-16 `start`/`end`) of a `kind` whose look the viewer owns
+(`DECORATION_CLASSES`, theme colors), optionally with a tick on the scrollbar (`ruler`) — and
+a `status()` for the header (`3/17`). It gets `click`s on the text (the position and the word
+under it, judged by `state/sourceText.ts`; none while text is being selected, and the word is
+null on blank or punctuation), `key`s pressed while the viewer has focus (true takes the key),
+`documentChanged()` when the file is read again and `dispose()`. Decorations cut through
+shiki's tokens (`pieces`), so they work on highlighted and on plain files alike; only the lines
+drawn are cut. `modules/code-nav` marks the places of the clicked word with it; a new look is
+a new `SourceDecorationKind`, and a panel of usages or a parser's definitions are more
+decorators of the same kind.
 
 Paths in the timeline become links through `ui/kit/FileLinks.tsx`, which knows neither the
 viewer nor the thread it is in. The thread view wraps its content in `ThreadFiles`, which says

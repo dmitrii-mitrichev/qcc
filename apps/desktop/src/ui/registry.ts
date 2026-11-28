@@ -7,6 +7,7 @@ import { type ComponentType, useSyncExternalStore } from "react";
 
 import type { Item, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
+import type { Found, Word, WordChars } from "../state/sourceText";
 import type { OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
 import type { Timing } from "../state/durations";
@@ -133,6 +134,88 @@ export type FileAction = {
   order: number;
   when?: (context: FileContext) => boolean;
   render: ComponentType<FileContext>;
+};
+
+/** A file the viewer shows as text, with line numbers: what a source decorator works on. */
+export type SourceDocument = {
+  thread: Thread;
+  /** Relative to the thread's directory. */
+  path: string;
+  /** The highlighter's name for its language (`state/languages.ts`), null when not known. */
+  language: string | null;
+  /** Its lines without their ends; line `n` of the viewer is `lines[n - 1]`. */
+  lines: readonly string[];
+  /** What counts as a word in its language, as the viewer judges the word under a click. */
+  wordChars: WordChars;
+};
+
+/** A place in a source document: `line` from 1, `column` a UTF-16 offset into it. */
+export type SourcePosition = { line: number; column: number };
+
+/** A click on the text of a line (not on its number, not while text is being selected). */
+export type SourceClick = {
+  position: SourcePosition;
+  /** The word the click is on or just after; null on space, punctuation or past the line's end. */
+  word: Word | null;
+  /** For modifiers: Ctrl+click may come to mean something else than a click. */
+  event: MouseEvent;
+};
+
+/**
+ * How a decoration looks. The viewer owns the look (colors from the theme), so
+ * decorations of different modules agree; a new look is a new kind here.
+ * `occurrence`: a place the chosen word stands; `occurrence-current`: the one
+ * gone to, stressed.
+ */
+export type SourceDecorationKind = "occurrence" | "occurrence-current";
+
+/** A span of one line to mark; it cuts through the highlighter's tokens. */
+export type SourceDecoration = Found & {
+  kind: SourceDecorationKind;
+  /** Also a tick on the scrollbar's track, at its line. */
+  ruler?: boolean;
+};
+
+/** What a decorator's session can do with the viewer it is attached to. */
+export type SourceView = {
+  /** The document as it is now: it changes when the file is read again. */
+  readonly document: SourceDocument;
+  /** Bring a line into view, if it is not; centered when it has to scroll. */
+  reveal(line: number): void;
+  /** Say that `decorations` or `status` changed: the viewer asks for them again. */
+  changed(): void;
+};
+
+/**
+ * One decorator's state for one viewer. The viewer asks it for decorations and a
+ * status as it draws, and hands it the user's clicks on the text and keys pressed
+ * while the viewer has focus.
+ */
+export type SourceSession = {
+  /** Every decoration over the document; the viewer draws those of the lines in view. */
+  decorations?(): readonly SourceDecoration[];
+  /** A few words for the viewer's header, such as `3/17`; null shows nothing. */
+  status?(): string | null;
+  click?(click: SourceClick): void;
+  /** True: the key was handled, and neither the other sessions nor the window see it. */
+  key?(event: KeyboardEvent): boolean;
+  /** The file was read again and `view.document` has its new lines. */
+  documentChanged?(): void;
+  /** The viewer closed or stopped showing source. */
+  dispose?(): void;
+};
+
+/**
+ * Something that watches a file shown as source and marks spans of it: the places a
+ * word stands, later the usages of a symbol or its definition. Each viewer showing
+ * source attaches its own session; sessions are asked in `order`.
+ */
+export type SourceDecorator = {
+  id: string;
+  order: number;
+  /** Absent: attached to every file shown as source. */
+  when?: (document: SourceDocument) => boolean;
+  attach(view: SourceView): SourceSession;
 };
 
 export type ItemRendererProps = {
@@ -291,6 +374,7 @@ type Snapshot = {
   items: ReadonlyMap<string, ItemRenderer>;
   tabKinds: ReadonlyMap<string, TabKind>;
   fileActions: readonly FileAction[];
+  sourceDecorators: readonly SourceDecorator[];
   dialog: DialogRenderer | null;
 };
 
@@ -309,6 +393,7 @@ export class UiRegistry {
     items: new Map(),
     tabKinds: new Map(),
     fileActions: [],
+    sourceDecorators: [],
     dialog: null,
   };
   private listeners = new Set<() => void>();
@@ -397,6 +482,19 @@ export class UiRegistry {
     });
     return this.track(() =>
       this.update({ fileActions: this.snapshot.fileActions.filter((other) => other !== action) }),
+    );
+  }
+
+  /** Decorate files the viewer shows as source. One with the same id is replaced. */
+  sourceDecorator(decorator: SourceDecorator): () => void {
+    this.update({
+      sourceDecorators: [
+        ...this.snapshot.sourceDecorators.filter((other) => other.id !== decorator.id),
+        decorator,
+      ].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ sourceDecorators: this.snapshot.sourceDecorators.filter((other) => other !== decorator) }),
     );
   }
 

@@ -207,6 +207,14 @@ button that copies it, **Open in editor** (the editor of [Open in editor](#open-
 file) and a button that reads the file again. The file is also read again as the agent edits
 files and when it ends a turn.
 
+A click on a word of the source (a name, a number: letters of any script, digits and `_`, with
+`$` in JavaScript and PHP and `-` in CSS, Nix and Lisps) marks every place the same word stands
+in the file, whole and with the same case; the one clicked is stressed, the header says which
+of how many it is (`3/17`) and ticks beside the scrollbar show where the others are. **F3** or
+**Enter** goes to the next one, with **Shift** to the previous, round past either end, while the
+file has focus; **Esc** or a click on blank space clears the marks. Selecting text with the
+mouse leaves them as they are, so text can still be copied.
+
 Files open from:
 
 - the **Files** tab of the right panel: the directory as git sees it (what `.gitignore` leaves

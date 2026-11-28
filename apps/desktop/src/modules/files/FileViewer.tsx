@@ -1,30 +1,19 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
 import { FileTextIcon, RefreshCwIcon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FileContent, Thread } from "../../api/protocol.gen";
 import { languageOfPath } from "../../state/languages";
+import { wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
 import { CopyButton, FileBase, Markdown } from "../../ui/kit";
-import { type TabProps, useUi } from "../../ui/registry";
+import { type SourceDocument, type TabProps, useUi } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
-import { loadHighlighter } from "@/lib/highlighter";
+import { SourceLines, splitLines } from "./SourceLines";
+import { type SourceDecorations, useSourceSessions } from "./sourceSessions";
 
 export type FileTabParams = { path: string; line?: number };
-
-/** Past this many lines a file is shown plain: highlighting it would stall the window. */
-const HIGHLIGHT_UP_TO = 5000;
-
-/** The gutter of the line asked for: the line's tint over the page's color. */
-const MARKED_GUTTER = {
-  background:
-    "linear-gradient(color-mix(in srgb, var(--brand) 15%, transparent), color-mix(in srgb, var(--brand) 15%, transparent)), var(--background)",
-};
-
-/** The height of a line of code, fixed so the list of lines can be virtualized. */
-const LINE_HEIGHT = 20;
 
 type Read =
   | { state: "reading"; previous?: Loaded }
@@ -97,6 +86,15 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const actions = useUi((snapshot) => snapshot.fileActions);
   const context = { thread, path, ...(line ? { line } : {}) };
   const asSource = !markdown || !rendered;
+  const text = shown?.content.kind === "text" ? shown.content.text : null;
+  const lines = useMemo(() => (text === null ? null : splitLines(text)), [text]);
+  const document = useMemo<SourceDocument | null>(() => {
+    if (!lines || !asSource) return null;
+    const language = languageOfPath(path);
+    return { thread, path, language, lines, wordChars: wordChars(language) };
+  }, [thread, path, lines, asSource]);
+  const reveal = useRef<((line: number) => void) | null>(null);
+  const decorations = useSourceSessions(document, reveal);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -108,6 +106,12 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
         {shown && <span className="flex-none text-xs text-muted-foreground">{formatSize(shown.size)}</span>}
         <CopyButton text={path} label="Copy the path" className="size-6" />
         <span className="flex-1" />
+        {document &&
+          decorations.status.map((said, index) => (
+            <span key={index} className="flex-none font-[family-name:var(--mono)] text-xs text-muted-foreground tabular-nums">
+              {said}
+            </span>
+          ))}
         {markdown && shown?.content.kind === "text" && (
           <span className="flex flex-none items-center rounded-md border bg-background p-0.5" role="group" aria-label="Show">
             {(["rendered", "source"] as const).map((mode) => (
@@ -151,6 +155,9 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           line={line}
           opened={tab.opened}
           source={asSource}
+          document={document}
+          decorations={decorations}
+          reveal={reveal}
         />
       )}
     </div>
@@ -168,6 +175,9 @@ function Content(props: {
   line: number | undefined;
   opened: number;
   source: boolean;
+  document: SourceDocument | null;
+  decorations: SourceDecorations;
+  reveal: RefObject<((line: number) => void) | null>;
 }) {
   const { content, size, path } = props;
   switch (content.kind) {
@@ -199,79 +209,15 @@ function Content(props: {
           </div>
         );
       }
-      return <Source text={content.text} path={path} line={props.line} opened={props.opened} />;
+      if (!props.document) return null;
+      return (
+        <SourceLines
+          document={props.document}
+          line={props.line}
+          opened={props.opened}
+          decorations={props.decorations}
+          reveal={props.reveal}
+        />
+      );
   }
-}
-
-type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
-
-function useHighlighted(text: string, lines: number, path: string): ReactNode[][] | null {
-  const language = lines > HIGHLIGHT_UP_TO ? null : languageOfPath(path);
-  const [loaded, setLoaded] = useState<{ language: string; highlighter: Highlighter } | null>(null);
-  useEffect(() => {
-    if (!language) return;
-    let stale = false;
-    loadHighlighter(language)
-      .then((highlighter) => {
-        if (!stale && highlighter) setLoaded({ language, highlighter });
-      })
-      .catch(() => {});
-    return () => {
-      stale = true;
-    };
-  }, [language]);
-  const highlighter = loaded && loaded.language === language ? loaded.highlighter : null;
-  return useMemo(() => (highlighter ? highlighter.highlight(text).lines : null), [highlighter, text]);
-}
-
-/** Text as numbered lines, only those in view drawn; `line` is brought into view and marked. */
-function Source({ text, path, line, opened }: { text: string; path: string; line?: number; opened: number }) {
-  const lines = useMemo(() => {
-    const all = text.split("\n");
-    if (all.length > 1 && all.at(-1) === "") all.pop();
-    return all;
-  }, [text]);
-  const highlighted = useHighlighted(lines.join("\n"), lines.length, path);
-  const scroller = useRef<HTMLDivElement>(null);
-  const virtualizer = useVirtualizer({
-    count: lines.length,
-    getScrollElement: () => scroller.current,
-    estimateSize: () => LINE_HEIGHT,
-    overscan: 20,
-  });
-  const width = String(lines.length).length;
-  // The lines stand absolutely, so the widest of them sets the width to scroll across.
-  const widest = useMemo(() => lines.reduce((most, text) => Math.max(most, text.length), 0), [lines]);
-  const target = line !== undefined ? Math.min(Math.max(line, 1), lines.length) : undefined;
-
-  // Asked for again (`opened`) at the same line, it scrolls there again.
-  useEffect(() => {
-    if (target !== undefined) virtualizer.scrollToIndex(target - 1, { align: "center" });
-  }, [target, opened, virtualizer]);
-
-  return (
-    <div ref={scroller} className="min-h-0 flex-1 overflow-auto font-[family-name:var(--mono)] text-[12.5px]">
-      <div className="relative min-w-full" style={{ height: virtualizer.getTotalSize(), width: `${widest + width + 9}ch` }}>
-        {virtualizer.getVirtualItems().map((item) => {
-          const number = item.index + 1;
-          return (
-            <div
-              key={item.key}
-              className={`absolute left-0 flex w-full whitespace-pre ${number === target ? "bg-(--brand)/15" : ""}`}
-              style={{ top: item.start, height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}
-            >
-              <span
-                className="sticky left-0 flex-none bg-background pr-3 pl-3 text-right text-muted-foreground/70 select-none"
-                // Opaque over the code scrolled under it, and as marked as the rest of its line.
-                style={{ width: `${width + 3}ch`, ...(number === target ? MARKED_GUTTER : {}) }}
-              >
-                {number}
-              </span>
-              <span className="pr-6">{highlighted?.[item.index] ?? lines[item.index]}</span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
-  );
 }
