@@ -5,13 +5,28 @@ Windows is not supported: `qccd` listens on a unix socket.
 
 ## Installing a release
 
-The CLI and the daemon come with a shell installer each. Install both: they go to the same
-directory (`$XDG_BIN_HOME`, or `~/.local/bin`), and `qccd` hands agents the `qcc` next to it.
+`install.sh` in the root of the repository installs the CLI and the daemon of the latest release:
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
+```
+
+It runs the shell installers that dist publishes with the release, one for `qcc-cli` and one for
+`qcc-daemon`, so both go to the same directory (`$XDG_BIN_HOME`, or `~/.local/bin`): `qccd` hands
+agents the `qcc` next to it. `QCC_VERSION=vX.Y.Z` installs that tag instead, pre-releases included
+(`curl ... | QCC_VERSION=v0.1.0 sh`). The installers' own settings pass through the environment:
+`QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for another directory,
+`QCC_CLI_NO_MODIFY_PATH=1` and `QCC_DAEMON_NO_MODIFY_PATH=1` to leave the shell profiles alone.
+
+The two installers can also be run by hand; install both:
 
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/latest/download/qcc-cli-installer.sh | sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/latest/download/qcc-daemon-installer.sh | sh
 ```
+
+`releases/latest` is the latest final release; a pre-release is reached through its tag,
+`releases/download/vX.Y.Z-rc.N/...`.
 
 The same binaries are in the `qcc-cli-<target>.tar.xz` and `qcc-daemon-<target>.tar.xz` archives
 of the release, with a `.sha256` next to each.
