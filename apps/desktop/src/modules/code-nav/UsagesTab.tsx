@@ -218,11 +218,11 @@ const UsageFileView = memo(function UsageFileView({
       <CollapsibleContent>
         <div className="border-t font-[family-name:var(--mono)] text-[12.5px]">
           {file.lines.map((line, index) => (
-            <button
+            <Button
               key={`${line.line}:${line.column}`}
-              type="button"
+              variant="ghost"
               title={`Open ${file.path}:${line.line}:${line.column}`}
-              className="flex w-full cursor-pointer text-left leading-5 whitespace-pre hover:bg-muted focus-visible:bg-muted focus-visible:outline-none"
+              className="flex h-5 w-full justify-start gap-0 rounded-none p-0 text-left font-[family-name:var(--mono)] text-[12.5px] leading-5 font-normal whitespace-pre focus-visible:bg-muted focus-visible:ring-0 active:not-aria-[haspopup]:translate-y-0"
               onClick={() => go(line)}
             >
               <span
@@ -234,7 +234,7 @@ const UsageFileView = memo(function UsageFileView({
               <span className="min-w-0 overflow-hidden pr-6 text-ellipsis">
                 <CodeText text={line.text} tokens={tokens?.[index]} decorations={marks(line)} />
               </span>
-            </button>
+            </Button>
           ))}
         </div>
       </CollapsibleContent>
