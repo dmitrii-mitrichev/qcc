@@ -156,11 +156,33 @@ branches on which agent it talks to, and the built-in plugins use the same publi
 
 ## Getting started
 
-Releases for Linux and macOS are on the [releases page](https://github.com/quantk/qcc/releases):
-a desktop app (`.deb`, AppImage, `.dmg`) with the daemon inside, and shell installers for the CLI
-and the daemon. See [Releases](docs/releasing.md) for how to install them.
+Releases for Linux (x86_64, aarch64) and macOS (Apple silicon, Intel) are on the
+[releases page](https://github.com/quantk/qcc/releases).
 
-To build from source: qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev`
+**The CLI and the daemon** (`qcc` and `qccd`, into `$XDG_BIN_HOME` or `~/.local/bin`):
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
+```
+
+**The desktop app**, which carries its own `qccd` and `qcc`, from the
+[latest release](https://github.com/quantk/qcc/releases/latest):
+
+- **Linux:** `sudo apt install ./qcc_<version>_amd64.deb` (it also puts `qcc` and `qccd` in
+  `/usr/bin`), or the AppImage: `chmod +x qcc_<version>_amd64.AppImage` and run it. Both need
+  WebKitGTK 4.1 (Ubuntu 22.04 or newer).
+- **macOS:** open `qcc_<version>_aarch64.dmg` (Apple silicon) or `qcc_<version>_x64.dmg` (Intel)
+  and drag qcc to Applications. The app is not signed, so clear the quarantine flag before the
+  first start:
+
+  ```sh
+  xattr -d com.apple.quarantine /Applications/qcc.app
+  ```
+
+Keep the app and the CLI from the same release: a daemon and a client of different protocol
+versions refuse to talk to each other. More in [Releases](docs/releasing.md#installing-a-release).
+
+**From source:** qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev`
 enters it by itself.
 
 ```sh
@@ -168,11 +190,11 @@ git clone https://github.com/quantk/qcc.git && cd qcc
 ./dev app        # build a release, install it to ~/.local/lib/qcc and open the app
 ```
 
-Install the agents you want (`claude`, `codex`, `opencode`) and log in to them as usual. qcc finds
-them in `PATH`, or you can point it at a binary in the settings.
+The CLI of that build is `~/.local/lib/qcc/qcc`; put the directory on your `PATH` to call it as
+`qcc`. An installed release has `qcc` on your `PATH` already.
 
-The CLI of the installed build is `~/.local/lib/qcc/qcc`; put that directory on your `PATH` to call
-it as `qcc`:
+Install the agents you want (`claude`, `codex`, `opencode`) and log in to them as usual. qcc finds
+them in `PATH`, or you can point it at a binary in the settings. Then:
 
 ```sh
 qcc thread spawn --provider claude-code --permission-mode ask --prompt 'what is in this directory?' --follow

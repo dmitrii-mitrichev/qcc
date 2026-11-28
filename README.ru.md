@@ -156,11 +156,33 @@ flowchart LR
 
 ## Начало работы
 
-Релизы для Linux и macOS — на [странице релизов](https://github.com/quantk/qcc/releases):
-десктоп-приложение (`.deb`, AppImage, `.dmg`) со встроенным демоном и shell-инсталлеры CLI и
-демона. Как их поставить — в [Releases](docs/releasing.md).
+Релизы для Linux (x86_64, aarch64) и macOS (Apple silicon, Intel) — на
+[странице релизов](https://github.com/quantk/qcc/releases).
 
-Сборка из исходников: qcc разрабатывается на Linux. Всё собирается внутри Nix flake, и `./dev`
+**CLI и демон** (`qcc` и `qccd`, в `$XDG_BIN_HOME` или `~/.local/bin`):
+
+```sh
+curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
+```
+
+**Десктоп-приложение** со своими `qccd` и `qcc` — из
+[последнего релиза](https://github.com/quantk/qcc/releases/latest):
+
+- **Linux:** `sudo apt install ./qcc_<version>_amd64.deb` (заодно кладёт `qcc` и `qccd` в
+  `/usr/bin`) или AppImage: `chmod +x qcc_<version>_amd64.AppImage` и запустить. Обоим нужен
+  WebKitGTK 4.1 (Ubuntu 22.04 или новее).
+- **macOS:** откройте `qcc_<version>_aarch64.dmg` (Apple silicon) или `qcc_<version>_x64.dmg`
+  (Intel) и перетащите qcc в Applications. Приложение не подписано, поэтому перед первым запуском
+  снимите флаг карантина:
+
+  ```sh
+  xattr -d com.apple.quarantine /Applications/qcc.app
+  ```
+
+Приложение и CLI берите из одного релиза: демон и клиент разных версий протокола не станут
+разговаривать друг с другом. Подробнее — в [Releases](docs/releasing.md#installing-a-release).
+
+**Из исходников:** qcc разрабатывается на Linux. Всё собирается внутри Nix flake, и `./dev`
 заходит в него сам.
 
 ```sh
@@ -168,11 +190,11 @@ git clone https://github.com/quantk/qcc.git && cd qcc
 ./dev app        # собрать release, поставить в ~/.local/lib/qcc и открыть приложение
 ```
 
-Установите нужных агентов (`claude`, `codex`, `opencode`) и войдите в них как обычно: qcc найдёт
-их в `PATH`, а в настройках можно указать конкретный файл.
+CLI такой сборки — `~/.local/lib/qcc/qcc`; добавьте этот каталог в `PATH`, чтобы звать его как
+`qcc`. У установленного релиза `qcc` уже в `PATH`.
 
-CLI установленной сборки — `~/.local/lib/qcc/qcc`; добавьте этот каталог в `PATH`, чтобы звать его
-как `qcc`:
+Установите нужных агентов (`claude`, `codex`, `opencode`) и войдите в них как обычно: qcc найдёт
+их в `PATH`, а в настройках можно указать конкретный файл. Дальше:
 
 ```sh
 qcc thread spawn --provider claude-code --permission-mode ask --prompt 'что в этом каталоге?' --follow
