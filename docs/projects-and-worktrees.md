@@ -60,6 +60,8 @@ qcc thread diff <thread-id> --uncommitted        # only what is not committed ye
 qcc thread diff <thread-id> --from <commit> --to <commit>   # a run of the thread's commits
 qcc thread diff <thread-id> --full src/a.rs     # the whole file as context, not 3 lines around each change
 qcc thread paths <thread-id> cmpsr  # files and folders in its directory by a fuzzy query, best first
+qcc thread ls <thread-id> src       # one folder of its directory, as the app's file tree shows it
+qcc thread cat <thread-id> src/a.rs # a text file of its directory, as the app's viewer reads it
 qcc thread archive <thread-id>     # release the session, delete the worktree, remove the thread from the list
                                    # (and the threads started under it; --no-descendants: only this one)
 ```
@@ -88,6 +90,13 @@ qcc thread archive <thread-id>     # release the session, delete the worktree, r
   `target` and a few other folders of the kind. At most 50 paths (`--limit`, up to 500). The
   daemon keeps the list of a directory for 5 seconds; a large one (a scan stops at 200,000 entries
   or 3 seconds) is rescanned in the background while the old list answers.
+- `thread ls` and `thread cat` read the thread's working directory the way the app's file tree
+  and viewer do (methods `thread.list_dir` and `thread.read_file`; `thread.stat` tells which of a
+  list of paths are there). Paths are relative to that directory; one that leads out of it, by
+  `..`, by being absolute or through a symbolic link, is refused. `ls` leaves out what git ignores
+  and the same folders as `paths`, folders first. `cat` prints text up to 2 MiB (`--max-bytes`, up
+  to 16 MiB) and refuses pictures, binary files and larger ones, saying which; with `--json` a
+  picture comes base64-encoded with its type.
 - The whole patch is limited to 2 MB, and a large lockfile can push the other files out of it, so
   `thread diff` accepts paths: the app reads the diff a few files at a time, the ones that are
   visible. `--full` makes each file one hunk from its first line to its last; the 2 MB limit

@@ -2900,6 +2900,70 @@ fn skills_are_switched_for_all_threads_and_for_one() {
 }
 
 #[test]
+fn the_app_reads_lists_and_finds_a_threads_files_and_nothing_outside() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(&dir.path().join("data"));
+    let work = dir.path().join("work");
+    for (path, text) in
+        [("src/main.rs", "fn main() {}\n"), ("src/old.log", "ignored\n"), ("README.md", "# hi\n")]
+    {
+        let path = work.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    std::fs::write(work.join(".gitignore"), "*.log\n").unwrap();
+    std::fs::write(work.join("pic.png"), b"\x89PNG\r\n\x1a\n....").unwrap();
+    std::fs::write(dir.path().join("secret"), "s\n").unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(dir.path().join("secret"), work.join("away")).unwrap();
+    let work = work.to_str().unwrap();
+    let output = daemon.qcc(&["thread", "spawn", "--provider", "echo", "--cwd", work, "--json"]);
+    assert!(output.ok, "{}", output.stderr);
+    let thread = output.json()["thread"]["id"].as_str().unwrap().to_owned();
+
+    let text = daemon.qcc(&["thread", "cat", &thread, "src/main.rs"]);
+    assert!(text.ok, "{}", text.stderr);
+    assert_eq!(text.stdout, "fn main() {}\n");
+    let read = daemon.qcc(&["thread", "cat", &thread, "./src/main.rs", "--json"]).json();
+    assert_eq!(read["path"], "src/main.rs");
+    assert_eq!(read["size"], 13);
+    assert_eq!(read["content"]["kind"], "text");
+    let picture = daemon.qcc(&["thread", "cat", &thread, "pic.png", "--json"]).json();
+    assert_eq!(picture["content"]["kind"], "image");
+    assert_eq!(picture["content"]["mime"], "image/png");
+    let small = daemon.qcc(&["thread", "cat", &thread, "README.md", "--max-bytes", "2", "--json"]);
+    assert_eq!(small.json()["content"], serde_json::json!({ "kind": "too_large", "limit": 2 }));
+    for outside in ["../secret", "/etc/passwd", "src/../../secret", "away"] {
+        let refused = daemon.qcc(&["thread", "cat", &thread, outside]);
+        assert!(!refused.ok, "{outside} is read: {}", refused.stdout);
+        assert!(!refused.stdout.contains("s\n"), "{outside}");
+    }
+
+    // A folder as git sees it: folders first, what .gitignore names and links out left out.
+    let root = daemon.qcc(&["thread", "ls", &thread]).stdout;
+    assert_eq!(root.lines().collect::<Vec<_>>(), ["src/", ".gitignore", "README.md", "pic.png"]);
+    let src = daemon.qcc(&["thread", "ls", &thread, "src"]).stdout;
+    assert_eq!(src.lines().collect::<Vec<_>>(), ["src/main.rs"]);
+    assert!(!daemon.qcc(&["thread", "ls", &thread, ".."]).ok);
+
+    // Which paths of an agent's text are there, as the app asks before linking them.
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let client = qcc_client::Client::connect(&daemon.socket).await.unwrap();
+        let params = serde_json::json!({
+            "thread_id": thread,
+            "paths": ["src/main.rs", "src", "nope.rs", "../secret", "away", "/etc/passwd"],
+        });
+        let found = client.call_raw("thread.stat", params).await.unwrap();
+        assert_eq!(
+            found["found"],
+            serde_json::json!([{ "path": "src/main.rs" }, { "path": "src", "dir": true }])
+        );
+    });
+    daemon.stop();
+}
+
+#[test]
 fn the_composer_finds_a_threads_paths_and_its_agents_skills_there() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(&dir.path().join("data"));

@@ -8,17 +8,18 @@ use anyhow::{Context as _, bail};
 use clap::Subcommand;
 use qcc_client::protocol::jsonrpc::codes;
 use qcc_client::protocol::methods::{
-    Delivery, Empty, MessageContext, NewAttachment, SendMode, SettingsGet, SkillList, StopMode,
-    ThreadArchiveParams, ThreadChanges, ThreadChangesParams, ThreadCompact, ThreadCompactParams,
-    ThreadDeliver, ThreadDeliverParams, ThreadDiff, ThreadDiffParams, ThreadFork, ThreadForkParams,
-    ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams, ThreadList, ThreadListParams,
-    ThreadPaths, ThreadPathsParams, ThreadRename, ThreadRenameParams, ThreadReset,
-    ThreadResetParams, ThreadSend, ThreadSendParams, ThreadSetAgent, ThreadSetAgentParams,
-    ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode, ThreadSetModeParams, ThreadSetParent,
-    ThreadSetParentParams, ThreadSetProject, ThreadSetProjectParams, ThreadSetSkill,
-    ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams, ThreadStop, ThreadStopParams,
-    ThreadTurns, ThreadTurnsParams, ThreadUnqueue, ThreadUnqueueParams, ThreadWait,
-    ThreadWaitParams,
+    Delivery, Empty, FileContent, MessageContext, NewAttachment, SendMode, SettingsGet, SkillList,
+    StopMode, ThreadArchiveParams, ThreadChanges, ThreadChangesParams, ThreadCompact,
+    ThreadCompactParams, ThreadDeliver, ThreadDeliverParams, ThreadDiff, ThreadDiffParams,
+    ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams,
+    ThreadList, ThreadListDir, ThreadListDirParams, ThreadListParams, ThreadPaths,
+    ThreadPathsParams, ThreadReadFile, ThreadReadFileParams, ThreadRename, ThreadRenameParams,
+    ThreadReset, ThreadResetParams, ThreadSend, ThreadSendParams, ThreadSetAgent,
+    ThreadSetAgentParams, ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode, ThreadSetModeParams,
+    ThreadSetParent, ThreadSetParentParams, ThreadSetProject, ThreadSetProjectParams,
+    ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams, ThreadStop,
+    ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue, ThreadUnqueueParams,
+    ThreadWait, ThreadWaitParams,
 };
 use qcc_client::protocol::paths;
 use qcc_client::{Client, EventStream};
@@ -334,6 +335,23 @@ pub(crate) enum ThreadCommand {
         /// At most this many paths.
         #[arg(long)]
         limit: Option<u32>,
+    },
+    /// Print a text file of a thread's working directory, as the app's viewer reads
+    /// it. Paths are relative to that directory and may not lead out of it.
+    Cat {
+        thread: String,
+        path: String,
+        /// Refuse text longer than this many bytes (2 MiB by default).
+        #[arg(long)]
+        max_bytes: Option<u64>,
+    },
+    /// List a folder of a thread's working directory as the app's file tree does:
+    /// what git ignores is left out, folders first with `/` at their end.
+    Ls {
+        thread: String,
+        /// Relative to the working directory; the directory itself without it.
+        #[arg(default_value = "")]
+        path: String,
     },
     /// Print everything a thread changed in its environment as a unified diff.
     Diff {
@@ -865,6 +883,51 @@ pub(crate) async fn run(
                 }
                 if result.incomplete {
                     out("(the folder is too large to search whole; some paths are missing)");
+                }
+            }
+        }
+
+        ThreadCommand::Cat { thread, path, max_bytes } => {
+            let params = ThreadReadFileParams { thread_id: ThreadId::new(thread), path, max_bytes };
+            let result = client.call::<ThreadReadFile>(params).await?;
+            if json {
+                print_json(&result)?;
+            } else {
+                match result.content {
+                    FileContent::Text { text } => {
+                        use std::io::Write as _;
+                        let mut stdout = std::io::stdout().lock();
+                        if stdout.write_all(text.as_bytes()).and_then(|()| stdout.flush()).is_err()
+                        {
+                            return Ok(ExitCode::SUCCESS);
+                        }
+                    }
+                    FileContent::Image { mime, .. } => {
+                        bail!("{} is a picture ({mime}, {} bytes)", result.path, result.size)
+                    }
+                    FileContent::Binary => {
+                        bail!("{} is not text ({} bytes)", result.path, result.size)
+                    }
+                    FileContent::TooLarge { limit } => bail!(
+                        "{} is {} bytes, more than {limit}; see --max-bytes",
+                        result.path,
+                        result.size
+                    ),
+                }
+            }
+        }
+
+        ThreadCommand::Ls { thread, path } => {
+            let params = ThreadListDirParams { thread_id: ThreadId::new(thread), path };
+            let result = client.call::<ThreadListDir>(params).await?;
+            if json {
+                print_json(&result)?;
+            } else {
+                for entry in &result.entries {
+                    out(format!("{}{}", entry.path, if entry.dir { "/" } else { "" }));
+                }
+                if result.incomplete {
+                    out("(the folder has more entries than are listed)");
                 }
             }
         }

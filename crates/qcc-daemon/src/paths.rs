@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use qcc_protocol::methods::PathMatch;
+use qcc_protocol::methods::{DirEntry, PathMatch};
 
 /// How long a scan is good for: long enough to cover a burst of typing, short
 /// enough that a file the agent just made shows up soon.
@@ -144,12 +144,10 @@ impl PathIndex {
     }
 }
 
-/// Walk `root` as git sees it, without the folders in [`SKIPPED_DIRS`].
-fn walk(root: &Path) -> Scan {
-    let started = Instant::now();
-    let mut entries = Vec::new();
-    let mut incomplete = false;
-    let walker = ignore::WalkBuilder::new(root)
+/// A walk of `root` as git sees it, without the folders in [`SKIPPED_DIRS`].
+fn walker(root: &Path) -> ignore::WalkBuilder {
+    let mut builder = ignore::WalkBuilder::new(root);
+    builder
         // Dotfiles such as `.github/` or `.claude/` are worth pointing at; what
         // git ignores and the folders below are not.
         .hidden(false)
@@ -158,9 +156,69 @@ fn walk(root: &Path) -> Scan {
         .filter_entry(|entry| {
             let is_dir = entry.file_type().is_some_and(|t| t.is_dir());
             !(is_dir && entry.file_name().to_str().is_some_and(|name| SKIPPED_DIRS.contains(&name)))
-        })
-        .build();
-    for entry in walker.flatten() {
+        });
+    builder
+}
+
+/// A folder lists at most this many entries.
+pub const MAX_DIR_ENTRIES: usize = 5_000;
+
+/// The entries of `dir`, a folder inside `root` (both canonical), as a scan sees
+/// them: what git ignores and [`SKIPPED_DIRS`] are left out, and so are links
+/// that lead out of `root`. Folders first, then by name; whether there were more
+/// than [`MAX_DIR_ENTRIES`].
+pub fn list_dir(root: &Path, dir: &Path) -> (Vec<DirEntry>, bool) {
+    let mut entries = Vec::new();
+    let mut incomplete = false;
+    for entry in walker(dir).max_depth(Some(1)).build().flatten() {
+        if entry.depth() == 0 {
+            continue;
+        }
+        if entries.len() == MAX_DIR_ENTRIES {
+            incomplete = true;
+            break;
+        }
+        let Some(name) = entry.file_name().to_str() else { continue };
+        let Ok(relative) = entry.path().strip_prefix(root) else { continue };
+        let Some(relative) = relative.to_str() else { continue };
+        let link = entry.path_is_symlink();
+        // A link is shown as what it leads to, and only if that is inside the root.
+        let metadata = if link {
+            match entry.path().canonicalize() {
+                Ok(target) if target.starts_with(root) => std::fs::metadata(&target).ok(),
+                _ => continue,
+            }
+        } else {
+            entry.metadata().ok()
+        };
+        let Some(metadata) = metadata else { continue };
+        let dir = metadata.is_dir();
+        entries.push(DirEntry {
+            name: name.to_owned(),
+            path: slashed(relative),
+            dir,
+            link,
+            size: (!dir).then_some(metadata.len()),
+        });
+    }
+    entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.cmp(&b.name)));
+    (entries, incomplete)
+}
+
+fn slashed(relative: &str) -> String {
+    if std::path::MAIN_SEPARATOR == '/' {
+        relative.to_owned()
+    } else {
+        relative.replace(std::path::MAIN_SEPARATOR, "/")
+    }
+}
+
+/// Walk `root` as git sees it, without the folders in [`SKIPPED_DIRS`].
+fn walk(root: &Path) -> Scan {
+    let started = Instant::now();
+    let mut entries = Vec::new();
+    let mut incomplete = false;
+    for entry in walker(root).build().flatten() {
         if entry.depth() == 0 {
             continue;
         }
@@ -170,11 +228,7 @@ fn walk(root: &Path) -> Scan {
             incomplete = true;
             break;
         }
-        let path = if std::path::MAIN_SEPARATOR == '/' {
-            relative.to_owned()
-        } else {
-            relative.replace(std::path::MAIN_SEPARATOR, "/")
-        };
+        let path = slashed(relative);
         let dir = entry.file_type().is_some_and(|t| t.is_dir());
         entries.push(Entry { path, dir });
     }

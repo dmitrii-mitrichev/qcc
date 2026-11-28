@@ -648,6 +648,107 @@ pub struct PathMatch {
 }
 
 method!(
+    /// Read a file under a thread's working directory (its worktree, for a thread in
+    /// one) to show it: text whole up to a size, a picture as its bytes, and of
+    /// anything else only its size. `path` is relative to that directory; one that
+    /// leads out of it (by `..`, by being absolute or through a link) is refused.
+    ThreadReadFile, "thread.read_file", ThreadReadFileParams => ThreadReadFileResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadReadFileParams {
+    pub thread_id: ThreadId,
+    /// Relative to the working directory, `/`-separated.
+    pub path: String,
+    /// Text longer than this many bytes is not read; 2 MiB when absent, never more
+    /// than 16 MiB. Pictures are read up to 16 MiB.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadReadFileResult {
+    /// The path asked for, as the working directory has it: `/`-separated, without `./`.
+    pub path: String,
+    /// The file's size in bytes.
+    pub size: u64,
+    pub content: FileContent,
+}
+
+/// What a read file holds, as far as it is shown.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum FileContent {
+    /// UTF-8 text, whole.
+    Text { text: String },
+    /// A picture, base64-encoded.
+    Image { mime: String, data: String },
+    /// Neither text nor a picture: not read.
+    Binary,
+    /// Larger than the limit, which it gives: not read.
+    TooLarge { limit: u64 },
+}
+
+method!(
+    /// The files and folders in one folder under a thread's working directory, as
+    /// git sees it: what `.gitignore` leaves out, `.git`, `node_modules`, `target`
+    /// and the like are skipped, as for `thread.paths`. Folders first, then by name.
+    /// A link is listed only when it leads somewhere inside the directory.
+    ThreadListDir, "thread.list_dir", ThreadListDirParams => ThreadListDirResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadListDirParams {
+    pub thread_id: ThreadId,
+    /// Relative to the working directory; the directory itself when empty.
+    #[serde(default)]
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadListDirResult {
+    pub entries: Vec<DirEntry>,
+    /// The folder had more entries than are listed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct DirEntry {
+    pub name: String,
+    /// Relative to the working directory, `/`-separated.
+    pub path: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dir: bool,
+    /// A symbolic link (to somewhere inside the working directory).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub link: bool,
+    /// In bytes, for a file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+}
+
+method!(
+    /// Which of these paths exist under a thread's working directory: what the app
+    /// asks before it makes a path in an agent's text a link. Paths that lead out
+    /// of the directory are never found.
+    ThreadStat, "thread.stat", ThreadStatParams => ThreadStatResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadStatParams {
+    pub thread_id: ThreadId,
+    /// Relative to the working directory; at most 1000.
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadStatResult {
+    /// The paths that exist, as asked, in the order asked.
+    pub found: Vec<PathMatch>,
+}
+
+method!(
     /// Everything a thread changed in its environment, as one unified diff; with
     /// `paths`, only those files.
     ThreadDiff, "thread.diff", ThreadDiffParams => ThreadDiffResult

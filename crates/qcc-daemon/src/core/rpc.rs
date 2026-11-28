@@ -12,13 +12,13 @@ use qcc_protocol::methods::{
     ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels, ProviderRateLimits,
     ProviderSkills, SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment,
     ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
-    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListParams, ThreadListResult, ThreadPaths,
-    ThreadRename, ThreadReset, ThreadSend, ThreadSetAgent, ThreadSetMcp, ThreadSetMode,
-    ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStop, ThreadTurns,
-    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
-    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
-    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
-    UsageHistoryResult, UsageTools, UsageToolsResult,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset, ThreadSend, ThreadSetAgent,
+    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
+    ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
+    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
+    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
+    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -241,6 +241,18 @@ impl Core {
             },
             ThreadPaths::NAME => match params::<ThreadPaths>(raw) {
                 Ok(p) => self.thread_paths(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadReadFile::NAME => match params::<ThreadReadFile>(raw) {
+                Ok(p) => self.thread_read_file(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadListDir::NAME => match params::<ThreadListDir>(raw) {
+                Ok(p) => self.thread_list_dir(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadStat::NAME => match params::<ThreadStat>(raw) {
+                Ok(p) => self.thread_stat(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ThreadDiff::NAME => match params::<ThreadDiff>(raw) {

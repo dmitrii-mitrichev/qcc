@@ -480,6 +480,17 @@ export type DiffSide =
 /**  The code after the change: an added or unchanged line. */
 "new";
 
+export type DirEntry = {
+	name: string,
+	/**  Relative to the working directory, `/`-separated. */
+	path: string,
+	dir?: boolean,
+	/**  A symbolic link (to somewhere inside the working directory). */
+	link?: boolean,
+	/**  In bytes, for a file. */
+	size?: number | null,
+};
+
 /**  Parameters or result of a method that carries none. */
 export type Empty = Record<string, never>;
 
@@ -597,6 +608,17 @@ point?: string | null } |
  *  gets: both whole lists, sorted.
  */
 { type: "thread/skills"; enabled?: string[]; disabled?: string[] } | { type: "interaction/requested"; interaction_id: InteractionId; turn_id?: TurnId | null; item_id?: ItemId | null; request: InteractionRequest } | { type: "interaction/resolved"; interaction_id: InteractionId; resolution: InteractionResolution } | { type: "provider/error"; message: string } | { type: "provider/warning"; message: string } | { type: "provider/unhandled"; payload: Value };
+
+/**  What a read file holds, as far as it is shown. */
+export type FileContent = 
+/**  UTF-8 text, whole. */
+{ kind: "text"; text: string } | 
+/**  A picture, base64-encoded. */
+{ kind: "image"; mime: string; data: string } | 
+/**  Neither text nor a picture: not read. */
+{ kind: "binary" } | 
+/**  Larger than the limit, which it gives: not read. */
+{ kind: "too_large"; limit: number };
 
 /**
  *  Where a forked thread's conversation comes from: a turn of another thread. The
@@ -1616,6 +1638,18 @@ export type ThreadIsolateParams = {
 	reuse_branch?: boolean,
 };
 
+export type ThreadListDirParams = {
+	thread_id: ThreadId,
+	/**  Relative to the working directory; the directory itself when empty. */
+	path?: string,
+};
+
+export type ThreadListDirResult = {
+	entries: DirEntry[],
+	/**  The folder had more entries than are listed. */
+	incomplete?: boolean,
+};
+
 export type ThreadListParams = {
 	include_archived?: boolean,
 	/**  Only the threads in this state. `archived` lists the archived ones alone. */
@@ -1640,6 +1674,25 @@ export type ThreadPathsResult = {
 	paths: PathMatch[],
 	/**  The folder was too large to scan whole: some paths are missing. */
 	incomplete?: boolean,
+};
+
+export type ThreadReadFileParams = {
+	thread_id: ThreadId,
+	/**  Relative to the working directory, `/`-separated. */
+	path: string,
+	/**
+	 *  Text longer than this many bytes is not read; 2 MiB when absent, never more
+	 *  than 16 MiB. Pictures are read up to 16 MiB.
+	 */
+	max_bytes?: number | null,
+};
+
+export type ThreadReadFileResult = {
+	/**  The path asked for, as the working directory has it: `/`-separated, without `./`. */
+	path: string,
+	/**  The file's size in bytes. */
+	size: number,
+	content: FileContent,
 };
 
 export type ThreadRenameParams = {
@@ -1771,6 +1824,17 @@ export type ThreadSpawnParams = {
 	started_by?: ThreadId | null,
 	/**  Kept out of clients' lists and overviews (`Thread::hidden`). */
 	hidden?: boolean,
+};
+
+export type ThreadStatParams = {
+	thread_id: ThreadId,
+	/**  Relative to the working directory; at most 1000. */
+	paths: string[],
+};
+
+export type ThreadStatResult = {
+	/**  The paths that exist, as asked, in the order asked. */
+	found: PathMatch[],
 };
 
 /**
@@ -2114,6 +2178,9 @@ export type Methods = {
 	"thread.archive": { params: ThreadArchiveParams; result: ThreadArchiveResult },
 	"thread.changes": { params: ThreadChangesParams; result: ThreadChangesResult },
 	"thread.paths": { params: ThreadPathsParams; result: ThreadPathsResult },
+	"thread.read_file": { params: ThreadReadFileParams; result: ThreadReadFileResult },
+	"thread.list_dir": { params: ThreadListDirParams; result: ThreadListDirResult },
+	"thread.stat": { params: ThreadStatParams; result: ThreadStatResult },
 	"provider.commands": { params: ProviderCommandsParams; result: ProviderCommandsResult },
 	"thread.diff": { params: ThreadDiffParams; result: ThreadDiffResult },
 	"thread.deliver": { params: ThreadDeliverParams; result: ThreadDeliverResult },
