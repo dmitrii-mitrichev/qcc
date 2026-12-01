@@ -490,7 +490,7 @@ interface types {
     /// An effort level of the model the second named setting holds, for the
     /// provider the first one holds.
     effort(tuple<string, string>),
-    /// A permission mode: `ask`, `accept-edits`, `auto` or `full`.
+    /// A permission mode: `read-only`, `ask`, `accept-edits`, `auto` or `full`.
     permission-mode,
   }
 
