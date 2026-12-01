@@ -9,7 +9,7 @@ import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
 import { CopyButton, FileBase, Markdown } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useTabPosition, useUi } from "../../ui/registry";
-import { errorMessage } from "../../util/format";
+import { errorMessage, formatSize } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { SourceStatusList } from "../../ui/kit/SourceCode";
 import { type SourceSurface, useSourceSurface } from "../../ui/kit/sourceSessions";
@@ -28,19 +28,6 @@ type Read =
   | { state: "failed"; error: string }
   | ({ state: "read" } & Loaded);
 type Loaded = { size: number; content: FileContent };
-
-/** `12 KB`, `3.4 MB`. */
-export function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  const units = ["KB", "MB", "GB"];
-  let value = bytes / 1024;
-  let unit = 0;
-  while (value >= 1024 && unit < units.length - 1) {
-    value /= 1024;
-    unit++;
-  }
-  return `${value < 10 ? value.toFixed(1) : Math.round(value)} ${units[unit]}`;
-}
 
 function isMarkdown(path: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(path);

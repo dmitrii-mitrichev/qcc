@@ -6,7 +6,8 @@ import { FileIcon, ImageOffIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { Attachment, ThreadId } from "../../api/protocol.gen";
-import { formatSize, isPicture } from "../../state/attachments";
+import { isPicture } from "../../state/attachments";
+import { formatSize } from "../../util/format";
 import { store } from "../../state/store";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";

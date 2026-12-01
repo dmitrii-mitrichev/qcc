@@ -120,10 +120,3 @@ export function problem(draft: DraftAttachment): string | null {
 export function dataUrl(mime: string, base64: string): string {
   return `data:${mime};base64,${base64}`;
 }
-
-/** `1.2 MB`, `340 KB`, `12 B`. */
-export function formatSize(bytes: number): string {
-  if (bytes < 1000) return `${bytes} B`;
-  if (bytes < 1000 * 1000) return `${Math.round(bytes / 1000)} KB`;
-  return `${(bytes / 1000 / 1000).toFixed(1)} MB`;
-}

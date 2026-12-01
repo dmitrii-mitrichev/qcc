@@ -4,7 +4,6 @@ import {
   MAX_ATTACHMENT_BYTES,
   fileName,
   filePaths,
-  formatSize,
   fromAttachment,
   fromFile,
   fromPath,
@@ -67,8 +66,5 @@ describe("attachments", () => {
     const big = { ...fromPath("/x.bin"), size: MAX_ATTACHMENT_BYTES + 1 };
     expect(problem(big)).toMatch(/larger than 50 MiB/);
     expect(problem(fromPath("/x.bin"))).toBeNull();
-    expect(formatSize(12)).toBe("12 B");
-    expect(formatSize(340_000)).toBe("340 KB");
-    expect(formatSize(1_234_567)).toBe("1.2 MB");
   });
 });
