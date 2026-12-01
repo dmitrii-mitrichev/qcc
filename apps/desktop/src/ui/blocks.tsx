@@ -100,6 +100,25 @@ export function showThreadBlock(id: string): boolean {
 }
 
 /**
+ * A slot whose blocks stand one above another in full, such as the panels pinned
+ * over the composer. Each draws its own frame; a right click on one offers to move
+ * or hide it. A block with nothing to show for the thread takes no room.
+ */
+export function BlockStack({ slot, context }: { slot: SlotId; context: ThreadContext }) {
+  const blocks = useSlot(slot).filter((block) => blockApplies(block, context));
+  if (blocks.length === 0) return null;
+  return (
+    <div className="flex flex-col gap-1.5">
+      {blocks.map((block) => (
+        <BlockMenu key={block.id} block={block} render={<div className="min-w-0" />}>
+          <BlockContent block={block} context={context} />
+        </BlockMenu>
+      ))}
+    </div>
+  );
+}
+
+/**
  * A slot whose blocks stand as chips in a bar, such as the composer's: each shows its
  * `summary` (or its icon and title) and opens its content in a popover. A block with
  * nothing to show for the thread takes no room.

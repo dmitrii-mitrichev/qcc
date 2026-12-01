@@ -47,7 +47,7 @@ plugin's UI does.
 Most of the window is made of **blocks**: a block is a unit of UI with an id, a title,
 the context it needs and a `render`. A block of scope `app` needs nothing; a block of
 scope `thread` is drawn with a `ThreadContext` and may say with `when` whether it
-applies to a thread. The window has six **slots** that show blocks (`state/blocks.ts`):
+applies to a thread. The window has seven **slots** that show blocks (`state/blocks.ts`):
 
 | Slot | Where | Gives |
 | --- | --- | --- |
@@ -56,6 +56,7 @@ applies to a thread. The window has six **slots** that show blocks (`state/block
 | `sidebar` | folding sections at the bottom of the sidebar | nothing |
 | `thread.tabs` | the tabs of the thread view | the thread |
 | `thread.panel` | the tabs of the side panel at the right of a thread | the thread |
+| `thread.dock` | panels over the message box, one above another, in view while the timeline scrolls | the thread |
 | `thread.composer` | chips in the bar under the message box, each opening its block in a popover | the thread |
 
 A block goes into any slot that gives what it needs: an app's block anywhere, a
@@ -84,15 +85,16 @@ works as a screen, a tab or a panel tab.
 
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
-| A block: a screen, a sidebar section, a thread tab, a side panel tab or a chip beside the composer | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills` |
+| A block: a screen, a sidebar section, a thread tab, a side panel tab, a panel over the composer or a chip beside it | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
 | A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
+| A badge on a thread wherever it is listed (an overview card, a sidebar row) | `ui.threadBadge` | `modules/todos` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
-| How a timeline item is drawn | `ui.itemRenderer` | `modules/timeline/items.tsx` |
+| How a timeline item is drawn | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run | `ui.itemMenuItem` | `modules/fork` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
@@ -119,6 +121,17 @@ user (blue, and the chip is tinted, as on the Live button), work, failed or are 
 leading to its thread, and leads to the full **Agents** tab where their questions can
 be answered. A block can be brought into view where the layout put it with
 `showThreadBlock(id)` from `ui/blocks.tsx`.
+
+A block over the composer (`thread.dock`) is drawn whole, in its own frame, under the
+timeline and above the queued messages (`BlockStack` from `ui/blocks.tsx`); a right click
+on it moves or hides it. It should stay short and fold: it takes room from the timeline.
+By default `modules/todos` puts the agent's **task list** there (block `todos.list`), shown
+only while the thread has one (`Thread.todos`, the latest list the agent settled): `Tasks
+3/7`, a bar and, folded, what the agent works on; unfolded, the checklist. Moved beside the
+composer, its summary is the count. The same module puts the count on the thread's card and
+sidebar row (`ui.threadBadge`, drawn by `ThreadBadges` from `ui/badges.tsx`) and draws the
+`todos` timeline items, one per change of the list, folded to their count. The counting is
+in `state/todos.ts`.
 
 The `sidebar` slot is for what is worth having always in view whatever is open. By
 default `modules/limits` puts **Usage limits** there (block `limits.glance`): the

@@ -5,7 +5,7 @@ import type { ProviderInfo, SendMode, Thread } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import { contextUsed } from "../../state/stats";
 import { type QueuedMessage, type Timeline, queuedMessages } from "../../state/timeline";
-import { BlockChips } from "../../ui/blocks";
+import { BlockChips, BlockStack } from "../../ui/blocks";
 import { CompletionList, useCompletion } from "../../ui/kit/Completion";
 import { type ThreadContext, useUi } from "../../ui/registry";
 import { compactNumber } from "../../util/format";
@@ -144,6 +144,10 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
           void send(delivery);
         }}
       >
+        {/* Blocks the layout pins over the message box (`thread.dock`), such as the task list. */}
+        <div className="mb-2 empty:hidden">
+          <BlockStack slot="thread.dock" context={props.context} />
+        </div>
         {queued.length > 0 && (
           <QueuedList
             messages={queued}

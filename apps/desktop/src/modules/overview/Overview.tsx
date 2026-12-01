@@ -14,6 +14,7 @@ import {
 } from "../../state/selectors";
 import { isUnread } from "../../state/reads";
 import { store, useApp } from "../../state/store";
+import { ThreadBadges } from "../../ui/badges";
 import { InteractionPrompt, ProjectIconView, ThreadMenu } from "../../ui/kit";
 import { baseName, plural } from "../../util/format";
 import { useNow } from "../../util/useNow";
@@ -41,7 +42,7 @@ function AgentCard({ thread, now }: { thread: Thread; now: number }) {
   const project = useApp((state) => state.projects.find((candidate) => candidate.id === thread.project));
   const unread = useApp((state) => isUnread(thread, state.seen));
   const activity = activityText(thread);
-  const technical = thread.activity && !["agentMessage", "reasoning", "plan"].includes(thread.activity.kind);
+  const technical = thread.activity && !["agentMessage", "reasoning", "plan", "todos"].includes(thread.activity.kind);
   const open = () => store().select(thread.id);
 
   return (
@@ -78,6 +79,7 @@ function AgentCard({ thread, now }: { thread: Thread; now: number }) {
           </span>
         )}
         {(thread.queued_inputs ?? 0) > 0 && <span>{plural(thread.queued_inputs ?? 0, "message")} queued</span>}
+        <ThreadBadges thread={thread} />
       </div>
       {unread && attention === "idle" && <div className="text-xs font-semibold text-(--blue)">New reply</div>}
       {attention === "failed" && <div className="agent-failed">{failureText(thread)} — open the thread to see why</div>}

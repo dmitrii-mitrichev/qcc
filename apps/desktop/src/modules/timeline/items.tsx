@@ -151,6 +151,8 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
         />
       );
     }
+    // The task list is the `todos` module's to draw; other kinds have renderers of their own.
+    case "todos":
     case "extension":
       return null;
   }

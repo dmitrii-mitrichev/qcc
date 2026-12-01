@@ -29,11 +29,13 @@ import { tabsModule } from "./tabs";
 import { threadControlsModule } from "./thread-controls";
 import { threadMenuModule } from "./thread-menu";
 import { timelineModule } from "./timeline";
+import { todosModule } from "./todos";
 
 export const builtinModules: UiModule[] = [
   overviewModule,
   liveModule,
   timelineModule,
+  todosModule,
   tabsModule,
   changesModule,
   filesModule,
