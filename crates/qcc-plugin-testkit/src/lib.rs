@@ -212,6 +212,13 @@ impl Harness {
         self.permission_mode = mode;
     }
 
+    /// Hand the plugin its settings by id, the way the daemon does when it starts
+    /// and when the user changes one. Taken before anything sent after it.
+    pub fn settings(&mut self, values: &[(&str, &str)]) -> Result<(), PluginError> {
+        let values = values.iter().map(|(id, value)| ((*id).to_owned(), (*value).to_owned()));
+        self.plugin.post(PluginRequest::Settings(values.collect()))
+    }
+
     /// Start a session, optionally with a first prompt, the way the daemon does.
     pub fn start(&mut self, prompt: Option<&str>) -> Result<(), PluginError> {
         self.start_with(prompt, None)

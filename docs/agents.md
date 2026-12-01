@@ -282,10 +282,23 @@ conversation (`thread reset`) starts with no list. Codex's proposed plan in plan
 list: it stays a plan item of text. A list a Claude Code sub-agent keeps is its own: its calls are
 shown as plain tool calls and leave the thread's list alone.
 
-In print mode (how qcc runs it) Claude Code has no `TodoWrite`; qcc starts it with
-`CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, which gives it the task tools instead (unless the provider's
-environment in `qcc settings` sets the variable itself). Those change one task per call, so the
-provider follows the list and reports it whole after each change. Claude Code keeps the tasks with
+**Claude 5 models keep no task list by default.** Claude Code (2.1.332) gives its task tools
+(`TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`) only to older models — Claude 3, and Claude 4
+models before Opus 4.7, Sonnet 4.6 and Haiku 4.5 — and to models it does not know; for the Claude
+5 family they are off on purpose, in the interactive mode too. With those models a thread shows no
+task list unless you ask for the tools:
+
+- in the app: Settings → Plugins → Claude Code → **Task list tools**;
+- in the CLI: `qcc plugin set provider-claude-code todo-tools true` (`qcc plugin set
+  provider-claude-code todo-tools` puts the default, off, back).
+
+With it on, qcc starts Claude Code with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, unless the provider's
+environment in `qcc settings` sets that variable itself, which then decides. The setting takes
+effect for sessions started afterwards: a running session keeps the tools it started with. Older
+models have the tools, or `TodoWrite`, without it.
+
+The task tools change one task per call, so the provider follows the list and reports it whole
+after each change. Claude Code keeps the tasks with
 its session, and so does the provider: it saves the list of each session in its key-value store
 (the `kv` permission), and a resumed session — after a restart of the agent or of the daemon — or a
 fork goes on from it. When the provider cannot follow a call (an update of a task it never heard

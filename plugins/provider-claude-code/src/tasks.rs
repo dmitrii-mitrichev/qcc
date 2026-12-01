@@ -1,8 +1,11 @@
 //! The task list Claude Code keeps with its task tools.
 //!
-//! In print mode (`-p`) Claude Code 2.1.332 has no `TodoWrite`. With
-//! `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` it gets `TaskCreate`, `TaskUpdate`, `TaskList` and
-//! `TaskGet` instead (deferred: the agent loads them with `ToolSearch`). Unlike
+//! Claude Code 2.1.332 has no `TodoWrite` in print mode (`-p`). It gives `TaskCreate`,
+//! `TaskUpdate`, `TaskList` and `TaskGet` instead (deferred: the agent loads them with
+//! `ToolSearch`), but only to older models (Claude 3, Claude 4 before Opus 4.7, Sonnet
+//! 4.6 and Haiku 4.5, models it does not know) or when asked with
+//! `CLAUDE_CODE_ENABLE_TODO_TOOLS=1`; the Claude 5 family goes without them on purpose,
+//! so the provider asks only when the user turns on its `todo-tools` setting. Unlike
 //! `TodoWrite` they never say the whole list: one call adds or changes one task. So
 //! the bridge keeps the list itself and reports it whole after every call that
 //! changed it.

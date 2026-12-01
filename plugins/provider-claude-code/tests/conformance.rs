@@ -54,6 +54,8 @@ fn basic_turn() {
     }
     assert!(!spawn.args.iter().any(|arg| arg == "--resume"));
     assert!(spawn.env.iter().any(|(name, value)| name == "QCC_THREAD_ID" && value == "thread-1"));
+    // Off by default: Claude Code decides by the model whether it has task tools.
+    assert!(!spawn.env.iter().any(|(name, _)| name == "CLAUDE_CODE_ENABLE_TODO_TOOLS"));
     let sent = processes.stdin_messages();
     assert_eq!(sent[0]["message"]["content"], "Reply with exactly: pong");
 }
@@ -351,6 +353,8 @@ fn the_task_list_is_followed_through_the_task_tools_and_across_a_resume() {
     use qcc_domain::{Todo, TodoStatus};
 
     let (mut harness, processes) = replay(&["tasks", "tasks-resume"]);
+    // The models of the Claude 5 family get the task tools only when asked.
+    harness.settings(&[("todo-tools", "true")]).unwrap();
     // Each turn runs one command, which the user allows.
     let allow = |harness: &mut Harness| {
         harness.wait_until("the permission prompt", |h| h.pending_interaction().is_some());

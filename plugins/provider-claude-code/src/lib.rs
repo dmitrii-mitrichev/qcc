@@ -40,6 +40,8 @@ fn read_only_args() -> Vec<String> {
 struct ClaudeCode {
     sessions: Sessions<Bridge>,
     probes: Probes,
+    /// The user asked for Claude Code's task tools (the `todo-tools` setting).
+    todo_tools: bool,
 }
 
 impl Provider for ClaudeCode {
@@ -130,9 +132,10 @@ impl Provider for ClaudeCode {
             args.extend(["--append-system-prompt".to_owned(), skills]);
         }
         let mut env = start.env;
-        // In print mode Claude Code keeps no task list unless asked to; with this it
-        // gets its task tools (see `tasks`). The user's own setting stands.
-        if !env.iter().any(|(name, _)| name == TODO_TOOLS) {
+        // Claude Code gives its task tools only to older models; for the Claude 5
+        // family they are off on purpose, so they are turned on only when the user
+        // asks (see `tasks`). A variable the user set in the environment stands.
+        if self.todo_tools && !env.iter().any(|(name, _)| name == TODO_TOOLS) {
             env.push((TODO_TOOLS.to_owned(), "1".to_owned()));
         }
         let process = process::spawn(&process::SpawnOptions {
@@ -271,6 +274,25 @@ impl ClaudeCode {
 /// Asks Claude Code for its task tools.
 const TODO_TOOLS: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
 
+/// The setting that turns the task tools on for models that go without them.
+const TODO_TOOLS_SETTING: &str = "todo-tools";
+
+fn todo_tools_field() -> SettingField {
+    SettingField {
+        id: TODO_TOOLS_SETTING.into(),
+        label: "Task list tools".into(),
+        description: Some(
+            "Give the agent its task tools (TaskCreate, TaskUpdate) even with models that go \
+             without them, Claude 5 and later, so that qcc can show its task list. Sets \
+             CLAUDE_CODE_ENABLE_TODO_TOOLS=1 unless the environment sets it already. Takes \
+             effect for sessions started afterwards."
+                .into(),
+        ),
+        kind: SettingKind::Flag,
+        default: Some("false".into()),
+    }
+}
+
 fn tasks_key(session: &str) -> String {
     format!("tasks/{session}")
 }
@@ -303,6 +325,15 @@ impl ClaudeCode {
 impl Plugin for ClaudeCode {
     fn providers(&mut self) -> Vec<&mut dyn Provider> {
         vec![self]
+    }
+
+    fn settings(&self) -> Vec<SettingField> {
+        vec![todo_tools_field()]
+    }
+
+    fn on_settings(&mut self, values: Vec<(String, String)>) {
+        self.todo_tools =
+            values.iter().any(|(id, value)| id == TODO_TOOLS_SETTING && value == "true");
     }
 
     fn on_process(&mut self, event: ProcessEvent) {

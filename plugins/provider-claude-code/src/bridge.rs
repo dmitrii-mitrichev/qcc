@@ -21,8 +21,8 @@
 //! * the account's usage limits come in `rate_limit_event`s and in the answer to
 //!   `get_usage` (see [`crate::limits`]).
 //! * the agent's task list is a whole list in each `TodoWrite` call, or, in 2.1.332
-//!   with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` and no `TodoWrite`, one task at a time
-//!   through `TaskCreate` and `TaskUpdate` (see [`crate::tasks`]). A sub-agent's list
+//!   (for the models that have them, see [`crate::tasks`]), one task at a time
+//!   through `TaskCreate` and `TaskUpdate`. A sub-agent's list
 //!   is its own: its calls are shown as plain tool calls.
 
 use std::collections::{HashMap, HashSet};
