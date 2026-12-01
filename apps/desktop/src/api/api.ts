@@ -50,7 +50,11 @@ export interface Api {
   daemonState(): Promise<DaemonState>;
 }
 
-function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
+/**
+ * Calls `handler` with the payload of every Tauri event of a name. Returns a function
+ * that stops it; nothing reaches the handler after that, even an event already on its way.
+ */
+export function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
   let stopped = false;
   const unlisten = listen<T>(event, ({ payload }) => {
     if (!stopped) handler(payload);
