@@ -35,6 +35,7 @@ import { store, useApp } from "../state/store";
 import { BlockMenu, useSlot } from "../ui/blocks";
 import { type AppBlock, type ViewBadge, useUi } from "../ui/registry";
 import { isAppBlock, openViewCommand } from "../ui/views";
+import { ThreadBadges } from "../ui/badges";
 import { AgentMarkView, ResizeHandle, ThreadMenu } from "../ui/kit";
 import { plural, relativeTime } from "../util/format";
 import { useNow } from "../util/useNow";
@@ -157,6 +158,7 @@ export function Sidebar() {
               beside={status === null ? "nothing" : status.tone === "quiet" ? "quiet" : "loud"}
             />
             {status && <StatusText status={status} />}
+            <ThreadBadges thread={thread} className="ml-auto inline-flex shrink-0 items-center gap-1.5" />
           </span>
         </ThreadMenu>
         {children > 0 && <FamilyToggle row={row} />}

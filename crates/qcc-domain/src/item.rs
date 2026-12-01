@@ -16,6 +16,10 @@ pub enum ItemShape {
     Plan {
         text: String,
     },
+    /// The agent's task list as it stands now, whole: a later one replaces it.
+    Todos {
+        todos: Vec<Todo>,
+    },
     Command {
         command: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,6 +76,23 @@ impl ItemShape {
     pub fn is_text(&self) -> bool {
         matches!(self, Self::AgentMessage { .. } | Self::Reasoning { .. } | Self::Plan { .. })
     }
+}
+
+/// Where one entry of the agent's task list stands. Bridges map their agent's own
+/// statuses onto these three.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum TodoStatus {
+    Pending,
+    InProgress,
+    Completed,
+}
+
+/// One entry of the agent's task list.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct Todo {
+    pub text: String,
+    pub status: TodoStatus,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

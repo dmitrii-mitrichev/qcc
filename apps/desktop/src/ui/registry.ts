@@ -117,6 +117,19 @@ export type ViewBadge = {
   label: string;
 };
 
+/**
+ * A few words or a mark about a thread wherever it is listed (an overview card, a
+ * sidebar row), such as how far its agent got through its task list. Small: rows
+ * are narrow.
+ */
+export type ThreadBadge = {
+  id: string;
+  order: number;
+  /** Absent: shown for every thread. */
+  when?: (thread: Thread) => boolean;
+  render: ComponentType<{ thread: Thread }>;
+};
+
 /** A control in the thread's header. */
 export type ThreadAction = {
   id: string;
@@ -431,6 +444,7 @@ export type ChangesOpener = (threadId: string, path: string, line: number | null
 type Snapshot = {
   blocks: readonly Block[];
   actions: readonly ThreadAction[];
+  badges: readonly ThreadBadge[];
   commands: readonly Command[];
   menu: readonly ThreadMenuItem[];
   itemMenu: readonly ItemMenuItem[];
@@ -451,6 +465,7 @@ export class UiRegistry {
   private snapshot: Snapshot = {
     blocks: [],
     actions: [],
+    badges: [],
     commands: [],
     menu: [],
     itemMenu: [],
@@ -541,6 +556,13 @@ export class UiRegistry {
       actions: [...this.snapshot.actions.filter((other) => other.id !== action.id), action].sort(byOrder),
     });
     return this.track(() => this.update({ actions: this.snapshot.actions.filter((other) => other !== action) }));
+  }
+
+  threadBadge(badge: ThreadBadge): () => void {
+    this.update({
+      badges: [...this.snapshot.badges.filter((other) => other.id !== badge.id), badge].sort(byOrder),
+    });
+    return this.track(() => this.update({ badges: this.snapshot.badges.filter((other) => other !== badge) }));
   }
 
   fileAction(action: FileAction): () => void {

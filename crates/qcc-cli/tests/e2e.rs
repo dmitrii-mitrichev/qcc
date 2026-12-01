@@ -4291,3 +4291,58 @@ fn a_fork_of_a_thread_in_a_worktree_gets_a_worktree_of_its_own() {
     assert_eq!(same["thread"]["cwd"], source_cwd.as_str(), "{same}");
     assert!(same["thread"].get("environment").is_none(), "{same}");
 }
+
+/// The agent's task list: each one it settles replaces the last in the thread, and
+/// stays in the timeline as an item of its own.
+#[test]
+fn the_thread_keeps_the_agents_latest_task_list() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/todo [x] Read the code; [~] Write the test; Fix it");
+    daemon.wait_for(&id, "turn/completed");
+    let todos = |thread: &Value| -> Vec<(String, String)> {
+        thread["todos"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|todo| {
+                (
+                    todo["text"].as_str().unwrap().to_owned(),
+                    todo["status"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    };
+    let pairs = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+        list.iter().map(|(text, status)| ((*text).to_owned(), (*status).to_owned())).collect()
+    };
+    let thread = daemon.thread(&id);
+    assert_eq!(
+        todos(&thread),
+        pairs(&[
+            ("Read the code", "completed"),
+            ("Write the test", "inProgress"),
+            ("Fix it", "pending"),
+        ])
+    );
+    assert_eq!(thread["activity"]["kind"], "todos");
+    assert_eq!(thread["activity"]["detail"], "Write the test");
+    let human = daemon.qcc(&["thread", "show", &id]).stdout;
+    assert!(human.contains("todos     1/3 done"), "{human}");
+    assert!(human.contains("[~] Write the test"), "{human}");
+
+    let sent = daemon.qcc(&["thread", "send", &id, "/todo [x] Read the code; [x] Write the test"]);
+    assert!(sent.ok, "{}", sent.stderr);
+    let events = daemon.eventually(&id, "finished the second turn", |events| {
+        events.iter().filter(|e| e["type"] == "turn/completed").count() == 2
+    });
+    let lists: Vec<_> = events
+        .iter()
+        .filter(|e| e["type"] == "item/completed" && e["item"]["type"] == "todos")
+        .collect();
+    assert_eq!(lists.len(), 2, "every list is an item of its own");
+    assert_eq!(
+        todos(&daemon.thread(&id)),
+        pairs(&[("Read the code", "completed"), ("Write the test", "completed")])
+    );
+}

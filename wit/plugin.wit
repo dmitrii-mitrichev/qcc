@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.3.0;
+package qcc:plugin@0.4.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -78,6 +78,16 @@ interface types {
     skill: option<string>,
   }
 
+  /// Where one entry of the agent's task list stands; the bridge maps its agent's
+  /// statuses onto these.
+  enum todo-status { pending, in-progress, completed }
+
+  /// One entry of the agent's task list.
+  record todo {
+    text: string,
+    status: todo-status,
+  }
+
   /// A plugin-defined item; `kind` is `<plugin-id>/<name>`.
   record extension-item {
     kind: string,
@@ -88,6 +98,9 @@ interface types {
     agent-message(string),
     reasoning(string),
     plan(string),
+    /// The agent's task list as it stands now, whole: each one replaces the one
+    /// before. The thread keeps the latest that completed.
+    todos(list<todo>),
     command(command-item),
     file-change(file-change-item),
     file-read(string),

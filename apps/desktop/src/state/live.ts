@@ -4,6 +4,7 @@
 import type { Thread } from "../api/protocol.gen";
 import { attentionOf } from "./selectors";
 import type { Entry } from "./timeline";
+import { progressLine, progressText, todoProgress } from "./todos";
 
 /** How long a finished agent stays on the wall, so a turn that just ended can be read. */
 export const RECENT_MS = 10 * 60_000;
@@ -116,6 +117,11 @@ function lineOf(entry: Entry, detail: DetailSize): TailLine | null {
           return pending ? { ...base, kind: "thought", text: "Thinking…" } : null;
         case "plan":
           return { ...base, kind: "plan", text: firstLine(item.text) };
+        case "todos": {
+          // The list as it stands: what runs now, or how far it got.
+          const progress = todoProgress(item.todos);
+          return { ...base, kind: "plan", text: `${progressText(progress)} ${progressLine(progress)}` };
+        }
         case "command":
           return {
             ...base,

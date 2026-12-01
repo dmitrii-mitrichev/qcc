@@ -1,5 +1,6 @@
 import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util/format";
 import type { PermissionMode, PluginInfo, Project, ProviderInfo, Settings, Thread } from "../api/protocol.gen";
+import { progressText, todoProgress, todosOf } from "./todos";
 
 /** The plugins whose contributions are offered: those turned on, example plugins
  * only when asked for. */
@@ -234,6 +235,11 @@ export function activityText(thread: Thread): string {
       return status === "pending" ? "Thinking…" : "Thought it over";
     case "plan":
       return detail ? `Plan: ${detail}` : "Planning…";
+    case "todos": {
+      // The latest item is the task list, so the thread's list is the one it set.
+      const progress = todoProgress(todosOf(thread));
+      return progress.current ? `Task: ${progress.current.text}` : `Tasks: ${progressText(progress)} done`;
+    }
     case "command":
       return `Run ${detail}`;
     case "fileChange":

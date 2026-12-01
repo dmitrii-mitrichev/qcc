@@ -598,27 +598,14 @@ impl Bridge {
             "agent_thought_chunk" => self.chunk(Stream::Thought, update, deltas),
             "tool_call" | "tool_call_update" => self.tool_update(update, deltas),
             "plan" => {
-                let plan: Vec<String> = update["entries"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|entry| {
-                        let mark = match str_field(entry, "status") {
-                            "completed" => "x",
-                            "in_progress" => "~",
-                            _ => " ",
-                        };
-                        format!("[{mark}] {}", str_field(entry, "content"))
-                    })
-                    .collect();
-                if !plan.is_empty() {
-                    // Each update is the whole plan: a new snapshot item every time.
-                    deltas.push(Delta::ItemTextClose(TextClose {
-                        key: ItemKey::Anonymous("plan".into()),
-                        channel: TextChannel::Plan,
-                        text: Some(plan.join("\n")),
-                    }));
-                }
+                // Each update is the whole plan: a new snapshot item every time. The
+                // core ends the text stream above it; so do we.
+                self.stream = None;
+                deltas.push(Delta::ItemClose(ItemClose {
+                    key: ItemKey::Anonymous("plan".into()),
+                    shape: ItemShape::Todos(plan_entries(&update["entries"])),
+                    status: ItemStatus::Completed,
+                }));
             }
             "usage_update" => {
                 if let Some(size) = update.get("size").and_then(Value::as_u64) {
@@ -811,6 +798,23 @@ impl LineBridge for Bridge {
         let error_if_idle = code != Some(0) || !self.waiting.is_empty();
         stdio::exited(self.agent, turn_open, error_if_idle, code, stderr)
     }
+}
+
+/// The entries of an ACP plan as a task list; their priority is left out.
+fn plan_entries(entries: &Value) -> Vec<Todo> {
+    entries
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|entry| Todo {
+            text: str_field(entry, "content").to_owned(),
+            status: match str_field(entry, "status") {
+                "completed" => TodoStatus::Completed,
+                "in_progress" => TodoStatus::InProgress,
+                _ => TodoStatus::Pending,
+            },
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -1014,6 +1018,33 @@ mod tests {
                 if c.channel == TextChannel::Reasoning && d.channel == TextChannel::AgentMessage
         ));
         assert_eq!(bridge.on_line(&chunk("agent_message_chunk", "")), Output::default());
+    }
+
+    #[test]
+    fn a_plan_is_a_task_list_snapshot_that_ends_the_text_above_it() {
+        let mut bridge = running();
+        bridge.on_line(&chunk("agent_message_chunk", "let me plan"));
+        let plan = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"update": {
+            "sessionUpdate": "plan", "entries": [
+                {"content": "Read the code", "priority": "high", "status": "completed"},
+                {"content": "Fix it", "priority": "medium", "status": "in_progress"},
+                {"content": "Ship it", "priority": "low", "status": "pending"}]}}});
+        let updated = bridge.on_line(&plan.to_string());
+        assert_eq!(
+            updated.deltas,
+            [Delta::ItemClose(ItemClose {
+                key: ItemKey::Anonymous("plan".into()),
+                shape: ItemShape::Todos(vec![
+                    Todo { text: "Read the code".into(), status: TodoStatus::Completed },
+                    Todo { text: "Fix it".into(), status: TodoStatus::InProgress },
+                    Todo { text: "Ship it".into(), status: TodoStatus::Pending },
+                ]),
+                status: ItemStatus::Completed,
+            })]
+        );
+        // The message goes on as a new stream, not as the end of the old one.
+        let more = bridge.on_line(&chunk("agent_message_chunk", "done"));
+        assert!(matches!(&more.deltas[..], [Delta::ItemTextDelta(_)]), "{:?}", more.deltas);
     }
 
     #[test]

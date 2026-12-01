@@ -6,8 +6,8 @@ use qcc_client::protocol::methods::{
 use qcc_domain::{
     Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState, EventPayload,
     InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState, PermissionMode,
-    ProviderLimits, SettingKind, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus,
-    TurnStatus,
+    ProviderLimits, SettingKind, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus, Todo,
+    TodoStatus, TurnStatus,
 };
 
 fn status(status: ThreadStatus) -> &'static str {
@@ -181,6 +181,10 @@ pub fn thread_details(thread: &Thread) -> String {
     let mcp = mcp_servers(thread);
     if !mcp.is_empty() {
         lines.extend(mcp.lines().map(str::to_owned));
+    }
+    if !thread.todos.is_empty() {
+        lines.push(format!("todos     {} done", todo_count(&thread.todos)));
+        lines.extend(thread.todos.iter().map(|todo| format!("          {}", todo_line(todo))));
     }
     lines.push(String::new());
     lines.join("\n")
@@ -397,6 +401,21 @@ fn indent(text: &str) -> String {
     text.lines().map(|line| format!("  {line}")).collect::<Vec<_>>().join("\n")
 }
 
+/// How many entries of a task list are done, out of how many.
+fn todo_count(todos: &[Todo]) -> String {
+    let done = todos.iter().filter(|todo| todo.status == TodoStatus::Completed).count();
+    format!("{done}/{}", todos.len())
+}
+
+fn todo_line(todo: &Todo) -> String {
+    let mark = match todo.status {
+        TodoStatus::Pending => ' ',
+        TodoStatus::InProgress => '~',
+        TodoStatus::Completed => 'x',
+    };
+    format!("[{mark}] {}", todo.text)
+}
+
 fn item(item: &Item) -> Option<String> {
     let suffix = match item.status {
         ItemStatus::Completed | ItemStatus::Pending => "",
@@ -409,6 +428,11 @@ fn item(item: &Item) -> Option<String> {
         ItemShape::AgentMessage { text } => format!("{}{suffix}", text.trim_end()),
         ItemShape::Reasoning { text } => format!("(thinking) {}", text.trim_end()),
         ItemShape::Plan { text } => format!("(plan)\n{}", indent(text.trim_end())),
+        ItemShape::Todos { todos } => {
+            let mut lines = vec![format!("(todos {}){suffix}", todo_count(todos))];
+            lines.extend(todos.iter().map(|todo| format!("  {}", todo_line(todo))));
+            lines.join("\n")
+        }
         ItemShape::Command { command, output, exit_code, .. } => {
             let mut line = format!("$ {command}{suffix}");
             if let Some(code) = exit_code.filter(|code| *code != 0) {

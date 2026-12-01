@@ -217,6 +217,23 @@ fn tool_shape(item: &Value) -> Option<ItemShape> {
     })
 }
 
+/// The steps of the plan Codex keeps with `update_plan`, as a task list. The
+/// app-server spells the status in camel case; older builds in snake case.
+fn plan_steps(plan: &Value) -> Vec<Todo> {
+    plan.as_array()
+        .into_iter()
+        .flatten()
+        .map(|step| Todo {
+            text: str_field(step, "step").to_owned(),
+            status: match str_field(step, "status") {
+                "completed" => TodoStatus::Completed,
+                "inProgress" | "in_progress" => TodoStatus::InProgress,
+                _ => TodoStatus::Pending,
+            },
+        })
+        .collect()
+}
+
 /// Channel and final text of a text-kind item.
 fn text_item(item: &Value) -> Option<(TextChannel, String)> {
     Some(match str_field(item, "type") {
@@ -716,6 +733,14 @@ impl Bridge {
                 self.settle(status, error, turn, deltas);
                 self.send_next_prompt(output);
             }
+            "turn/plan/updated" => {
+                // Every update is the whole plan: a fresh snapshot item each time.
+                deltas.push(Delta::ItemClose(ItemClose {
+                    key: ItemKey::Anonymous("todos".into()),
+                    shape: ItemShape::Todos(plan_steps(&params["plan"])),
+                    status: ItemStatus::Completed,
+                }));
+            }
             "error" => {
                 let message = str_field(&params["error"], "message").to_owned();
                 let retrying = params.get("willRetry").and_then(Value::as_bool).unwrap_or(false);
@@ -920,6 +945,29 @@ mod tests {
             panic!("expected a compaction: {:?}", auto.deltas);
         };
         assert!(compaction.automatic);
+    }
+
+    #[test]
+    fn a_plan_update_is_a_task_list_snapshot() {
+        let mut bridge = started();
+        bridge.on_line(r#"{"id":3,"result":{"turn":{"id":"u"}}}"#);
+        let plan = json!({"turnId": "u", "explanation": "first things first", "plan": [
+            {"step": "Read the code", "status": "completed"},
+            {"step": "Write the test", "status": "inProgress"},
+            {"step": "Fix it", "status": "pending"}]});
+        let updated = bridge.on_line(&notify("turn/plan/updated", plan));
+        assert_eq!(
+            updated.deltas,
+            [Delta::ItemClose(ItemClose {
+                key: ItemKey::Anonymous("todos".into()),
+                shape: ItemShape::Todos(vec![
+                    Todo { text: "Read the code".into(), status: TodoStatus::Completed },
+                    Todo { text: "Write the test".into(), status: TodoStatus::InProgress },
+                    Todo { text: "Fix it".into(), status: TodoStatus::Pending },
+                ]),
+                status: ItemStatus::Completed,
+            })]
+        );
     }
 
     #[test]

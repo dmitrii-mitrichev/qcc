@@ -227,6 +227,7 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
         }),
         "Grep" | "Glob" => ItemShape::Search(str_field(input, "pattern").to_owned()),
         "WebSearch" => ItemShape::Search(str_field(input, "query").to_owned()),
+        "TodoWrite" => ItemShape::Todos(todos(input)),
         _ => ItemShape::Tool(ToolItem {
             name: name.to_owned(),
             input: input.to_string(),
@@ -237,6 +238,24 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
                 .filter(|skill| !skill.is_empty()),
         }),
     }
+}
+
+/// The task list `TodoWrite` sets: always the whole list, each entry with its
+/// `content` and a `pending`, `in_progress` or `completed` status.
+fn todos(input: &Value) -> Vec<Todo> {
+    input["todos"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|todo| Todo {
+            text: str_field(todo, "content").to_owned(),
+            status: match str_field(todo, "status") {
+                "completed" => TodoStatus::Completed,
+                "in_progress" => TodoStatus::InProgress,
+                _ => TodoStatus::Pending,
+            },
+        })
+        .collect()
 }
 
 /// The server of an MCP tool, which Claude Code names `mcp__<server>__<tool>`.
@@ -1761,7 +1780,37 @@ mod tests {
         assert_eq!(tool("mcp__docs__search", json!({})), (Some("docs".into()), None));
         assert_eq!(tool("Skill", json!({"skill": "tdd"})), (None, Some("tdd".into())));
         assert_eq!(tool("mcp__broken", json!({})), (None, None));
-        assert_eq!(tool("TodoWrite", json!({})), (None, None));
+    }
+
+    #[test]
+    fn todo_write_sets_the_task_list() {
+        let mut bridge = Bridge::new(None);
+        bridge.prompt_message(&qcc_plugin_sdk::message("go", &[], &[], true));
+        let input = json!({"todos": [
+            {"content": "Read the code", "status": "completed", "activeForm": "Reading"},
+            {"content": "Write the test", "status": "in_progress", "activeForm": "Writing"},
+            {"content": "Fix it", "status": "pending", "activeForm": "Fixing"}]});
+        let call = json!({"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "toolu_1", "name": "TodoWrite", "input": input}]}});
+        let expected = vec![
+            Todo { text: "Read the code".into(), status: TodoStatus::Completed },
+            Todo { text: "Write the test".into(), status: TodoStatus::InProgress },
+            Todo { text: "Fix it".into(), status: TodoStatus::Pending },
+        ];
+        let [Delta::ItemOpen(open)] = &bridge.on_line(&call.to_string()).deltas[..] else {
+            panic!("expected the call to open");
+        };
+        assert_eq!(open.shape, ItemShape::Todos(expected.clone()));
+        let result = json!({"type": "user", "message": {"content": [
+            {"type": "tool_result", "tool_use_id": "toolu_1",
+             "content": "Todos have been modified successfully."}]}});
+        let [Delta::ItemClose(close)] = &bridge.on_line(&result.to_string()).deltas[..] else {
+            panic!("expected the call to close");
+        };
+        assert_eq!(
+            (&close.shape, close.status),
+            (&ItemShape::Todos(expected), ItemStatus::Completed)
+        );
     }
 
     fn attachment(name: &str, mime: &str, data: Option<&[u8]>) -> Attachment {
