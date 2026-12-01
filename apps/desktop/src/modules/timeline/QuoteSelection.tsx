@@ -1,22 +1,32 @@
-import { QuoteIcon } from "lucide-react";
+import { MessageSquarePlusIcon, QuoteIcon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { appendQuote } from "../../state/quote";
 import { changeComposer } from "./composerInput";
+import { startNote } from "./notes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
-/** Where the button stands: over the selection, in the frame's coordinates. */
-type Spot = { left: number; top: number; text: string };
+/**
+ * Where the buttons stand: over the selection, in the frame's coordinates. `entryKey`:
+ * the entry of the timeline the selection starts in, which a note on it is left on.
+ */
+type Spot = { left: number; top: number; text: string; entryKey: string | null };
 
 /** Room kept between the button and the edges of the frame. */
 const MARGIN = 8;
 /** Room between the button and the selected line. */
 const GAP = 6;
 
+/** The entry of the timeline a node is drawn in, as its row marks it. */
+function entryOf(node: Node): string | null {
+  const element = node instanceof Element ? node : node.parentElement;
+  return element?.closest<HTMLElement>("[data-entry-key]")?.dataset.entryKey ?? null;
+}
+
 /**
- * A button over text the user selected in the timeline that quotes it into the
- * thread's composer. It is drawn in `frame`, outside the scrolling `viewport`: the
+ * Buttons over text the user selected in the timeline: one quotes it into the
+ * thread's composer, the other leaves a note on it for the next message. It is drawn in `frame`, outside the scrolling `viewport`: the
  * viewport contains its paint, so a button inside it would scroll and clip with it.
  * Selections in the composer are not the viewport's and never offer it.
  */
@@ -51,7 +61,7 @@ export function QuoteSelection(props: {
     const bounds = box.getBoundingClientRect();
     // Scrolled out of view: nothing to stand over.
     if (last.bottom < bounds.top || rect.top > bounds.bottom) return hide();
-    const width = button.current?.offsetWidth ?? 88;
+    const width = button.current?.offsetWidth ?? 168;
     const height = button.current?.offsetHeight ?? 32;
     const left = Math.min(Math.max(rect.left - bounds.left, MARGIN), bounds.width - width - MARGIN);
     // Above the first line when there is room, else under the last one, and in the
@@ -59,7 +69,7 @@ export function QuoteSelection(props: {
     const above = rect.top - bounds.top - height - GAP;
     const below = last.bottom - bounds.top + GAP;
     const top = above >= MARGIN ? above : Math.max(MARGIN, Math.min(below, bounds.height - height - MARGIN));
-    setSpot({ left, top, text });
+    setSpot({ left, top, text, entryKey: entryOf(range.startContainer) });
   }, [viewport, frame, hide]);
 
   useEffect(() => {
@@ -118,10 +128,17 @@ export function QuoteSelection(props: {
     hide();
   };
 
+  const note = () => {
+    if (!spot?.entryKey) return;
+    startNote(threadId, { entryKey: spot.entryKey, quote: spot.text, fragment: true });
+    window.getSelection()?.removeAllRanges();
+    hide();
+  };
+
   return (
     <div
       ref={button}
-      className={cn("absolute z-20 rounded-md bg-popover shadow-md", !spot && "pointer-events-none invisible")}
+      className={cn("absolute z-20 flex rounded-md bg-popover shadow-md", !spot && "pointer-events-none invisible")}
       style={spot ? { left: spot.left, top: spot.top } : { left: 0, top: 0 }}
       // Pressing the button must not take the selection away before it is read.
       onPointerDown={(event) => event.preventDefault()}
@@ -131,6 +148,7 @@ export function QuoteSelection(props: {
         type="button"
         variant="outline"
         size="sm"
+        className={cn((!spot || spot.entryKey) && "rounded-r-none")}
         tabIndex={spot ? 0 : -1}
         aria-hidden={!spot}
         aria-label="Quote the selection in a reply"
@@ -138,6 +156,22 @@ export function QuoteSelection(props: {
       >
         <QuoteIcon /> Reply
       </Button>
+      {/* Drawn while hidden too, so the width the spot is worked out with counts it. */}
+      {(!spot || spot.entryKey) && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="-ml-px rounded-l-none"
+          tabIndex={spot ? 0 : -1}
+          aria-hidden={!spot}
+          aria-label="Leave a note on the selection, sent with the next message"
+          title="Leave a note on the selection; notes go with your next message"
+          onClick={note}
+        >
+          <MessageSquarePlusIcon /> Note
+        </Button>
+      )}
     </div>
   );
 }

@@ -12,6 +12,9 @@ import { compactNumber } from "../../util/format";
 import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
 import { listenComposer, readDraft, saveDraft } from "./composerInput";
+import { composeMessage } from "../../state/notes";
+import { clearNotes, useThreadNotes } from "./notes";
+import { ComposerNotes } from "./Notes";
 import { readText, saveText } from "../../util/storage";
 import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
@@ -51,7 +54,10 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   const queued = useMemo(() => queuedMessages(timeline), [timeline]);
   const files = useComposerAttachments(thread.id);
   const pictures = provider?.capabilities.images ?? false;
-  const canSend = (text.trim() !== "" || files.attachments.length > 0) && files.ready && !sending;
+  // Notes left on the timeline go out ahead of the text, and are enough to send alone.
+  const { notes } = useThreadNotes(thread.id);
+  const canSend =
+    (text.trim() !== "" || files.attachments.length > 0 || notes.length > 0) && files.ready && !sending;
   // Skills after `/`, files after `@`: whatever modules offer for a trigger.
   const sources = useUi((snapshot) => snapshot.completions);
   const completionContext = useMemo(() => ({ thread, provider }), [thread, provider]);
@@ -90,7 +96,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   }, [text]);
 
   const send = async (mode: SendMode) => {
-    const message = text.trim();
+    const message = composeMessage(notes, text);
     if (!canSend) return;
     setSending(true);
     const taken = await store().send(thread.id, message, mode, [], files.outgoing());
@@ -98,6 +104,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     if (taken) {
       setText("");
       files.clear();
+      clearNotes(thread.id);
     }
     input.current?.focus();
   };
@@ -153,6 +160,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             remove={(message) => void store().unqueue(thread.id, message.queueId)}
           />
         )}
+        <ComposerNotes threadId={thread.id} />
         <div className="relative">
           <CompletionList
             completion={completion}

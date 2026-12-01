@@ -18,6 +18,8 @@ import {
 } from "../../ui/kit";
 import { itemKey, useUi } from "../../ui/registry";
 import { deferScrollWrites } from "./deferScrollWrites";
+import { listenReveal } from "./notes";
+import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -386,6 +388,28 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     virtualizer.scrollToEnd({ behavior: far ? "auto" : "smooth" });
   };
 
+  // A note above the composer leads to the entry it is on: brought near the top,
+  // held there while what is around it is measured, and marked for a moment.
+  const [flash, setFlash] = useState<string | null>(null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  useEffect(
+    () =>
+      listenReveal(thread.id, (key) => {
+        if (!rowsRef.current.some((row) => row.key === key)) return;
+        place.pin();
+        hold.current = { key, offset: PEEK };
+        setFlash(key);
+        setPinnedAt(performance.now());
+      }),
+    [thread.id, place],
+  );
+  useEffect(() => {
+    if (flash === null) return;
+    const timer = setTimeout(() => setFlash(null), 1500);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
   const items = virtualizer.getVirtualItems();
   return (
     <div ref={frameRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -415,6 +439,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                   <div
                     key={virtual.key}
                     data-index={virtual.index}
+                    data-entry-key={row.entry ? row.key : undefined}
                     ref={virtualizer.measureElement}
                     className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
                     style={{ transform: `translateY(${virtual.start}px)` }}
@@ -422,17 +447,28 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                     {row.entry ? (
                       <Remembered memory={memory} entryKey={row.key}>
                         <KeepInPlace place={place}>
-                          <div className={cn("flex min-w-0 flex-col", row.source && "opacity-75")}>
-                            <EntryView
-                              thread={row.source ?? thread}
-                              entry={row.entry}
-                              turn={
-                                row.entry.kind === "item"
-                                  ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
-                                  : undefined
-                              }
-                            />
-                          </div>
+                          {/* Notes are the shown thread's, whichever thread an entry is of. */}
+                          <NoteTargetProvider threadId={thread.id} entryKey={row.key}>
+                            <div
+                              className={cn(
+                                "flex min-w-0 flex-col rounded-md transition-shadow duration-500",
+                                flash === row.key && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
+                              )}
+                            >
+                              <div className={cn("flex min-w-0 flex-col", row.source && "opacity-75")}>
+                                <EntryView
+                                  thread={row.source ?? thread}
+                                  entry={row.entry}
+                                  turn={
+                                    row.entry.kind === "item"
+                                      ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
+                                      : undefined
+                                  }
+                                />
+                              </div>
+                              <EntryNotes threadId={thread.id} entryKey={row.key} />
+                            </div>
+                          </NoteTargetProvider>
                         </KeepInPlace>
                       </Remembered>
                     ) : row.key === "forked" ? (

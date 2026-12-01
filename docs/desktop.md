@@ -162,6 +162,35 @@ as a markdown quote (`> ` before every line) after whatever is typed there, a bl
 and leaves the caret under the quote. The button goes away with the selection, on scrolling, on
 Escape or on a click elsewhere.
 
+**Notes** are for reading a long reply and saving up remarks and questions while you read, rather
+than writing one reply at the end. The note button under a reply (beside copy) leaves a note on the
+whole reply; **Note** beside **Reply** over a selection leaves one on the selected passage. A note
+is written in a small box under the entry (Enter saves it, Shift+Enter breaks the line, Escape
+cancels) and then stays there as a card you can edit or delete. Notes are not sent by themselves.
+They are listed above the composer, and that list goes out with your next message. Clicking a
+note in the list scrolls to the entry it is on and highlights it for a moment. Its pencil opens
+the note for editing there, and its cross removes it. When notes are waiting you can send with
+nothing typed. Each note becomes a short markdown quote of what it is on (at most four lines and
+280 characters, cut at a word and ending with `…`; for a whole reply, its beginning), followed by
+the note's text. After the notes come a `---` rule and whatever you typed:
+
+```markdown
+> use a mutex around the cache …
+
+Why not a channel here?
+
+> retries three times
+
+Is three enough for the flaky CI?
+
+---
+
+Otherwise looks good, go ahead.
+```
+
+The notes are cleared once the message is sent. Each thread keeps its own notes, like the text
+typed in its composer: they stay when you switch threads, but they are lost when the app closes.
+
 Beside the copy button of each turn's last reply, a **…** menu holds what can be done from that
 reply; for now, **Fork the thread from here…** (see [Forking a
 thread](agents.md#forking-a-thread)). An entry that cannot be used is greyed out, and its tooltip
