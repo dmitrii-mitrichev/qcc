@@ -14,6 +14,8 @@
 //! | `/exec <prog> <args>`| runs a process and streams its stdout                        |
 //! | `/kv`                | counts invocations in the plugin's key-value store           |
 //! | `/card <text>`       | an item of the plugin's own kind, drawn by the plugin        |
+//! | `/todo <a>; <b>`     | sets its task list: `[x] a` done, `[~] a` in progress, else  |
+//! |                      | pending; `/todo` alone clears it                             |
 //! | `/fail <message>`    | the turn fails                                               |
 //! | `/skills`            | says what the session was told (skills, project folders)     |
 //! | `/mcp`               | lists the MCP servers the session was given                  |
@@ -55,6 +57,25 @@ use std::collections::{HashMap, VecDeque};
 
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::ui;
+
+/// The task list `/todo` sets: entries split by `;`, marked `[x]` when done and
+/// `[~]` while in progress.
+fn todos(spec: &str) -> Vec<Todo> {
+    spec.split(';')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+        .map(|entry| {
+            let (status, text) = if let Some(text) = entry.strip_prefix("[x]") {
+                (TodoStatus::Completed, text)
+            } else if let Some(text) = entry.strip_prefix("[~]") {
+                (TodoStatus::InProgress, text)
+            } else {
+                (TodoStatus::Pending, entry)
+            };
+            Todo { text: text.trim().to_owned(), status }
+        })
+        .collect()
+}
 
 /// The extension item `/card` makes. A kind is always `<plugin-id>/<name>`.
 const CARD_KIND: &str = "provider-echo/card";
@@ -351,6 +372,13 @@ impl Echo {
                 }));
                 out.push(text("Done."));
                 out.push(text_close());
+                out.push(completed());
+            }
+            "/todo" => {
+                let key = ItemKey::Provider(format!("todos-{}", session.request_id()));
+                let shape = ItemShape::Todos(todos(rest));
+                out.push(Delta::ItemOpen(ItemOpen { key: key.clone(), shape: shape.clone() }));
+                out.push(Delta::ItemClose(ItemClose { key, shape, status: ItemStatus::Completed }));
                 out.push(completed());
             }
             "/card" => {
