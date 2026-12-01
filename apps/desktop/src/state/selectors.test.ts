@@ -9,7 +9,6 @@ import {
   childrenOf,
   dropOf,
   failureText,
-  folderName,
   providerMark,
   providerName,
   rootOf,
@@ -229,13 +228,6 @@ describe("what cards and rows say about a thread", () => {
     // Working with nothing to tell yet: the dot says it is working.
     expect(rowStatus({ ...idle, status: "active" } as Thread, false)).toBeNull();
     expect(rowStatus({ ...idle, archived: true } as Thread, true)).toBeNull();
-  });
-
-  it("names a folder by its last part", () => {
-    expect(folderName("/home/me/projects/qcc")).toBe("qcc");
-    expect(folderName("/home/me/projects/qcc/")).toBe("qcc");
-    expect(folderName("qcc")).toBe("qcc");
-    expect(folderName("/")).toBe("/");
   });
 
   it("names a thread's project after its folder, or the checkout its worktree is made from", () => {

@@ -1,4 +1,4 @@
-import { elapsed, relativePath, relativeTime, tailPath } from "../util/format";
+import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util/format";
 import type { PermissionMode, PluginInfo, Project, ProviderInfo, Settings, Thread } from "../api/protocol.gen";
 
 /** The plugins whose contributions are offered: those turned on, example plugins
@@ -55,12 +55,6 @@ export function folderOf(thread: Thread): string {
   return thread.environment?.source_dir ?? thread.cwd;
 }
 
-/** The last folder of a path: what tells one project from another at a glance. */
-export function folderName(path: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  return trimmed.slice(trimmed.lastIndexOf("/") + 1) || path;
-}
-
 /**
  * The project a thread works on, short and in full. A thread in a worktree is
  * named after the checkout the worktree is made from: the worktree's own folder
@@ -68,7 +62,7 @@ export function folderName(path: string): string {
  */
 export function threadProject(thread: Thread): { name: string; path: string } {
   const path = folderOf(thread);
-  return { name: folderName(path), path };
+  return { name: baseName(path), path };
 }
 
 /**

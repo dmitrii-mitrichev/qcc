@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { formatSize } from "./format";
+import { baseName, formatSize } from "./format";
 
 describe("formatSize", () => {
   it("counts bytes by 1024 and keeps a decimal only for small numbers", () => {
@@ -11,5 +11,15 @@ describe("formatSize", () => {
     expect(formatSize(1_234_567)).toBe("1.2 MB");
     expect(formatSize(50 * 1024 * 1024)).toBe("50 MB");
     expect(formatSize(3 * 1024 ** 4)).toBe("3072 GB");
+  });
+});
+
+describe("baseName", () => {
+  it("names a path by its last part", () => {
+    expect(baseName("/home/me/projects/qcc")).toBe("qcc");
+    expect(baseName("/home/me/projects/qcc/")).toBe("qcc");
+    expect(baseName("src/main.rs")).toBe("main.rs");
+    expect(baseName("qcc")).toBe("qcc");
+    expect(baseName("/")).toBe("/");
   });
 });

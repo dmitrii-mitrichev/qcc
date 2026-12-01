@@ -7,6 +7,7 @@ import { FileDiffIcon } from "lucide-react";
 import { changesShown } from "../../state/selectors";
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
+import { baseName } from "../../util/format";
 import { ChangesPanel } from "./ChangesPanel";
 import { ChangesView } from "./ChangesView";
 import { DiffTab, type DiffTabParams } from "./DiffTab";
@@ -39,7 +40,7 @@ export const changesModule: UiModule = {
     ui.tabKind<DiffTabParams>({
       kind: DIFF_TAB,
       key: ({ path }) => path,
-      title: ({ path }) => path.split("/").pop() || path,
+      title: ({ path }) => baseName(path),
       hint: ({ path }) => `Changes in ${path}`,
       icon: FileDiffIcon,
       render: DiffTab,

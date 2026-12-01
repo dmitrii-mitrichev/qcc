@@ -142,7 +142,7 @@ all); a row too long for the window scrolls sideways. A module draws a kind:
 ui.tabKind<{ path: string; line?: number }>({
   kind: "file",
   key: ({ path }) => path,            // the same key again shows that tab, not a second
-  title: ({ path }) => basename(path),
+  title: ({ path }) => baseName(path), // util/format
   hint: ({ path }) => path,           // the tooltip
   icon: FileTextIcon,
   render: ({ thread, params, tab }) => <FileViewer thread={thread} path={params.path} line={params.line} />,

@@ -5,6 +5,7 @@
 import { FileTextIcon } from "lucide-react";
 
 import { FILE_TAB } from "../../ui/kit";
+import { baseName } from "../../util/format";
 import type { UiModule } from "../../ui/registry";
 import { FileTree } from "./FileTree";
 import { type FileTabParams, FileViewer } from "./FileViewer";
@@ -15,7 +16,7 @@ export const filesModule: UiModule = {
     ui.tabKind<FileTabParams>({
       kind: FILE_TAB,
       key: ({ path }) => path,
-      title: ({ path }) => path.split("/").pop() || path,
+      title: ({ path }) => baseName(path),
       hint: ({ path }) => path,
       icon: FileTextIcon,
       render: FileViewer,
