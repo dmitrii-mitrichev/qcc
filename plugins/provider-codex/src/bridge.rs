@@ -276,12 +276,14 @@ impl Bridge {
         (bridge, Output { writes: vec![initialize], ..Output::default() })
     }
 
-    /// The user sent a message. It goes out as soon as the agent can take it.
+    /// [`Bridge::prompt_message`] with text alone, for tests.
+    #[cfg(test)]
     pub fn prompt(&mut self, text: &str) -> Output {
         self.prompt_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// [`Bridge::prompt`] with images to look at.
+    /// The user sent a message, maybe with images to look at. It goes out as soon as
+    /// the agent can take it.
     pub fn prompt_message(&mut self, message: &Message) -> Output {
         self.waiting.push_back(Waiting::Prompt(Prompt::of(message)));
         let mut output = Output::default();
@@ -329,12 +331,13 @@ impl Bridge {
         output.deltas.push(Delta::TurnOpen);
     }
 
-    /// The user sent a message for the running turn.
+    /// [`Bridge::steer_message`] with text alone, for tests.
+    #[cfg(test)]
     pub fn steer(&mut self, text: &str) -> Output {
         self.steer_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// [`Bridge::steer`] with images to look at.
+    /// The user sent a message for the running turn, maybe with images to look at.
     pub fn steer_message(&mut self, message: &Message) -> Output {
         if !self.turn_open {
             // The turn ended while the message was on its way: it starts the next one.
