@@ -83,7 +83,8 @@ pub(crate) struct Options {
     /// `--effort default` goes back to the model's default.
     #[arg(long, value_name = "LEVEL")]
     effort: Option<String>,
-    /// ask, accept-edits, auto or full; `default` for the agent's own configuration.
+    /// read-only, ask, accept-edits, auto or full; `default` for the agent's own
+    /// configuration.
     /// Nobody watches a scheduled run: in `ask`, it waits for you.
     #[arg(long, value_name = "MODE")]
     permission_mode: Option<String>,

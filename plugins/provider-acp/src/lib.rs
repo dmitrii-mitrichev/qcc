@@ -1,7 +1,9 @@
 //! Agent Client Protocol provider.
 //!
 //! One bridge for every agent that speaks ACP over stdio. Each agent in [`AGENTS`] is
-//! contributed as its own provider; they differ only in the command that starts them.
+//! contributed as its own provider; they differ only in what [`Agent`] says of them:
+//! how each is started and asked for its models, whether it can run read-only and
+//! fork, and where it keeps its skills and commands.
 //! The dialect lives in [`bridge`], which is pure.
 
 pub mod bridge;
@@ -24,7 +26,7 @@ struct Agent {
     models_args: Option<&'static [&'static str]>,
     /// How the agent is told to run read-only, by its own rules: refusing what
     /// writes without asking anyone. `None`: it cannot be, and does not offer it.
-    read_only_env: Option<(&'static str, &'static str)>,
+    read_only_env: Option<ReadOnlyEnv>,
     /// Whether it forks a session (ACP's `session/fork`, which takes no point in it):
     /// the whole session as it is now, or not at all.
     fork: bool,
@@ -100,10 +102,29 @@ impl Fs for HostFs {
     }
 }
 
-/// opencode's permission rules for a read-only session: everything refused but the
-/// tools that read and the commands that only look. opencode enforces them itself
-/// and asks nobody.
-const OPENCODE_READ_ONLY: &str = r#"{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow","bash":{"*":"deny","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow","git blame*":"allow","git ls-files*":"allow","qcc thread diff*":"allow","qcc thread changes*":"allow","qcc thread show*":"allow","qcc comment list*":"allow","ls*":"allow"}}"#;
+/// An environment variable that makes an agent read-only: its name and how to make
+/// its value.
+type ReadOnlyEnv = (&'static str, fn() -> String);
+
+/// opencode's permission rules for a read-only session, as the JSON its
+/// `OPENCODE_PERMISSION` takes: everything refused but the tools that read and the
+/// commands that only look. opencode enforces them itself and asks nobody.
+fn opencode_read_only() -> String {
+    let mut bash = serde_json::Map::new();
+    bash.insert("*".into(), "deny".into());
+    for command in qcc_plugin_sdk::READ_ONLY_COMMANDS {
+        bash.insert(format!("{command}*"), "allow".into());
+    }
+    serde_json::json!({
+        "*": "deny",
+        "read": "allow",
+        "grep": "allow",
+        "glob": "allow",
+        "list": "allow",
+        "bash": bash,
+    })
+    .to_string()
+}
 
 /// Adding an ACP agent is one line here plus its executable in `plugin.toml`.
 const AGENTS: &[Agent] = &[Agent {
@@ -112,7 +133,7 @@ const AGENTS: &[Agent] = &[Agent {
     program: "opencode",
     args: &["acp"],
     models_args: Some(&["models"]),
-    read_only_env: Some(("OPENCODE_PERMISSION", OPENCODE_READ_ONLY)),
+    read_only_env: Some(("OPENCODE_PERMISSION", opencode_read_only)),
     fork: true,
     icon: Some(include_str!("../icons/opencode.svg")),
     catalog: Some(&OPENCODE_CATALOG),
@@ -171,7 +192,7 @@ impl Provider for AcpProvider {
         if start.permission_mode == Some(PermissionMode::ReadOnly)
             && let Some((name, value)) = self.agent.read_only_env
         {
-            env.push((name.to_owned(), value.to_owned()));
+            env.push((name.to_owned(), value()));
         }
         let process = process::spawn(&process::SpawnOptions {
             program: self.agent.program.into(),
@@ -295,3 +316,18 @@ impl Plugin for Acp {
 }
 
 qcc_plugin_sdk::export_plugin!(Acp);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opencode_read_only_rules_refuse_all_but_what_looks() {
+        let rules: serde_json::Value = serde_json::from_str(&opencode_read_only()).unwrap();
+        let expected: serde_json::Value = serde_json::from_str(
+            r#"{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow","bash":{"*":"deny","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow","git blame*":"allow","git ls-files*":"allow","qcc thread diff*":"allow","qcc thread changes*":"allow","qcc thread show*":"allow","qcc comment list*":"allow","ls*":"allow"}}"#,
+        )
+        .unwrap();
+        assert_eq!(rules, expected);
+    }
+}

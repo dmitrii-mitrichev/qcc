@@ -287,13 +287,15 @@ impl Bridge {
         (bridge, Output { writes: vec![initialize], ..Output::default() })
     }
 
-    /// The user sent a message. It goes out as soon as the agent can take it.
+    /// [`Bridge::prompt_with`] with text alone, for tests.
+    #[cfg(test)]
     pub fn prompt(&mut self, text: &str) -> Output {
         self.prompt_with(Prompt { text: text.to_owned(), ..Prompt::default() })
     }
 
-    /// [`Bridge::prompt`] with what qcc tells the agent and the attached files. How
-    /// images go depends on the agent, which says so only during the handshake.
+    /// The user sent a message, with what qcc tells the agent and the attached
+    /// files. It goes out as soon as the agent can take it. How images go depends on
+    /// the agent, which says so only during the handshake.
     pub fn prompt_with(&mut self, prompt: Prompt) -> Output {
         self.waiting.push_back(prompt);
         let mut output = Output::default();

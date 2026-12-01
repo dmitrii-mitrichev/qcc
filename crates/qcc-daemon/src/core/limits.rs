@@ -9,7 +9,7 @@ use qcc_protocol::methods::{
     ProviderLimitsResult,
 };
 
-use super::{Command, Core, MODELS_TIMEOUT, Responder, notify, now_ms};
+use super::{Command, Core, PROVIDER_QUERY_TIMEOUT, Responder, notify, now_ms};
 
 impl Core {
     pub(super) fn provider_limits(&mut self, p: ProviderLimitsParams, responder: Responder) {
@@ -46,13 +46,15 @@ impl Core {
                         request: ProviderRequest::ReadRateLimits,
                     };
                     let result =
-                        match tokio::time::timeout(MODELS_TIMEOUT, plugin.call(request)).await {
+                        match tokio::time::timeout(PROVIDER_QUERY_TIMEOUT, plugin.call(request))
+                            .await
+                        {
                             Ok(Ok(Outcome::RateLimits(limits))) => Ok(limits),
                             Ok(Ok(other)) => Err(format!("the provider answered with {other:?}")),
                             Ok(Err(error)) => Err(error.to_string()),
                             Err(_) => Err(format!(
                                 "the provider did not read its limits within {} s",
-                                MODELS_TIMEOUT.as_secs()
+                                PROVIDER_QUERY_TIMEOUT.as_secs()
                             )),
                         };
                     (provider, result)

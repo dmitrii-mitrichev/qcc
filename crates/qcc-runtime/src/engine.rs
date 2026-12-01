@@ -177,8 +177,9 @@ impl ThreadEngine {
         self.emit(dropped, now)
     }
 
-    /// Take one message off the queue before it is delivered. Returns its text, or
-    /// `None` when nothing with that id is queued (it may have been delivered).
+    /// Take one message off the queue before it is delivered. Returns the message as
+    /// it was queued — text, notes and attachments — with the events that drop it,
+    /// or `None` when nothing with that id is queued (it may have been delivered).
     pub fn unqueue(&mut self, queue_id: &str, now: u64) -> Option<(UserInput, Vec<ThreadEvent>)> {
         let (_, input) =
             self.timeline.queued_inputs().iter().find(|(id, _)| id == queue_id)?.clone();

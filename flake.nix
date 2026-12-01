@@ -61,10 +61,11 @@
           ];
         in
         {
-          # Stages 0–5: daemon, CLI and plugins. No GUI dependencies.
+          # The daemon, the CLI and the plugins. No GUI dependencies.
           default = pkgs.mkShell { packages = core; };
 
-          # Stage 6: `nix develop .#desktop`.
+          # The desktop app on top of that, with its GUI libraries:
+          # `nix develop .#desktop`.
           desktop = pkgs.mkShell {
             packages = core ++ desktop;
             shellHook = ''

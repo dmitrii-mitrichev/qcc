@@ -210,7 +210,7 @@ pub struct ThreadSendResult {
 
 method!(
     /// Take a queued message back before it is delivered: to drop it, edit it, or
-    /// steer it into the running turn instead. Returns its text.
+    /// steer it into the running turn instead. Returns its text and attachments.
     ThreadUnqueue, "thread.unqueue", ThreadUnqueueParams => ThreadUnqueueResult
 );
 

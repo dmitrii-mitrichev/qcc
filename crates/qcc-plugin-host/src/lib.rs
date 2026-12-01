@@ -5,8 +5,11 @@
 //! world — process output and timers are queued as events — so the component model's
 //! lack of async is not felt by plugin authors.
 //!
-//! The host gives a plugin nothing it did not ask for: every import checks the
-//! permissions requested in the manifest and granted by the user.
+//! The host gives a plugin nothing it did not ask for: every import that reaches
+//! beyond the plugin checks the permissions requested in the manifest and granted by
+//! the user. The exceptions only touch what the plugin already has: `log`,
+//! `completions`, `views`, cancelling its own timers, and writing to or killing a
+//! process it started.
 
 mod actor;
 mod api;

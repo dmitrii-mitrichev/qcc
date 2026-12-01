@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drive `claude -p` over stream-json and record both directions.
 
-usage: rec_claude.py OUT.ndjson POLICY STEPS_JSON [claude args...]
+usage: record-claude.py OUT.ndjson POLICY STEPS_JSON [claude args...]
 POLICY: allow | deny   (answer to can_use_tool)
 STEPS: JSON list; each step is {"send": <obj>} | {"wait": "<type>[:subtype]"} | {"sleep": secs}
        | {"interrupt": true}

@@ -17,7 +17,7 @@ use qcc_protocol::methods::{
 use serde_json::Value;
 
 use super::{
-    Command, Core, MODELS_TIMEOUT, QUERY_TIMEOUT, Responder, Watch, notify, owns_kind,
+    Command, Core, PROVIDER_QUERY_TIMEOUT, QUERY_TIMEOUT, Responder, Watch, notify, owns_kind,
     thread_not_found,
 };
 
@@ -146,16 +146,16 @@ impl Core {
         let commands = self.commands.clone();
         tokio::spawn(async move {
             let request = PluginRequest::Provider { provider: provider.clone(), request };
-            let result = match tokio::time::timeout(MODELS_TIMEOUT, plugin.call(request)).await {
-                Ok(Ok(outcome)) => {
-                    pick(outcome).map_err(|other| format!("the provider answered with {other:?}"))
-                }
-                Ok(Err(error)) => Err(error.to_string()),
-                Err(_) => Err(format!(
-                    "the provider did not list its {what} within {} s",
-                    MODELS_TIMEOUT.as_secs()
-                )),
-            };
+            let result =
+                match tokio::time::timeout(PROVIDER_QUERY_TIMEOUT, plugin.call(request)).await {
+                    Ok(Ok(outcome)) => pick(outcome)
+                        .map_err(|other| format!("the provider answered with {other:?}")),
+                    Ok(Err(error)) => Err(error.to_string()),
+                    Err(_) => Err(format!(
+                        "the provider did not list its {what} within {} s",
+                        PROVIDER_QUERY_TIMEOUT.as_secs()
+                    )),
+                };
             let _ = commands.send(done(result, responder));
         });
     }

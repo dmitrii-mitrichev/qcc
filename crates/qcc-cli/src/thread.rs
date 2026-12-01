@@ -136,8 +136,8 @@ pub(crate) enum ThreadCommand {
         /// holds --cwd].
         #[arg(long)]
         project: Option<String>,
-        /// How much the agent may do unasked: ask, accept-edits, auto or full
-        /// [default: the agent's own configuration].
+        /// How much the agent may do unasked: read-only, ask, accept-edits, auto or
+        /// full [default: the agent's own configuration].
         #[arg(long, value_name = "MODE")]
         permission_mode: Option<PermissionMode>,
         /// Give the thread a skill offered on request (`qcc skill list`). Repeatable.
@@ -174,8 +174,8 @@ pub(crate) enum ThreadCommand {
         #[arg(long)]
         follow: bool,
     },
-    /// Change a thread's permission mode: ask, accept-edits, auto, full, or
-    /// `default` for the agent's own configuration.
+    /// Change a thread's permission mode: read-only, ask, accept-edits, auto, full,
+    /// or `default` for the agent's own configuration.
     Mode { thread: String, mode: String },
     /// The skills a thread's sessions get; with --on and --off, turn skills on or
     /// off for this thread alone. Off takes effect with its next session; on is told

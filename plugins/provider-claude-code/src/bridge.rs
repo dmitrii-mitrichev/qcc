@@ -361,13 +361,15 @@ impl Bridge {
         self.prompt("/compact")
     }
 
-    /// The user sent a message for the running turn. On the wire it is the same
-    /// message as a prompt: the agent takes it into the turn at its next step.
+    /// [`Bridge::steer_message`] with text alone, for tests.
+    #[cfg(test)]
     pub fn steer(&mut self, text: &str) -> Output {
         self.steer_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// [`Bridge::steer`] with images to look at.
+    /// The user sent a message for the running turn, maybe with images to look at.
+    /// On the wire it is the same message as a prompt: the agent takes it into the
+    /// turn at its next step.
     pub fn steer_message(&mut self, message: &Message) -> Output {
         let message =
             json!({"type": "user", "message": {"role": "user", "content": content(message)}});

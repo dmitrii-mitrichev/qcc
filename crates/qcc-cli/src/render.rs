@@ -5,8 +5,9 @@ use qcc_client::protocol::methods::{
 };
 use qcc_domain::{
     Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState, EventPayload,
-    InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState, ProviderLimits,
-    SettingKind, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus, TurnStatus,
+    InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState, PermissionMode,
+    ProviderLimits, SettingKind, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus,
+    TurnStatus,
 };
 
 fn status(status: ThreadStatus) -> &'static str {
@@ -573,7 +574,7 @@ pub fn setting_kind(kind: &SettingKind) -> String {
         SettingKind::Provider => "an agent provider".into(),
         SettingKind::Model { provider } => format!("a model of the agent in {provider}"),
         SettingKind::Effort { model, .. } => format!("an effort level of the model in {model}"),
-        SettingKind::PermissionMode => "ask | accept-edits | auto | full".into(),
+        SettingKind::PermissionMode => PermissionMode::ALL.map(PermissionMode::as_str).join(" | "),
     }
 }
 
