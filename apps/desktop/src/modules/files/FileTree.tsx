@@ -1,4 +1,4 @@
-import { ChevronRightIcon, FileIcon, FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronRightIcon, EyeOffIcon, FileIcon, FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangeKind, Thread } from "../../api/protocol.gen";
@@ -12,6 +12,7 @@ import {
   startRead,
   toggle,
   treeRows,
+  withoutIgnored,
 } from "../../state/fileTree";
 import { openTabId, tabsOf } from "../../state/openTabs";
 import { changesShown } from "../../state/selectors";
@@ -19,11 +20,16 @@ import { store, useApp } from "../../state/store";
 import { ChangeKindMark, FILE_TAB, changeKindColor, openFile, useChanges } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
+import { setShowIgnored, useShowIgnored } from "./showIgnored";
 import { Button } from "@/components/ui/button";
+import { Toggle } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
-/** Each thread's tree as it was left, so the panel coming back shows it at once. */
-const memory = new Map<string, FileTree>();
+/**
+ * Each thread's tree as it was left, so the panel coming back shows it at once,
+ * and whether it was read with ignored files.
+ */
+const memory = new Map<string, { tree: FileTree; ignored: boolean }>();
 
 /** Tells reads apart, so an answer overtaken by a later read of its folder is dropped. */
 let reads = 0;
@@ -31,8 +37,9 @@ let reads = 0;
 const NO_CHANGES: ReadonlyMap<string, ChangeKind> = new Map();
 
 /**
- * The files of the thread's directory as git sees them, a folder read when it is
- * unfolded; a click on a file opens it in a tab. Files the thread changed are
+ * The files of the thread's directory as git sees them (or all of them, what git
+ * ignores dimmed, when the user asks), a folder read when it is unfolded; a click
+ * on a file opens it in a tab. Files the thread changed are
  * marked, and so are the folders they are in.
  */
 export function FileTree(context: ThreadContext) {
@@ -50,12 +57,20 @@ function TreeWithChanges({ thread }: { thread: Thread }) {
 }
 
 function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<string, ChangeKind> }) {
-  const [tree, setTree] = useState<FileTree>(() => memory.get(thread.id) ?? EMPTY_TREE);
+  const showIgnored = useShowIgnored();
+  // The tree left with ignored files shown loses them at once if they are hidden
+  // now; either way a tree read with the other choice is read again.
+  const [saved] = useState(() => memory.get(thread.id));
+  const [tree, setTree] = useState<FileTree>(() => {
+    if (!saved) return EMPTY_TREE;
+    return saved.ignored && !showIgnored ? withoutIgnored(saved.tree) : saved.tree;
+  });
   const latest = useRef(tree);
   latest.current = tree;
+  const readWith = useRef(saved?.ignored ?? showIgnored);
   useEffect(() => {
-    memory.set(thread.id, tree);
-  }, [thread.id, tree]);
+    memory.set(thread.id, { tree, ignored: showIgnored });
+  }, [thread.id, tree, showIgnored]);
 
   // Every change goes through the latest tree: answers and clicks interleave.
   const read = useCallback(
@@ -63,14 +78,14 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
       const ticket = ++reads;
       setTree((before) => startRead(before, path, ticket));
       store()
-        .api.call("thread.list_dir", { thread_id: thread.id, path })
+        .api.call("thread.list_dir", { thread_id: thread.id, path, include_ignored: showIgnored })
         .then(
           (result): Dir => ({ state: "read", entries: result.entries, incomplete: result.incomplete ?? false }),
           (error: unknown): Dir => ({ state: "failed", error: errorMessage(error) }),
         )
         .then((dir) => setTree((before) => finishRead(before, path, ticket, dir)));
     },
-    [thread.id],
+    [thread.id, showIgnored],
   );
 
   // The folders in view read again: on a click, and when the agent ends a turn.
@@ -88,6 +103,17 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
     }
     if (settled !== null) readAll();
   }, [settled, read, readAll]);
+  // Ignored files shown or hidden: the folders in view are read again with the
+  // new choice, after the ones no longer shown are dropped.
+  useEffect(() => {
+    if (readWith.current === showIgnored) return;
+    readWith.current = showIgnored;
+    if (!showIgnored) {
+      latest.current = withoutIgnored(latest.current);
+      setTree(latest.current);
+    }
+    readAll();
+  }, [showIgnored, readAll]);
 
   const flip = (path: string) => {
     const next = toggle(latest.current, path);
@@ -147,15 +173,24 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
                 shown && "bg-background font-medium",
               )}
               style={style}
-              title={entry.link ? `${path} (a link)` : path}
+              title={`${path}${entry.link ? " (a link)" : ""}${entry.ignored ? " (ignored by git)" : ""}`}
               aria-expanded={entry.dir ? open : undefined}
               onClick={() => (entry.dir ? flip(path) : openFile(thread.id, { path }))}
             >
               <ChevronRightIcon
                 className={cn("size-3 flex-none text-muted-foreground transition-transform", open && "rotate-90", !entry.dir && "invisible")}
               />
-              <Icon className="size-3.5 flex-none text-muted-foreground" />
-              <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", kind && changeKindColor[kind])}>{entry.name}</span>
+              <Icon className={cn("size-3.5 flex-none text-muted-foreground", entry.ignored && "opacity-50")} />
+              <span
+                className={cn(
+                  "min-w-0 flex-1 truncate",
+                  entry.link && "italic",
+                  entry.ignored && "text-muted-foreground opacity-70",
+                  kind && changeKindColor[kind],
+                )}
+              >
+                {entry.name}
+              </span>
               {kind && <ChangeKindMark kind={kind} className="text-[11px]" />}
               {marked && <span className="size-1.5 flex-none rounded-full bg-(--orange)" title="Changed files inside" />}
             </button>
@@ -171,6 +206,16 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
         <span className="min-w-0 flex-1 truncate text-muted-foreground" title={thread.cwd}>
           {thread.cwd.split("/").filter(Boolean).at(-1) ?? thread.cwd}
         </span>
+        <Toggle
+          size="sm"
+          className="size-6 min-w-6 px-0"
+          pressed={showIgnored}
+          onPressedChange={setShowIgnored}
+          aria-label="Show ignored files"
+          title={showIgnored ? "Hide the files git ignores" : "Show the files git ignores"}
+        >
+          <EyeOffIcon />
+        </Toggle>
         <Button variant="ghost" size="icon-xs" disabled={busy} title="Read the files again" onClick={readAll}>
           <RefreshCwIcon className={busy ? "animate-spin" : undefined} />
         </Button>

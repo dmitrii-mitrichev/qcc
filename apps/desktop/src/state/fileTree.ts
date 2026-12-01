@@ -133,3 +133,29 @@ export function treeRows(tree: FileTree): TreeRow[] {
   walk("", 0);
   return rows;
 }
+
+/**
+ * The tree once ignored files are no longer shown: what was read with them loses
+ * its ignored entries, and the folders under those are forgotten, so the tree
+ * looks right before the folders in view are read again.
+ */
+export function withoutIgnored(tree: FileTree): FileTree {
+  const gone: string[] = [];
+  const dirs = new Map<string, Dir>();
+  for (const [path, dir] of tree.dirs) {
+    if (dir.state === "failed" || !dir.entries) {
+      dirs.set(path, dir);
+      continue;
+    }
+    const kept = dir.entries.filter((entry) => {
+      if (entry.ignored) gone.push(childPath(path, entry.name));
+      return !entry.ignored;
+    });
+    dirs.set(path, kept.length === dir.entries.length ? dir : { ...dir, entries: kept });
+  }
+  const under = (path: string) => gone.some((top) => path === top || path.startsWith(`${top}/`));
+  for (const path of [...dirs.keys()]) if (under(path)) dirs.delete(path);
+  const expanded = new Set([...tree.expanded].filter((path) => !under(path)));
+  const reads = new Map([...tree.reads].filter(([path]) => !under(path)));
+  return { expanded, dirs, reads };
+}

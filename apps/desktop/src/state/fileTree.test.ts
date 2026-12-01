@@ -1,7 +1,17 @@
 import { describe, expect, it } from "vitest";
 
 import type { DirEntry } from "../api/protocol.gen";
-import { type Dir, EMPTY_TREE, type FileTree, finishRead, shownDirs, startRead, toggle, treeRows } from "./fileTree";
+import {
+  type Dir,
+  EMPTY_TREE,
+  type FileTree,
+  finishRead,
+  shownDirs,
+  startRead,
+  toggle,
+  treeRows,
+  withoutIgnored,
+} from "./fileTree";
 
 // The home repository: `.claude/skills` is a link to `.agents/skills`.
 const disk: Record<string, string[]> = {
@@ -162,5 +172,31 @@ describe("the file tree", () => {
     expect(treeRows(tree).find((row) => row.kind === "failed")).toMatchObject({ path: ".agents", depth: 1 });
     tree = toggle(tree, ".agents").tree;
     expect(toggle(tree, ".agents").read).toBe(true);
+  });
+
+  it("drops what git ignores, and the folders under it, once ignored files are hidden", () => {
+    const entry = (path: string, dir: boolean, ignored = false): DirEntry => ({
+      name: path.split("/").at(-1) ?? path,
+      path,
+      dir,
+      ignored,
+    });
+    const read = (...entries: DirEntry[]): Dir => ({ state: "read", entries, incomplete: false });
+    let tree: FileTree = EMPTY_TREE;
+    const open = (path: string, dir: Dir) => {
+      if (path !== "") tree = toggle(tree, path).tree;
+      tree = startRead(tree, path, 1);
+      tree = finishRead(tree, path, 1, dir);
+    };
+    open("", read(entry("node_modules", true, true), entry("src", true), entry("debug.log", false, true)));
+    open("node_modules", read(entry("node_modules/pkg", true, true)));
+    open("node_modules/pkg", read(entry("node_modules/pkg/index.js", false, true)));
+    open("src", read(entry("src/lib.rs", false), entry("src/trace.log", false, true)));
+
+    const hidden = withoutIgnored(tree);
+    expect(treeRows(hidden).map((row) => row.path)).toEqual(["src", "src/lib.rs"]);
+    expect([...hidden.dirs.keys()]).toEqual(["", "src"]);
+    expect([...hidden.expanded]).toEqual(["src"]);
+    expect(shownDirs(hidden)).toEqual(["", "src"]);
   });
 });

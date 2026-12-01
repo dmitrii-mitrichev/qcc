@@ -260,8 +260,12 @@ Files open from:
 
 - the **Files** tab of the right panel: the directory as git sees it (what `.gitignore` leaves
   out, `.git`, `node_modules`, `target` and the like are not listed), a folder read when it is
-  unfolded. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in Changes) and so are
-  the folders they are in. It is read again when the agent ends a turn and by its button;
+  unfolded. Its eye button shows the ignored files as well, dimmed (all but `.git`); the
+  choice is remembered for every thread. Only the folders you unfold are read, so a huge
+  `node_modules` costs nothing until you open it; the `@` suggestions and the word search keep
+  leaving ignored files out. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
+  Changes) and so are the folders they are in. It is read again when the agent ends a turn and
+  by its button;
 - paths in the timeline: in an agent's markdown, a link to a local path, and inline code that
   names a file of the directory, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
   `src/lib.rs#L42` (with the line); inline code becomes a link only once the file is known to be
