@@ -126,7 +126,8 @@ A block over the composer (`thread.dock`) is drawn whole, in its own frame, unde
 timeline and above the queued messages (`BlockStack` from `ui/blocks.tsx`); a right click
 on it moves or hides it. It should stay short and fold: it takes room from the timeline.
 By default `modules/todos` puts the agent's **task list** there (block `todos.list`), shown
-only while the thread has one (`Thread.todos`, the latest list the agent settled): `Tasks
+only while the thread has one worth showing (`Thread.todos`, the latest list the agent settled,
+and not one it finished in a turn that is over: `showsTodos`): `Tasks
 3/7`, a bar and, folded, what the agent works on; unfolded, the checklist. Moved beside the
 composer, its summary is the count. The same module puts the count on the thread's card and
 sidebar row (`ui.threadBadge`, drawn by `ThreadBadges` from `ui/badges.tsx`) and draws the

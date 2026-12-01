@@ -3,12 +3,12 @@
 qcc has no agent loop of its own. Real agent CLIs do the work, each through a provider plugin
 (a bridge):
 
-| Provider      | Agent                             | Tested with         |
-| ------------- | --------------------------------- | ------------------- |
-| `claude-code` | `claude -p`, stream-json          | Claude Code 2.1.325 |
-| `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4    |
-| `codex`       | `codex app-server`                | codex-cli 0.166.0   |
-| `echo`        | test agent, example plugin        | —                   |
+| Provider      | Agent                             | Tested with                  |
+| ------------- | --------------------------------- | ---------------------------- |
+| `claude-code` | `claude -p`, stream-json          | Claude Code 2.1.325, 2.1.332 |
+| `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4             |
+| `codex`       | `codex app-server`                | codex-cli 0.166.0            |
+| `echo`        | test agent, example plugin        | —                            |
 
 `echo` is not a real agent. It repeats the text it receives, and on commands (`/slow`, `/ask`,
 `/approve`, `/fail`, …) it imitates what real agents do. It is the daemon's test provider and an
@@ -266,18 +266,31 @@ list of each thread:
 
 | Agent       | What the list is                                   |
 | ----------- | -------------------------------------------------- |
-| Claude Code | its `TodoWrite` tool calls                         |
+| Claude Code | its task tools (`TaskCreate`, `TaskUpdate`, `TaskList`), or `TodoWrite` |
 | Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
 | opencode    | the ACP `plan` updates                             |
 | echo        | `/todo [x] done; [~] in progress; to do` sets one  |
 
-Each entry is to do, in progress or done; what else an agent says about an entry (Claude Code's
-`activeForm`, an ACP entry's priority, Codex's explanation of a change) is left out. Every time the
+Each entry is to do, in progress or done. An entry in progress may also say what it is doing
+(Claude Code's `activeForm`, `Running the tests`): that is what the thread's activity line shows.
+What else an agent says about an entry (an ACP entry's priority, Codex's explanation of a change,
+a Claude task's description) is left out. Every time the
 agent changes the list, the timeline gets an item with the whole list as it then stood, and the
 thread keeps the latest one that went through (a call that was refused or failed changes nothing):
 `qcc thread show` lists it under `todos`, and `--json` has it as the thread's `todos`. A new
 conversation (`thread reset`) starts with no list. Codex's proposed plan in plan mode is not a task
-list: it stays a plan item of text.
+list: it stays a plan item of text. A list a Claude Code sub-agent keeps is its own: its calls are
+shown as plain tool calls and leave the thread's list alone.
+
+In print mode (how qcc runs it) Claude Code has no `TodoWrite`; qcc starts it with
+`CLAUDE_CODE_ENABLE_TODO_TOOLS=1`, which gives it the task tools instead (unless the provider's
+environment in `qcc settings` sets the variable itself). Those change one task per call, so the
+provider follows the list and reports it whole after each change. Claude Code keeps the tasks with
+its session, and so does the provider: it saves the list of each session in its key-value store
+(the `kv` permission), and a resumed session — after a restart of the agent or of the daemon — or a
+fork goes on from it. When the provider cannot follow a call (an update of a task it never heard
+of, say, from before qcc kept the list) it leaves the list as it was rather than guess; the next
+`TaskList` the agent makes sets the whole list again.
 
 ## Forking a thread
 

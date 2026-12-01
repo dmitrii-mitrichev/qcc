@@ -1,6 +1,7 @@
-//! The bridge replayed against traffic recorded from Claude Code 2.1.325, through the
-//! real wasm host and the real assembler. The recordings are in `fixtures/`; the
-//! `.timeline.jsonl` next to each is the timeline it must assemble into.
+//! The bridge replayed against traffic recorded from Claude Code 2.1.325 (the task tools:
+//! 2.1.332, `tasks` and `tasks-resume`), through the real wasm host and the real
+//! assembler. The recordings are in `fixtures/`; the `.timeline.jsonl` next to each is
+//! the timeline it must assemble into.
 
 use std::path::PathBuf;
 use std::sync::Arc;

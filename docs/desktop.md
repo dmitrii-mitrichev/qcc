@@ -55,7 +55,8 @@ is cut.
 Threads started by other agents never count as unread: their answers are collected by the parent
 agent.
 A thread whose agent keeps a [task list](agents.md#task-list) shows how far it got (a checklist icon and `3/7`) on its
-card and at the end of its sidebar row; hover it for what the agent works on.
+card and at the end of its sidebar row; hover it for what the agent works on. A list the agent has
+finished is no longer shown once its turn is over.
 
 ### Live
 
@@ -206,8 +207,10 @@ thread's conversation up to the fork above the fork's own, dimmed.
 Over the composer stands the agent's **task list**, when it keeps one (see [Task
 list](agents.md#task-list)): a line with how many entries are done (`Tasks 3/7` and a bar) that
 unfolds into the whole list, the entry in progress highlighted and the ones done struck through.
-Folded, the line says what the agent works on. It stays folded or unfolded as you leave it, for
-every thread, except that a list the agent has finished starts folded. Each change of the list is
+Folded, the line says what the agent works on, in the agent's own words when it gives them
+("Running the tests"). It stays folded or unfolded as you leave it, for every thread, except that a
+list the agent has finished starts folded; once the turn that finished it is over, the panel goes
+away until the agent starts a list again. Each change of the list is
 also a "Updated the task list 3/7" line in the timeline that unfolds into the list as it was then.
 Like any block it can be moved (right-click it): to the chips under the input field, say, where it
 shows only `3/7`.

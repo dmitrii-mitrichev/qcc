@@ -210,7 +210,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 
 | Агент       | Провайдер     | Через                    | Проверено на версии |
 | ----------- | ------------- | ------------------------ | ------------------- |
-| Claude Code | `claude-code` | `claude -p`, stream-json | Claude Code 2.1.325 |
+| Claude Code | `claude-code` | `claude -p`, stream-json | Claude Code 2.1.325, 2.1.332 |
 | Codex       | `codex`       | `codex app-server`       | codex-cli 0.166.0   |
 | opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4     |
 
