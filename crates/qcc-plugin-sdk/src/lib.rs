@@ -334,6 +334,24 @@ pub trait Commands {
     fn run(&mut self, call: CommandCall) -> Result<Reply<CommandResult>, String>;
 }
 
+/// Shell commands a read-only session may run: they only look. Every bridge that
+/// enforces the read-only mode through the agent's own rules allows these, so a
+/// reviewer can do the same whatever agent it runs on. Each is a prefix: its
+/// arguments may follow.
+pub const READ_ONLY_COMMANDS: [&str; 11] = [
+    "git diff",
+    "git log",
+    "git show",
+    "git status",
+    "git blame",
+    "git ls-files",
+    "qcc thread diff",
+    "qcc thread changes",
+    "qcc thread show",
+    "qcc comment list",
+    "ls",
+];
+
 /// The paragraph a provider bridge hands its agent about the skills of a session,
 /// or `None` if there are none. Every bridge uses it, so agents hear the same thing
 /// whatever runs them.

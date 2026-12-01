@@ -18,21 +18,6 @@ use bridge::Bridge;
 
 const PROGRAM: &str = "claude";
 
-/// Commands a read-only session may run: they only look.
-const READ_ONLY_COMMANDS: [&str; 11] = [
-    "git diff",
-    "git log",
-    "git show",
-    "git status",
-    "git blame",
-    "git ls-files",
-    "qcc thread diff",
-    "qcc thread changes",
-    "qcc thread show",
-    "qcc comment list",
-    "ls",
-];
-
 /// How a read-only session is started. `dontAsk` refuses whatever is not allowed
 /// here without asking; only the tools that read are there at all, and Bash only
 /// for the commands that look. `--restricted` keeps the user's settings files out,
@@ -43,7 +28,9 @@ fn read_only_args() -> Vec<String> {
             .map(String::from)
             .into();
     args.push("--allowedTools".into());
-    args.extend(READ_ONLY_COMMANDS.iter().map(|command| format!("Bash({command}:*)")));
+    args.extend(
+        qcc_plugin_sdk::READ_ONLY_COMMANDS.iter().map(|command| format!("Bash({command}:*)")),
+    );
     args
 }
 
