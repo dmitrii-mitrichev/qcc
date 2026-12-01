@@ -72,7 +72,7 @@ fn todos(spec: &str) -> Vec<Todo> {
             } else {
                 (TodoStatus::Pending, entry)
             };
-            Todo { text: text.trim().to_owned(), status }
+            Todo { text: text.trim().to_owned(), status, active_form: None }
         })
         .collect()
 }

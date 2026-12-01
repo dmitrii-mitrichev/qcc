@@ -20,11 +20,17 @@
 //!   `/context` shows, at any time and without a request to the model;
 //! * the account's usage limits come in `rate_limit_event`s and in the answer to
 //!   `get_usage` (see [`crate::limits`]).
+//! * the agent's task list is a whole list in each `TodoWrite` call, or, in 2.1.332
+//!   with `CLAUDE_CODE_ENABLE_TODO_TOOLS=1` and no `TodoWrite`, one task at a time
+//!   through `TaskCreate` and `TaskUpdate` (see [`crate::tasks`]). A sub-agent's list
+//!   is its own: its calls are shown as plain tool calls.
 
 use std::collections::{HashMap, HashSet};
 
 use qcc_plugin_sdk::json::str_field;
 pub use qcc_plugin_sdk::stdio::Output;
+
+use crate::tasks::{Tasks, is_task_tool};
 use qcc_plugin_sdk::stdio::{self, LineBridge};
 use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{
@@ -138,6 +144,12 @@ pub struct Bridge {
     draining: u32,
     /// Open tool items by tool-use id, kept to close them with the same shape.
     tools: HashMap<String, (String, Value)>,
+    /// Open tool calls of sub-agents: their task lists are not the thread's.
+    sub_tools: HashSet<String>,
+    /// The main agent's task list, followed through its task tools.
+    tasks: Tasks,
+    /// The task list changed since it was last handed out to be saved.
+    tasks_changed: bool,
     approvals: HashMap<String, Approval>,
     /// Tool calls the user refused: they settle as declined, not failed.
     denied: HashSet<String>,
@@ -228,16 +240,21 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
         "Grep" | "Glob" => ItemShape::Search(str_field(input, "pattern").to_owned()),
         "WebSearch" => ItemShape::Search(str_field(input, "query").to_owned()),
         "TodoWrite" => ItemShape::Todos(todos(input)),
-        _ => ItemShape::Tool(ToolItem {
-            name: name.to_owned(),
-            input: input.to_string(),
-            output,
-            mcp_server: mcp_server(name).map(str::to_owned),
-            skill: (name == "Skill")
-                .then(|| str_field(input, "skill").to_owned())
-                .filter(|skill| !skill.is_empty()),
-        }),
+        _ => generic_tool(name, input, output),
     }
+}
+
+/// A tool call shown as just that: its name, input and output.
+fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape {
+    ItemShape::Tool(ToolItem {
+        name: name.to_owned(),
+        input: input.to_string(),
+        output,
+        mcp_server: mcp_server(name).map(str::to_owned),
+        skill: (name == "Skill")
+            .then(|| str_field(input, "skill").to_owned())
+            .filter(|skill| !skill.is_empty()),
+    })
 }
 
 /// The task list `TodoWrite` sets: always the whole list, each entry with its
@@ -254,6 +271,8 @@ fn todos(input: &Value) -> Vec<Todo> {
                 "in_progress" => TodoStatus::InProgress,
                 _ => TodoStatus::Pending,
             },
+            active_form: Some(str_field(todo, "activeForm").to_owned())
+                .filter(|form| !form.is_empty()),
         })
         .collect()
 }
@@ -312,6 +331,9 @@ impl Bridge {
             turn_open: false,
             draining: 0,
             tools: HashMap::new(),
+            sub_tools: HashSet::new(),
+            tasks: Tasks::default(),
+            tasks_changed: false,
             approvals: HashMap::new(),
             denied: HashSet::new(),
             read_only: false,
@@ -327,6 +349,41 @@ impl Bridge {
             last_message: None,
             held_notes: Vec::new(),
         }
+    }
+
+    /// Go on with the task list a session of the same conversation left (see
+    /// [`crate::tasks`]).
+    #[must_use]
+    pub fn with_tasks(mut self, tasks: Tasks) -> Self {
+        self.tasks = tasks;
+        self
+    }
+
+    /// The task list to save, under the session it belongs to, if it changed since
+    /// the last time. Nothing until the agent has named its session.
+    pub fn tasks_to_save(&mut self) -> Option<(String, String)> {
+        if !self.tasks_changed {
+            return None;
+        }
+        let session = self.session.clone()?;
+        self.tasks_changed = false;
+        Some((session, self.tasks.to_json()))
+    }
+
+    /// How a tool call is shown while it runs. The main agent's task tools show the
+    /// list as it will be; a sub-agent's list is its own business, so its calls are
+    /// plain tool calls.
+    fn running_shape(&self, name: &str, input: &Value, sub_agent: bool) -> ItemShape {
+        if sub_agent && (name == "TodoWrite" || is_task_tool(name)) {
+            return generic_tool(name, input, None);
+        }
+        if is_task_tool(name) {
+            return match self.tasks.preview(name, input) {
+                Some(todos) => ItemShape::Todos(todos),
+                None => generic_tool(name, input, None),
+            };
+        }
+        tool_shape(name, input, None)
     }
 
     /// The message Claude Code gets for what the user sent. One that starts with a
@@ -528,8 +585,11 @@ impl Bridge {
                 let input = block.get("input").cloned().unwrap_or(Value::Null);
                 deltas.push(Delta::ItemOpen(ItemOpen {
                     key: ItemKey::Provider(id.clone()),
-                    shape: tool_shape(&name, &input, None),
+                    shape: self.running_shape(&name, &input, parent.is_some()),
                 }));
+                if parent.is_some() {
+                    self.sub_tools.insert(id.clone());
+                }
                 self.tools.insert(id, (name, input));
                 return;
             }
@@ -559,7 +619,25 @@ impl Bridge {
             (false, false) => ItemStatus::Completed,
         };
         let output = text_of(&block["content"]);
-        let mut shape = tool_shape(&name, &input, Some(output));
+        let sub_agent = self.sub_tools.remove(id);
+        let mut shape = if sub_agent && (name == "TodoWrite" || is_task_tool(&name)) {
+            generic_tool(&name, &input, Some(output))
+        } else if is_task_tool(&name) {
+            // Only a call that went through changes the list; one that did not, or
+            // that the bridge cannot follow, is shown as the call it was.
+            let changed = (status == ItemStatus::Completed)
+                .then(|| self.tasks.settle(&name, &input, details, &output))
+                .flatten();
+            match changed {
+                Some(todos) => {
+                    self.tasks_changed = true;
+                    ItemShape::Todos(todos)
+                }
+                None => generic_tool(&name, &input, Some(output)),
+            }
+        } else {
+            tool_shape(&name, &input, Some(output))
+        };
         if let (ItemShape::FileChange(change), Some(applied)) = (&mut shape, applied_diff(details))
         {
             // The patch that was applied beats the one that was proposed.
@@ -817,6 +895,7 @@ impl Bridge {
     /// Close the running turn.
     fn settle(&mut self, status: TurnStatus, error: Option<String>, deltas: &mut Vec<Delta>) {
         self.tools.clear();
+        self.sub_tools.clear();
         self.approvals.clear();
         // Where a fork from this turn starts: the main agent's last message in it.
         let point = self.last_message.take();
@@ -1793,9 +1872,21 @@ mod tests {
         let call = json!({"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "toolu_1", "name": "TodoWrite", "input": input}]}});
         let expected = vec![
-            Todo { text: "Read the code".into(), status: TodoStatus::Completed },
-            Todo { text: "Write the test".into(), status: TodoStatus::InProgress },
-            Todo { text: "Fix it".into(), status: TodoStatus::Pending },
+            Todo {
+                text: "Read the code".into(),
+                status: TodoStatus::Completed,
+                active_form: Some("Reading".into()),
+            },
+            Todo {
+                text: "Write the test".into(),
+                status: TodoStatus::InProgress,
+                active_form: Some("Writing".into()),
+            },
+            Todo {
+                text: "Fix it".into(),
+                status: TodoStatus::Pending,
+                active_form: Some("Fixing".into()),
+            },
         ];
         let [Delta::ItemOpen(open)] = &bridge.on_line(&call.to_string()).deltas[..] else {
             panic!("expected the call to open");
@@ -1810,6 +1901,91 @@ mod tests {
         assert_eq!(
             (&close.shape, close.status),
             (&ItemShape::Todos(expected), ItemStatus::Completed)
+        );
+    }
+
+    #[test]
+    fn task_tools_keep_the_list_and_sub_agents_keep_theirs_to_themselves() {
+        let mut bridge = Bridge::new(Some("s".into()));
+        bridge.prompt_message(&qcc_plugin_sdk::message("go", &[], &[], true));
+        let call = |id: &str, name: &str, input: Value, parent: Value| {
+            json!({"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [
+                {"type": "tool_use", "id": id, "name": name, "input": input}]}})
+            .to_string()
+        };
+        let result = |id: &str, text: &str, details: Value, parent: Value| {
+            json!({"type": "user", "parent_tool_use_id": parent, "tool_use_result": details,
+                "message": {"content": [{"type": "tool_result", "tool_use_id": id, "content": text}]}})
+            .to_string()
+        };
+        let closed = |output: Output| match &output.deltas[..] {
+            [Delta::ItemClose(close)] => close.shape.clone(),
+            other => panic!("expected one close: {other:?}"),
+        };
+
+        let create =
+            json!({"subject": "Write a.txt", "description": "…", "activeForm": "Writing a.txt"});
+        let open = bridge.on_line(&call("t1", "TaskCreate", create, Value::Null));
+        assert!(matches!(
+            &open.deltas[..],
+            [Delta::ItemOpen(ItemOpen { shape: ItemShape::Todos(_), .. })]
+        ));
+        let details = json!({"task": {"id": "1", "subject": "Write a.txt"}});
+        let shape = closed(bridge.on_line(&result(
+            "t1",
+            "Task #1 created successfully: Write a.txt",
+            details,
+            Value::Null,
+        )));
+        let written = Todo {
+            text: "Write a.txt".into(),
+            status: TodoStatus::Pending,
+            active_form: Some("Writing a.txt".into()),
+        };
+        assert_eq!(shape, ItemShape::Todos(vec![written.clone()]));
+        let (session, saved) = bridge.tasks_to_save().expect("the list changed");
+        assert_eq!(session, "s");
+        assert_eq!(bridge.tasks_to_save(), None, "handed out once");
+
+        // A sub-agent's list is a plain tool call and leaves the thread's alone.
+        let parent = json!("toolu_agent");
+        let todo_write = json!({"todos": [{"content": "Other", "status": "pending"}]});
+        bridge.on_line(&call("t2", "TodoWrite", todo_write, parent.clone()));
+        let shape = closed(bridge.on_line(&result("t2", "ok", Value::Null, parent.clone())));
+        assert!(matches!(shape, ItemShape::Tool(_)), "{shape:?}");
+        let update = json!({"taskId": "1", "status": "completed"});
+        bridge.on_line(&call("t3", "TaskUpdate", update.clone(), parent.clone()));
+        let shape = closed(bridge.on_line(&result(
+            "t3",
+            "Updated task #1 status",
+            json!({"success": true}),
+            parent,
+        )));
+        assert!(matches!(shape, ItemShape::Tool(_)), "{shape:?}");
+        assert_eq!(bridge.tasks_to_save(), None);
+
+        // An update of a task the bridge never heard of says nothing of the list.
+        let unknown = json!({"taskId": "9", "status": "completed"});
+        bridge.on_line(&call("t4", "TaskUpdate", unknown, Value::Null));
+        let shape = closed(bridge.on_line(&result(
+            "t4",
+            "Updated task #9 status",
+            json!({"success": true}),
+            Value::Null,
+        )));
+        assert!(matches!(shape, ItemShape::Tool(_)), "{shape:?}");
+
+        // A bridge for the resumed session goes on from the saved list.
+        let mut resumed = Bridge::new(Some("s".into())).with_tasks(Tasks::from_json(&saved));
+        resumed.prompt_message(&qcc_plugin_sdk::message("go on", &[], &[], true));
+        resumed.on_line(&call("t5", "TaskUpdate", update, Value::Null));
+        let details =
+            json!({"success": true, "statusChange": {"from": "pending", "to": "completed"}});
+        let shape =
+            closed(resumed.on_line(&result("t5", "Updated task #1 status", details, Value::Null)));
+        assert_eq!(
+            shape,
+            ItemShape::Todos(vec![Todo { status: TodoStatus::Completed, ..written }])
         );
     }
 

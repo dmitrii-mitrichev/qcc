@@ -11,3 +11,5 @@ deltas = true
 # asks the CLI again for its MCP servers' status until they settle.
 timers = true
 process = ["claude"]
+# The agent's task list of each session, for the session that resumes it.
+kv = true

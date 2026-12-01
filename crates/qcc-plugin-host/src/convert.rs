@@ -86,6 +86,7 @@ fn shape(shape: wit::ItemShape) -> Result<ItemShape, String> {
                         wit::TodoStatus::InProgress => TodoStatus::InProgress,
                         wit::TodoStatus::Completed => TodoStatus::Completed,
                     },
+                    active_form: todo.active_form,
                 })
                 .collect(),
         },

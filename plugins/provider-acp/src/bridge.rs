@@ -813,6 +813,7 @@ fn plan_entries(entries: &Value) -> Vec<Todo> {
                 "in_progress" => TodoStatus::InProgress,
                 _ => TodoStatus::Pending,
             },
+            active_form: None,
         })
         .collect()
 }
@@ -1035,9 +1036,17 @@ mod tests {
             [Delta::ItemClose(ItemClose {
                 key: ItemKey::Anonymous("plan".into()),
                 shape: ItemShape::Todos(vec![
-                    Todo { text: "Read the code".into(), status: TodoStatus::Completed },
-                    Todo { text: "Fix it".into(), status: TodoStatus::InProgress },
-                    Todo { text: "Ship it".into(), status: TodoStatus::Pending },
+                    Todo {
+                        text: "Read the code".into(),
+                        status: TodoStatus::Completed,
+                        active_form: None
+                    },
+                    Todo {
+                        text: "Fix it".into(),
+                        status: TodoStatus::InProgress,
+                        active_form: None
+                    },
+                    Todo { text: "Ship it".into(), status: TodoStatus::Pending, active_form: None },
                 ]),
                 status: ItemStatus::Completed,
             })]

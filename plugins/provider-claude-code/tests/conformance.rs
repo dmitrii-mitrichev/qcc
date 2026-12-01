@@ -341,3 +341,52 @@ fn usage_limits_are_read_without_a_session() {
     assert_eq!(limit_rows(&limits)[0], ("five_hour", None, 42));
     assert_eq!(processes.spawns()[0].program, "claude");
 }
+
+/// Claude Code 2.1.332 keeps its task list with `TaskCreate` and `TaskUpdate`, one task
+/// at a time; the bridge reports the whole list after each change, and a resumed
+/// session goes on with the list the last one left.
+#[test]
+fn the_task_list_is_followed_through_the_task_tools_and_across_a_resume() {
+    use qcc_domain::{Todo, TodoStatus};
+
+    let (mut harness, processes) = replay(&["tasks", "tasks-resume"]);
+    // Each turn runs one command, which the user allows.
+    let allow = |harness: &mut Harness| {
+        harness.wait_until("the permission prompt", |h| h.pending_interaction().is_some());
+        harness.resolve(InteractionResolution::Selected { option_id: "allow".into() }).unwrap();
+    };
+    harness.start(Some("Create two tasks and do the first")).unwrap();
+    allow(&mut harness);
+    harness.wait_turns(1);
+    let spawn = &processes.spawns()[0];
+    assert!(
+        spawn
+            .env
+            .iter()
+            .any(|(name, value)| name == "CLAUDE_CODE_ENABLE_TODO_TOOLS" && value == "1"),
+        "{:?}",
+        spawn.env
+    );
+    let todo = |text: &str, status| Todo { text: text.into(), status, active_form: None };
+    assert_eq!(
+        harness.thread().todos,
+        [todo("Write a.txt", TodoStatus::Completed), todo("Write b.txt", TodoStatus::Pending)]
+    );
+
+    harness.stop().unwrap();
+    harness.resume(Some("Continue")).unwrap();
+    allow(&mut harness);
+    harness.wait_turns(2);
+    golden(&harness, "tasks");
+    assert_eq!(
+        harness.thread().todos,
+        [todo("Write a.txt", TodoStatus::Completed), todo("Write b.txt", TodoStatus::Completed)]
+    );
+    // Every change is an item with the whole list; a list that only repeats what
+    // was known is not.
+    let lists = harness.count(|payload| {
+        matches!(payload, EventPayload::ItemCompleted { item, .. }
+            if matches!(item.shape, ItemShape::Todos { .. }))
+    });
+    assert_eq!(lists, 6, "two created and two updates, then two updates after the resume");
+}

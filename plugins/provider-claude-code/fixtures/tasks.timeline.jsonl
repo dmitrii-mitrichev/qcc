@@ -1,0 +1,115 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Create two tasks and do the first"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"477ee24b-5b1c-4d62-815b-554900a0cd3a"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":24675},"context_used":24677}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:TaskCreate,TaskUpdate,TaskList"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:TaskCreate,TaskUpdate,TaskList"},"output":""}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":2,"cached_input_tokens":29340},"context_used":29342}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"todos","todos":[{"text":"Write a.txt","status":"pending"}]}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"todos","todos":[{"text":"Write a.txt","status":"pending"}]}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"todos","todos":[{"text":"Write a.txt","status":"pending"},{"text":"Write b.txt","status":"pending"}]}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"todos","todos":[{"text":"Write a.txt","status":"pending"},{"text":"Write b.txt","status":"pending"}]}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":31940},"context_used":31942}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"todos","todos":[{"text":"Write a.txt","status":"inProgress"},{"text":"Write b.txt","status":"pending"}]}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"todos","todos":[{"text":"Write a.txt","status":"inProgress"},{"text":"Write b.txt","status":"pending"}]}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":32054},"context_used":32056}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","type":"command","command":"touch a.txt"}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_5","request":{"type":"approval","title":"Allow Bash?","detail":"touch a.txt","options":[{"id":"allow","label":"Allow","kind":"allow"},{"id":"deny","label":"Deny","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"allow"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"completed","type":"command","command":"touch a.txt","output":"(Bash completed with no output)"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":24,"cached_input_tokens":32197},"context_used":32199}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_6","status":"pending","type":"todos","todos":[{"text":"Write a.txt","status":"completed"},{"text":"Write b.txt","status":"pending"}]}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_6","status":"completed","type":"todos","todos":[{"text":"Write a.txt","status":"completed"},{"text":"Write b.txt","status":"pending"}]}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":32309},"context_used":32311}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_7","status":"pending","type":"tool","name":"TaskList","input":{}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_7","status":"completed","type":"tool","name":"TaskList","input":{},"output":"#1 [completed] Write a.txt\n#2 [pending] Write b.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_8","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_8","text":"I created `"}
+{"type":"item/text/delta","item_id":"item_8","text":"a.txt` and stop"}
+{"type":"item/text/delta","item_id":"item_8","text":"ped before"}
+{"type":"item/text/delta","item_id":"item_8","text":" the"}
+{"type":"item/text/delta","item_id":"item_8","text":" second task, as"}
+{"type":"item/text/delta","item_id":"item_8","text":" you"}
+{"type":"item/text/delta","item_id":"item_8","text":" asked.\n\n- **Task"}
+{"type":"item/text/delta","item_id":"item_8","text":" #1 \"Write a."}
+{"type":"item/text/delta","item_id":"item_8","text":"txt\":"}
+{"type":"item/text/delta","item_id":"item_8","text":"** completed. I ran `"}
+{"type":"item/text/delta","item_id":"item_8","text":"touch a.txt` in"}
+{"type":"item/text/delta","item_id":"item_8","text":" `/tmp/qc"}
+{"type":"item/text/delta","item_id":"item_8","text":"c-tasks-wn"}
+{"type":"item/text/delta","item_id":"item_8","text":"w8`.\n- **"}
+{"type":"item/text/delta","item_id":"item_8","text":"Task #2 \"Write b"}
+{"type":"item/text/delta","item_id":"item_8","text":".txt\":** still pending"}
+{"type":"item/text/delta","item_id":"item_8","text":"."}
+{"type":"item/text/delta","item_id":"item_8","text":" I did not start it and"}
+{"type":"item/text/delta","item_id":"item_8","text":" did"}
+{"type":"item/text/delta","item_id":"item_8","text":" not create `b.txt`"}
+{"type":"item/text/delta","item_id":"item_8","text":"."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":32392},"context_used":32394}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_8","status":"completed","type":"agentMessage","text":"I created `a.txt` and stopped before the second task, as you asked.\n\n- **Task #1 \"Write a.txt\":** completed. I ran `touch a.txt` in `/work`.\n- **Task #2 \"Write b.txt\":** still pending. I did not start it and did not create `b.txt`."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":14,"output_tokens":778,"cached_input_tokens":214907},"last":{"input_tokens":2,"output_tokens":113,"cached_input_tokens":32392},"model_context_window":1000000,"context_used":32394}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"0740a083-f8d7-43cc-8632-5a5c9c593a65"}
+{"type":"thread/status","status":"idle"}
+{"type":"session/ended","reason":"stopped"}
+{"type":"input/submitted","text":"Continue"}
+{"type":"session/started","provider_session":"477ee24b-5b1c-4d62-815b-554900a0cd3a","resumed":true}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":33568},"context_used":33570}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_9","status":"pending","type":"tool","name":"TaskList","input":{}}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_9","status":"completed","type":"tool","name":"TaskList","input":{},"output":"#1 [completed] Write a.txt\n#2 [pending] Write b.txt"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":36893},"context_used":36895}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_10","status":"pending","type":"todos","todos":[{"text":"Write a.txt","status":"completed"},{"text":"Write b.txt","status":"inProgress"}]}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_10","status":"completed","type":"todos","todos":[{"text":"Write a.txt","status":"completed"},{"text":"Write b.txt","status":"inProgress"}]}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":37007},"context_used":37009}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_11","status":"pending","type":"command","command":"touch b.txt"}}
+{"type":"interaction/requested","interaction_id":"int_2","turn_id":"turn_2","item_id":"item_11","request":{"type":"approval","title":"Allow Bash?","detail":"touch b.txt","options":[{"id":"allow","label":"Allow","kind":"allow"},{"id":"deny","label":"Deny","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_2","resolution":{"type":"selected","option_id":"allow"}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_11","status":"completed","type":"command","command":"touch b.txt","output":"(Bash completed with no output)"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":24,"cached_input_tokens":37150},"context_used":37152}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_12","status":"pending","type":"todos","todos":[{"text":"Write a.txt","status":"completed"},{"text":"Write b.txt","status":"completed"}]}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_12","status":"completed","type":"todos","todos":[{"text":"Write a.txt","status":"completed"},{"text":"Write b.txt","status":"completed"}]}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_13","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_13","text":"Task"}
+{"type":"item/text/delta","item_id":"item_13","text":" #2"}
+{"type":"item/text/delta","item_id":"item_13","text":" is done: I ran `"}
+{"type":"item/text/delta","item_id":"item_13","text":"touch b.txt` in"}
+{"type":"item/text/delta","item_id":"item_13","text":" `/tmp/qc"}
+{"type":"item/text/delta","item_id":"item_13","text":"c-tasks-wn"}
+{"type":"item/text/delta","item_id":"item_13","text":"w8` and marked it complet"}
+{"type":"item/text/delta","item_id":"item_13","text":"ed. I ha"}
+{"type":"item/text/delta","item_id":"item_13","text":"ven't called T"}
+{"type":"item/text/delta","item_id":"item_13","text":"askList again since"}
+{"type":"item/text/delta","item_id":"item_13","text":" that"}
+{"type":"item/text/delta","item_id":"item_13","text":" update"}
+{"type":"item/text/delta","item_id":"item_13","text":", so the"}
+{"type":"item/text/delta","item_id":"item_13","text":" final"}
+{"type":"item/text/delta","item_id":"item_13","text":" list below is"}
+{"type":"item/text/delta","item_id":"item_13","text":" from before the change"}
+{"type":"item/text/delta","item_id":"item_13","text":"."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":2,"cached_input_tokens":37262},"context_used":37264}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_13","status":"completed","type":"agentMessage","text":"Task #2 is done: I ran `touch b.txt` in `/work` and marked it completed. I haven't called TaskList again since that update, so the final list below is from before the change."}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_14","status":"pending","type":"tool","name":"TaskList","input":{}}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_14","status":"completed","type":"tool","name":"TaskList","input":{},"output":"#1 [completed] Write a.txt\n#2 [completed] Write b.txt"}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_15","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_15","text":"Both tasks are now"}
+{"type":"item/text/delta","item_id":"item_15","text":" compl"}
+{"type":"item/text/delta","item_id":"item_15","text":"ete. `TaskList`"}
+{"type":"item/text/delta","item_id":"item_15","text":" shows:\n\n- #1 "}
+{"type":"item/text/delta","item_id":"item_15","text":"Write a.txt: completed"}
+{"type":"item/text/delta","item_id":"item_15","text":"\n- #2 Write b."}
+{"type":"item/text/delta","item_id":"item_15","text":"txt: completed\n\n`a"}
+{"type":"item/text/delta","item_id":"item_15","text":".txt` and `b."}
+{"type":"item/text/delta","item_id":"item_15","text":"txt` were"}
+{"type":"item/text/delta","item_id":"item_15","text":" both created in `/tmp"}
+{"type":"item/text/delta","item_id":"item_15","text":"/qcc-tasks"}
+{"type":"item/text/delta","item_id":"item_15","text":"-wnw8`"}
+{"type":"item/text/delta","item_id":"item_15","text":" with `touch`."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":7,"cached_input_tokens":37417},"context_used":37419}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_15","status":"completed","type":"agentMessage","text":"Both tasks are now complete. `TaskList` shows:\n\n- #1 Write a.txt: completed\n- #2 Write b.txt: completed\n\n`a.txt` and `b.txt` were both created in `/work` with `touch`."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":12,"output_tokens":474,"cached_input_tokens":219297},"last":{"input_tokens":2,"output_tokens":92,"cached_input_tokens":37417},"model_context_window":1000000,"context_used":37419}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"e1a78033-84f1-4f9c-bdfe-b205630a3a3d"}
+{"type":"thread/status","status":"idle"}

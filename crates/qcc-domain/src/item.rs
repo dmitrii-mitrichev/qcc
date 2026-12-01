@@ -93,6 +93,17 @@ pub enum TodoStatus {
 pub struct Todo {
     pub text: String,
     pub status: TodoStatus,
+    /// How the entry reads while it is in progress (`Running the tests`), when the
+    /// agent says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub active_form: Option<String>,
+}
+
+impl Todo {
+    /// What the entry says it does while in progress: its active form, or its text.
+    pub fn doing(&self) -> &str {
+        self.active_form.as_deref().filter(|form| !form.trim().is_empty()).unwrap_or(&self.text)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

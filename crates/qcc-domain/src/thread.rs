@@ -185,7 +185,7 @@ fn first_line(text: &str) -> String {
 /// The entry the agent works on, or how far it got when it works on none.
 fn todos_line(todos: &[Todo]) -> String {
     match todos.iter().find(|todo| todo.status == TodoStatus::InProgress) {
-        Some(todo) => first_line(&todo.text),
+        Some(todo) => first_line(todo.doing()),
         None => {
             let done = todos.iter().filter(|todo| todo.status == TodoStatus::Completed).count();
             format!("{done}/{} done", todos.len())
@@ -533,7 +533,7 @@ mod tests {
     fn the_projection_keeps_the_latest_settled_task_list() {
         let mut thread = thread();
         let turn = TurnId::new("u");
-        let todo = |text: &str, status| Todo { text: text.into(), status };
+        let todo = |text: &str, status| Todo { text: text.into(), status, active_form: None };
         let list = |status, todos: Vec<Todo>| Item {
             id: ItemId::new("i"),
             status,
@@ -559,6 +559,25 @@ mod tests {
         assert_eq!(
             (activity.kind, activity.detail.as_str()),
             (ActivityKind::Todos, "Write the test")
+        );
+
+        // An entry in progress reads as what it does, when the agent says.
+        let mut doing = first.clone();
+        doing[1].active_form = Some("Writing the test".into());
+        apply(
+            &mut thread,
+            vec![EventPayload::ItemCompleted {
+                turn_id: turn.clone(),
+                item: list(ItemStatus::Completed, doing),
+            }],
+        );
+        assert_eq!(thread.activity.as_ref().unwrap().detail, "Writing the test");
+        apply(
+            &mut thread,
+            vec![EventPayload::ItemCompleted {
+                turn_id: turn.clone(),
+                item: list(ItemStatus::Completed, first.clone()),
+            }],
         );
 
         // A list that did not settle leaves the last one standing.

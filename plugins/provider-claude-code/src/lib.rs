@@ -10,11 +10,13 @@ pub mod limits;
 pub mod models;
 mod probe;
 pub mod skills;
+pub mod tasks;
 
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::stdio::{Probes, Sessions};
 
 use bridge::Bridge;
+use tasks::Tasks;
 
 const PROGRAM: &str = "claude";
 
@@ -127,16 +129,27 @@ impl Provider for ClaudeCode {
         if let Some(skills) = skills_prompt(&start.skills) {
             args.extend(["--append-system-prompt".to_owned(), skills]);
         }
+        let mut env = start.env;
+        // In print mode Claude Code keeps no task list unless asked to; with this it
+        // gets its task tools (see `tasks`). The user's own setting stands.
+        if !env.iter().any(|(name, _)| name == TODO_TOOLS) {
+            env.push((TODO_TOOLS.to_owned(), "1".to_owned()));
+        }
         let process = process::spawn(&process::SpawnOptions {
             program: PROGRAM.into(),
             args,
-            env: start.env,
+            env,
             cwd: Some(start.cwd),
         })?;
 
         // A fork's session is new, and named by the agent once it answers.
         let resumed = start.resume.clone().filter(|_| start.fork_at.is_none());
         let mut bridge = Bridge::new(resumed.clone());
+        // The conversation goes on, and so does its task list: Claude Code still has
+        // it, the new bridge has to be told. A fork starts from its source's list.
+        if let Some(source) = &start.resume {
+            bridge = bridge.with_tasks(load_tasks(source));
+        }
         if start.permission_mode == Some(PermissionMode::ReadOnly) {
             bridge = bridge.read_only();
         }
@@ -255,6 +268,38 @@ impl ClaudeCode {
     }
 }
 
+/// Asks Claude Code for its task tools.
+const TODO_TOOLS: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+
+fn tasks_key(session: &str) -> String {
+    format!("tasks/{session}")
+}
+
+/// The task list saved for a session; an empty one when there is none.
+fn load_tasks(session: &str) -> Tasks {
+    match kv::get(&tasks_key(session)) {
+        Ok(Some(saved)) => Tasks::from_json(&String::from_utf8_lossy(&saved)),
+        Ok(None) => Tasks::default(),
+        Err(error) => {
+            log::warn(format!("cannot read the task list of session {session}: {error}"));
+            Tasks::default()
+        }
+    }
+}
+
+impl ClaudeCode {
+    /// Keep the task lists that changed, so a session that resumes goes on with them.
+    fn save_tasks(&mut self) {
+        for (thread, bridge) in self.sessions.bridges_mut() {
+            if let Some((session, tasks)) = bridge.tasks_to_save()
+                && let Err(error) = kv::put(&tasks_key(&session), tasks.as_bytes())
+            {
+                log::warn(format!("thread {thread}: cannot save the task list: {error}"));
+            }
+        }
+    }
+}
+
 impl Plugin for ClaudeCode {
     fn providers(&mut self) -> Vec<&mut dyn Provider> {
         vec![self]
@@ -263,6 +308,7 @@ impl Plugin for ClaudeCode {
     fn on_process(&mut self, event: ProcessEvent) {
         if let Some(event) = self.probes.on_process(event) {
             self.sessions.on_process(event);
+            self.save_tasks();
         }
     }
 

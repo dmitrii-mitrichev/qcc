@@ -2017,6 +2017,11 @@ export type ThreadWatchParams = {
 export type Todo = {
 	text: string,
 	status: TodoStatus,
+	/**
+	 *  How the entry reads while it is in progress (`Running the tests`), when the
+	 *  agent says.
+	 */
+	active_form?: string | null,
 };
 
 /**

@@ -86,6 +86,9 @@ interface types {
   record todo {
     text: string,
     status: todo-status,
+    /// How the entry reads while it is in progress (`Running the tests`), when the
+    /// agent says.
+    active-form: option<string>,
   }
 
   /// A plugin-defined item; `kind` is `<plugin-id>/<name>`.
