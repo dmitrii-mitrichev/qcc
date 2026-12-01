@@ -1,6 +1,6 @@
 import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util/format";
 import type { PermissionMode, PluginInfo, Project, ProviderInfo, Settings, Thread } from "../api/protocol.gen";
-import { progressText, todoProgress, todosOf } from "./todos";
+import { doing, progressText, todoProgress, todosOf } from "./todos";
 
 /** The plugins whose contributions are offered: those turned on, example plugins
  * only when asked for. */
@@ -238,7 +238,9 @@ export function activityText(thread: Thread): string {
     case "todos": {
       // The latest item is the task list, so the thread's list is the one it set.
       const progress = todoProgress(todosOf(thread));
-      return progress.current ? `Task: ${progress.current.text}` : `Tasks: ${progressText(progress)} done`;
+      if (!progress.current) return `Tasks: ${progressText(progress)} done`;
+      // An active form (`Running the tests`) reads on its own; a bare entry needs saying what it is.
+      return progress.current.active_form?.trim() ? doing(progress.current) : `Task: ${progress.current.text}`;
     }
     case "command":
       return `Run ${detail}`;

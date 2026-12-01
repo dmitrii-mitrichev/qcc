@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Thread, Todo } from "../api/protocol.gen";
-import { progressLine, progressText, todoProgress, todosOf } from "./todos";
+import { progressLine, progressText, showsTodos, todoProgress, todosOf } from "./todos";
 
 const todo = (text: string, status: Todo["status"]): Todo => ({ text, status });
 
@@ -30,6 +30,21 @@ describe("todos", () => {
     expect(progressLine(finished)).toBe("All done");
     expect(todoProgress([]).finished).toBe(false);
     expect(progressLine(todoProgress([]))).toBe("No tasks");
+  });
+
+  it("names the entry in progress by its active form", () => {
+    const writing = { ...todo("Write the test", "inProgress"), active_form: "Writing the test" };
+    expect(progressLine(todoProgress([writing]))).toBe("Writing the test");
+    expect(progressLine(todoProgress([{ ...writing, active_form: " " }]))).toBe("Write the test");
+  });
+
+  it("hides a finished list once the turn is over", () => {
+    const thread = (status: Thread["status"], todos: Todo[]) => ({ id: "t", status, todos }) as Thread;
+    const done = [todo("a", "completed")];
+    expect(showsTodos(thread("active", done))).toBe(true);
+    expect(showsTodos(thread("idle", done))).toBe(false);
+    expect(showsTodos(thread("idle", [todo("a", "completed"), todo("b", "pending")]))).toBe(true);
+    expect(showsTodos(thread("active", []))).toBe(false);
   });
 
   it("reads a thread without a list as an empty one", () => {

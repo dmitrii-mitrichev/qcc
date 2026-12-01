@@ -4,7 +4,7 @@
 
 import { ListChecksIcon } from "lucide-react";
 
-import { todosOf } from "../../state/todos";
+import { showsTodos } from "../../state/todos";
 import type { UiModule } from "../../ui/registry";
 import { TodoBadge, TodoPanel, TodoSummary, TodosItem } from "./TodoList";
 
@@ -18,14 +18,14 @@ export const todosModule: UiModule = {
       scope: "thread",
       placement: { slot: "thread.dock", order: 0 },
       icon: ListChecksIcon,
-      when: ({ thread }) => todosOf(thread).length > 0,
+      when: ({ thread }) => showsTodos(thread),
       render: TodoPanel,
       summary: TodoSummary,
     });
     ui.threadBadge({
       id: "todos.progress",
       order: 0,
-      when: (thread) => todosOf(thread).length > 0,
+      when: showsTodos,
       render: TodoBadge,
     });
     ui.itemRenderer("todos", TodosItem);
