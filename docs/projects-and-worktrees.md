@@ -95,8 +95,9 @@ qcc thread archive <thread-id>     # release the session, delete the worktree, r
   and viewer do (methods `thread.list_dir` and `thread.read_file`; `thread.stat` tells which of a
   list of paths are there). Paths are relative to that directory; one that leads out of it, by
   `..`, by being absolute or through a symbolic link, is refused. `ls` leaves out what git ignores
-  and the same folders as `paths`, folders first; a folder reached through a link lists its entries
-  under the link's path. `cat` prints text up to 2 MiB (`--max-bytes`, up
+  and the same folders as `paths` (with `--ignored` it lists them too, all but `.git`, marked
+  `(ignored)`), folders first; a folder reached through a link lists its entries under the link's
+  path. `cat` prints text up to 2 MiB (`--max-bytes`, up
   to 16 MiB) and refuses pictures, binary files and larger ones, saying which; with `--json` a
   picture comes base64-encoded with its type.
 - `thread search` finds a word in the files of the thread's working directory (method

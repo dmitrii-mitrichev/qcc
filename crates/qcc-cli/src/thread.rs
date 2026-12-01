@@ -352,6 +352,9 @@ pub(crate) enum ThreadCommand {
         /// Relative to the working directory; the directory itself without it.
         #[arg(default_value = "")]
         path: String,
+        /// List what git ignores too (all but `.git`), marked `(ignored)`.
+        #[arg(long)]
+        ignored: bool,
     },
     /// Find a word in the files of a thread's working directory, as the app's
     /// viewer looks up where a name is used: one match a line, as
@@ -958,14 +961,23 @@ pub(crate) async fn run(
             }
         }
 
-        ThreadCommand::Ls { thread, path } => {
-            let params = ThreadListDirParams { thread_id: ThreadId::new(thread), path };
+        ThreadCommand::Ls { thread, path, ignored } => {
+            let params = ThreadListDirParams {
+                thread_id: ThreadId::new(thread),
+                path,
+                include_ignored: ignored,
+            };
             let result = client.call::<ThreadListDir>(params).await?;
             if json {
                 print_json(&result)?;
             } else {
                 for entry in &result.entries {
-                    out(format!("{}{}", entry.path, if entry.dir { "/" } else { "" }));
+                    out(format!(
+                        "{}{}{}",
+                        entry.path,
+                        if entry.dir { "/" } else { "" },
+                        if entry.ignored { " (ignored)" } else { "" }
+                    ));
                 }
                 if result.incomplete {
                     out("(the folder has more entries than are listed)");

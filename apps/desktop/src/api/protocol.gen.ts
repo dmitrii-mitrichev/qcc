@@ -489,6 +489,11 @@ export type DirEntry = {
 	link?: boolean,
 	/**  In bytes, for a file. */
 	size?: number | null,
+	/**
+	 *  Left out unless `include_ignored` is asked for: git ignores it, it is one
+	 *  of the always-skipped folders, or it is inside such a folder.
+	 */
+	ignored?: boolean,
 };
 
 /**  Parameters or result of a method that carries none. */
@@ -1666,6 +1671,13 @@ export type ThreadListDirParams = {
 	thread_id: ThreadId,
 	/**  Relative to the working directory; the directory itself when empty. */
 	path?: string,
+	/**
+	 *  List what git ignores and the always-skipped folders (`node_modules`,
+	 *  `target`, …) as well, marked `ignored`; `.git` is still left out. Only this
+	 *  one folder is read, so a huge ignored folder costs nothing until it is
+	 *  listed itself.
+	 */
+	include_ignored?: boolean,
 };
 
 export type ThreadListDirResult = {

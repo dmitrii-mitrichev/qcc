@@ -165,47 +165,95 @@ pub const MAX_DIR_ENTRIES: usize = 5_000;
 
 /// The entries of `dir`, a folder inside `root` (both canonical), as a scan sees
 /// them: what git ignores and [`SKIPPED_DIRS`] are left out, and so are links
-/// that lead out of `root`. Folders first, then by name; whether there were more
+/// that lead out of `root`. With `include_ignored` those are listed too, marked
+/// `ignored`, all but `.git`. Folders first, then by name; whether there were more
 /// than [`MAX_DIR_ENTRIES`].
 ///
 /// Each entry's path is `asked` (the folder's path as the caller named it,
 /// `/`-separated, empty for the root) and its name: a folder reached through a
 /// link lists its entries under the link, not under where the link leads, or a
 /// tree that shows both would show the same paths twice.
-pub fn list_dir(root: &Path, dir: &Path, asked: &str) -> (Vec<DirEntry>, bool) {
+pub fn list_dir(
+    root: &Path,
+    dir: &Path,
+    asked: &str,
+    include_ignored: bool,
+) -> (Vec<DirEntry>, bool) {
+    // Everything inside an ignored folder is ignored as well. Then the folder's
+    // own walk is not needed: it would only say which entries a `.gitignore`
+    // names, and the folder may be a huge `node_modules`.
+    let inside_ignored = include_ignored && ignored_folder(root, asked);
+    let shown = (!inside_ignored).then(|| visible(dir));
+    let candidates: Vec<(String, PathBuf, bool)> = if include_ignored {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let link = entry.file_type().ok()?.is_symlink();
+                (name != ".git").then(|| (name, entry.path(), link))
+            })
+            .collect()
+    } else {
+        shown.iter().flatten().map(|(name, link)| (name.clone(), dir.join(name), *link)).collect()
+    };
+
     let mut entries = Vec::new();
     let mut incomplete = false;
-    for entry in walker(dir).max_depth(Some(1)).build().flatten() {
-        if entry.depth() == 0 {
-            continue;
-        }
+    for (name, path, link) in candidates {
         if entries.len() == MAX_DIR_ENTRIES {
             incomplete = true;
             break;
         }
-        let Some(name) = entry.file_name().to_str() else { continue };
-        let link = entry.path_is_symlink();
         // A link is shown as what it leads to, and only if that is inside the root.
         let metadata = if link {
-            match entry.path().canonicalize() {
+            match path.canonicalize() {
                 Ok(target) if target.starts_with(root) => std::fs::metadata(&target).ok(),
                 _ => continue,
             }
         } else {
-            entry.metadata().ok()
+            std::fs::symlink_metadata(&path).ok()
         };
         let Some(metadata) = metadata else { continue };
         let dir = metadata.is_dir();
+        let ignored = shown.as_ref().is_none_or(|shown| !shown.contains_key(&name));
         entries.push(DirEntry {
-            name: name.to_owned(),
-            path: if asked.is_empty() { name.to_owned() } else { format!("{asked}/{name}") },
+            path: if asked.is_empty() { name.clone() } else { format!("{asked}/{name}") },
+            name,
             dir,
             link,
             size: (!dir).then_some(metadata.len()),
+            ignored,
         });
     }
     entries.sort_by(|a, b| b.dir.cmp(&a.dir).then_with(|| a.name.cmp(&b.name)));
     (entries, incomplete)
+}
+
+/// The names in `dir` a scan sees, and whether each is a link.
+fn visible(dir: &Path) -> HashMap<String, bool> {
+    walker(dir)
+        .max_depth(Some(1))
+        .build()
+        .flatten()
+        .filter(|entry| entry.depth() == 1)
+        .filter_map(|entry| Some((entry.file_name().to_str()?.to_owned(), entry.path_is_symlink())))
+        .collect()
+}
+
+/// Whether the folder at `asked` (relative to `root`, `/`-separated) or one of
+/// the folders it is in is left out of a scan. Each folder on the way is read,
+/// so the answer honours every `.gitignore` there as a scan of the root would.
+fn ignored_folder(root: &Path, asked: &str) -> bool {
+    let mut parent = root.to_path_buf();
+    for name in asked.split('/').filter(|name| !name.is_empty()) {
+        if !visible(&parent).contains_key(name) {
+            return true;
+        }
+        parent.push(name);
+    }
+    false
 }
 
 pub(crate) fn slashed(relative: &str) -> String {

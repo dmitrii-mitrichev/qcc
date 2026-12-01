@@ -108,7 +108,9 @@ impl Core {
             Ok(root) => root,
             Err(error) => return responder.reply::<ThreadListDirResult>(Err(error)),
         };
-        tokio::task::spawn_blocking(move || responder.reply(read_dir(&root, &p.path)));
+        tokio::task::spawn_blocking(move || {
+            responder.reply(read_dir(&root, &p.path, p.include_ignored))
+        });
     }
 
     /// `thread.stat`, off the core task.
@@ -293,14 +295,18 @@ fn read_up_to(file: &mut std::fs::File, buffer: &mut [u8]) -> std::io::Result<us
 }
 
 /// The entries of a folder under `root`.
-fn read_dir(root: &Path, relative: &str) -> Result<ThreadListDirResult, RpcError> {
+fn read_dir(
+    root: &Path,
+    relative: &str,
+    include_ignored: bool,
+) -> Result<ThreadListDirResult, RpcError> {
     let not_found = || invalid(format!("{relative:?} does not exist"));
     let dir = inside(root, relative).map_err(invalid)?.ok_or_else(not_found)?;
     if !dir.is_dir() {
         return Err(invalid(format!("{relative} is not a folder")));
     }
     let root = root.canonicalize().map_err(|_| not_found())?;
-    let (entries, incomplete) = list_dir(&root, &dir, &normalized(relative));
+    let (entries, incomplete) = list_dir(&root, &dir, &normalized(relative), include_ignored);
     Ok(ThreadListDirResult { entries, incomplete })
 }
 
@@ -532,9 +538,9 @@ mod tests {
 
         for path in ["../secret", "src/../../secret", "/etc/passwd"] {
             assert!(read_file(&root, path, DEFAULT_TEXT_BYTES).is_err(), "{path} is refused");
-            assert!(read_dir(&root, path).is_err(), "{path} is not listed");
+            assert!(read_dir(&root, path, false).is_err(), "{path} is not listed");
         }
-        assert!(read_dir(&root, "..").is_err());
+        assert!(read_dir(&root, "..", false).is_err());
         let paths: Vec<String> =
             ["src/a.rs", "src", "../secret", "/etc/passwd", "missing"].map(String::from).into();
         let found: Vec<(String, bool)> =
@@ -549,21 +555,24 @@ mod tests {
             symlink(root.join("src/a.rs"), root.join("inner-link")).unwrap();
             assert!(read_file(&root, "secret-link", DEFAULT_TEXT_BYTES).is_err());
             assert!(read_file(&root, "outside-link/x", DEFAULT_TEXT_BYTES).is_err());
-            assert!(read_dir(&root, "outside-link").is_err());
+            assert!(read_dir(&root, "outside-link", false).is_err());
             let links: Vec<String> = ["secret-link", "outside-link/x"].map(String::from).into();
             assert!(stat(&root, &links).is_empty());
             // A link that stays inside is read, and listed; those leading out are not.
             assert_eq!(content(&root, "inner-link"), FileContent::Text { text: "a".into() });
-            let names: Vec<(String, bool)> = read_dir(&root, "")
+            let names: Vec<(String, bool)> = read_dir(&root, "", false)
                 .unwrap()
                 .entries
                 .into_iter()
                 .map(|e| (e.name, e.link))
                 .collect();
             assert_eq!(names, [("src".to_owned(), false), ("inner-link".to_owned(), true)]);
+            let everything: Vec<String> =
+                read_dir(&root, "", true).unwrap().entries.into_iter().map(|e| e.name).collect();
+            assert_eq!(everything, ["src", "inner-link"], "not even with what git ignores");
             // A folder reached through a link lists its entries under the link.
             symlink(root.join("src"), root.join("src-link")).unwrap();
-            let through: Vec<String> = read_dir(&root, "./src-link")
+            let through: Vec<String> = read_dir(&root, "./src-link", false)
                 .unwrap()
                 .entries
                 .into_iter()
@@ -587,7 +596,7 @@ mod tests {
         std::fs::write(root.join("src/lib.rs"), "l").unwrap();
         std::fs::write(root.join("src/trace.log"), "l").unwrap();
 
-        let listed = read_dir(root, "").unwrap();
+        let listed = read_dir(root, "", false).unwrap();
         let names: Vec<(&str, bool)> =
             listed.entries.iter().map(|e| (e.name.as_str(), e.dir)).collect();
         assert_eq!(
@@ -595,9 +604,62 @@ mod tests {
             [(".github", true), ("src", true), (".gitignore", false), ("README.md", false)]
         );
         assert_eq!(listed.entries[3].size, Some(1));
-        let inner = read_dir(root, "src").unwrap();
+        let inner = read_dir(root, "src", false).unwrap();
         let paths: Vec<&str> = inner.entries.iter().map(|e| e.path.as_str()).collect();
         assert_eq!(paths, ["src/deep", "src/lib.rs"], "the root's .gitignore holds below it");
+    }
+
+    #[test]
+    fn a_folder_lists_what_git_ignores_when_asked_and_marks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        for path in [
+            "src/lib.rs",
+            "src/trace.log",
+            "node_modules/pkg/index.js",
+            "build/out/a.txt",
+            ".git/HEAD",
+            "debug.log",
+            "README.md",
+        ] {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        }
+        std::fs::write(root.join(".gitignore"), "/build\n*.log\n").unwrap();
+        let listed = |path: &str, include_ignored: bool| -> Vec<(String, bool)> {
+            read_dir(root, path, include_ignored)
+                .unwrap()
+                .entries
+                .into_iter()
+                .map(|e| (e.path, e.ignored))
+                .collect()
+        };
+        let owned = |entries: &[(&str, bool)]| -> Vec<(String, bool)> {
+            entries.iter().map(|&(path, ignored)| (path.to_owned(), ignored)).collect()
+        };
+
+        assert_eq!(
+            listed("", false),
+            owned(&[("src", false), (".gitignore", false), ("README.md", false)])
+        );
+        assert_eq!(
+            listed("", true),
+            owned(&[
+                ("build", true),
+                ("node_modules", true),
+                ("src", false),
+                (".gitignore", false),
+                ("README.md", false),
+                ("debug.log", true),
+            ]),
+            "everything but .git, what is left out marked"
+        );
+        assert_eq!(listed("src", true), owned(&[("src/lib.rs", false), ("src/trace.log", true)]));
+        // Inside an ignored folder everything is ignored, whatever names it.
+        assert_eq!(listed("build", true), owned(&[("build/out", true)]));
+        assert_eq!(listed("build/out", true), owned(&[("build/out/a.txt", true)]));
+        assert_eq!(listed("node_modules/pkg", true), owned(&[("node_modules/pkg/index.js", true)]));
     }
 
     fn found(root: &Path, query: &str, whole_word: bool, case_sensitive: bool) -> Vec<String> {

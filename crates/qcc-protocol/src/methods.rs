@@ -692,8 +692,9 @@ pub enum FileContent {
 method!(
     /// The files and folders in one folder under a thread's working directory, as
     /// git sees it: what `.gitignore` leaves out, `.git`, `node_modules`, `target`
-    /// and the like are skipped, as for `thread.paths`. Folders first, then by name.
-    /// A link is listed only when it leads somewhere inside the directory.
+    /// and the like are skipped, as for `thread.paths`, unless `include_ignored`
+    /// asks for them too. Folders first, then by name. A link is listed only when
+    /// it leads somewhere inside the directory.
     ThreadListDir, "thread.list_dir", ThreadListDirParams => ThreadListDirResult
 );
 
@@ -703,6 +704,12 @@ pub struct ThreadListDirParams {
     /// Relative to the working directory; the directory itself when empty.
     #[serde(default)]
     pub path: String,
+    /// List what git ignores and the always-skipped folders (`node_modules`,
+    /// `target`, …) as well, marked `ignored`; `.git` is still left out. Only this
+    /// one folder is read, so a huge ignored folder costs nothing until it is
+    /// listed itself.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_ignored: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -726,6 +733,10 @@ pub struct DirEntry {
     /// In bytes, for a file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// Left out unless `include_ignored` is asked for: git ignores it, it is one
+    /// of the always-skipped folders, or it is inside such a folder.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ignored: bool,
 }
 
 method!(
