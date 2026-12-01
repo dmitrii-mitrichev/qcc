@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 cargo clippy -p qcc-desktop --all-targets -- -D warnings
+cargo test -p qcc-desktop
 (
   cd apps/desktop
   pnpm install --frozen-lockfile
