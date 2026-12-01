@@ -123,13 +123,16 @@ impl PluginHandle {
     /// Deliver an event nobody waits on, like process output: the plugin's answer is
     /// only logged.
     pub fn post(&self, request: PluginRequest) -> Result<(), PluginError> {
-        // Every turn of every thread is not news for a plugin that did not ask.
-        if matches!(request, PluginRequest::TurnEnded { .. }) && !self.inner.permissions.turn_events
-        {
-            return Ok(());
-        }
-        if matches!(request, PluginRequest::CommentsChanged(_)) && !self.inner.permissions.comments
-        {
+        // Every turn, change and comment of every thread is not news for a plugin
+        // that did not ask.
+        let permissions = &self.inner.permissions;
+        let wanted = match request {
+            PluginRequest::TurnEnded { .. } => permissions.turn_events,
+            PluginRequest::ThreadChanged(_) => permissions.thread_events,
+            PluginRequest::CommentsChanged(_) => permissions.comments,
+            _ => true,
+        };
+        if !wanted {
             return Ok(());
         }
         self.inner

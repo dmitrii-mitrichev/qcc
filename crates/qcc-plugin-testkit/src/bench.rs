@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use qcc_plugin_host::services::KvStore;
 use qcc_plugin_host::{
-    Grant, Manifest, PluginError, PluginHandle, PluginHost, PluginRequest, Services, ThreadsAnswer,
-    ThreadsCall,
+    Grant, Manifest, Notification, PluginError, PluginHandle, PluginHost, PluginRequest, Services,
+    ThreadsAnswer, ThreadsCall,
 };
 
 pub use qcc_plugin_host::Outcome;
@@ -48,6 +48,7 @@ impl BenchBuilder {
 
     pub fn build(self) -> Bench {
         let calls: Arc<Mutex<Vec<ThreadsCall>>> = Arc::default();
+        let notifications: Arc<Mutex<Vec<Notification>>> = Arc::default();
         let crash = Arc::new(Mutex::new(None));
         let mut services = Services::new(Arc::new(|_, _, _| {}));
         if let Some(kv) = self.kv {
@@ -59,6 +60,10 @@ impl BenchBuilder {
             log.lock().unwrap().push(call);
             answer
         });
+        let shown = notifications.clone();
+        services.notifications = Arc::new(move |_plugin, notification| {
+            shown.lock().unwrap().push(notification);
+        });
         let crash_slot = crash.clone();
         services.on_crash = Arc::new(move |_plugin, reason| {
             *crash_slot.lock().unwrap() = Some(reason.to_owned());
@@ -66,7 +71,7 @@ impl BenchBuilder {
         let mut host = PluginHost::new().expect("wasm engine");
         let plugin =
             host.load(self.manifest, &self.wasm, &self.grant, services).expect("plugin loads");
-        Bench { _host: host, plugin, calls, crash }
+        Bench { _host: host, plugin, calls, notifications, crash }
     }
 }
 
@@ -76,6 +81,7 @@ pub struct Bench {
     _host: PluginHost,
     plugin: PluginHandle,
     calls: Arc<Mutex<Vec<ThreadsCall>>>,
+    notifications: Arc<Mutex<Vec<Notification>>>,
     crash: Arc<Mutex<Option<String>>>,
 }
 
@@ -142,6 +148,11 @@ impl Bench {
             assert!(Instant::now() < deadline, "the plugin never {what}: {calls:#?}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// Every notification the plugin asked to show so far, oldest first.
+    pub fn notifications(&self) -> Vec<Notification> {
+        self.notifications.lock().unwrap().clone()
     }
 
     /// Why the plugin crashed, if it did.
