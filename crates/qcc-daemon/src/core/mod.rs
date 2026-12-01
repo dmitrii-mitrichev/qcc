@@ -126,8 +126,10 @@ pub(crate) enum Action {
 const PREPARE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const REMOVE_TIMEOUT: Duration = Duration::from_secs(20 * 60);
 const QUERY_TIMEOUT: Duration = Duration::from_secs(60);
-/// A provider lists its models by running its agent; past this it is not coming.
-const MODELS_TIMEOUT: Duration = Duration::from_secs(30);
+/// A provider answers what is asked of its agent outside a session — its models,
+/// skills, commands and rate limits — often by running the agent; past this the
+/// answer is not coming.
+const PROVIDER_QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// How far below a thread the user started agents may spawn agents: a guard
 /// against an orchestrator that keeps delegating.
