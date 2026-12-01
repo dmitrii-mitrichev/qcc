@@ -178,14 +178,14 @@ function draw(value: unknown, act: NodeAction, busy: boolean, depth: number, key
       const line = typeof node.line === "number" && Number.isInteger(node.line) && node.line > 0 ? node.line : null;
       const label = str(node.label) ?? (path ? (line ? `${path}:${line}` : path) : "Open");
       return (
-        <button
+        <Button
           key={key}
-          type="button"
-          className="pn-link h-auto cursor-pointer border-0 bg-transparent p-0 text-sm text-primary underline-offset-2 shadow-none hover:underline"
+          variant="link"
+          className="h-auto p-0 font-normal whitespace-normal underline-offset-2"
           onClick={() => openLink(thread, path, line)}
         >
           {label}
-        </button>
+        </Button>
       );
     }
     case "switch": {
