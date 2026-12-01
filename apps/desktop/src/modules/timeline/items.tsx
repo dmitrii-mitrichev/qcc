@@ -17,6 +17,7 @@ import {
   ToolTrace,
 } from "../../ui/kit";
 import type { ItemRendererProps } from "../../ui/registry";
+import { NoteButton } from "./Notes";
 
 export const CORE_ITEM_TYPES = [
   "agentMessage",
@@ -60,6 +61,10 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
                 <CopyButton
                   text={item.text}
                   label="Copy the reply"
+                  className="size-5 opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100"
+                />
+                <NoteButton
+                  text={item.text}
                   className="size-5 opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100"
                 />
                 <ItemMenu
