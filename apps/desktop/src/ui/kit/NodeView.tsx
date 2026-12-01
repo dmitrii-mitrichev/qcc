@@ -5,6 +5,7 @@
 import { type ReactNode, useState } from "react";
 
 import { store } from "../../state/store";
+import { ui } from "../registry";
 import { Choice } from "./Choice";
 import { Markdown } from "./Markdown";
 import { Button } from "@/components/ui/button";
@@ -20,6 +21,13 @@ const MAX_DEPTH = 12;
 
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const tone = (value: unknown): string => (typeof value === "string" && TONES.has(value) ? ` tone-${value}` : "");
+
+/** Go to a link's place: a file of the thread's changes, if a module opens them, or else the thread. */
+function openLink(thread: string, path: string | undefined, line: number | null) {
+  const openChanges = ui.getSnapshot().changesOpener;
+  if (path && openChanges) openChanges(thread, path, line);
+  else store().select(thread);
+}
 
 function InputNode({ node, act, busy }: { node: Fields; act: NodeAction; busy: boolean }) {
   // A field that starts with a value (a setting) keeps what was submitted.
@@ -174,7 +182,7 @@ function draw(value: unknown, act: NodeAction, busy: boolean, depth: number, key
           key={key}
           type="button"
           className="pn-link h-auto cursor-pointer border-0 bg-transparent p-0 text-sm text-primary underline-offset-2 shadow-none hover:underline"
-          onClick={() => (path ? store().openChangesAt(thread, path, line) : store().select(thread))}
+          onClick={() => openLink(thread, path, line)}
         >
           {label}
         </button>

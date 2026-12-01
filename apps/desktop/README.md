@@ -91,6 +91,7 @@ works as a screen, a tab or a panel tab.
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
+| Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
 | How a timeline item is drawn | `ui.itemRenderer` | `modules/timeline/items.tsx` |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run | `ui.itemMenuItem` | `modules/fork` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |

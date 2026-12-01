@@ -3,11 +3,11 @@ import { useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { readFiles } from "../../state/changes";
-import { useApp } from "../../state/store";
 import { plural } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { ChangedFiles } from "./ChangedFiles";
 import { ChangesDiff } from "./ChangesDiff";
+import { useChangesFocus } from "./focus";
 import { FileHeadActions } from "./FileHeadActions";
 import { DeliverButtons } from "./DeliverButtons";
 import { CommentsBar, ReviewBar, useReview } from "./review";
@@ -20,7 +20,7 @@ export function ChangesView({ thread }: { thread: Thread }) {
   const order = useMemo(() => changes?.files.map((file) => file.path) ?? [], [changes]);
   const paths = useMemo(() => new Set(order), [order]);
   const review = useReview(thread, files, paths);
-  const focus = useApp((app) => (app.changesFocus?.threadId === thread.id ? app.changesFocus : null));
+  const focus = useChangesFocus(thread.id);
 
   return (
     <div className="changes">

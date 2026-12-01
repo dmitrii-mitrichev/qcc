@@ -11,6 +11,7 @@ import { ChangesPanel } from "./ChangesPanel";
 import { ChangesView } from "./ChangesView";
 import { DiffTab, type DiffTabParams } from "./DiffTab";
 import { DIFF_TAB } from "./FileHeadActions";
+import { openChangesAt } from "./focus";
 
 export const changesModule: UiModule = {
   id: "core.changes",
@@ -43,5 +44,7 @@ export const changesModule: UiModule = {
       icon: FileDiffIcon,
       render: DiffTab,
     });
+    // Links in plugins' views to a file (and line) of a thread's changes.
+    ui.changesOpener(openChangesAt);
   },
 };

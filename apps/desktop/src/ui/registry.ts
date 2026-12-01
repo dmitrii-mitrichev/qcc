@@ -422,6 +422,12 @@ export function itemKey(item: Item): string {
   return item.type === "extension" ? `extension:${item.kind}` : item.type;
 }
 
+/**
+ * Opens a place in a thread's changes: a file, and a line of it as it is now (null:
+ * the file itself). Plugins' views link there (`NodeView`); a module draws it.
+ */
+export type ChangesOpener = (threadId: string, path: string, line: number | null) => void;
+
 type Snapshot = {
   blocks: readonly Block[];
   actions: readonly ThreadAction[];
@@ -435,6 +441,7 @@ type Snapshot = {
   fileActions: readonly FileAction[];
   sourceDecorators: readonly SourceDecorator[];
   dialog: DialogRenderer | null;
+  changesOpener: ChangesOpener | null;
 };
 
 const byOrder = <T extends { order: number; id: string }>(a: T, b: T) =>
@@ -454,6 +461,7 @@ export class UiRegistry {
     fileActions: [],
     sourceDecorators: [],
     dialog: null,
+    changesOpener: null,
   };
   private listeners = new Set<() => void>();
   private active = new Map<string, () => void>();
@@ -584,6 +592,15 @@ export class UiRegistry {
       if (previous) items.set(key, previous);
       else items.delete(key);
       this.update({ items });
+    });
+  }
+
+  /** Open places in threads' changes. The last registration wins. */
+  changesOpener(open: ChangesOpener): () => void {
+    const previous = this.snapshot.changesOpener;
+    this.update({ changesOpener: open });
+    return this.track(() => {
+      if (this.snapshot.changesOpener === open) this.update({ changesOpener: previous });
     });
   }
 

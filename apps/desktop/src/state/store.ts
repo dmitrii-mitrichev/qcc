@@ -55,7 +55,6 @@ import { errorMessage } from "../util/format";
 import { readJson, readText, saveJson, saveText } from "../util/storage";
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
 import { noteUiChange, type UiChanges } from "./uiChanges";
-import type { ChangesFocus } from "./focus";
 import * as tabs from "./openTabs";
 
 const SHOW_EXAMPLES = "qcc.show-example-plugins";
@@ -162,8 +161,6 @@ export type AppState = {
   comments: Readonly<Record<ThreadId, readonly LineComment[]>>;
   /** How often plugins said their views changed; see `uiChanges.ts`. */
   uiChanges: UiChanges;
-  /** A place in a thread's changes to bring into view; `seq` tells each request apart. */
-  changesFocus: ChangesFocus | null;
   /** The latest usage limits each provider's account reported; see `limits.ts`. */
   limits: Readonly<Record<ProviderId, ProviderLimits>>;
   /** The agents are being asked for their limits now. */
@@ -215,7 +212,6 @@ export class AppStore {
     agentSkills: {},
     comments: {},
     uiChanges: {},
-    changesFocus: null,
     limits: {},
     limitsRefreshing: false,
     limitErrors: [],
@@ -796,13 +792,6 @@ export class AppStore {
       this.set({ history: settle(this.state.history, this.here()) });
       this.go({ thread: null, view: this.state.view }, true);
     } else this.goToThread(threadId);
-  };
-
-  /** Open a thread's changes at a file, and a line of it as it is now. */
-  openChangesAt = (threadId: ThreadId, path: string, line: number | null) => {
-    this.goToThread(threadId, (state) => tabs.activate(state, threadId, "changes"));
-    const seq = (this.state.changesFocus?.seq ?? 0) + 1;
-    this.set({ changesFocus: { threadId, path, line, seq } });
   };
 
   /** Leave the selected thread for one of the app's own screens. */
