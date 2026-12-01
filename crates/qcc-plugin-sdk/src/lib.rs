@@ -23,6 +23,7 @@
 //!                 list_skills: false,
 //!                 list_commands: false,
 //!                 context_usage: false,
+//!                 images: false,
 //!                 rate_limits: false,
 //!                 fork: ForkSupport::None,
 //!             },
@@ -88,7 +89,8 @@ pub mod stdio;
 pub mod ui;
 
 pub use bindings::qcc::plugin::types;
-/// Host imports. Each is gated by a manifest permission; a call without it fails.
+/// Host imports. Most are gated by a manifest permission, and a call without it
+/// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
     comments, completions, deltas, files, kv, notifications, process, threads, timers, views,
 };

@@ -7,6 +7,7 @@ wasm = "plugin.wasm"
 
 [permissions]
 deltas = true
-# Probes that ask the CLI for its models are cut off after a while.
+# Probes that ask the CLI for its models are cut off after a while, and a session
+# asks the CLI again for its MCP servers' status until they settle.
 timers = true
 process = ["claude"]

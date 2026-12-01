@@ -251,7 +251,7 @@ struct State {
     next_timer: u64,
     processes: HashMap<u64, Box<dyn ProcessHandle>>,
     next_process: u64,
-    /// The last id given out by `threads.diff` or `threads.models`.
+    /// The last id given out by `threads.diff`, `threads.changes` or `threads.models`.
     next_request: u64,
     /// Callers waiting for an answer the plugin deferred, by the plugin's token.
     deferred: HashMap<u64, Reply>,

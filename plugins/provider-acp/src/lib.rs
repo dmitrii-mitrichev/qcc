@@ -1,7 +1,9 @@
 //! Agent Client Protocol provider.
 //!
 //! One bridge for every agent that speaks ACP over stdio. Each agent in [`AGENTS`] is
-//! contributed as its own provider; they differ only in the command that starts them.
+//! contributed as its own provider; they differ only in what [`Agent`] says of them:
+//! how each is started and asked for its models, whether it can run read-only and
+//! fork, and where it keeps its skills and commands.
 //! The dialect lives in [`bridge`], which is pure.
 
 pub mod bridge;

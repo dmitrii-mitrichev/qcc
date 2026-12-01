@@ -722,8 +722,9 @@ impl Bridge {
                     Delta::ProviderError(message)
                 });
             }
-            // The app-server narrates a great deal the timeline has no use for:
-            // MCP startup, hooks, account and rate-limit state, thread status.
+            // MCP startup, rate limits and skill changes were taken care of above;
+            // the rest the app-server narrates, like hooks, login state and thread
+            // status, the timeline has no use for.
             _ => {}
         }
     }

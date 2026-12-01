@@ -39,8 +39,9 @@
 //! (`mcp-live`): a new one or one set up anew is reported again, one dropped is
 //! removed.
 //!
-//! Asked for its slash commands, it lists the prompts above as built-in ones and,
-//! in a working directory, a project's own `/echo-project-command`.
+//! Asked for its slash commands, it lists some of the prompts above (`/slow`, `/tool`,
+//! `/ask`, `/fail`, `/notes`, `/skills`) as built-in ones and, in a working
+//! directory, a project's own `/echo-project-command`.
 //!
 //! It offers a skill on request, `echo-demo`, for tests of skill switching, and
 //! compacts a session's context when asked, at once. Asked for its account's usage

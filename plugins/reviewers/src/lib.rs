@@ -51,7 +51,6 @@ const PROJECT_DIR: &str = ".qcc/reviewers";
 /// The longest reply of a reviewer that did not follow the format, kept as one finding.
 const MAX_LOOSE_REPLY: usize = 4_000;
 
-/// Why a diff was asked for.
 /// A round waiting for the list of changed files.
 pub(crate) struct Pending {
     pub(crate) thread: String,
@@ -78,6 +77,7 @@ pub(crate) fn read_only_providers() -> Vec<String> {
         .collect()
 }
 
+/// Why a diff was asked for.
 pub(crate) enum DiffFor {
     /// To start a round; `token` answers the command that asked for it.
     Start { thread: String, token: Option<u64> },
@@ -328,7 +328,6 @@ impl Reviewers {
         Ok(())
     }
 
-    /// The diff is in: start the reviewers, unless there is nothing new to review.
     /// The diff is in: unless there is nothing new to review, ask which files it
     /// touches, which the reviewers' prompts list.
     fn diff_came(
