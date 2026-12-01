@@ -785,8 +785,6 @@ export class AppStore {
     this.set({ foldedGroups: folded });
   };
 
-  toggleGroup = (key: string) => this.foldGroups([key], !this.state.foldedGroups.has(key));
-
   select = (threadId: ThreadId | null) => {
     if (threadId === null) {
       this.set({ history: settle(this.state.history, this.here()) });

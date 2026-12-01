@@ -37,27 +37,6 @@ export function childState(thread: Thread): ChildState {
 /** A guard against a cycle of parents, not a limit anyone reaches. */
 const MAX_DEPTH = 32;
 
-/** A descendant and how far below the thread it is: 1 for a child, 2 for a grandchild. */
-export type Descendant = { thread: Thread; depth: number };
-
-/**
- * The threads under `id`, each parent before its children and siblings in the order
- * they were started. A plugin's own hidden threads are left out, as every list does.
- */
-export function descendantsOf(threads: readonly Thread[], id: string, maxDepth = MAX_DEPTH): Descendant[] {
-  const byParent = childIndex(threads);
-  const out: Descendant[] = [];
-  const visit = (parent: string, depth: number) => {
-    if (depth > Math.min(maxDepth, MAX_DEPTH)) return;
-    for (const thread of byParent.get(parent) ?? []) {
-      out.push({ thread, depth });
-      visit(thread.id, depth + 1);
-    }
-  };
-  visit(id, 1);
-  return out;
-}
-
 function childIndex(threads: readonly Thread[]): Map<string, Thread[]> {
   const byParent = new Map<string, Thread[]>();
   for (const thread of threads) {
@@ -239,7 +218,8 @@ const VIEW_KEY = "qcc.agents-view";
 type ViewPrefs = Pick<ChildFilter, "archived" | "depth" | "sort">;
 
 export function parseViewPrefs(saved: unknown): ViewPrefs {
-  const prefs: ViewPrefs = { archived: false, depth: "all", sort: "started" };
+  const { archived, depth, sort } = DEFAULT_CHILD_FILTER;
+  const prefs: ViewPrefs = { archived, depth, sort };
   if (!saved || typeof saved !== "object") return prefs;
   const value = saved as Record<string, unknown>;
   if (typeof value.archived === "boolean") prefs.archived = value.archived;

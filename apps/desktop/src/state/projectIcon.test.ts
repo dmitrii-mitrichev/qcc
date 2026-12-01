@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_PROJECT_ICON, PROJECT_ICONS, lucideIconOf, projectIconLabel } from "../ui/kit/ProjectIcon";
-import { EMOJI_MAX, emojiProblem, pickColor, pickEmoji, pickName, sameIcon } from "./projectIcon";
+import { EMOJI_MAX, emojiProblem, pickColor, pickEmoji, pickName } from "./projectIcon";
 
 describe("project icons", () => {
   it("offers only names the daemon takes, and falls back for names it does not know", () => {
@@ -37,11 +37,7 @@ describe("project icons", () => {
     expect(pickName(emoji, "bot")).toEqual({ kind: "lucide", name: "bot" });
   });
 
-  it("compares and names icons", () => {
-    expect(sameIcon(null, undefined)).toBe(true);
-    expect(sameIcon({ kind: "lucide", name: "bot" }, { kind: "lucide", name: "bot", color: null })).toBe(true);
-    expect(sameIcon({ kind: "lucide", name: "bot" }, { kind: "lucide", name: "bot", color: "red" })).toBe(false);
-    expect(sameIcon({ kind: "emoji", emoji: "🚀" }, null)).toBe(false);
+  it("names icons", () => {
     expect(projectIconLabel({ kind: "lucide", name: "bot", color: "brand" })).toBe("bot, amber");
     expect(projectIconLabel(null)).toBe("Default icon");
   });

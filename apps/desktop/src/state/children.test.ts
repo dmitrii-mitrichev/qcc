@@ -7,7 +7,6 @@ import {
   childState,
   clearNarrowing,
   DEFAULT_CHILD_FILTER,
-  descendantsOf,
   isNarrowed,
   parseViewPrefs,
   type ChildFilter,
@@ -57,22 +56,10 @@ describe("child state", () => {
   });
 });
 
-describe("descendants", () => {
-  it("lists parents before their children, without hidden threads", () => {
-    expect(descendantsOf(family, "p").map(({ thread, depth }) => `${thread.id}:${depth}`)).toEqual([
-      "a:1",
-      "a1:2",
-      "a2:2",
-      "b:1",
-      "c:1",
-      "c1:2",
-    ]);
-    expect(descendantsOf(family, "p", 1).map(({ thread }) => thread.id)).toEqual(["a", "b", "c"]);
-  });
-
-  it("survives a cycle of parents", () => {
+describe("a cycle of parents", () => {
+  it("is survived", () => {
     const loop = [thread("u", 0, "v"), thread("v", 1, "u")];
-    expect(descendantsOf(loop, "u").length).toBeLessThanOrEqual(40);
+    expect(childList(loop, "u", filter()).rows.length).toBeLessThanOrEqual(40);
   });
 });
 

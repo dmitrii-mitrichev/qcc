@@ -43,9 +43,3 @@ export function pickColor(current: ProjectIcon | null, color: IconColor | null):
 export function pickEmoji(text: string): ProjectIcon | undefined {
   return emojiProblem(text) ? undefined : { kind: "emoji", emoji: text.trim() };
 }
-
-export function sameIcon(a: ProjectIcon | null | undefined, b: ProjectIcon | null | undefined): boolean {
-  if (!a || !b) return !a && !b;
-  if (a.kind === "emoji") return b.kind === "emoji" && a.emoji === b.emoji;
-  return b.kind === "lucide" && a.name === b.name && (a.color ?? null) === (b.color ?? null);
-}
