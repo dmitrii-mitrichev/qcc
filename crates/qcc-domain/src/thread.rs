@@ -4,7 +4,7 @@ use crate::context::ContextUsage;
 use crate::event::{EventPayload, ThreadEvent};
 use crate::ids::{AutomationId, InteractionId, ProjectId, ProviderId, ThreadId, TurnId};
 use crate::interaction::InteractionRequest;
-use crate::item::{Item, ItemShape, ItemStatus};
+use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::usage::ThreadUsage;
 
@@ -132,6 +132,7 @@ pub enum ActivityKind {
     AgentMessage,
     Reasoning,
     Plan,
+    Todos,
     Command,
     FileChange,
     FileRead,
@@ -159,6 +160,7 @@ impl ThreadActivity {
             ItemShape::AgentMessage { text } => (ActivityKind::AgentMessage, first_line(text)),
             ItemShape::Reasoning { text } => (ActivityKind::Reasoning, first_line(text)),
             ItemShape::Plan { text } => (ActivityKind::Plan, first_line(text)),
+            ItemShape::Todos { todos } => (ActivityKind::Todos, todos_line(todos)),
             ItemShape::Command { command, .. } => (ActivityKind::Command, first_line(command)),
             ItemShape::FileChange { path, .. } => (ActivityKind::FileChange, first_line(path)),
             ItemShape::FileRead { path } => (ActivityKind::FileRead, first_line(path)),
@@ -178,6 +180,17 @@ fn first_line_within(text: &str, max: usize) -> String {
 
 fn first_line(text: &str) -> String {
     first_line_within(text, ACTIVITY_MAX_CHARS)
+}
+
+/// The entry the agent works on, or how far it got when it works on none.
+fn todos_line(todos: &[Todo]) -> String {
+    match todos.iter().find(|todo| todo.status == TodoStatus::InProgress) {
+        Some(todo) => first_line(&todo.text),
+        None => {
+            let done = todos.iter().filter(|todo| todo.status == TodoStatus::Completed).count();
+            format!("{done}/{} done", todos.len())
+        }
+    }
 }
 
 /// The unit of work: one conversation with one provider in one working directory.
@@ -241,6 +254,10 @@ pub struct Thread {
     /// The latest item, in one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<ThreadActivity>,
+    /// The agent's task list as it last settled it; empty for agents that keep
+    /// none and after the conversation started afresh.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub todos: Vec<Todo>,
     /// When the running turn started, in milliseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_at: Option<u64>,
@@ -375,6 +392,13 @@ impl Thread {
             }
             EventPayload::ItemStarted { item, .. } | EventPayload::ItemCompleted { item, .. } => {
                 self.activity = Some(ThreadActivity::of(item));
+                // Only a list the agent actually settled counts: a call that was
+                // refused or cut short changed nothing.
+                if let ItemShape::Todos { todos } = &item.shape
+                    && item.status == ItemStatus::Completed
+                {
+                    self.todos.clone_from(todos);
+                }
             }
             EventPayload::PermissionModeChanged { permission_mode } => {
                 self.permission_mode = *permission_mode;
@@ -413,6 +437,7 @@ impl Thread {
             EventPayload::ConversationReset => {
                 self.usage.reset();
                 self.context = None;
+                self.todos.clear();
                 self.provider_session = None;
                 self.fork_at = None;
                 self.handover = false;
@@ -484,6 +509,7 @@ mod tests {
             skills_disabled: Vec::new(),
             conversations: 0,
             activity: None,
+            todos: Vec::new(),
             turn_started_at: None,
             last_turn_status: None,
             last_turn_at: None,
@@ -501,6 +527,69 @@ mod tests {
             let seq = thread.last_seq + 1;
             thread.apply(&ThreadEvent { thread_id: thread.id.clone(), seq, ts: seq * 10, payload });
         }
+    }
+
+    #[test]
+    fn the_projection_keeps_the_latest_settled_task_list() {
+        let mut thread = thread();
+        let turn = TurnId::new("u");
+        let todo = |text: &str, status| Todo { text: text.into(), status };
+        let list = |status, todos: Vec<Todo>| Item {
+            id: ItemId::new("i"),
+            status,
+            shape: ItemShape::Todos { todos },
+        };
+        let first = vec![
+            todo("Read the code", TodoStatus::Completed),
+            todo("Write the test", TodoStatus::InProgress),
+            todo("Fix it", TodoStatus::Pending),
+        ];
+        apply(
+            &mut thread,
+            vec![
+                EventPayload::TurnStarted { turn_id: turn.clone() },
+                EventPayload::ItemCompleted {
+                    turn_id: turn.clone(),
+                    item: list(ItemStatus::Completed, first.clone()),
+                },
+            ],
+        );
+        assert_eq!(thread.todos, first);
+        let activity = thread.activity.clone().unwrap();
+        assert_eq!(
+            (activity.kind, activity.detail.as_str()),
+            (ActivityKind::Todos, "Write the test")
+        );
+
+        // A list that did not settle leaves the last one standing.
+        apply(
+            &mut thread,
+            vec![
+                EventPayload::ItemStarted {
+                    turn_id: turn.clone(),
+                    item: list(ItemStatus::Pending, vec![]),
+                },
+                EventPayload::ItemCompleted {
+                    turn_id: turn.clone(),
+                    item: list(ItemStatus::Declined, vec![]),
+                },
+            ],
+        );
+        assert_eq!(thread.todos, first);
+
+        let done = vec![todo("Read the code", TodoStatus::Completed)];
+        apply(
+            &mut thread,
+            vec![EventPayload::ItemCompleted {
+                turn_id: turn,
+                item: list(ItemStatus::Completed, done.clone()),
+            }],
+        );
+        assert_eq!(thread.todos, done);
+        assert_eq!(thread.activity.as_ref().unwrap().detail, "1/1 done");
+
+        apply(&mut thread, vec![EventPayload::ConversationReset]);
+        assert!(thread.todos.is_empty());
     }
 
     #[test]

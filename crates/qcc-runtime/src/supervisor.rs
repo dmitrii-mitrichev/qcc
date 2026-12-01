@@ -79,6 +79,7 @@ impl NewThread {
             skills_disabled: sorted(self.skills_disabled),
             conversations: 0,
             activity: None,
+            todos: Vec::new(),
             turn_started_at: None,
             last_turn_status: None,
             last_turn_at: None,

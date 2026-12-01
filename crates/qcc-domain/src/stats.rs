@@ -50,6 +50,7 @@ impl ToolUse {
             ItemShape::AgentMessage { .. }
             | ItemShape::Reasoning { .. }
             | ItemShape::Plan { .. }
+            | ItemShape::Todos { .. }
             | ItemShape::Extension { .. } => return None,
         };
         Some(Self { kind, name, server })

@@ -15,6 +15,7 @@ use qcc_domain::{
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 use qcc_domain::{LimitStatus, LimitWindow, RateLimits};
+use qcc_domain::{Todo, TodoStatus};
 
 use crate::api::{
     Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
@@ -75,6 +76,19 @@ fn shape(shape: wit::ItemShape) -> Result<ItemShape, String> {
         wit::ItemShape::AgentMessage(text) => ItemShape::AgentMessage { text },
         wit::ItemShape::Reasoning(text) => ItemShape::Reasoning { text },
         wit::ItemShape::Plan(text) => ItemShape::Plan { text },
+        wit::ItemShape::Todos(todos) => ItemShape::Todos {
+            todos: todos
+                .into_iter()
+                .map(|todo| Todo {
+                    text: todo.text,
+                    status: match todo.status {
+                        wit::TodoStatus::Pending => TodoStatus::Pending,
+                        wit::TodoStatus::InProgress => TodoStatus::InProgress,
+                        wit::TodoStatus::Completed => TodoStatus::Completed,
+                    },
+                })
+                .collect(),
+        },
         wit::ItemShape::Command(c) => ItemShape::Command {
             command: c.command,
             cwd: c.cwd,
