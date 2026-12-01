@@ -637,22 +637,6 @@ textarea {
   background: var(--panel);
 }
 
-.kind {
-  font: 600 11.5px var(--mono);
-  width: 12px;
-  flex: none;
-  color: var(--blue);
-}
-
-.kind.added,
-.kind.untracked {
-  color: var(--green);
-}
-
-.kind.deleted {
-  color: var(--red);
-}
-
 .diff-path {
   font-family: var(--mono);
   font-size: 12.5px;

@@ -16,7 +16,7 @@ import {
 import { openTabId, tabsOf } from "../../state/openTabs";
 import { changesShown } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { FILE_TAB, openFile, useChanges } from "../../ui/kit";
+import { ChangeKindMark, FILE_TAB, changeKindColor, openFile, useChanges } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
@@ -29,14 +29,6 @@ const memory = new Map<string, FileTree>();
 let reads = 0;
 
 const NO_CHANGES: ReadonlyMap<string, ChangeKind> = new Map();
-
-const kindMark: Record<ChangeKind, string> = { added: "A", modified: "M", deleted: "D", untracked: "N" };
-const kindColor: Record<ChangeKind, string> = {
-  added: "text-(--green)",
-  untracked: "text-(--green)",
-  modified: "text-(--orange)",
-  deleted: "text-destructive",
-};
 
 /**
  * The files of the thread's directory as git sees them, a folder read when it is
@@ -163,8 +155,8 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
                 className={cn("size-3 flex-none text-muted-foreground transition-transform", open && "rotate-90", !entry.dir && "invisible")}
               />
               <Icon className="size-3.5 flex-none text-muted-foreground" />
-              <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", kind && kindColor[kind])}>{entry.name}</span>
-              {kind && <span className={cn("flex-none font-mono text-[11px] font-semibold", kindColor[kind])}>{kindMark[kind]}</span>}
+              <span className={cn("min-w-0 flex-1 truncate", entry.link && "italic", kind && changeKindColor[kind])}>{entry.name}</span>
+              {kind && <ChangeKindMark kind={kind} className="text-[11px]" />}
               {marked && <span className="size-1.5 flex-none rounded-full bg-(--orange)" title="Changed files inside" />}
             </button>
           </li>
