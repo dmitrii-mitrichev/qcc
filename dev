@@ -9,7 +9,7 @@
 #   ./dev app         build a release of the app to use day to day, install it in
 #                     ~/.local/lib/qcc and open it (data in ~/.local/share/qcc)
 #   ./dev check       fmt, clippy and all tests
-#   ./dev test [ARGS] cargo test --workspace [ARGS]
+#   ./dev test [ARGS] cargo test --workspace --exclude qcc-desktop [ARGS]
 #   ./dev clean       remove ./.dev (the dev daemon's journal and plugins)
 #
 # Every command that builds also restarts a dev daemon left running from an older

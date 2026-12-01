@@ -39,7 +39,8 @@ crates/qcc-runtime        delta assembler, thread state machine, recovery after 
 crates/qcc-store          SQLite: event journal and projections
 crates/qcc-plugin-host    wasmtime, permissions, plugin actor
 crates/qcc-plugin-sdk     guest side of the contract
-crates/qcc-plugin-testkit conformance suite for bridges
+crates/qcc-plugin-testkit runs a plugin without the daemon: conformance of bridges
+                          against recordings, and a bench for other plugins
 crates/qcc-plugins-bundle builds plugins/ into wasm components when the daemon is built
 crates/qcc-protocol       daemon API (JSON-RPC over a unix socket)
 crates/qcc-client         Rust client of the API
@@ -51,6 +52,7 @@ plugins/provider-claude-code, provider-acp, provider-codex   bridges to real age
 plugins/env-git-worktree  environment: a git worktree per thread
 plugins/orchestration     skill for agents, handoff and review commands
 plugins/notify            desktop notifications when an agent finishes, fails or asks
+plugins/reviewers         reviewer agents that look at a thread's changes and comment
 ```
 
 The main rule: **the bridge knows the dialect, the core knows the timeline.** A provider plugin

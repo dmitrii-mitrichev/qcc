@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Drive a line-delimited JSON-RPC agent (ACP, codex app-server) and record both directions.
 
-usage: rec_rpc.py OUT.ndjson STEPS_JSON -- cmd args...
+usage: record-jsonrpc.py OUT.ndjson STEPS_JSON -- cmd args...
 Steps: {"request": {method, params}, "as": "name"}  send request, remember its id under name
                                     ("id": "x" sends it with that id instead of the next number)
        {"notify": {method, params}}

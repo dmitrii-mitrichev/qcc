@@ -53,6 +53,7 @@ WASM-плагинами.
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |
 | `plugins/orchestration` | skill `qcc-orchestration` и команды `handoff`/`review` |
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
+| `plugins/reviewers` | ревьюеры: другие агенты смотрят изменения треда и оставляют замечания комментариями к строкам |
 | `wit/plugin.wit` | контракт плагинов |
 | `apps/desktop` | фронтенд (`src/`) и Tauri-оболочка (`src-tauri/`) |
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |
