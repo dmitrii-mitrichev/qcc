@@ -48,6 +48,16 @@ export function compactNumber(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
+/** A count in full, grouped by thousands: `12,345`. */
+export function exactNumber(value: number): string {
+  return value.toLocaleString("en");
+}
+
+/** A share from 0 to 1 as a whole percentage: `42%`; `—` when there is none. */
+export function percent(share: number | null): string {
+  return share === null ? "—" : `${Math.round(share * 100)}%`;
+}
+
 /** How long something has been going: `42s`, `3m 05s`, `1h 12m`. */
 export function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));

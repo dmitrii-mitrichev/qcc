@@ -24,7 +24,7 @@ import {
 } from "../../state/metrics";
 import { threadTitle } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { compactNumber, elapsed, errorMessage } from "../../util/format";
+import { compactNumber, elapsed, errorMessage, exactNumber, percent } from "../../util/format";
 import { ToolsSection } from "./ToolsSection";
 import { Button } from "@/components/ui/button";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
@@ -48,8 +48,6 @@ const OTHER_FILL = "bg-muted-foreground/45";
 
 const TOP_THREADS = 8;
 
-const exact = (value: number) => value.toLocaleString("en");
-const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
 const dayLabel = (day: number, long = false) =>
   new Date(day).toLocaleDateString(undefined, long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
 
@@ -187,8 +185,8 @@ function Picker<T extends string | number>({
 /** The range in four numbers. */
 function Summary({ totals }: { totals: Totals }) {
   const tiles = [
-    { label: "Tokens in + out", value: compactNumber(tokensOf(totals)), title: exact(tokensOf(totals)) },
-    { label: "Turns", value: exact(turnsEnded(totals)), title: `${totals.turnsInterrupted} interrupted` },
+    { label: "Tokens in + out", value: compactNumber(tokensOf(totals)), title: exactNumber(tokensOf(totals)) },
+    { label: "Turns", value: exactNumber(turnsEnded(totals)), title: `${totals.turnsInterrupted} interrupted` },
     { label: "Failed turns", value: percent(failureRate(totals)), title: `${totals.turnsFailed} failed` },
     { label: "Time working", value: elapsed(totals.workingMs), title: `Average turn ${averageText(totals)}` },
   ];
@@ -224,7 +222,7 @@ function TokenChart({ days, series }: { days: readonly Day[]; series: readonly S
       {day && (
         <div className="flex min-h-5 flex-wrap gap-x-4 text-xs text-muted-foreground tabular-nums">
           <span className="text-foreground">
-            {dayLabel(day.day, true)} · {exact(tokensOf(day.totals))} tokens
+            {dayLabel(day.day, true)} · {exactNumber(tokensOf(day.totals))} tokens
           </span>
           {series
             .filter((entry) => day.groups.has(entry.key))
@@ -328,9 +326,9 @@ function GroupTable({
                       <span className="truncate">{row.label}</span>
                     </span>
                   </td>
-                  <td title={exact(row.totals.input)}>{compactNumber(row.totals.input)}</td>
-                  <td title={exact(row.totals.cached)}>{compactNumber(row.totals.cached)}</td>
-                  <td title={exact(row.totals.output)}>{compactNumber(row.totals.output)}</td>
+                  <td title={exactNumber(row.totals.input)}>{compactNumber(row.totals.input)}</td>
+                  <td title={exactNumber(row.totals.cached)}>{compactNumber(row.totals.cached)}</td>
+                  <td title={exactNumber(row.totals.output)}>{compactNumber(row.totals.output)}</td>
                   <td>{turnsEnded(row.totals)}</td>
                   <td title={`${row.totals.turnsFailed} failed, ${row.totals.turnsInterrupted} interrupted`}>
                     {percent(failureRate(row.totals))}

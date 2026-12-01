@@ -4,7 +4,7 @@ import { useState } from "react";
 import { type ContextView, GROUPS, type Group, type Part, contextOf, share } from "../../state/context";
 import { type ThreadStats, type UsagePoint, contextUsed, threadTotal } from "../../state/stats";
 import type { ThreadContext } from "../../ui/registry";
-import { compactNumber, plural } from "../../util/format";
+import { compactNumber, exactNumber, plural } from "../../util/format";
 import { Fact, Quiet, Section } from "../insights/Facts";
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -19,7 +19,6 @@ const FILL: Record<Group, string> = {
   other: "bg-muted-foreground/45",
 };
 
-const exact = (value: number) => value.toLocaleString("en");
 const percentText = (tokens: number, window: number | null) => {
   const value = share(tokens, window);
   if (value === null) return "";
@@ -106,7 +105,7 @@ function ContextChart({ points, limit }: { points: readonly UsagePoint[]; limit:
   return (
     <Section title="Per request" aside={plural(points.length, "request")}>
       <div className="text-xs text-muted-foreground tabular-nums">
-        #{offset + focus + 1} · {time(point.ts)} · {exact(values[focus]!)} tokens
+        #{offset + focus + 1} · {time(point.ts)} · {exactNumber(values[focus]!)} tokens
         {limit ? ` · ${Math.round((values[focus]! / limit) * 100)}%` : ""}
       </div>
       <div
@@ -157,7 +156,7 @@ function Spent({ stats }: { stats: ThreadStats }) {
   if (tokens === 0) return null;
   return (
     <Section title="Spent in this thread">
-      <Fact label="All sessions" title={`${exact(tokens)} tokens`}>
+      <Fact label="All sessions" title={`${exactNumber(tokens)} tokens`}>
         {compactNumber(tokens)} tokens
       </Fact>
     </Section>
@@ -179,7 +178,7 @@ function Bar({ view }: { view: ContextView }) {
       <div
         className="flex h-3 w-full gap-[2px] overflow-hidden rounded-[4px] bg-muted"
         role="img"
-        aria-label={`Context: ${view.usedParts.map((part) => `${part.name} ${exact(part.tokens)}`).join(", ")}`}
+        aria-label={`Context: ${view.usedParts.map((part) => `${part.name} ${exactNumber(part.tokens)}`).join(", ")}`}
         onMouseLeave={() => setHovered(null)}
       >
         {view.usedParts.map((part) => (
@@ -198,13 +197,13 @@ function Bar({ view }: { view: ContextView }) {
               // Hatched: room that is neither used nor free.
               background: "repeating-linear-gradient(135deg, var(--color-muted-foreground) 0 1px, transparent 1px 5px)",
             }}
-            title={`Kept for compacting: ${exact(view.buffer)} tokens`}
+            title={`Kept for compacting: ${exactNumber(view.buffer)} tokens`}
           />
         )}
       </div>
       <div className="min-h-4 text-xs text-muted-foreground tabular-nums">
         {focus
-          ? `${focus.name} · ${exact(focus.tokens)} tokens ${percentText(focus.tokens, view.window)}`
+          ? `${focus.name} · ${exactNumber(focus.tokens)} tokens ${percentText(focus.tokens, view.window)}`
           : view.free !== null
             ? `${compactNumber(view.free)} free${view.buffer > 0 ? ` · ${compactNumber(view.buffer)} kept for compacting` : ""}`
             : ""}
@@ -231,8 +230,8 @@ function Parts({ view }: { view: ContextView }) {
       {view.usedParts.map((part) => (
         <PartRow key={part.id} part={part} window={view.window} swatch />
       ))}
-      {view.buffer > 0 && <Fact label="Kept for compacting">{exact(view.buffer)}</Fact>}
-      {view.free !== null && <Fact label="Free">{exact(view.free)}</Fact>}
+      {view.buffer > 0 && <Fact label="Kept for compacting">{exactNumber(view.buffer)}</Fact>}
+      {view.free !== null && <Fact label="Free">{exactNumber(view.free)}</Fact>}
     </Section>
   );
 }
@@ -247,7 +246,7 @@ function PartRow({ part, window, swatch }: { part: Part; window: number | null; 
   );
   const value = (
     <span className="shrink-0 tabular-nums">
-      {exact(part.tokens)}
+      {exactNumber(part.tokens)}
       <span className="ml-2 inline-block w-9 text-right text-muted-foreground">{percentText(part.tokens, window)}</span>
     </span>
   );
@@ -273,7 +272,7 @@ function PartRow({ part, window, swatch }: { part: Part; window: number | null; 
           {part.entries.map((entry) => (
             <li key={entry.name} className="flex justify-between gap-3" title={entry.name}>
               <span className="min-w-0 truncate">{entry.name}</span>
-              <span className="shrink-0 tabular-nums">{exact(entry.tokens)}</span>
+              <span className="shrink-0 tabular-nums">{exactNumber(entry.tokens)}</span>
             </li>
           ))}
         </ul>

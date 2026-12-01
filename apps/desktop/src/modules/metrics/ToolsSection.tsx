@@ -15,7 +15,7 @@ import {
   rowLabel,
   toolsOfBuckets,
 } from "../../state/tools";
-import { compactNumber, elapsed } from "../../util/format";
+import { compactNumber, elapsed, percent } from "../../util/format";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -31,7 +31,6 @@ const KINDS: { value: KindFilter; label: string }[] = [
 const LISTED = 25;
 const ALL = "all";
 
-const percent = (value: number | null) => (value === null ? "—" : `${Math.round(value * 100)}%`);
 /** Quick tools take less than a second; "0s" would read as nothing. */
 const duration = (ms: number) => (ms <= 0 ? "—" : ms < 1000 ? "<1s" : elapsed(ms));
 

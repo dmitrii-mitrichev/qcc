@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseName, formatSize } from "./format";
+import { baseName, exactNumber, formatSize, percent } from "./format";
 
 describe("formatSize", () => {
   it("counts bytes by 1024 and keeps a decimal only for small numbers", () => {
@@ -21,5 +21,14 @@ describe("baseName", () => {
     expect(baseName("src/main.rs")).toBe("main.rs");
     expect(baseName("qcc")).toBe("qcc");
     expect(baseName("/")).toBe("/");
+  });
+});
+
+describe("numbers", () => {
+  it("writes counts in full and shares as percentages", () => {
+    expect(exactNumber(1234567)).toBe("1,234,567");
+    expect(percent(0.426)).toBe("43%");
+    expect(percent(0)).toBe("0%");
+    expect(percent(null)).toBe("—");
   });
 });
