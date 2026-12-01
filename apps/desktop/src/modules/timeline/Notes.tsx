@@ -89,8 +89,8 @@ export function EntryNotes(props: { threadId: string; entryKey: string }) {
 function NoteCard({ threadId, note }: { threadId: string; note: Note }) {
   return (
     <div
-      className="group/note flex items-start gap-2 rounded-md border border-l-2 border-l-primary bg-card/60 px-2.5 py-1.5 text-sm"
-      data-note={note.id}
+      className="flex items-start gap-2 rounded-md border border-l-2 border-l-primary bg-card/60 px-2.5 py-1.5 text-sm"
+      title="A note: it goes with your next message"
     >
       <StickyNoteIcon className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden />
       <div className="min-w-0 flex-1">
@@ -101,7 +101,6 @@ function NoteCard({ threadId, note }: { threadId: string; note: Note }) {
         )}
         <div className="whitespace-pre-wrap break-words">{note.text}</div>
       </div>
-      <span className="shrink-0 text-xs text-muted-foreground">goes with your next message</span>
       <Button
         type="button"
         variant="ghost"
@@ -135,15 +134,22 @@ function NoteEditor(props: { threadId: string; draft: NoteDraft; initial: string
   useEffect(() => {
     const element = input.current;
     if (!element) return;
-    element.focus();
+    element.focus({ preventScroll: true });
     element.setSelectionRange(element.value.length, element.value.length);
-    // Brought into view, without moving the timeline more than it takes.
-    element.scrollIntoView({ block: "nearest" });
+    // Brought into view, without moving the timeline more than it takes, once the
+    // timeline has made room for it: its row is measured after this render.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => element.closest("[data-note-editor]")?.scrollIntoView({ block: "nearest" }));
+    });
+    return () => cancelAnimationFrame(frame);
   }, [draft]);
 
   const save = () => saveDraftNote(threadId, text);
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-l-2 border-l-primary bg-card px-2.5 py-2">
+    <div
+      data-note-editor
+      className="flex scroll-mb-8 flex-col gap-1.5 rounded-md border border-l-2 border-l-primary bg-card px-2.5 py-2"
+    >
       {draft.fragment && (
         <div className="line-clamp-2 text-xs text-muted-foreground italic" title={draft.quote}>
           “{excerpt(draft.quote, 2, 200)}”
@@ -192,8 +198,7 @@ export function ComposerNotes({ threadId }: { threadId: string }) {
     <section aria-label="Notes" className="mb-2 rounded-lg border bg-card/60 px-3 py-2">
       <h3 className="mb-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
         <StickyNoteIcon className="size-3.5" />
-        {notes.length === 1 ? "A note goes" : `${notes.length} notes go`} with your next message, each quoting what it
-        is on
+        {notes.length === 1 ? "A note" : `${notes.length} notes`} for your next message
       </h3>
       <ol className="flex max-h-40 flex-col gap-1 overflow-y-auto">
         {notes.map((note) => (
