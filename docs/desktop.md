@@ -54,6 +54,8 @@ its part of the row, while a question or a failure, shown in color, takes most o
 is cut.
 Threads started by other agents never count as unread: their answers are collected by the parent
 agent.
+A thread whose agent keeps a [task list](agents.md#task-list) shows how far it got (a checklist icon and `3/7`) on its
+card and at the end of its sidebar row; hover it for what the agent works on.
 
 ### Live
 
@@ -171,6 +173,15 @@ the default for a thread that has one, with a word on what does not go along —
 first message, then opens the fork. A fork has a button back to its thread in the header, and its
 timeline starts with a "Forked from …" line; **Show the conversation before** unfolds that
 thread's conversation up to the fork above the fork's own, dimmed.
+
+Over the composer stands the agent's **task list**, when it keeps one (see [Task
+list](agents.md#task-list)): a line with how many entries are done (`Tasks 3/7` and a bar) that
+unfolds into the whole list, the entry in progress highlighted and the ones done struck through.
+Folded, the line says what the agent works on. It stays folded or unfolded as you leave it, for
+every thread, except that a list the agent has finished starts folded. Each change of the list is
+also a "Updated the task list 3/7" line in the timeline that unfolds into the list as it was then.
+Like any block it can be moved (right-click it): to the chips under the input field, say, where it
+shows only `3/7`.
 
 ### Mermaid
 
@@ -510,8 +521,8 @@ In the palette and in the "More…" menu of the thread header; a dialog asks for
 
 Screens, thread tabs, right panel tabs and plugin tabs are blocks, and you decide where each one
 goes. Slots: the screen buttons at the top of the sidebar and at its foot (MCP, Skills, Settings),
-sections at the bottom of the sidebar (collapsible), thread tabs, right panel tabs, and chips under
-the input field (a block there is a chip that opens it in a popover). A block that needs a thread
+sections at the bottom of the sidebar (collapsible), thread tabs, right panel tabs, panels over the
+input field (the task list stands there), and chips under the input field (a block there is a chip that opens it in a popover). A block that needs a thread
 (the timeline, Changes, Context…) can be placed only in thread slots; the rest (Live, Metrics, plugin
 screens…) can go anywhere, for example Live as a sidebar section or Metrics as a thread tab. To
 change the layout: Settings → Layout (drag by the handle, arrows, slot choice, "Hidden",

@@ -259,6 +259,26 @@ by itself when the context is full is marked the same way. A thread without a li
 resumes it. In the app these are the "Compact the context" and "Start a new conversation" items in
 the thread menu.
 
+## Task list
+
+Agents keep a list of what they are going to do and tick it off as they go. qcc shows the latest
+list of each thread:
+
+| Agent       | What the list is                                   |
+| ----------- | -------------------------------------------------- |
+| Claude Code | its `TodoWrite` tool calls                         |
+| Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
+| opencode    | the ACP `plan` updates                             |
+| echo        | `/todo [x] done; [~] in progress; to do` sets one  |
+
+Each entry is to do, in progress or done; what else an agent says about an entry (Claude Code's
+`activeForm`, an ACP entry's priority, Codex's explanation of a change) is left out. Every time the
+agent changes the list, the timeline gets an item with the whole list as it then stood, and the
+thread keeps the latest one that went through (a call that was refused or failed changes nothing):
+`qcc thread show` lists it under `todos`, and `--json` has it as the thread's `todos`. A new
+conversation (`thread reset`) starts with no list. Codex's proposed plan in plan mode is not a task
+list: it stays a plan item of text.
+
 ## Forking a thread
 
 ```sh

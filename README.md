@@ -43,7 +43,7 @@ agents start other agents, and is extended with WebAssembly plugins.
       <h3>🧵 One timeline for every agent</h3>
       Claude Code, Codex and opencode speak different protocols. qcc turns each into the same
       timeline: messages, commands with output, edits with diffs, tool and MCP calls, permission
-      prompts and questions.
+      prompts and questions, and the agent's task list ticked off as it goes.
     </td>
     <td width="33%" valign="top">
       <h3>🛰️ Many agents at once</h3>
