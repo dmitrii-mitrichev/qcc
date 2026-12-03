@@ -1,14 +1,7 @@
-//! Opening a thread's directory in the user's editor.
-//!
-//! The editor is the command the user set in the app's settings, else the first of
-//! the common GUI editors found, else whatever the system opens a directory with.
-//!
-//! An app started from a desktop menu does not get the PATH of the user's shell: on
-//! most systems it gets the session's, which often lacks `~/.local/bin`, a Nix
-//! profile or Homebrew. So programs are looked up in the app's own PATH, then in the
-//! PATH a login shell sets up, then in the usual places, and the editor is started
-//! with all of them in its PATH, since editors' launchers are often scripts that run
-//! other programs.
+//! An app started from a desktop menu does not get the PATH of the user's shell: the
+//! session's often lacks `~/.local/bin`, a Nix profile or Homebrew. So programs are
+//! looked up in the app's PATH, the login shell's and the usual places, and the editor
+//! gets all of them in its PATH, since editors' launchers are often scripts.
 
 use std::ffi::OsString;
 use std::io::Read;
@@ -18,8 +11,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// GUI editors tried, in this order, when the user did not name one. Terminal editors
-/// are left out: without a terminal they would have nowhere to show.
+/// Terminal editors are left out: without a terminal they would have nowhere to show.
 const CANDIDATES: &[&str] = &[
     "code",
     "cursor",
@@ -34,22 +26,18 @@ const CANDIDATES: &[&str] = &[
     "idea-community",
 ];
 
-/// How a word of the editor's command stands for the directory.
 const PATH_PLACEHOLDER: &str = "{path}";
-/// A login shell that does not answer by then (it waits for input, say) is given up.
+/// A login shell may wait for input forever.
 const SHELL_TIMEOUT: Duration = Duration::from_secs(3);
 /// An editor that fails at once, because of a bad flag for instance, does it within
 /// this; one that is still running then is taken to have started.
 const EARLY_EXIT: Duration = Duration::from_millis(1500);
-/// How much of what a failed editor printed is shown.
 const STDERR_TAIL: usize = 600;
 
-/// What opened the directory, for the app to tell the user.
 pub type Opened = String;
 
-/// Open `path`, a directory or a file in one, with `command` (the user's setting;
-/// empty or absent: find an editor). The editor starts in the directory: the
-/// file's own, for a file.
+/// `command` is the user's setting; empty or absent means find an editor. The editor
+/// starts in the directory: the file's own, for a file.
 pub fn open(path: &Path, command: Option<&str>) -> Result<Opened, String> {
     let dir = if path.is_dir() {
         path
@@ -86,7 +74,6 @@ pub fn open(path: &Path, command: Option<&str>) -> Result<Opened, String> {
     Ok(name)
 }
 
-/// The editor used when the user names none, as its full path.
 pub fn detect() -> Option<PathBuf> {
     detect_in(search_path())
 }
@@ -95,7 +82,6 @@ fn detect_in(dirs: &[PathBuf]) -> Option<PathBuf> {
     CANDIDATES.iter().find_map(|name| find_program(name, dirs))
 }
 
-/// Start the editor apart from the app, and report it if it fails at once.
 fn spawn(program: &Path, args: &[OsString], dir: &Path, dirs: &[PathBuf]) -> Result<(), String> {
     let mut command = Command::new(program);
     command.args(args).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::null());
@@ -146,8 +132,8 @@ fn spawn(program: &Path, args: &[OsString], dir: &Path, dirs: &[PathBuf]) -> Res
     }
 }
 
-/// The words of a command, as a shell would split it: spaces part words, quotes
-/// keep them together, a backslash outside single quotes takes the next character.
+/// Shell-like splitting: quotes keep words together, a backslash outside single quotes
+/// takes the next character.
 fn split_command(command: &str) -> Result<Vec<String>, String> {
     let mut words = Vec::new();
     let mut word = String::new();
@@ -187,9 +173,8 @@ fn split_command(command: &str) -> Result<Vec<String>, String> {
     Ok(words)
 }
 
-/// The editor's arguments: `{path}` in a word stands for what is opened (the
-/// directory, or a file); a command that does not mention it gets it as its last
-/// argument.
+/// `{path}` in a word stands for what is opened; a command without it gets the path as
+/// its last argument.
 fn arguments(words: &[String], dir: &Path) -> Vec<OsString> {
     if !words.iter().any(|word| word.contains(PATH_PLACEHOLDER)) {
         let mut args: Vec<OsString> = words.iter().map(OsString::from).collect();
@@ -209,8 +194,6 @@ fn arguments(words: &[String], dir: &Path) -> Vec<OsString> {
         .collect()
 }
 
-/// Where `name` is: as given when it is a path, else the first executable of that
-/// name in `dirs`.
 fn find_program(name: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
     let given = Path::new(name);
     if given.components().count() > 1 || given.is_absolute() {
@@ -248,8 +231,6 @@ fn is_executable(path: &Path) -> bool {
     path.is_file()
 }
 
-/// The directories programs are looked up in, found once: the app's PATH, the login
-/// shell's and the usual places, without repeats.
 fn search_path() -> &'static [PathBuf] {
     static DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
     DIRS.get_or_init(|| {
@@ -268,7 +249,6 @@ fn merge(lists: impl IntoIterator<Item = Vec<PathBuf>>) -> Vec<PathBuf> {
     dirs
 }
 
-/// Where editors' launchers are put when the session's PATH does not say.
 fn usual_dirs() -> Vec<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let user = std::env::var_os("USER");
@@ -298,7 +278,6 @@ fn usual_dirs() -> Vec<PathBuf> {
     dirs
 }
 
-/// The PATH the user's login shell sets up, or nothing when it cannot be asked.
 #[cfg(unix)]
 fn login_shell_path() -> Vec<PathBuf> {
     const MARK: &str = "__qcc_path__";
@@ -325,7 +304,6 @@ fn login_shell_path() -> Vec<PathBuf> {
         let _ = sender.send(output);
     });
     let output = receiver.recv_timeout(SHELL_TIMEOUT);
-    // Whatever it is doing still, it is not needed any more.
     let _ = child.kill();
     let _ = child.wait();
     let Ok(output) = output else {

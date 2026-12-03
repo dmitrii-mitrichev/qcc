@@ -1,8 +1,5 @@
-//! The desktop app's backend: a proxy between the webview and qccd.
-//!
-//! It holds one connection to the daemon, passes requests and notifications through
-//! as JSON and reports whether the daemon is reachable. Everything the app knows
-//! about threads lives in the daemon; nothing here interprets it.
+//! A thin proxy between the webview and qccd: it passes JSON through and never
+//! interprets what the daemon knows about threads.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -25,16 +22,13 @@ use serde_json::Value;
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-/// Code of the errors the app itself reports: the daemon cannot be reached.
 const NOT_CONNECTED: i32 = -1;
-/// Overrides which `qccd` the app starts when none is running.
 const DAEMON_BIN_ENV: &str = "QCC_DAEMON_BIN";
 const STATE_EVENT: &str = "daemon-state";
 const NOTIFICATION_EVENT: &str = "daemon-notification";
 const RETRY_EVERY: Duration = Duration::from_millis(500);
 /// A daemon that keeps dying is not restarted in a tight loop.
 const LAUNCH_EVERY: Duration = Duration::from_secs(15);
-/// How often a daemon of another build is asked again, in case it was replaced.
 const MISMATCH_RETRY_EVERY: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -61,7 +55,6 @@ impl Daemon {
     }
 }
 
-/// Call a daemon method. Parameters, result and error pass through untouched.
 #[tauri::command]
 async fn rpc(
     daemon: State<'_, Arc<Daemon>>,
@@ -78,12 +71,10 @@ async fn rpc(
     })
 }
 
-/// The largest picture the composer shows a thumbnail of before sending.
 const PREVIEW_LIMIT: u64 = 20 * 1024 * 1024;
 
-/// A picture the user picked to attach, base64-encoded, for its thumbnail in the
-/// composer: the webview cannot read files. Only files the user chose reach here, and
-/// only images: anything else, or anything too large, has no preview.
+/// The webview cannot read files, so the composer's thumbnails come from here. Only
+/// files the user picked reach this, and only images under the size limit are read.
 #[tauri::command]
 async fn attachment_preview(path: String) -> Option<String> {
     let path = PathBuf::from(path);
@@ -102,8 +93,6 @@ async fn attachment_preview(path: String) -> Option<String> {
     Some(base64::engine::general_purpose::STANDARD.encode(data))
 }
 
-/// Show one of the system's notifications, as a plugin asked through the daemon. A
-/// click on it, where the desktop reports clicks, opens `thread`.
 #[tauri::command]
 async fn show_notification(
     app: AppHandle,
@@ -117,13 +106,10 @@ async fn show_notification(
         .map_err(|error| error.to_string())?
 }
 
-/// Open a thread's directory, or a file in it, in the user's editor: `command` is
-/// the one set in the app's settings, absent or empty to find one. Says what
-/// opened it.
 #[tauri::command]
 async fn open_in_editor(path: String, command: Option<String>) -> Result<String, String> {
-    // Finding the editor may ask a login shell, and starting it waits a moment to
-    // see that it did not fail at once.
+    // Blocking: finding the editor may ask a login shell, and starting it waits a moment
+    // to see that it did not fail at once.
     tauri::async_runtime::spawn_blocking(move || {
         editor::open(std::path::Path::new(&path), command.as_deref())
     })
@@ -131,14 +117,12 @@ async fn open_in_editor(path: String, command: Option<String>) -> Result<String,
     .map_err(|error| error.to_string())?
 }
 
-/// The editor used when the settings name none, for the settings to show.
 #[tauri::command]
 async fn detect_editor() -> Option<String> {
     let found = tauri::async_runtime::spawn_blocking(editor::detect).await.ok()??;
     Some(found.display().to_string())
 }
 
-/// Whether a thread's directory is still there, so its header can say it cannot be opened.
 #[tauri::command]
 async fn directory_exists(path: String) -> bool {
     std::path::Path::new(&path).is_dir()
@@ -149,12 +133,11 @@ fn daemon_state(daemon: State<'_, Arc<Daemon>>) -> DaemonState {
     daemon.state.lock().unwrap().clone()
 }
 
-/// The scheme plugin web bundles are served under: `qcc-plugin://<plugin>/<path>`.
-/// The plugin id is the host, so every plugin is an origin of its own: apart from
-/// the app and apart from every other plugin.
+/// `qcc-plugin://<plugin>/<path>`: the plugin id is the host, so every plugin is an
+/// origin of its own, isolated from the app and from other plugins.
 const PLUGIN_SCHEME: &str = "qcc-plugin";
-/// What a page of a web bundle may load: its own files and nothing from the network.
-/// The page runs in a sandboxed frame; its only way out is the message bridge.
+/// Only its own files, nothing from the network; the page runs in a sandboxed frame
+/// whose only way out is the message bridge.
 const BUNDLE_CSP: &str =
     "default-src 'self' 'unsafe-inline' data: blob:; frame-src 'none'; form-action 'none'";
 
@@ -166,7 +149,6 @@ fn plain(status: StatusCode, message: String) -> Response<Vec<u8>> {
         .expect("a static response is valid")
 }
 
-/// Fetch one file of a plugin's web bundle from the daemon.
 async fn serve_asset(daemon: &Daemon, plugin: &str, path: &str) -> Response<Vec<u8>> {
     let file = path.trim_start_matches('/');
     let client = daemon.client.lock().unwrap().clone();
@@ -219,7 +201,6 @@ fn launch_daemon() -> std::io::Result<()> {
     Ok(())
 }
 
-/// Why the daemon on the socket cannot serve this app, if it cannot.
 async fn protocol_mismatch(client: &Client) -> Option<String> {
     let status = match client.call::<DaemonStatus>(Empty {}).await {
         Ok(status) => status,
@@ -237,8 +218,6 @@ async fn protocol_mismatch(client: &Client) -> Option<String> {
     })
 }
 
-/// Hold a connection for as long as the app runs, starting the daemon when there
-/// is none to connect to.
 async fn keep_connected(app: AppHandle, daemon: Arc<Daemon>) {
     let mut launched: Option<Instant> = None;
     loop {

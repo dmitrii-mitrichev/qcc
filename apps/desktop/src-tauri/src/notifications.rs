@@ -1,14 +1,10 @@
-//! The system's notifications, which plugins ask for through the daemon
-//! (`notification.show`). The webview decides whether one is worth showing; this
-//! shows it, and on desktops that say when a notification is clicked, brings the
-//! window up and tells the webview which thread to open.
+//! The webview decides whether a notification is worth showing; this shows it and,
+//! where the desktop reports clicks, brings the window up on the clicked thread.
 
 use tauri::{AppHandle, Emitter, Manager};
 
-/// Told to the webview with the thread of a notification the user clicked.
 pub const CLICKED_EVENT: &str = "notification-clicked";
 
-/// Bring the window to the front and open `thread` in it.
 fn open_thread(app: &AppHandle, thread: String) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -18,14 +14,13 @@ fn open_thread(app: &AppHandle, thread: String) {
     let _ = app.emit(CLICKED_EVENT, thread);
 }
 
-/// Show a notification. Blocks while the system takes it.
+/// Blocks while the system takes it.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn show(app: AppHandle, title: &str, body: &str, thread: Option<String>) -> Result<(), String> {
     xdg::show(app, title, body, thread)
 }
 
-/// Show a notification. Blocks while the system takes it. Clicks are not reported
-/// here, so it opens nothing.
+/// Blocks while the system takes it. Clicks are not reported here.
 #[cfg(not(all(unix, not(target_os = "macos"))))]
 pub fn show(app: AppHandle, title: &str, body: &str, thread: Option<String>) -> Result<(), String> {
     let _ = (app, thread, open_thread);
@@ -38,7 +33,6 @@ pub fn show(app: AppHandle, title: &str, body: &str, thread: Option<String>) -> 
         .map_err(|error| error.to_string())
 }
 
-/// Freedesktop notifications, over D-Bus.
 #[cfg(all(unix, not(target_os = "macos")))]
 mod xdg {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -47,15 +41,12 @@ mod xdg {
 
     use super::open_thread;
 
-    /// What the notification server sends when the notification itself is clicked.
     const CLICK: &str = "default";
-    /// Notifications whose click the app waits for, each on a thread of its own
-    /// until the notification goes away. Some desktops keep them for long; past
-    /// this many, more are shown without opening anything on a click.
+    /// Each waited-on click holds a thread until the notification goes away, and some
+    /// desktops keep them for long; past this many, clicks open nothing.
     const MAX_WAITING: usize = 16;
     static WAITING: AtomicUsize = AtomicUsize::new(0);
 
-    /// Take a place among the notifications waited on, if one is free.
     fn reserve_waiter() -> bool {
         let mut waiting = WAITING.load(Ordering::SeqCst);
         while waiting < MAX_WAITING {
