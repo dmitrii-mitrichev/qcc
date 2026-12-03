@@ -100,7 +100,7 @@ works as a screen, a tab or a panel tab.
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
-| How a timeline item is drawn | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
+| How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run | `ui.itemMenuItem` | `modules/fork` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
@@ -152,6 +152,13 @@ them. The store mirrors the daemon's `provider.limits` (kept current by
 `limits.updated`) and asks the agents again (`refreshLimits`) when it connects or the
 details open and the numbers are older than five minutes; what to show, how worrying
 it is and how old it is comes from `state/limits.ts`.
+
+A sub-agent's steps (items with a `parent`) never become timeline entries: `state/timeline.ts`
+keeps them in `Timeline.steps` under the id of the call that runs them, and `ItemView`
+(`modules/timeline/ItemView.tsx`) hands them to the call's renderer as `steps`.
+`modules/timeline/SubAgent.tsx` folds the call into a card and draws each step with `ItemView`
+again, inside a `RememberedScope` so that what is unfolded in one step is kept apart from the
+others.
 
 ### Open tabs
 

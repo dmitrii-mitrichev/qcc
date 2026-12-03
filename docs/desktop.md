@@ -126,6 +126,13 @@ agent, removing its worktree, archived, not archived, kept) and how many are don
 dialog lets the archive go on. A quick archive shows nothing extra. If a thread still refuses, the
 app says which ones stayed and offers to archive them anyway.
 
+A [sub-agent](agents.md#sub-agents) the agent started is one line in the timeline: its kind and
+task, how many steps it took, how long, and whether it still runs — in the background too, after
+its turn ended, for as long as the thread waits on it. Its steps are not in the timeline itself.
+Unfolding the line shows its log: the prompt it was given, each step drawn the way the timeline
+draws the thread's own (thinking, commands with their output, reads, edits with their diffs), and
+what it reported back. The log grows as the sub-agent works, unfolded or not.
+
 Typing `/` at the start of a message or after a space opens a list of skills over the composer:
 the qcc skills this thread's sessions get, marked `qcc`, and the ones its agent finds by itself,
 asked in the thread's working directory so the project's own (`.claude/skills`, `.agents/skills`)

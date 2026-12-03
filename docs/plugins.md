@@ -219,6 +219,20 @@ bridge need not clear them on exit. `plugins/provider-claude-code/src/waits.rs` 
 Code's background tasks, wakeups and scheduled prompts; `plugins/provider-echo` sets one with
 `/wake`.
 
+## Sub-agents
+
+A provider whose agent starts sub-agents of its own shows each as a tool item with `subagent` (a
+`subagent` record: its short task, kind, prompt and, for one in the background, the id of the
+`agent-wait` that stands for it). Every delta of an item the sub-agent produced carries `parent`:
+the key of that call. The core gives the item the call's id as its `parent` and puts it in the
+call's turn, so the steps of a sub-agent in the background may still come after that turn ended
+(no turn needs to be open); the end of a turn leaves them open while their call has settled, and
+the end of the session settles them. A `parent` the core does not know is dropped and the item is
+the thread's own. Anonymous text streams of a sub-agent need keys of their own (the call's id in
+them), and a sub-agent's tool call ends only the text streams of the same sub-agent.
+`plugins/provider-claude-code` and `plugins/provider-codex` do this; `plugins/provider-echo`
+imitates both kinds with `/subagent` and `/subagent-bg`.
+
 ## Installing and permissions
 
 An installed plugin lives in `<data>/plugins/<id>/`. A third-party plugin is granted permissions by

@@ -280,7 +280,7 @@ thread keeps the latest one that went through (a call that was refused or failed
 `qcc thread show` lists it under `todos`, and `--json` has it as the thread's `todos`. A new
 conversation (`thread reset`) starts with no list. Codex's proposed plan in plan mode is not a task
 list: it stays a plan item of text. A list a Claude Code sub-agent keeps is its own: its calls are
-shown as plain tool calls and leave the thread's list alone.
+shown as plain tool calls among its steps and leave the thread's list alone.
 
 **Claude 5 models keep no task list by default.** Claude Code (2.1.332) gives its task tools
 (`TaskCreate`, `TaskUpdate`, `TaskList`, `TaskGet`) only to older models — Claude 3, and Claude 4
@@ -339,8 +339,42 @@ What ends a wait:
 - Codex's sleep ends when its item completes or its turn ends.
 - Every wait belongs to the agent's process: when the session ends (the thread is stopped, the
   agent exits or fails, the daemon restarts), its waits are gone, and so are they in qcc. A
-  background sub-agent's own steps between turns are not in the timeline; the agent hears how it
-  went and says so in the turn that follows.
+  background sub-agent's own steps between turns go under its call in the timeline (see
+  [Sub-agents](#sub-agents)); the agent hears how it went and says so in the turn that follows.
+
+## Sub-agents
+
+An agent can hand part of its work to a sub-agent of its own: Claude Code's `Agent` tool, Codex's
+multi-agent `spawn_agent`, opencode's `task` tool. The sub-agent's steps — what it thought, read,
+ran and said — are not the thread's: in the timeline they go under the call that runs it instead
+of between the thread's own items. Each step is an item of the timeline like any other, with a
+`parent`: the id of that call. The call itself is a tool item with `subagent` (its short task, its
+kind such as `Explore`, its prompt and, for one in the background, the id of its wait), and its
+output is what the sub-agent reported back.
+
+| Agent       | What qcc sees of a sub-agent                                                   |
+| ----------- | ------------------------------------------------------------------------------ |
+| Claude Code | every step, as it finishes (its messages come whole, not streamed), also of one in the background after its turn ended |
+| Codex       | every step, streamed: a sub-agent is a thread of its own on the same connection |
+| opencode    | only the call and its result: ACP does not report the session a task runs in   |
+| echo        | `/subagent <task>` runs one; `/subagent-bg <ms> <task>` one in the background, a step every `<ms>` |
+
+A step belongs to the turn of the call that runs it, even when it comes later. A sub-agent in the
+background (Claude Code's `Agent` with `run_in_background`) goes on after its call returned and
+after its turn ended: its steps still come, under the call, while the thread is idle or busy with
+another turn, and the thread [waits](#background-waits) on it until it is done. When it is done,
+what it left running is settled as interrupted; so is whatever is still open when the session
+ends. A sub-agent's steps do not change the thread's task list, and one in the background does not
+change what the thread was last doing.
+
+`qcc thread show` prints a sub-agent's start, `[agent] Explore: Find the config loader (started)`,
+its steps set off under it with `  | `, and then the call with the sub-agent's report. In
+`thread events --json` each step has its `parent`. The app folds a sub-agent into one card; see
+[Thread](desktop.md#thread) in the desktop docs.
+
+Claude Code also keeps a full log of each sub-agent in its own files
+(`~/.claude/projects/<project>/<session>/subagents/`). qcc does not read them: what Claude Code
+sends over stream-json is the same log, the sub-agent's prompt included.
 
 ## Forking a thread
 
