@@ -1,0 +1,55 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Say tick every minute"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"085769a9-70d3-45bf-870e-912f5d951377"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":24944},"context_used":24946}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:CronCreate,CronList,CronDelete"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:CronCreate,CronList,CronDelete"},"output":""}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":30162},"context_used":30164}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"CronCreate","input":{"cron":"* * * * *","prompt":"say tick","recurring":true}}}
+{"type":"thread/waits","waits":[{"id":"62046ea7","kind":"schedule","label":"say tick","at":1796318891486,"every":"Every minute"}]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"CronCreate","input":{"cron":"* * * * *","prompt":"say tick","recurring":true},"output":"Scheduled recurring job 62046ea7 (Every minute). Next run: Dec 3 8:28pm. Session-only (not written to disk, dies when Claude exits). Auto-expires after 30 days. Use CronDelete to cancel sooner."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":30485},"context_used":30487}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"tool","name":"CronList","input":{}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"tool","name":"CronList","input":{},"output":"62046ea7 — Every minute (recurring) [session-only], next run Dec 3 8:28pm: say tick"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_4","text":"The cron job `"}
+{"type":"item/text/delta","item_id":"item_4","text":"62046ea7` now"}
+{"type":"item/text/delta","item_id":"item_4","text":" runs \""}
+{"type":"item/text/delta","item_id":"item_4","text":"say tick\" every minute,"}
+{"type":"item/text/delta","item_id":"item_4","text":" session"}
+{"type":"item/text/delta","item_id":"item_4","text":"-only, and auto-exp"}
+{"type":"item/text/delta","item_id":"item_4","text":"ires after 30 days."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":5,"cached_input_tokens":30578},"context_used":30580}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"The cron job `62046ea7` now runs \"say tick\" every minute, session-only, and auto-expires after 30 days."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":8,"output_tokens":342,"cached_input_tokens":116169},"last":{"input_tokens":2,"output_tokens":41,"cached_input_tokens":30578},"model_context_window":1000000,"context_used":30580}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ce21473b-50a5-48aa-a719-bb32ae3dd134"}
+{"type":"thread/status","status":"idle"}
+{"type":"thread/waits","waits":[{"id":"62046ea7","kind":"schedule","label":"say tick","every":"Every minute"}]}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_5","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_5","text":"tick"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":8,"output_tokens":342,"cached_input_tokens":116169},"last":{"input_tokens":4,"output_tokens":4,"cached_input_tokens":30624},"model_context_window":1000000,"context_used":30628}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_5","status":"completed","type":"agentMessage","text":"tick"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":12,"output_tokens":346,"cached_input_tokens":146793},"last":{"input_tokens":4,"output_tokens":4,"cached_input_tokens":30624},"model_context_window":1000000,"context_used":30628}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"f21f6d9d-529e-40fc-a902-72c0f385aacc"}
+{"type":"thread/status","status":"idle"}
+{"type":"input/submitted","text":"Now delete that cron job"}
+{"type":"turn/started","turn_id":"turn_3"}
+{"type":"thread/status","status":"active"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":12,"output_tokens":346,"cached_input_tokens":146793},"last":{"input_tokens":2,"output_tokens":24,"cached_input_tokens":30677},"model_context_window":1000000,"context_used":30679}}
+{"type":"item/started","turn_id":"turn_3","item":{"id":"item_6","status":"pending","type":"tool","name":"CronDelete","input":{"id":"62046ea7"}}}
+{"type":"thread/waits","waits":[]}
+{"type":"item/completed","turn_id":"turn_3","item":{"id":"item_6","status":"completed","type":"tool","name":"CronDelete","input":{"id":"62046ea7"},"output":"Cancelled job 62046ea7."}}
+{"type":"item/started","turn_id":"turn_3","item":{"id":"item_7","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_7","text":"Cron job "}
+{"type":"item/text/delta","item_id":"item_7","text":"62046ea7 is"}
+{"type":"item/text/delta","item_id":"item_7","text":" cancelled."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":12,"output_tokens":346,"cached_input_tokens":146793},"last":{"input_tokens":2,"output_tokens":5,"cached_input_tokens":30772},"model_context_window":1000000,"context_used":30774}}
+{"type":"item/completed","turn_id":"turn_3","item":{"id":"item_7","status":"completed","type":"agentMessage","text":"Cron job 62046ea7 is cancelled."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":16,"output_tokens":418,"cached_input_tokens":208242},"last":{"input_tokens":2,"output_tokens":19,"cached_input_tokens":30772},"model_context_window":1000000,"context_used":30774}}
+{"type":"turn/completed","turn_id":"turn_3","status":"completed","point":"89510612-01a8-4384-ad0e-3f6309b0ca7c"}
+{"type":"thread/status","status":"idle"}

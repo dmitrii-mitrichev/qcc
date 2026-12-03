@@ -11,6 +11,7 @@ pub mod models;
 mod probe;
 pub mod skills;
 pub mod tasks;
+pub mod waits;
 
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::stdio::{Probes, Sessions};

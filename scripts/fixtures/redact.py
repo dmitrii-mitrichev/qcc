@@ -28,6 +28,9 @@ user = os.path.basename(home)
 
 
 def scrub_text(text):
+    # Where Claude Code writes what background tasks print: under the user's id and
+    # the working directory spelled with dashes.
+    text = re.sub(r"/tmp/claude-\d+/[^/\s\"]+/", "/tmp/claude/-work/", text)
     text = text.replace(args.work, "/work")
     # Tools print the path without its leading slash in titles.
     text = text.replace(args.work.lstrip("/"), "work")

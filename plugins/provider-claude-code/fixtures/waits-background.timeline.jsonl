@@ -1,0 +1,40 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Run sleep 15 in the background"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"4dca7928-b4ca-45c5-ba6c-0df4e4a1e90c"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":16,"cached_input_tokens":24933},"context_used":24935}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"command","command":"sleep 15; echo finished"}}
+{"type":"thread/waits","waits":[{"id":"bwl6mh2v4","kind":"command","label":"Run sleep 15 then echo finished in background"}]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"command","command":"sleep 15; echo finished","output":"Command running in background with ID: bwl6mh2v4. Output is being written to: /tmp/claude/-work/4dca7928-b4ca-45c5-ba6c-0df4e4a1e90c/tasks/bwl6mh2v4.output. You will be notified when it completes. To check interim output, use Read on that file path."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"Started the background job ("}
+{"type":"item/text/delta","item_id":"item_2","text":"`sleep 15; ech"}
+{"type":"item/text/delta","item_id":"item_2","text":"o finished`,"}
+{"type":"item/text/delta","item_id":"item_2","text":" task b"}
+{"type":"item/text/delta","item_id":"item_2","text":"wl6mh2v4"}
+{"type":"item/text/delta","item_id":"item_2","text":"); I'm not waiting"}
+{"type":"item/text/delta","item_id":"item_2","text":" on it."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":6,"cached_input_tokens":26893},"context_used":26895}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"Started the background job (`sleep 15; echo finished`, task bwl6mh2v4); I'm not waiting on it."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":4,"output_tokens":158,"cached_input_tokens":51826},"last":{"input_tokens":2,"output_tokens":42,"cached_input_tokens":26893},"model_context_window":1000000,"context_used":26895}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"2d485c8d-31b3-46c0-8aea-3b4aba1db10e"}
+{"type":"thread/status","status":"idle"}
+{"type":"thread/waits","waits":[]}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":4,"output_tokens":158,"cached_input_tokens":51826},"last":{"input_tokens":2,"output_tokens":2,"cached_input_tokens":29512},"model_context_window":1000000,"context_used":29514}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"The background"}
+{"type":"item/text/delta","item_id":"item_3","text":" job finished with"}
+{"type":"item/text/delta","item_id":"item_3","text":" exit code 0. It was"}
+{"type":"item/text/delta","item_id":"item_3","text":" `sleep 15; ech"}
+{"type":"item/text/delta","item_id":"item_3","text":"o finished`, so"}
+{"type":"item/text/delta","item_id":"item_3","text":" the output"}
+{"type":"item/text/delta","item_id":"item_3","text":" should be"}
+{"type":"item/text/delta","item_id":"item_3","text":" `finished`."}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"The background job finished with exit code 0. It was `sleep 15; echo finished`, so the output should be `finished`."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":379,"cached_input_tokens":81338},"last":{"input_tokens":2,"output_tokens":221,"cached_input_tokens":29512},"model_context_window":1000000,"context_used":29514}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"1912e8b6-bc2b-428f-abc2-0a7f0bfe380f"}
+{"type":"thread/status","status":"idle"}

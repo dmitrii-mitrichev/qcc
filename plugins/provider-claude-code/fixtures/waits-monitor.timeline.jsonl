@@ -1,0 +1,48 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Watch for ready.txt"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"8e6b2095-a54b-40bd-9637-60cac27f52b7"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":24978},"context_used":24980}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:Monitor"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:Monitor"},"output":""}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":2,"cached_input_tokens":29696},"context_used":29698}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"Monitor","input":{"command":"while [ ! -e /work/ready.txt ]; do sleep 2; done; echo \"ready.txt appeared in /work\"","description":"ready.txt appearing in /work (polls every 2s)","timeout_ms":300000}}}
+{"type":"thread/waits","waits":[{"id":"b8anx9swy","kind":"command","label":"ready.txt appearing in /work (polls every 2s)"}]}
+{"type":"thread/waits","waits":[{"id":"b8anx9swy","kind":"monitor","label":"ready.txt appearing in /work (polls every 2s)"}]}
+{"type":"thread/waits","waits":[{"id":"b8anx9swy","kind":"monitor","label":"ready.txt appearing in /work (polls every 2s)","at":300000}]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"Monitor","input":{"command":"while [ ! -e /work/ready.txt ]; do sleep 2; done; echo \"ready.txt appeared in /work\"","description":"ready.txt appearing in /work (polls every 2s)","timeout_ms":300000},"output":"Monitor started (task b8anx9swy, expires in 5m unless the source ends first; you get one notice at expiry — re-arm if you still need the watch). You will be notified on each event. Keep working — do not poll or sleep. Events may arrive while you are waiting for the user — an event is not their reply."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"command","command":"sleep 1"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"command","command":"sleep 1","output":"(Bash completed with no output)"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":8,"cached_input_tokens":32770},"context_used":32772}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_4","text":"The mon"}
+{"type":"item/text/delta","item_id":"item_4","text":"itor is armed and wat"}
+{"type":"item/text/delta","item_id":"item_4","text":"ching for `ready.txt"}
+{"type":"item/text/delta","item_id":"item_4","text":"` in `/tmp/"}
+{"type":"item/text/delta","item_id":"item_4","text":"qcc-waits/mon"}
+{"type":"item/text/delta","item_id":"item_4","text":"itor`, and I"}
+{"type":"item/text/delta","item_id":"item_4","text":"'m not waiting on"}
+{"type":"item/text/delta","item_id":"item_4","text":" it."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"The monitor is armed and watching for `ready.txt` in `/work`, and I'm not waiting on it."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":843,"cached_input_tokens":87444},"last":{"input_tokens":2,"output_tokens":101,"cached_input_tokens":32770},"model_context_window":1000000,"context_used":32772}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"45b9da2d-b360-4174-8999-8bb2d3d13665"}
+{"type":"thread/status","status":"idle"}
+{"type":"thread/waits","waits":[]}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_5","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_5","text":"`"}
+{"type":"item/text/delta","item_id":"item_5","text":"ready.txt` has"}
+{"type":"item/text/delta","item_id":"item_5","text":" appeared in `/tm"}
+{"type":"item/text/delta","item_id":"item_5","text":"p/qcc-waits"}
+{"type":"item/text/delta","item_id":"item_5","text":"/monitor`, and"}
+{"type":"item/text/delta","item_id":"item_5","text":" the monitor has"}
+{"type":"item/text/delta","item_id":"item_5","text":" fin"}
+{"type":"item/text/delta","item_id":"item_5","text":"ished."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":843,"cached_input_tokens":87444},"last":{"input_tokens":4,"output_tokens":1,"cached_input_tokens":33285},"model_context_window":1000000,"context_used":33289}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_5","status":"completed","type":"agentMessage","text":"`ready.txt` has appeared in `/work`, and the monitor has finished."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":10,"output_tokens":884,"cached_input_tokens":120729},"last":{"input_tokens":4,"output_tokens":41,"cached_input_tokens":33285},"model_context_window":1000000,"context_used":33289}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"35b156fa-d977-485b-9600-e972401c4a8b"}
+{"type":"thread/status","status":"idle"}

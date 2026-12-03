@@ -1,6 +1,6 @@
 //! The bridge replayed against traffic recorded from Claude Code 2.1.325 (the task tools:
-//! 2.1.332, `tasks` and `tasks-resume`), through the real wasm host and the real
-//! assembler. The recordings are in `fixtures/`; the `.timeline.jsonl` next to each is
+//! 2.1.332, `tasks` and `tasks-resume`; background work: 2.1.332, `waits-*`), through
+//! the real wasm host and the real assembler. The recordings are in `fixtures/`; the `.timeline.jsonl` next to each is
 //! the timeline it must assemble into.
 
 use std::path::PathBuf;
@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use qcc_domain::{
     EventPayload, InteractionResolution, ItemShape, ItemStatus, PermissionMode, TurnStatus,
+    WaitKind,
 };
 use qcc_plugin_testkit::{Harness, ScriptStep, ScriptedProcesses, script_from_recording};
 use serde_json::Value;
@@ -394,4 +395,123 @@ fn the_task_list_is_followed_through_the_task_tools_and_across_a_resume() {
             if matches!(item.shape, ItemShape::Todos { .. }))
     });
     assert_eq!(lists, 6, "two created and two updates, then two updates after the resume");
+}
+
+/// Every list of waits the thread went through, in order: kind, label, when.
+fn waits_seen(harness: &Harness) -> Vec<Vec<(WaitKind, String, Option<u64>)>> {
+    harness
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::WaitsChanged { waits } => {
+                Some(waits.iter().map(|wait| (wait.kind, wait.label.clone(), wait.at)).collect())
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A turn of the agent's own, started by something it waited on.
+fn turns_of_its_own(harness: &Harness) -> usize {
+    let started = harness.count(|p| matches!(p, EventPayload::TurnStarted { .. }));
+    let submitted = harness.count(|p| matches!(p, EventPayload::InputSubmitted { .. }));
+    started - submitted
+}
+
+#[test]
+fn a_command_left_running_is_waited_on_until_it_ends() {
+    let (mut harness, _) = replay(&["waits-background"]);
+    harness.start(Some("Run sleep 15 in the background")).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "waits-background");
+    let label = "Run sleep 15 then echo finished in background".to_owned();
+    assert_eq!(waits_seen(&harness), [vec![(WaitKind::Command, label, None)], vec![]]);
+    // Once it ended the agent took it up on its own.
+    assert_eq!(turns_of_its_own(&harness), 1);
+    assert!(harness.thread().waits.is_empty());
+}
+
+#[test]
+fn a_monitor_is_waited_on_until_it_ends_or_gives_up() {
+    let (mut harness, _) = replay(&["waits-monitor"]);
+    harness.start(Some("Watch for ready.txt")).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "waits-monitor");
+    let label = "ready.txt appearing in /work (polls every 2s)".to_owned();
+    assert_eq!(
+        waits_seen(&harness),
+        [
+            // Listed before the agent says which tool started it.
+            vec![(WaitKind::Command, label.clone(), None)],
+            vec![(WaitKind::Monitor, label.clone(), None)],
+            // Five minutes from when it started (the harness's clock stands at 0).
+            vec![(WaitKind::Monitor, label, Some(300_000))],
+            vec![],
+        ]
+    );
+    assert_eq!(turns_of_its_own(&harness), 1);
+}
+
+#[test]
+fn a_stopped_command_is_no_longer_waited_on() {
+    let (mut harness, _) = replay(&["waits-stop"]);
+    harness.start(Some("Start sleep 300 and stop it")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "waits-stop");
+    let label = "Sleep 300 seconds in background".to_owned();
+    assert_eq!(waits_seen(&harness), [vec![(WaitKind::Command, label, None)], vec![]]);
+}
+
+#[test]
+fn a_sub_agent_in_the_background_is_waited_on() {
+    let (mut harness, _) = replay(&["waits-agent"]);
+    harness.start(Some("Start a sub-agent in the background")).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "waits-agent");
+    let label = "Run sleep 10 and reply".to_owned();
+    assert_eq!(waits_seen(&harness), [vec![(WaitKind::Agent, label, None)], vec![]]);
+    assert_eq!(turns_of_its_own(&harness), 1);
+}
+
+#[test]
+fn a_wakeup_is_waited_on_until_it_fires() {
+    let (mut harness, _) = replay(&["waits-wakeup"]);
+    harness.start(Some("Wake up in a minute")).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "waits-wakeup");
+    assert_eq!(
+        waits_seen(&harness),
+        [vec![(WaitKind::Timer, "test".to_owned(), Some(1_796_318_940_000))], vec![]]
+    );
+    assert_eq!(turns_of_its_own(&harness), 1);
+}
+
+#[test]
+fn a_scheduled_prompt_is_waited_on_until_it_is_deleted() {
+    let (mut harness, _) = replay(&["waits-cron"]);
+    harness.start(Some("Say tick every minute")).unwrap();
+    harness.wait_turns(2);
+    harness.input("Now delete that cron job").unwrap();
+    harness.wait_turns(3);
+    golden(&harness, "waits-cron");
+    let seen = waits_seen(&harness);
+    assert_eq!(
+        seen,
+        [
+            vec![(WaitKind::Schedule, "say tick".to_owned(), Some(1_796_318_891_486))],
+            // It fired; when it fires next the agent does not say.
+            vec![(WaitKind::Schedule, "say tick".to_owned(), None)],
+            vec![],
+        ]
+    );
+    let first = &harness
+        .events()
+        .iter()
+        .find_map(|event| match &event.payload {
+            EventPayload::WaitsChanged { waits } => Some(waits[0].clone()),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(first.every.as_deref(), Some("Every minute"));
+    assert_eq!(turns_of_its_own(&harness), 1);
 }
