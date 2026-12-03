@@ -1,17 +1,12 @@
-//! Reviewers: other agents look at what a thread changed, on their own.
+//! Reviewers: other agents review what a thread changed.
 //!
-//! The user turns reviews on for a thread and picks reviewer profiles (markdown
-//! files: who reviews and what to look for). When the trigger fires — by default
-//! once the agent is done: a turn completed and no new one started for a while —
-//! the plugin reads the thread's diff, and unless it was reviewed already, starts
-//! one child thread per profile with the diff in its prompt. When all of them
-//! answered, their findings become comments on the lines they are about and, if
-//! the user chose so, one message to the agent.
+//! When a thread's trigger fires (by default once the agent is done: a turn completed and
+//! no new one started for a while), the plugin reads the thread's diff and, unless it was
+//! reviewed already, starts one child thread per profile. When all of them have answered,
+//! their findings become line comments and, if the user chose so, one message to the agent.
 //!
-//! Nothing here is part of the core. The plugin hears of turns through the
-//! `turn-events` permission, reads diffs and drives threads through `threads`,
-//! leaves comments through `comments` and reads profiles through `files`. Turned
-//! off, it leaves nothing behind but the comments and reviewer threads it made.
+//! Nothing here is part of the core: turns come through `turn-events`, diffs and threads
+//! through `threads`, comments through `comments`, profiles through `files`.
 
 pub mod config;
 pub mod diff;
@@ -45,21 +40,17 @@ const CRITIC: &str = "critic/";
 /// `reviewer-of/<reviewer thread>`: the thread it reviewed, kept for its panel.
 pub(crate) const REVIEWER_OF: &str = "reviewer-of/";
 
-/// Where profiles live besides the built-in ones.
 const GLOBAL_DIR: &str = "profiles";
 const PROJECT_DIR: &str = ".qcc/reviewers";
 /// The longest reply of a reviewer that did not follow the format, kept as one finding.
 const MAX_LOOSE_REPLY: usize = 4_000;
 
-/// A round waiting for the list of changed files.
 pub(crate) struct Pending {
     pub(crate) thread: String,
-    /// The command that asked for the round, to be answered.
     token: Option<u64>,
     diff: String,
 }
 
-/// Why a reviewer may ask for approval: its agent cannot run read-only.
 pub(crate) fn asks_note(profile: &str, provider: &str) -> String {
     format!(
         "{provider} cannot run read-only, so reviewer {profile} runs in ask mode and may ask \
@@ -67,7 +58,6 @@ pub(crate) fn asks_note(profile: &str, provider: &str) -> String {
     )
 }
 
-/// The agents that can run a reviewer read-only.
 pub(crate) fn read_only_providers() -> Vec<String> {
     threads::providers()
         .unwrap_or_default()
@@ -77,9 +67,8 @@ pub(crate) fn read_only_providers() -> Vec<String> {
         .collect()
 }
 
-/// Why a diff was asked for.
 pub(crate) enum DiffFor {
-    /// To start a round; `token` answers the command that asked for it.
+    /// `token` answers the command that asked for it.
     Start { thread: String, token: Option<u64> },
     /// To tell whether a finished round's findings are stale.
     Finish { thread: String },
@@ -90,17 +79,13 @@ pub struct Reviewers {
     defaults: Defaults,
     /// Reviewers of the last daemon run are watched again once.
     rewatched: bool,
-    /// The thread each pending timer is for.
     timers: HashMap<u64, String>,
-    /// The pending timer of each thread.
     waiting: HashMap<String, u64>,
     diffs: HashMap<u64, DiffFor>,
     /// Rounds waiting for `threads.changes`, by request.
     changes: HashMap<u64, Pending>,
     next_token: u64,
-    /// The findings picked in each thread's panel.
     picked: HashMap<String, std::collections::BTreeSet<String>>,
-    /// Agents' models, for the panel.
     models: HashMap<String, panel::Models>,
     /// The agent each `threads.models` request is about.
     model_requests: HashMap<u64, String>,
@@ -201,8 +186,7 @@ impl Reviewers {
         load(&format!("{CONFIG}{thread}")).unwrap_or_else(|| self.defaults.thread_config())
     }
 
-    /// Keep a thread's configuration, and give its agent the skill exactly while
-    /// reviews are on.
+    /// Gives the thread's agent the skill exactly while reviews are on.
     pub(crate) fn set_config(&mut self, thread: &str, config: &ThreadConfig) {
         let was = self.config_of(thread).enabled;
         save(&format!("{CONFIG}{thread}"), config);
@@ -216,11 +200,9 @@ impl Reviewers {
         }
     }
 
-    /// Watches end with the daemon; the reviewers they were for are kept. Watch them
-    /// again: one that finished meanwhile is reported at once.
-    ///
-    /// A round whose last steps were lost with the daemon (a reviewer that is gone,
-    /// the diff that closes the round) is finished now.
+    /// Watches end with the daemon while reviewers live on, so watch them again; one that
+    /// finished meanwhile is reported at once. A round whose last steps were lost with the
+    /// daemon (a reviewer that is gone, the diff that closes the round) is finished now.
     fn rewatch(&mut self) {
         if std::mem::replace(&mut self.rewatched, true) {
             return;
@@ -249,7 +231,7 @@ impl Reviewers {
         }
     }
 
-    /// Every reviewer of the round is done: read the diff again to finish it.
+    /// Reads the diff again to tell whether the findings are stale.
     fn close_round(&mut self, thread: &str) {
         match threads::diff(thread) {
             Ok(request) => {
@@ -278,13 +260,11 @@ impl Reviewers {
         }
     }
 
-    /// Whether a review is waiting for the agent to stay idle.
     pub(crate) fn armed(&self, thread: &str) -> bool {
         self.waiting.contains_key(thread)
     }
 
-    /// How an attempt to start a round ended: noted for the panel, and told to the
-    /// command that asked, if one did.
+    /// Notes the outcome for the panel and answers the command that asked, if one did.
     fn answer(thread: &str, token: Option<u64>, result: Result<String, String>) {
         if let Err(error) = &result {
             Self::note(thread, error.clone());
@@ -306,7 +286,7 @@ impl Reviewers {
         save_state(thread, &state);
     }
 
-    /// Ask for the diff that starts a round. What is wrong before that is an error.
+    /// Problems found before the diff is asked for are returned as errors.
     pub(crate) fn request(&mut self, thread: &str, token: Option<u64>) -> Result<(), String> {
         let config = self.config_of(thread);
         let state = state_of(thread);
@@ -328,8 +308,8 @@ impl Reviewers {
         Ok(())
     }
 
-    /// The diff is in: unless there is nothing new to review, ask which files it
-    /// touches, which the reviewers' prompts list.
+    /// Unless there is nothing new to review, ask which files the diff touches: the
+    /// reviewers' prompts list them.
     fn diff_came(
         &mut self,
         thread: &str,
@@ -344,7 +324,6 @@ impl Reviewers {
         Ok(())
     }
 
-    /// Whether `diff` is worth a new round now.
     fn check_new(&self, thread: &str, diff: &str) -> Result<(), String> {
         if diff.trim().is_empty() {
             return Err("there are no changes to review".into());
@@ -367,7 +346,6 @@ impl Reviewers {
         Ok(())
     }
 
-    /// The changed files are in: start the reviewers.
     fn begin(
         &mut self,
         pending: Pending,
@@ -431,8 +409,8 @@ impl Reviewers {
                 earlier: &earlier,
             };
             let (provider, model, effort) = agent_for(&config, profile, &self.defaults, &source);
-            // Read-only where the agent can enforce it; otherwise the strictest mode
-            // there is, in which what it tries beyond reading is asked of the user.
+            // Read-only where the agent can enforce it; otherwise ask mode, so that
+            // anything beyond reading goes to the user.
             let mode = if read_only.contains(&provider) {
                 PermissionMode::ReadOnly
             } else {
@@ -502,8 +480,7 @@ impl Reviewers {
         Ok(message)
     }
 
-    /// Every reviewer of the round answered and the diff is in again: leave the
-    /// comments and, where asked for, tell the agent.
+    /// Runs once every reviewer has answered and the diff is in again.
     fn finish(&mut self, thread: &str, now: Option<EnvironmentDiff>) {
         let mut state = state_of(thread);
         let Some(round) = state.round.take() else { return };
@@ -614,7 +591,6 @@ impl Reviewers {
                 }
                 Err(error) => {
                     record.problems.push(format!("cannot send the findings: {error}"));
-                    // Not sent after all.
                     for finding in &mut new_records {
                         finding.status = Status::Open;
                     }
@@ -631,9 +607,8 @@ impl Reviewers {
     }
 }
 
-/// Hand findings to the agent: their comments through the daemon, as the user's
-/// "send to agent" does, with `text`. Returns in how many turn ends the agent's
-/// answer ends: 1 when it is idle, 2 behind a running turn.
+/// Sends the comments through the daemon, as the user's "send to agent" does. Returns
+/// in how many turn ends the agent's answer ends: 1 when it is idle, 2 behind a running turn.
 fn deliver(thread: &str, comment_ids: &[String], text: &str) -> Result<u32, String> {
     let busy = threads::get(thread).is_ok_and(|info| info.state != ThreadState::Idle);
     if comment_ids.is_empty() {
@@ -644,15 +619,12 @@ fn deliver(thread: &str, comment_ids: &[String], text: &str) -> Result<u32, Stri
     Ok(if busy { 2 } else { 1 })
 }
 
-/// Tell the app that the thread's panel shows something else now.
 pub(crate) fn redraw(thread: &str) {
     if let Err(error) = views::refresh(panel::VIEW, Some(thread)) {
         log::debug(format!("cannot redraw the panel of {thread}: {error}"));
     }
 }
 
-/// The thread's findings, oldest first, each with where it stands and the agent's
-/// note on a fixed one.
 pub(crate) fn findings_of(thread: &str) -> Vec<ledger::Standing> {
     let state = state_of(thread);
     let comments: Vec<ledger::CommentState> = comments::list(thread, true)
@@ -776,7 +748,6 @@ pub(crate) fn dismiss_findings(
     Ok(format!("{done} {}", count_of(ids.len(), "finding")))
 }
 
-/// `1 finding`, `2 findings`.
 pub(crate) fn count_of(n: usize, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
@@ -797,7 +768,6 @@ pub(crate) fn reset(thread: &str) {
     save_state(thread, &state);
 }
 
-/// The remarks a profile made in earlier rounds, as its comments hold them.
 fn earlier_findings(thread: &str, profile: &str) -> Vec<prompt::Earlier> {
     let Ok(all) = comments::list(thread, true) else { return Vec::new() };
     all.into_iter()
@@ -851,7 +821,6 @@ fn optional(value: &str) -> Option<String> {
     Some(value.to_owned()).filter(|value| !value.is_empty())
 }
 
-/// Change one setting of a thread's reviews, by the name the CLI and the panel use.
 pub(crate) fn apply(config: &mut ThreadConfig, key: &str, value: &str) -> Result<(), String> {
     let number =
         |value: &str| value.parse::<u32>().map_err(|_| format!("{value:?} is not a number"));
@@ -891,7 +860,6 @@ pub(crate) fn apply(config: &mut ThreadConfig, key: &str, value: &str) -> Result
     Ok(())
 }
 
-/// A thread's reviews in a few lines, for the CLI.
 fn describe(config: &ThreadConfig, state: &Progress) -> String {
     let or_profile =
         |value: &Option<String>| value.clone().unwrap_or_else(|| "from the profile".into());

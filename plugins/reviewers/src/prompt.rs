@@ -1,5 +1,3 @@
-//! What reviewers are told, and what the reviewed agent is told back.
-
 use crate::findings::Finding;
 use crate::profile::{Profile, covers};
 
@@ -28,7 +26,6 @@ pub struct Changed {
     pub deletions: Option<u32>,
 }
 
-/// Everything a reviewer's prompt is made of.
 pub struct Review<'a> {
     pub thread: &'a str,
     pub cwd: &'a str,
@@ -38,7 +35,6 @@ pub struct Review<'a> {
     /// What the changes are measured against (`HEAD`, a branch, a commit).
     pub base: Option<&'a str>,
     pub branch: Option<&'a str>,
-    /// Every file the thread changed.
     pub files: &'a [Changed],
     /// Files changed since the last round; `None` in the first.
     pub changed: Option<&'a [String]>,
@@ -52,8 +48,7 @@ fn clip(text: &str, max: usize) -> String {
     text.chars().take(max).collect::<String>() + " […]"
 }
 
-/// The files a reviewer looks at: those its profile covers and, after the first
-/// round, only those changed since. Empty when nothing is left.
+/// The files the profile covers and, after the first round, only those changed since.
 pub fn scoped_files<'a>(
     files: &'a [Changed],
     profile: &Profile,
@@ -74,8 +69,8 @@ fn file_line(file: &Changed) -> String {
     format!("- `{}` ({}{counts})\n", file.path, file.kind)
 }
 
-/// The prompt: where to look and how, not the diff itself; the reviewer reads
-/// what it needs, so a large change does not fill its context up front.
+/// The prompt points at the changes rather than holding the diff, so that a large change
+/// does not fill the reviewer's context up front.
 pub fn critic(review: &Review<'_>, files: &[&Changed]) -> String {
     let Review { thread, cwd, task, profile, round, base, branch, changed, earlier, .. } = review;
     // The first line names the thread in lists.
@@ -163,15 +158,14 @@ pub fn critic(review: &Review<'_>, files: &[&Changed]) -> String {
     prompt
 }
 
-/// A remark in the message to the agent: a finding with no comment to carry it.
+/// A finding with no comment to carry it.
 pub struct Remark<'a> {
     pub reviewer: &'a str,
     pub finding: &'a Finding,
 }
 
-/// The message that hands findings to the agent. The findings on lines go along as
-/// comments, which the daemon spells out in full with how to resolve them; the
-/// message says so, and lists the remarks that have no comment.
+/// Findings on lines travel as comments, which the daemon spells out with how to resolve
+/// them; the message only lists the remarks that have none.
 pub fn findings_message(
     intro: &str,
     comments: usize,

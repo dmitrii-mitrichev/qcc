@@ -1,5 +1,3 @@
-//! What the user chose for a thread, and what the plugin remembers about its reviews.
-
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -8,27 +6,24 @@ use crate::findings::{Finding, Severity};
 use crate::ledger::{Grouping, Record};
 use crate::profile::Delivery;
 
-/// When a review starts on its own.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Trigger {
-    /// The agent finished: a turn completed, and no new one started for a while.
+    /// A turn completed and no new one started for a while.
     #[default]
     Finished,
-    /// After every completed turn.
     EveryTurn,
-    /// After every so many completed turns.
     EveryTurns,
-    /// Only when someone asks: the user, or the agent with `qcc reviewers request`.
+    /// Only when the user, or the agent with `qcc reviewers request`, asks.
     Manual,
-    /// When the agent commits. Not wired up yet: works as `manual`.
+    /// Not wired up yet: works as `manual`.
     Commit,
-    /// Before the work is delivered. Not wired up yet: works as `manual`.
+    /// Not wired up yet: works as `manual`.
     Deliver,
 }
 
 impl Trigger {
-    /// The triggers that work now, as the UI and the CLI offer them.
+    /// The triggers that work now.
     pub const OFFERED: [Self; 4] =
         [Self::Finished, Self::EveryTurn, Self::EveryTurns, Self::Manual];
 
@@ -67,14 +62,11 @@ impl Trigger {
     }
 }
 
-/// The reviews of one thread, as the user set them up.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ThreadConfig {
-    /// Reviews start on their own, by `trigger`. A review asked for by hand runs
-    /// either way.
+    /// Automatic reviews by `trigger`; a review asked for by hand runs either way.
     pub enabled: bool,
-    /// The profiles that review, by name.
     pub profiles: Vec<String>,
     /// Override every profile's agent, model and effort.
     pub provider: Option<String>,
@@ -91,7 +83,6 @@ pub struct ThreadConfig {
     /// The turn in which the agent answers the findings of a review may start the
     /// next one.
     pub review_responses: bool,
-    /// How the panel groups the findings.
     pub grouping: Grouping,
 }
 
@@ -101,7 +92,7 @@ impl Default for ThreadConfig {
     }
 }
 
-/// What a thread starts with: the plugin's settings.
+/// The plugin's settings, which a thread's config starts from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Defaults {
     pub profiles: Vec<String>,
@@ -130,7 +121,7 @@ impl Default for Defaults {
 }
 
 impl Defaults {
-    /// From the plugin's settings by id; what is missing or unreadable keeps its default.
+    /// What is missing or unreadable keeps its default.
     pub fn from_settings(values: &[(String, String)]) -> Self {
         let mut defaults = Self::default();
         let text = |value: &str| Some(value.trim().to_owned()).filter(|v| !v.is_empty());
@@ -196,7 +187,6 @@ pub fn parse_delay(text: &str) -> Option<u64> {
     (value.is_finite() && value >= 0.0).then(|| (value * scale).round() as u64)
 }
 
-/// A delay for people: `30s`, `2m`, `500ms`.
 pub fn format_delay(ms: u64) -> String {
     if ms.is_multiple_of(60_000) && ms > 0 {
         format!("{}m", ms / 60_000)
@@ -207,7 +197,6 @@ pub fn format_delay(ms: u64) -> String {
     }
 }
 
-/// One reviewer of a round.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Critic {
     pub profile: String,
@@ -223,7 +212,6 @@ pub struct Critic {
     pub problem: Option<String>,
 }
 
-/// A review in flight.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Round {
     pub number: u32,
@@ -232,23 +220,19 @@ pub struct Round {
     pub critics: Vec<Critic>,
 }
 
-/// A finished round, for the panel.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoundRecord {
     pub number: u32,
     pub reviewers: Vec<String>,
-    /// Comments left.
     pub comments: u32,
     /// Findings no comment could hold (no file or line).
     pub general: u32,
     /// The changes moved on while it ran.
     pub stale: bool,
-    /// The findings were sent to the agent.
     pub sent: bool,
     pub problems: Vec<String>,
 }
 
-/// What the plugin remembers about one thread's reviews.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Progress {
@@ -258,23 +242,21 @@ pub struct Progress {
     pub rounds: u32,
     /// The diff the last round reviewed.
     pub fingerprint: Option<String>,
-    /// Each file's part of it.
+    /// Each file's fingerprint in that diff.
     pub files: BTreeMap<String, String>,
     pub round: Option<Round>,
     /// Findings were sent to the agent: the turn ending this many turn ends from
     /// now answers them. 0 when none is expected.
     pub awaiting_response: u32,
-    /// Newest last, a few.
     pub history: Vec<RoundRecord>,
     /// Why the last attempt to start a review did not, for the panel.
     pub note: Option<String>,
-    /// Every finding of every round, oldest first.
+    /// Oldest first.
     pub findings: Vec<Record>,
     /// The number of the last finding.
     pub last_finding: u32,
 }
 
-/// How many finished rounds the panel keeps.
 pub const HISTORY: usize = 10;
 
 #[cfg(test)]

@@ -25,7 +25,6 @@ use crate::findings::Severity;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Source {
-    /// Shipped with the plugin.
     BuiltIn,
     /// `profiles/*.md` in the plugin's own folder of qcc's data.
     Global,
@@ -43,7 +42,6 @@ impl fmt::Display for Source {
     }
 }
 
-/// How a review's findings reach the agent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Delivery {
@@ -85,18 +83,15 @@ pub struct Profile {
     pub severity: Severity,
     /// Overrides the thread's choice.
     pub delivery: Option<Delivery>,
-    /// What to look for.
     pub body: String,
     pub source: Source,
 }
 
-/// Profiles shipped with the plugin, as `(file name, text)`.
 pub const BUILT_IN: [(&str, &str); 2] = [
     ("general.md", include_str!("../profiles/general.md")),
     ("security.md", include_str!("../profiles/security.md")),
 ];
 
-/// A profile's name from its file name: `security.md` → `security`.
 pub fn name_of_file(file: &str) -> Option<&str> {
     file.strip_suffix(".md").filter(|name| valid_name(name))
 }
@@ -109,7 +104,6 @@ pub fn valid_name(name: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
 }
 
-/// Parse one profile file. `file_name` names it when the frontmatter does not.
 pub fn parse(file_name: &str, text: &str, source: Source) -> Result<Profile, String> {
     let (front, body) = split_frontmatter(text);
     let mut profile = Profile {
@@ -182,7 +176,6 @@ pub fn parse(file_name: &str, text: &str, source: Source) -> Result<Profile, Str
     Ok(profile)
 }
 
-/// The frontmatter between `---` lines at the top, and the rest.
 fn split_frontmatter(text: &str) -> (&str, &str) {
     let text = text.trim_start_matches('\u{feff}');
     let Some(rest) = text.strip_prefix("---") else { return ("", text) };
@@ -218,8 +211,7 @@ fn inline_list(value: &str) -> Vec<String> {
         .collect()
 }
 
-/// Profiles from every source; one of the same name from a later source replaces
-/// the earlier. Sorted by name.
+/// A later profile of the same name replaces an earlier one.
 pub fn merge(sources: impl IntoIterator<Item = Profile>) -> Vec<Profile> {
     let mut profiles: Vec<Profile> = Vec::new();
     for profile in sources {
@@ -269,7 +261,6 @@ fn matches_from(glob: &[u8], path: &[u8]) -> bool {
     }
 }
 
-/// Whether the profile looks at `path`.
 pub fn covers(profile: &Profile, path: &str) -> bool {
     profile.paths.is_empty() || profile.paths.iter().any(|glob| glob_matches(glob, path))
 }

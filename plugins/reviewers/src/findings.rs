@@ -9,7 +9,7 @@ use std::fmt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// How much a finding matters, from the least.
+/// Ordered from the least severe: the derived `Ord` relies on it.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -54,7 +54,7 @@ impl fmt::Display for Severity {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Finding {
-    /// The file, as the diff names it; absent for a remark about the change as a whole.
+    /// As the diff names it; absent for a remark about the change as a whole.
     pub file: Option<String>,
     /// 1-based, in the file as it is now.
     pub line: Option<u32>,
@@ -63,7 +63,6 @@ pub struct Finding {
 }
 
 impl Finding {
-    /// Where it is, for a message: `src/lib.rs:12`.
     pub fn location(&self) -> Option<String> {
         match (&self.file, self.line) {
             (Some(file), Some(line)) => Some(format!("{file}:{line}")),
@@ -73,17 +72,15 @@ impl Finding {
     }
 }
 
-/// What a reviewer's reply says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Report {
     Findings(Vec<Finding>),
-    /// The reply has no findings object: the reviewer did not follow the format.
+    /// The reviewer did not follow the format.
     Unstructured,
 }
 
-/// The findings of a reviewer's reply: the last `{"findings": [...]}` object in it,
-/// fenced or not. Entries without text are dropped; a severity the reviewer made up
-/// counts as low.
+/// Takes the last `{"findings": [...]}` object in the reply, fenced or not. A severity
+/// the reviewer made up counts as low.
 pub fn parse(reply: &str) -> Report {
     let starts: Vec<usize> = reply.match_indices('{').map(|(index, _)| index).collect();
     for start in starts.into_iter().rev() {

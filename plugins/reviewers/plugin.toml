@@ -10,15 +10,14 @@ wasm = "plugin.wasm"
 kv = true
 # The pause after a turn before a review starts.
 timers = true
-# Start reviewers as child threads, follow them, read the thread's diff, send it
-# the findings.
+# Start reviewers as child threads, follow them, read the diff, send the findings.
 threads = true
 # Hear when a thread's turn ends, to start a review.
 turn-events = true
 # Findings become comments on the lines they are about.
 comments = true
-# Read reviewer profiles: .qcc/reviewers/*.md where a thread works, and
-# profiles/*.md in the plugin's own folder.
+# Reviewer profiles: .qcc/reviewers/*.md where a thread works, profiles/*.md in the
+# plugin's own folder.
 files = true
 # Tell the agent of a reviewed thread how to ask for a review.
 skills = true

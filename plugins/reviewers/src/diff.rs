@@ -1,9 +1,5 @@
-//! Reading a unified diff as git writes it: one section per file, a fingerprint of
-//! the whole and of each file, and the text of a line by its number.
-
 use std::collections::BTreeMap;
 
-/// The part of a diff about one file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FileDiff<'a> {
     /// The file as it is now; as it was, for a deleted one.
@@ -21,7 +17,6 @@ pub fn fingerprint(text: &str) -> String {
     format!("{hash:016x}")
 }
 
-/// The sections of a diff, one per `diff --git` header, in order.
 pub fn files(diff: &str) -> Vec<FileDiff<'_>> {
     let mut starts: Vec<usize> = Vec::new();
     let mut offset = 0;
@@ -40,8 +35,8 @@ pub fn files(diff: &str) -> Vec<FileDiff<'_>> {
     sections
 }
 
-/// The file a section is about: `+++ b/…` unless it was deleted, then `--- a/…`,
-/// and the header for a section without either (a binary file, a mode change).
+/// `+++ b/…`, or `--- a/…` for a deleted file, or the header for a section with
+/// neither (a binary file, a mode change).
 fn path_of(section: &str) -> String {
     let strip = |name: &str| {
         let name = name.trim_end_matches(['\r', '\t']);
@@ -68,12 +63,10 @@ fn path_of(section: &str) -> String {
     header.rsplit(" b/").next().unwrap_or(header).to_owned()
 }
 
-/// Each file's fingerprint, by path.
 pub fn file_prints(diff: &str) -> BTreeMap<String, String> {
     files(diff).into_iter().map(|file| (file.path, fingerprint(file.text))).collect()
 }
 
-/// The files whose part of the diff is not what it was: new, changed or gone.
 pub fn changed_since(
     before: &BTreeMap<String, String>,
     now: &BTreeMap<String, String>,

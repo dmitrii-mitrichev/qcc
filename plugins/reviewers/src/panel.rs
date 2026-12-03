@@ -1,5 +1,3 @@
-//! The thread's reviewer settings, in the panel beside it.
-
 use std::collections::BTreeSet;
 
 use qcc_plugin_sdk::prelude::*;
@@ -18,7 +16,6 @@ const DELAYS: [u64; 6] = [5_000, 15_000, 30_000, 60_000, 120_000, 300_000];
 const ROUNDS: [u32; 6] = [1, 2, 3, 5, 10, 0];
 const EVERY: [u32; 4] = [2, 3, 5, 10];
 
-/// How a reviewer of the running round is doing.
 fn critic_progress(critic: &Critic) -> (String, Tone) {
     if let Some(problem) = &critic.problem {
         return (format!("error: {problem}"), Tone::Danger);
@@ -47,7 +44,6 @@ fn severity_tone(severity: crate::findings::Severity) -> Tone {
     }
 }
 
-/// One finding: what, where, how much it matters, where it stands, what to do.
 fn finding_node(
     thread: &str,
     record: &ledger::Record,
@@ -100,12 +96,10 @@ fn finding_node(
     ui::stack(body)
 }
 
-/// `1 comment`, `2 comments`.
 fn count(n: u32, what: &str) -> String {
     if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
 }
 
-/// What the panel knows of an agent's models.
 pub(crate) enum Models {
     /// Asked for; these threads' panels are drawn again when they come.
     Loading(BTreeSet<String>),
@@ -113,7 +107,7 @@ pub(crate) enum Models {
     Failed(String),
 }
 
-/// The model a choice of `model` stands for: that one, or the agent's default.
+/// `None` stands for the agent's default model.
 fn chosen_model<'a>(models: &'a [ModelInfo], model: Option<&str>) -> Option<&'a ModelInfo> {
     match model {
         Some(id) => models.iter().find(|m| m.id == id),
@@ -121,8 +115,7 @@ fn chosen_model<'a>(models: &'a [ModelInfo], model: Option<&str>) -> Option<&'a 
     }
 }
 
-/// `(value, label)` options with "as the profile says" first, and the current value
-/// kept even when the list does not have it.
+/// "As the profile says" comes first, and the current value stays even when the list lacks it.
 fn options(
     choices: impl IntoIterator<Item = (String, String)>,
     current: Option<&str>,
@@ -150,8 +143,7 @@ fn typed_agent(config: &ThreadConfig, nodes: &mut Vec<Node>) {
 }
 
 impl Reviewers {
-    /// The models of `provider` as far as known, asking the agent the first time;
-    /// the panel of `thread` is drawn again once they are in.
+    /// Asks the agent the first time; the panel of `thread` is drawn again once they are in.
     fn models_of(&mut self, provider: &str, thread: &str, refresh: bool) -> &Models {
         let ask = refresh || !self.models.contains_key(provider);
         if ask {
@@ -171,7 +163,6 @@ impl Reviewers {
         models
     }
 
-    /// The models of an agent came: keep them and draw the panels that wait.
     pub(crate) fn models_came(&mut self, answer: ProviderModels) {
         if self.model_requests.remove(&answer.request).is_none() {
             return;
@@ -189,7 +180,6 @@ impl Reviewers {
         }
     }
 
-    /// The agent, model and effort of the thread's reviewers.
     fn agent_fields(&mut self, thread: &str, config: &ThreadConfig, nodes: &mut Vec<Node>) {
         let mut agents: Vec<(String, String)> = Vec::new();
         if let Ok(providers) = threads::providers() {
@@ -262,7 +252,6 @@ impl Reviewers {
     }
 
     fn panel(&mut self, thread: &str) -> Node {
-        // A reviewer's own thread: what it reviewed, and the way back.
         if let Some(reviewed) = crate::load::<String>(&format!("{}{thread}", crate::REVIEWER_OF)) {
             return ui::stack([
                 ui::heading("Reviewers"),
@@ -276,7 +265,6 @@ impl Reviewers {
         let (profiles, problems) = profiles_for(thread);
         let mut nodes = vec![ui::heading("Reviewers")];
 
-        // The review first: start one, and how the one running gets on.
         let limit = if config.max_rounds == 0 {
             "no limit".to_owned()
         } else {
@@ -421,8 +409,6 @@ impl Reviewers {
         ui::stack(nodes)
     }
 
-    /// The findings of every round, grouped, with where each stands and what can
-    /// be done about it.
     fn findings_section(&mut self, thread: &str, config: &ThreadConfig, nodes: &mut Vec<Node>) {
         let findings = findings_of(thread);
         if findings.is_empty() {

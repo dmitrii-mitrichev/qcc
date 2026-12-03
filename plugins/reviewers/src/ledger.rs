@@ -1,29 +1,19 @@
-//! The findings of a thread's reviews, round after round, and where each stands.
-//!
-//! A finding on a line of the changes lives on as a comment there, and its status
-//! is the comment's: sent with a message, resolved by the agent, or open. The user
-//! dismissing one resolves the comment too, so that the agent sees it closed; the
-//! finding remembers that it was dismissed, not fixed. A finding with no line (a
-//! remark about the whole) has no comment and keeps its status here.
+//! A finding on a line lives on as a comment, and its status is the comment's. A user's
+//! dismissal resolves the comment too, so that the agent sees it closed, while the finding
+//! remembers it was dismissed, not fixed. A finding with no line keeps its status here.
 
 use serde::{Deserialize, Serialize};
 
 use crate::findings::Severity;
 
-/// What the user's dismissal says on the comment, for the agent to read.
 pub const DISMISSED_NOTE: &str = "Dismissed by the user";
 
-/// Where a finding stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Status {
-    /// Nobody acted on it yet.
     Open,
-    /// Handed to the agent with a message.
     Sent,
-    /// The agent (or the user) resolved its comment.
     Fixed,
-    /// The user decided it needs nothing.
     Dismissed,
 }
 
@@ -46,21 +36,16 @@ impl Status {
         }
     }
 
-    /// Still something for the agent to do.
     pub fn pending(self) -> bool {
         matches!(self, Self::Open | Self::Sent)
     }
 }
 
-/// One finding of one reviewer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Record {
-    /// `f1`, `f2`, … within the thread.
     pub id: String,
     pub round: u32,
-    /// The profile that found it.
     pub reviewer: String,
-    /// The reviewer's thread.
     pub critic: String,
     pub file: Option<String>,
     pub line: Option<u32>,
@@ -68,11 +53,9 @@ pub struct Record {
     pub text: String,
     /// The changes moved on while the reviewer looked.
     pub stale: bool,
-    /// The comment that holds it.
     pub comment: Option<String>,
-    /// For a finding without a comment: where it stands.
+    /// Only for a finding without a comment.
     pub status: Status,
-    /// The user dismissed it; its comment is resolved with [`DISMISSED_NOTE`].
     #[serde(default)]
     pub dismissed: bool,
 }
@@ -87,7 +70,6 @@ impl Record {
     }
 }
 
-/// A comment as the ledger needs it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommentState {
     pub id: String,
@@ -96,7 +78,6 @@ pub struct CommentState {
     pub sent: bool,
 }
 
-/// Where a finding stands, and the agent's note when it was fixed.
 pub fn status(record: &Record, comments: &[CommentState]) -> (Status, Option<String>) {
     let Some(id) = &record.comment else { return (record.status, None) };
     let Some(comment) = comments.iter().find(|comment| &comment.id == id) else {
@@ -111,10 +92,8 @@ pub fn status(record: &Record, comments: &[CommentState]) -> (Status, Option<Str
     }
 }
 
-/// A finding with where it stands and the agent's note on a fixed one.
 pub type Standing = (Record, Status, Option<String>);
 
-/// How the panel groups findings.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Grouping {
@@ -140,9 +119,6 @@ impl Grouping {
     }
 }
 
-/// Findings in groups, each group's title first: by reviewer in the order they
-/// first spoke, or by severity from the gravest. Within a group, what is still to
-/// do comes first, the newest round first, then the rest.
 pub fn grouped(findings: &[Standing], by: Grouping) -> Vec<(String, Vec<&Standing>)> {
     let mut groups: Vec<(String, Vec<&Standing>)> = Vec::new();
     let key = |record: &Record| match by {
