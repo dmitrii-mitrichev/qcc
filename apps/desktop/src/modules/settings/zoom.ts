@@ -1,5 +1,3 @@
-// Applies the interface scale to the window and lets views follow it.
-
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { useSyncExternalStore } from "react";
@@ -18,8 +16,8 @@ let current = loadZoom(storage());
 const listeners = new Set<() => void>();
 
 /**
- * Scales the whole webview the way a browser's zoom does, plugin frames included.
- * Outside Tauri (the frontend alone in a browser) the root element is scaled instead.
+ * Scales the whole webview like a browser's zoom, plugin frames included. Outside Tauri
+ * the root element is scaled instead.
  */
 function apply(zoom: number): void {
   if (isTauri()) {
@@ -44,7 +42,7 @@ export function setZoom(zoom: number): void {
   for (const listener of listeners) listener();
 }
 
-/** Puts the saved scale on the window; called once when the app starts. */
+/** Called once when the app starts. */
 export function restoreZoom(): void {
   if (current !== 1) apply(current);
 }

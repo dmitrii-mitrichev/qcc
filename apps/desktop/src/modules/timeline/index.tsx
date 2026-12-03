@@ -1,6 +1,3 @@
-// The conversation: the timeline of a thread, its composer, and how each built-in
-// kind of item is drawn.
-
 import type { UiModule } from "../../ui/registry";
 import { Composer } from "./Composer";
 import { CORE_ITEM_TYPES, CoreItem } from "./items";

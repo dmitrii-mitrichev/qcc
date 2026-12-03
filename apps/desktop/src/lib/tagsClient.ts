@@ -1,12 +1,11 @@
-// The tags of a file, parsed in the tags worker (`tags.worker.ts`) and kept by path
-// and text, so going back and forth between files does not parse them again.
+// Tags are kept by path and text, so going back and forth between files does not reparse them.
 
 import type { Tag, TagsAnswer, TagsAsk } from "./tagsProtocol";
 import { grammarOf } from "./treeSitterGrammars";
 
 export type { Tag } from "./tagsProtocol";
 
-/** How many files' tags are kept, the last used first. */
+/** LRU size. */
 const KEPT = 64;
 
 let worker: Worker | null | undefined;
@@ -32,15 +31,12 @@ function ensureWorker(): Worker | null {
   return worker;
 }
 
-/** Whether files in `language` (the highlighter's name for it) can be parsed. */
+/** `language` is the highlighter's name for it. */
 export function parses(language: string | null): boolean {
   return grammarOf(language) !== null;
 }
 
-/**
- * The definitions in a file of `language`, or null when its language has no
- * grammar (or the file could not be parsed). `path` only names it for the cache.
- */
+/** Null when the language has no grammar or the file could not be parsed. `path` only keys the cache. */
 export function fileTags(language: string | null, path: string, text: string): Promise<Tag[] | null> {
   const grammar = grammarOf(language);
   if (!grammar) return Promise.resolve(null);

@@ -1,6 +1,5 @@
-// How the timeline puts text into the message box under it. Both are this module's,
-// so the channel is too: the composer of a thread listens while it is drawn, and
-// whatever comes while it is not waits in that thread's draft.
+// The timeline puts text into the composer through this channel: a thread's composer
+// listens while drawn, and whatever comes meanwhile waits in that thread's draft.
 
 type Listener = (change: (text: string) => string) => void;
 
@@ -16,7 +15,6 @@ export function saveDraft(threadId: string, text: string): void {
   drafts.set(threadId, text);
 }
 
-/** Called by the composer of a thread while it is drawn. */
 export function listenComposer(threadId: string, listener: Listener): () => void {
   listeners.set(threadId, listener);
   return () => {
@@ -24,7 +22,7 @@ export function listenComposer(threadId: string, listener: Listener): () => void
   };
 }
 
-/** Change what a thread's composer holds; the composer takes the focus. */
+/** The composer takes the focus. */
 export function changeComposer(threadId: string, change: (text: string) => string): void {
   const listener = listeners.get(threadId);
   if (listener) listener(change);

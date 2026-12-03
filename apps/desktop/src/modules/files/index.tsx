@@ -1,7 +1,3 @@
-// The files of a thread's directory: a viewer that opens a file in a tab of the
-// thread (kind `file`, from anywhere: a click in the tree, a path in the timeline,
-// a changed file), and a tree of the directory in the side panel.
-
 import { FileTextIcon } from "lucide-react";
 
 import { FILE_TAB } from "../../ui/kit";

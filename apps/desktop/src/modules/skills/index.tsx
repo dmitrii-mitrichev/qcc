@@ -1,6 +1,4 @@
-// Skills: a screen with the skills plugins offer agents and a switch for all
-// threads, and the composer's `/` list. They are switched for one thread in the
-// side panel's Thread tab (`ThreadSkills`).
+// Per-thread switches live in the side panel's Thread tab (`ThreadSkills`).
 
 import { SparklesIcon } from "lucide-react";
 

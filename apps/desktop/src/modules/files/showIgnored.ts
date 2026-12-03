@@ -1,5 +1,4 @@
-// Whether the file tree shows what git ignores: one choice for every thread,
-// kept in this window's local storage.
+// One choice for every thread, kept in this window's local storage.
 
 import { useSyncExternalStore } from "react";
 

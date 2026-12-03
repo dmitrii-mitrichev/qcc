@@ -8,11 +8,7 @@ import { ThreadMcp, hasThreadMcp } from "../mcp/ThreadMcp";
 import { ThreadSkills, useHasThreadSkills } from "../skills/ThreadSkills";
 import { Fact, Section } from "./Facts";
 
-/**
- * The thread's settings that the header does not show: where it works, its
- * session, who started it, and its MCP servers and skills with their switches.
- * The agent, model, effort and permissions are in the header, so not here.
- */
+/** The agent, model, effort and permissions are in the header, so not here. */
 export function ThreadPanel({ thread, provider, parent }: ThreadContext) {
   const project = useProject(thread.project ?? null);
   const settings = useApp((state) => state.settings?.settings);

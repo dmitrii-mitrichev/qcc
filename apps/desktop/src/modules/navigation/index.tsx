@@ -1,7 +1,6 @@
-// Back and forward between the threads and screens visited, as in a browser:
-// Alt+Left and Alt+Right, the mouse's back and forward buttons, the palette. And
-// the panel at the right of a thread, which belongs to the same frame. And Alt+1 to
-// Alt+9 for the views, in the order their buttons are drawn.
+// Browser-like back and forward between visited threads and screens (Alt+Left/Right,
+// mouse side buttons, palette), including the thread's right panel; Alt+1..9 for views
+// in the order their buttons are drawn.
 
 import { type Layout, arrange } from "../../state/blocks";
 import { store } from "../../state/store";
@@ -24,8 +23,7 @@ export const navigationModule: UiModule = {
       run: () => store().toggleSidePanel(),
     });
 
-    // The views come and go with modules, plugins and the user's layout, and their
-    // shortcuts with them.
+    // Views, and so their shortcuts, come and go with modules, plugins and the layout.
     let seen: { blocks: readonly Block[]; layout: Layout } | null = null;
     let removeShortcuts: (() => void)[] = [];
     const syncShortcuts = () => {
@@ -44,8 +42,8 @@ export const navigationModule: UiModule = {
     const stopStore = store().subscribe(syncShortcuts);
     syncShortcuts();
 
-    // The webview would otherwise take the side buttons for its own history and
-    // reload the page; they are ours on every phase of the click.
+    // The webview would otherwise take the side buttons for its own history and reload
+    // the page; swallow them in every phase of the click.
     const swallow = (event: MouseEvent) => {
       if (event.button === MOUSE_BACK || event.button === MOUSE_FORWARD) event.preventDefault();
     };

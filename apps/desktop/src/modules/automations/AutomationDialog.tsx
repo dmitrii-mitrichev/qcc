@@ -17,7 +17,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-/** Make an automation (no `automation`), or change the one given. */
+/** Creates one when `automation` is absent. */
 export function AutomationDialog({ close, automation }: { close: () => void; automation?: Automation }) {
   const plugins = useApp((state) => state.plugins);
   const allPlugins = useApp((state) => state.allPlugins);
@@ -35,8 +35,8 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
     setRefusal(null);
   };
 
-  // The automation's own agent stays on offer even when it is one the window hides
-  // (an example plugin, a program not found now).
+  // The automation's own agent stays on offer even when the window hides it (an example
+  // plugin, a program not found now).
   const provider = findProvider(allPlugins, draft.provider);
   const providerOptions = providers.map((candidate) => ({ value: candidate.id, label: candidate.name }));
   if (draft.provider && !providers.some((candidate) => candidate.id === draft.provider)) {
@@ -140,7 +140,7 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
                 options={providerOptions}
                 onChange={(value) => {
                   if ((value ?? "") === draft.provider) return;
-                  // What the user set for that agent, if anything: a model means something only to its agent.
+                  // A model means something only to its agent.
                   const defaults = value ? settings?.providers?.[value] : undefined;
                   update({
                     provider: value ?? "",

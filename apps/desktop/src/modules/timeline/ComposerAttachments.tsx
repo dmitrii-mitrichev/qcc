@@ -1,6 +1,4 @@
-// The attachments of the message being written: picked with the paperclip, pasted
-// from the clipboard or dropped on the window. Like the text, they survive
-// switching between threads until sent.
+// Composer attachments survive switching threads until sent, like the text.
 
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -22,9 +20,9 @@ import {
 import { AttachmentTile, PictureDialog } from "../../ui/kit";
 
 const drafts = new Map<string, readonly DraftAttachment[]>();
-/** A file dialog is open: a second click does not open another. */
+/** Guards against a second click opening another file dialog. */
 let picking = false;
-/** Thumbnails of drafts, by key: read once, kept while the app runs. */
+/** Kept while the app runs. */
 const previews = new Map<string, string | null>();
 
 async function preview(draft: DraftAttachment): Promise<string | null> {
@@ -40,19 +38,16 @@ async function preview(draft: DraftAttachment): Promise<string | null> {
 
 export type ComposerAttachments = {
   attachments: readonly DraftAttachment[];
-  /** Thumbnails by draft key; missing while one is read. */
+  /** Missing while one is read. */
   previews: ReadonlyMap<string, string | null>;
-  /** Files are being dragged over the window. */
   dragging: boolean;
-  /** Every attachment can be sent. */
   ready: boolean;
   pick: () => Promise<void>;
-  /** Take files from a paste; true if there were any, and the paste is handled. */
+  /** True if the paste had files and is handled. */
   paste: (data: DataTransfer) => boolean;
   remove: (key: string) => void;
-  /** A queued message's attachments, back in the composer. */
   restore: (attachments: readonly Attachment[]) => void;
-  /** What to send, and forget them once the message is taken. */
+  /** Also forgets them, once the message is taken. */
   outgoing: () => NewAttachment[];
   clear: () => void;
 };
@@ -62,7 +57,7 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
   const [shownPreviews, setPreviews] = useState<ReadonlyMap<string, string | null>>(() => new Map(previews));
   const [dragging, setDragging] = useState(false);
 
-  // The composer stays mounted across threads: take up the next one's drafts.
+  // The composer stays mounted across threads.
   useEffect(() => setAttachments(drafts.get(threadId) ?? []), [threadId]);
 
   const add = useCallback(
@@ -83,7 +78,6 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
     [threadId],
   );
 
-  // Files dropped anywhere on the window go to the message being written.
   useEffect(() => {
     let stop: (() => void) | undefined;
     let live = true;
@@ -148,7 +142,6 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
   };
 }
 
-/** The row above the text: what goes with the message, each removable. */
 export function ComposerAttachmentList({ state }: { state: ComposerAttachments }) {
   const [shown, setShown] = useState<{ name: string; url: string } | null>(null);
   return (

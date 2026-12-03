@@ -11,11 +11,9 @@ import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { IconPicker } from "./IconPicker";
 
-/** Make a project, or change one: its name, icon and folders. */
 export function ProjectDialog(props: {
   close: () => void;
   project?: Project;
-  /** What a new project starts with. */
   draft?: { name: string; folders: string[] };
 }) {
   const { project, close } = props;

@@ -1,6 +1,4 @@
-// What a thread's context window holds: a side panel tab with the window's parts,
-// as the agent says or, failing that, as reckoned from its usage, how it filled
-// request by request, and what the thread spent.
+// The window's parts come from the agent or, failing that, are reckoned from its usage.
 
 import { GaugeIcon } from "lucide-react";
 

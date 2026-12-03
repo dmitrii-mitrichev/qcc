@@ -11,7 +11,6 @@ import {
 
 export const commandKey = (command: CommandContribution) => `plugin:${command.plugin}/${command.id}`;
 
-/** A compact menu of the plugin commands that act on a thread. */
 export function ThreadCommandMenu({
   commands,
   run,

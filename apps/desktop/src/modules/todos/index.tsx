@@ -1,6 +1,4 @@
-// The agent's task list (Claude Code's todos, Codex's plan, an ACP agent's plan):
-// pinned over the composer while the agent works through it, counted wherever the
-// thread is listed, and kept in the timeline each time the agent changes it.
+// The agent's task list (Claude Code's todos, Codex's plan, an ACP agent's plan).
 
 import { ListChecksIcon } from "lucide-react";
 

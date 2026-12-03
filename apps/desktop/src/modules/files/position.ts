@@ -1,13 +1,10 @@
-// Where the user is in a file shown, for going back to it: see `filePosition`.
-
 import { codePoints } from "../../state/sourceText";
 import type { FileTabParams } from "./FileViewer";
 
 /**
- * The file's tab parameters at the spot the user is at: the last click since the tab
- * was asked for (`click`, a UTF-16 column; the word there is marked again on the way
- * back), else the line asked for while it is in view, else the middle line in view
- * (`visible`, null when no lines are drawn: the file as it was asked for).
+ * The spot to come back to: the last click since the tab was asked for (`click`, a
+ * UTF-16 column; the word there is marked again on the way back), else the line asked
+ * for while in view, else the middle line in view (`visible`, null when none are drawn).
  */
 export function filePosition(
   params: FileTabParams,

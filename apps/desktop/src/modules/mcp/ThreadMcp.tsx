@@ -7,7 +7,7 @@ import { Switch } from "@/components/ui/switch";
 import { McpStateMark } from "./McpState";
 import { MCP_VIEW } from "./open";
 
-/** Whether the thread has an MCP server to show or switch: reported, kept off, or set up in qcc. */
+/** Reported, kept off, or set up in qcc. */
 export function hasThreadMcp(thread: Thread, settings: Settings | undefined): boolean {
   return (
     (thread.mcp_servers ?? []).length > 0 ||
@@ -16,7 +16,6 @@ export function hasThreadMcp(thread: Thread, settings: Settings | undefined): bo
   );
 }
 
-/** The MCP servers of the thread's session, and switches that keep qcc's off in this thread. */
 export function ThreadMcp({ thread, provider }: { thread: Thread; provider: ProviderInfo | undefined }) {
   const settings = useApp((state) => state.settings?.settings);
   const rows = threadMcpRows(thread, settings);
@@ -56,7 +55,7 @@ export function ThreadMcp({ thread, provider }: { thread: Thread; provider: Prov
               ) : (
                 <span className="text-xs text-muted-foreground">Not reported</span>
               )}
-              {/* An agent's own server a thread kept off earlier can be let go, not turned off again. */}
+              {/* An agent's own server kept off earlier can be let go, not turned off again. */}
               {(row.ours || row.off) && (
                 <Switch
                   aria-label={`Use ${row.name} in this thread`}

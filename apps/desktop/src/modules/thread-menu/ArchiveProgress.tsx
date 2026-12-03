@@ -1,6 +1,5 @@
-// How an archive under way is going, as the daemon reports it: a bar, then each
-// thread of the tree with its step. Shown only once an archive has taken longer
-// than `PROGRESS_DELAY_MS`, so a quick one does not flash anything.
+// Shown only once an archive has taken longer than `PROGRESS_DELAY_MS`, so a quick one
+// does not flash anything.
 
 import { CircleCheckIcon, CircleDashedIcon, CircleMinusIcon, CircleXIcon, LoaderCircleIcon } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,7 +9,7 @@ import { archiveSummary, isFinal, PROGRESS_DELAY_MS, stepLabel, treeOrder } from
 import { useApp } from "../../state/store";
 import { Progress, ProgressLabel, ProgressValue } from "@/components/ui/progress";
 
-/** True once `active` has stayed true for `ms`; false again as soon as it is not. */
+/** False again as soon as `active` is. */
 export function useDelayed(active: boolean, ms: number = PROGRESS_DELAY_MS): boolean {
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -40,7 +39,6 @@ function StepIcon({ step }: { step: ArchiveStep }) {
   }
 }
 
-/** The bar and, for a tree, the list of its threads. */
 export function ArchiveProgressView({ threads }: { threads: readonly ArchiveProgress[] }) {
   const summary = archiveSummary(threads);
   const known = useApp((state) => state.threads);

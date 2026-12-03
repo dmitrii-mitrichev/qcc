@@ -1,6 +1,3 @@
-// The controls in a thread's header: its agent and model, its permission mode and
-// putting it away.
-
 import { useState } from "react";
 
 import type { PermissionMode, Thread } from "../../api/protocol.gen";
@@ -13,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { AgentSwitch } from "./AgentSwitch";
 
 function ModeSelect({ thread, provider, parent }: ThreadContext) {
-  // A child may not run looser than its parent, so looser modes are not offered.
+  // A child may not run looser than its parent.
   const { modes, agentDefault } = allowedModes(provider?.capabilities.permission_modes ?? [], parent);
   const active = thread.status === "active";
   return (

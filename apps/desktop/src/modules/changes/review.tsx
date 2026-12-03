@@ -1,5 +1,5 @@
-// Comments on lines of the changes, as in a code review: left under a line of the
-// diff, handed to the agent, and marked resolved by it (`qcc comment resolve`).
+// Line comments on the changes, as in a code review: handed to the agent and resolved
+// by it (`qcc comment resolve`).
 
 import { BotIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, RotateCcwIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { type KeyboardEvent, type ReactElement, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,32 +19,23 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 
 const NO_COMMENTS: readonly LineComment[] = [];
 
-/** What the agent is asked along with the comments, which reach it in full in a note. */
+/** The comments themselves reach the agent in full in a note. */
 const REQUEST = "Please address my comments on your changes.";
 
-/** How long a comment stepped to stays marked. */
 const FLASH_MS = 1600;
 
 export type Review = {
   comments: readonly LineComment[];
   open: LineComment[];
-  /** Comments on files that are no longer changed. */
   elsewhere: LineComment[];
   addon: DiffAddon;
   /** Files with comments adrift in them, shown above their lines. */
   heads: ReadonlySet<string>;
-  /** By file, the lines with comments or a draft under them. */
   below: ReadonlyMap<string, ReadonlySet<number>>;
-  /** Where each comment is shown in the diffs read so far. */
   placement: Placement;
-  /** Mark a comment for a moment, as the bar brings it into view. */
   flash: (id: LineComment["id"]) => void;
 };
 
-/**
- * The comments on a thread's changes, laid out over the diffs read so far (`files`)
- * of the files it changed (`changed`).
- */
 export function useReview(thread: Thread, files: readonly DiffFile[], changed?: ReadonlySet<string>): Review {
   const comments = useApp((state) => state.comments[thread.id]) ?? NO_COMMENTS;
   const [draft, setDraft] = useState<{ path: string; index: number } | null>(null);
@@ -127,7 +118,6 @@ export function useReview(thread: Thread, files: readonly DiffFile[], changed?: 
   return { comments, open, elsewhere: placement.elsewhere, addon, placement, flash, ...marks };
 }
 
-/** Hands the open comments to the agent, each in full, in a note beside the request. */
 function useSendComments(thread: Thread, review: Review) {
   const [sending, setSending] = useState(false);
   const send = async () => {
@@ -140,7 +130,7 @@ function useSendComments(thread: Thread, review: Review) {
   return { send, sending, disabled: review.open.length === 0 || sending };
 }
 
-/** The comments left on files that are no longer changed, which the diff has no place for. */
+/** Comments on files that are no longer changed, which the diff has no place for. */
 export function ReviewBar({ thread, review }: { thread: Thread; review: Review }) {
   if (review.elsewhere.length === 0) return null;
   return (
@@ -155,14 +145,12 @@ export function ReviewBar({ thread, review }: { thread: Thread; review: Review }
   );
 }
 
-/** Every view's bar that owns the keys, the one used last (the main tab and the side panel may both show one). */
+/** The bar that owns the keys: the one used last (the main tab and the side panel may both show one). */
 let keysOwner: object | null = null;
 
 /**
- * Above the diff while it scrolls: how many comments are open, steps to the one
- * before or after (`p`/`n`, `Alt+↑`/`Alt+↓`), and the way to hand them to the agent.
- * `paths` are the changed files in the order of the diff; `go` brings a comment
- * into view, opening its file.
+ * `paths` are the changed files in diff order; `go` brings a comment into view, opening
+ * its file. Steps with `p`/`n` and `Alt+↑`/`Alt+↓`.
  */
 export function CommentsBar(props: {
   thread: Thread;
@@ -294,7 +282,6 @@ function StepButton(props: {
   );
 }
 
-/** Which way a key steps through the comments, if it is one of theirs. */
 function stepKey(event: globalThis.KeyboardEvent): 1 | -1 | null {
   if (event.altKey) {
     if (event.key === "ArrowDown") return 1;
@@ -396,11 +383,6 @@ function CommentCard(props: { thread: Thread; comment: LineComment; label?: stri
   );
 }
 
-/**
- * Who left a comment that is not the user's: a reviewer of a plugin, how much it
- * thinks the remark matters, whether the changes moved on while it looked, and a
- * way to open its thread.
- */
 export function CommentAuthorMark({ comment }: { comment: LineComment }) {
   const author = comment.author;
   if (!author) return null;

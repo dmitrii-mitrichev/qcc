@@ -5,11 +5,7 @@ import { BlockContent, BlockMenu, useSlot } from "../ui/blocks";
 import type { Block } from "../ui/registry";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
-/**
- * The sidebar's own slot: blocks the user wants always in view, stacked under the
- * thread list. Each folds away under its title and keeps to a part of the height,
- * so the thread list stays usable whatever is put here.
- */
+/** Each block folds under its title and keeps to a part of the height, so the thread list stays usable. */
 export function SidebarBlocks() {
   const blocks = useSlot("sidebar").filter((block) => block.scope === "app");
   if (blocks.length === 0) return null;

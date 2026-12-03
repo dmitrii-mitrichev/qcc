@@ -1,6 +1,4 @@
-// Automations: prompts qcc sends an agent on a schedule. A screen lists them with
-// their next and latest runs and the threads those started; a thread started by one
-// says so in its header and leads back to it.
+// Automations: prompts qcc sends an agent on a schedule.
 
 import { CalendarClockIcon } from "lucide-react";
 
@@ -12,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { AutomationsView } from "./AutomationsView";
 import { AUTOMATIONS_VIEW, openAutomation, showAutomation } from "./open";
 
-/** In the header of a thread an automation started: which one, and a way to it. */
 function AutomationLink({ thread }: { thread: Thread }) {
   const id = thread.automation ?? "";
   const name = useApp((state) => automationName(state.automations, id));

@@ -10,7 +10,6 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 
-/** Go on with another agent, model or effort, between turns. */
 export function AgentSwitch({ thread }: { thread: Thread }) {
   const plugins = useApp((state) => state.plugins);
   const allPlugins = useApp((state) => state.allPlugins);
@@ -29,7 +28,7 @@ export function AgentSwitch({ thread }: { thread: Thread }) {
   const [model, setModel] = useState<string | null>(thread.model ?? null);
   const [effort, setEffort] = useState<string | null>(thread.effort ?? null);
   const [saving, setSaving] = useState(false);
-  // The levels of the provider being chosen, which need not be the thread's own.
+  // The provider being chosen need not be the thread's own.
   const chosenList = useApp((state) => state.models[provider]);
   const active = thread.status === "active";
   const locked = active || thread.archived;
@@ -48,7 +47,6 @@ export function AgentSwitch({ thread }: { thread: Thread }) {
     <Popover
       open={open}
       onOpenChange={(next) => {
-        // Every opening starts from what the thread has now.
         if (next) {
           setProvider(thread.provider);
           setModel(thread.model ?? null);

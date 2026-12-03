@@ -1,6 +1,4 @@
-// The layout of the window's blocks, editable: each slot lists the blocks it shows in
-// order, and a block can be dragged to another place, moved with its buttons, or
-// hidden. Changes apply at once and are remembered by this window.
+// Layout changes apply at once and are remembered by this window.
 
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, RotateCcwIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
@@ -13,20 +11,18 @@ import type { Block } from "../../ui/registry";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-/** The element the settings scroll to when the layout is asked for. */
 export const LAYOUT_SECTION = "settings-layout";
 
-/** How far the pointer moves before a press on a handle becomes a drag, in pixels. */
+/** In pixels. */
 const THRESHOLD = 4;
 
-/** Where a dragged block would land: a slot (null: hidden) and a position in it. */
+/** `slot` null means hidden. */
 type Target = { slot: SlotId | null; index: number };
 
 type Drag = { id: string; title: string; x: number; y: number; target: Target | null; refused: boolean };
 
 const HIDDEN = "hidden";
 
-/** What the pointer is over: a slot's list, and where among its blocks. */
 function targetAt(x: number, y: number, dragged: string): Target | null {
   const list = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-layout-slot]");
   if (!list) return null;
@@ -182,7 +178,7 @@ export function LayoutSettings() {
 function BlockRow(props: {
   block: Block;
   slot: SlotId | null;
-  /** Its position among the slot's blocks; -1 while it is dragged. */
+  /** -1 while it is dragged. */
   position: number;
   count: number;
   dragged: boolean;

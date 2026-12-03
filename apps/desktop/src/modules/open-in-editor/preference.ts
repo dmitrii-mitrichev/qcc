@@ -1,5 +1,3 @@
-// The editor command the user set, shared by the settings screen and the button.
-
 import { useSyncExternalStore } from "react";
 
 import { loadEditor, saveEditor } from "../../state/editor";

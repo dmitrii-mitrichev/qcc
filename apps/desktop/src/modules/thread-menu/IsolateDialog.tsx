@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-/** Move a thread that works in its directory into a worktree of its own. */
 export function IsolateDialog({ thread, close }: { thread: Thread; close: () => void }) {
   const plugins = useApp((state) => state.allPlugins);
   const environment = environmentsOf(plugins)[0];

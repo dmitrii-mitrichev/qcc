@@ -14,7 +14,7 @@ import { type ShownTab, ThreadTabBar } from "./ThreadTabBar";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-/** The frame of one thread. What fills it — tabs and header controls — is contributed. */
+/** What fills it (tabs and header controls) is contributed. */
 export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const threads = useApp((state) => state.threads);
   const thread = threads[threadId];
@@ -50,7 +50,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const context: ThreadContext = { thread, timeline, provider, parent, children };
   const tabs = allTabs.filter((tab) => blockApplies(tab, context));
   const actions = allActions.filter((action) => action.when?.(context) ?? true);
-  // An open tab of a kind nobody draws now is not shown; the store forgets it at start.
+  // A tab of a kind nobody draws now is not shown; the store forgets it at start.
   const opened: ShownTab[] = threadTabs.open.flatMap((tab) => {
     const kind = kinds.get(tab.kind);
     return kind ? [{ tab, kind }] : [];
@@ -67,7 +67,6 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const attention = attentionOf(thread);
 
   return (
-    // Paths drawn anywhere in the thread's view lead to its files.
     <ThreadFiles thread={thread}>
     <div ref={frame} className="relative flex min-h-0 flex-1">
       <div className="thread min-w-0">
@@ -113,7 +112,6 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
             <shownOpen.kind.render key={shownOpen.tab.id} {...context} params={shownOpen.tab.params} tab={shownOpen.tab} />
           </div>
         ) : tab ? (
-          // A block that scrolls by itself fills this; one that does not scrolls in it.
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <BlockContent block={tab} context={context} />
           </div>
@@ -141,8 +139,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
           />
           <div className="flex items-center gap-1 border-b pr-2 pl-3">
             <Tabs value={panel.id} onValueChange={(value) => store().setSidePanel({ tab: String(value) })} className="min-w-0 flex-1">
-              {/* The user may put many blocks here: a narrow panel wraps its tabs onto more lines
-                  rather than hiding some of them. */}
+              {/* A narrow panel wraps its tabs onto more lines rather than hiding some. */}
               <TabsList variant="line" className="h-auto! min-h-10 max-w-full flex-wrap justify-start! gap-y-0 py-1">
                 {panels.map((candidate) => (
                   <BlockMenu

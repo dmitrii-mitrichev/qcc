@@ -16,10 +16,6 @@ import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-/**
- * The icon of a project: a button showing it, opening a grid of icons, the palette
- * for them and a field for an emoji instead.
- */
 export function IconPicker({ value, onChange }: { value: ProjectIcon | null; onChange: (icon: ProjectIcon | null) => void }) {
   const [open, setOpen] = useState(false);
   const [typed, setTyped] = useState(value?.kind === "emoji" ? value.emoji : "");
@@ -121,7 +117,7 @@ export function IconPicker({ value, onChange }: { value: ProjectIcon | null; onC
             disabled={value === null}
             title="No icon of its own: the default"
             // The button is disabled once clicked; closing hands focus back to the
-            // trigger, so Escape afterwards does not fall through and close the dialog.
+            // trigger, so a later Escape does not fall through and close the dialog.
             onClick={() => {
               onChange(null);
               setTyped("");

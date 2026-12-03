@@ -76,8 +76,7 @@ export function SettingsView() {
   const [draft, setDraft] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const settings = draft ?? loaded?.settings ?? {};
-  // MCP servers, skills and plugins turned off are changed from their own screens
-  // and switches at once, not through the draft.
+  // MCP servers, skills and disabled plugins are saved at once from their own screens, not through the draft.
   const apart = { mcp_servers: undefined, skills: undefined, disabled_plugins: undefined };
   const dirty =
     draft !== null &&
@@ -88,7 +87,6 @@ export function SettingsView() {
   const save = async () => {
     if (!draft) return;
     setSaving(true);
-    // MCP servers and skills have screens of their own and are saved from there at once.
     const latest = store().getState().settings?.settings;
     if (await store().saveSettings({ ...draft, mcp_servers: latest?.mcp_servers, skills: latest?.skills })) {
       setDraft(null);
@@ -215,8 +213,8 @@ function AgentSettings(props: {
 
   const missing = missingPrograms(programs);
 
-  // Folded by default so the section stays short; the header keeps what must not hide:
-  // the pickers switch and a program that cannot run.
+  // Folded by default; the header keeps what must not hide: the pickers switch and a
+  // program that cannot run.
   return (
     <Collapsible render={<article />} className="rounded-lg border">
       <header className="flex items-center gap-2 px-4 py-2.5">
@@ -447,7 +445,6 @@ function PluginCard(props: {
   );
 }
 
-/** One of a plugin's own settings, asked for the way its kind says. */
 function PluginSettingField(props: {
   plugin: PluginInfo;
   field: SettingField;

@@ -1,11 +1,9 @@
-// Commands about the tabs a user opened in a thread's view (files, diffs): close
-// the one shown (Ctrl+W), or all of them. The tab bar itself is the shell's.
+// The tab bar itself is the shell's.
 
 import { isOpenTabId, tabsOf } from "../../state/openTabs";
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
 
-/** The open tab the selected thread shows, if it shows one. */
 function shownOpenTab(): { threadId: string; id: string } | null {
   const { selected, threadTabs } = store().getState();
   if (!selected) return null;

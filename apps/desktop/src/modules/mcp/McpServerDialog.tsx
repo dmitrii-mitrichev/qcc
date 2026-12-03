@@ -10,7 +10,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-/** Add an MCP server (no `name`), or change or remove the one called `name`. */
+/** Adds one when `name` is absent. */
 export function McpServerDialog(props: { close: () => void; name?: string; server?: McpServerSettings }) {
   const { close, name: original, server } = props;
   const [draft, setDraft] = useState<McpDraft>(() => draftOf(original ?? "", server));

@@ -26,7 +26,6 @@ import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
 import { cn } from "@/lib/utils";
 
-/** An item nobody registered a renderer for: shown as the data it is. */
 function UnknownItem({ item, timing }: { item: Item; timing: Timing }) {
   return (
     <DataTrace
@@ -41,7 +40,6 @@ function UnknownItem({ item, timing }: { item: Item; timing: Timing }) {
 function ItemView({ entry, thread, turn }: { entry: Extract<Entry, { kind: "item" }>; thread: Thread; turn?: Timing }) {
   const { item } = entry;
   const Renderer = useUi((snapshot) => snapshot.items.get(itemKey(item)));
-  // Rebuilt only when the entry changes, which the memoised row needs anyway.
   const timing = useMemo(() => ({ startedAt: entry.ts, endedAt: entry.endTs }), [entry.ts, entry.endTs]);
   return Renderer ? (
     <Renderer item={item} thread={thread} timing={timing} turn={turn} />
@@ -102,20 +100,14 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
   }
 });
 
-/**
- * One row of the list: an entry (of the thread a fork came from, for the
- * conversation before the fork), the button that shows earlier conversations, or
- * the line that says where a fork came from.
- */
+/** `source` is set on entries of the thread a fork came from, shown before the fork. */
 type Row =
   | { key: string; entry: Entry; source?: Thread }
   | { key: "earlier"; entry: null }
   | { key: "forked"; entry: null };
 
-/** What a fork came from, read once its conversation from there is asked for. */
 type Origin = { source: Thread; timeline: Timeline };
 
-/** The thread a fork came from and its conversation up to the fork; read when `wanted`. */
 function useForkOrigin(thread: Thread, wanted: boolean): Origin | null {
   const [origin, setOrigin] = useState<{ fork: string; origin: Origin } | null>(null);
   const read = wanted && thread.forked_from !== undefined && thread.forked_from !== null && origin?.fork !== thread.id;
@@ -129,13 +121,12 @@ function useForkOrigin(thread: Thread, wanted: boolean): Origin | null {
       current = false;
     };
   }, [read, thread]);
-  // Its timeline is kept current while shown, for the menus under its replies.
+  // Kept current while shown, for the menus under its replies.
   const source = origin?.fork === thread.id ? origin.origin.source.id : null;
   useEffect(() => (wanted && source ? store().hold(source) : undefined), [wanted, source]);
   return origin?.fork === thread.id ? origin.origin : null;
 }
 
-/** The line at the top of a fork: where it came from, and its conversation from there on request. */
 function ForkedFrom(props: { thread: Thread; origin: Origin | null; shown: boolean; toggle: () => void }) {
   const { thread, origin, shown } = props;
   const from = thread.forked_from;
@@ -164,37 +155,31 @@ function ForkedFrom(props: { thread: Thread; origin: Origin | null; shown: boole
   );
 }
 
-/** Space above the first row, between rows and below the last one. */
 const PADDING_START = 20;
 const GAP = 10;
 const PADDING_END = 28;
 /** How much of the entry above a new turn's message stays in view. */
 const PEEK = 64;
-/** How far from the end the view may be and still count as at the end. A touchpad
- *  scrolls a few pixels at a time, so with more its first steps up were taken back
- *  by the next streamed text. */
+/** A touchpad scrolls a few pixels at a time; with a larger threshold the next
+ *  streamed text took back its first steps up. */
 const END_THRESHOLD = 1;
-/** Keys that scroll the view; pressing one is the reader taking over. */
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "]);
 
 /**
- * The conversation. Only what is in view (and a few entries around it) is drawn, so a
- * long thread costs no more to stream into than a short one. It follows the reply
- * while the reader is at the end, keeps their place when they scroll up, and brings
- * each new message of the user near the top with the answer under it.
+ * Only rows in view (plus overscan) are drawn, so long threads stream as cheaply as
+ * short ones. Follows the end while the reader is there, keeps their place when they
+ * scroll up, and brings each new user message near the top with the answer below it.
  */
 export function TimelineView({ thread, timeline }: { thread: Thread; timeline: Timeline }) {
-  // Earlier conversations stay in the journal; they are shown only when asked for.
-  // Asked for one thread, not for the next one shown in the same view.
+  // Keyed by thread so the choice does not carry over to the next thread shown here.
   const [shownFor, setShownFor] = useState<string | null>(null);
   const start = shownFor === thread.id ? 0 : conversationStart(timeline.entries);
   const earlier = earlierConversations(timeline.entries);
-  // Queued messages are listed above the composer, where they can be changed.
+  // Queued messages are shown above the composer instead.
   const entries = useMemo(
     () => timeline.entries.slice(start).filter((entry) => !(entry.kind === "user" && entry.queued)),
     [timeline.entries, start],
   );
-  // A fork's conversation from before it is the thread's it came from, shown on request.
   const [originFor, setOriginFor] = useState<string | null>(null);
   const originShown = originFor === thread.id;
   const origin = useForkOrigin(thread, originShown);
@@ -208,8 +193,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
   }, [entries, start, thread.forked_from, originShown, origin]);
-  // How long each ended turn took, shown under its last reply; the fork's origin
-  // has its own turns.
+  // The fork's origin has its own turns.
   const { turns, stats } = timeline;
   const turnsHere = useMemo(() => turnTimings(turns, stats.turns), [turns, stats.turns]);
   const turnsThere = useMemo(
@@ -219,19 +203,18 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
 
   const viewportRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<HTMLDivElement>(null);
-  // What the user opened in entries that scrolled out, for when they come back.
+  // Expansion state of entries that scrolled out, for when they come back.
   const [memory] = useState(() => new Map<string, unknown>());
 
-  // The view can be held so that one entry stays `offset` pixels below its top
-  // while what is around it is measured, until the reader scrolls: a new turn holds
-  // its message near the top, and showing earlier conversations holds what was in
-  // view where it was.
+  // Holds one entry `offset` px below the top while what is around it is measured,
+  // until the reader scrolls: used for a new turn's message and for showing earlier
+  // conversations without moving what was in view.
   const hold = useRef<{ key: string; offset: number } | null>(null);
   // The user's message that starts the turn under way, while it has room below it.
   const turn = useRef<string | null>(null);
-  // The reader opened or closed something in view: the view keeps still around it
-  // instead of following the end, until they scroll or send the next message.
-  // Following the end moved what they clicked up by all that it unfolded.
+  // The reader opened or closed something in view: keep still around it instead of
+  // following the end (which moved what they clicked by all it unfolded), until
+  // they scroll or send the next message.
   const pinned = useRef(false);
   const [, setPinnedAt] = useState(0);
   const previousEntries = useRef(entries);
@@ -244,8 +227,8 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     }
     previousEntries.current = entries;
   }
-  // The room below the content that lets the turn's message reach the top; worked
-  // out after each render from what was measured, and drawn on the next.
+  // Room below the content that lets the turn's message reach the top; computed after
+  // each render from measurements and drawn on the next.
   const [room, setRoom] = useState(0);
 
   const virtualizer = useVirtualizer({
@@ -256,14 +239,12 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       return row.entry ? estimateEntryHeight(row.entry) : 32;
     },
     getItemKey: (index) => rows[index]!.key,
-    // Open in place at the end: what is drawn first is what stays in view.
+    // Open at the end, so what is drawn first is what stays in view.
     initialOffset: () => rows.reduce((sum, row) => sum + (row.entry ? estimateEntryHeight(row.entry) : 32) + GAP, 0),
     paddingStart: PADDING_START,
     paddingEnd: PADDING_END,
     gap: GAP,
     overscan: 6,
-    // While a new turn has room below it, or the reader has pinned the view, it stays
-    // where it is; otherwise it sticks to the end while it is there.
     anchorTo: room > 0 || pinned.current ? "start" : "end",
     followOnAppend: true,
     scrollEndThreshold: END_THRESHOLD,
@@ -290,12 +271,10 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       ? 0
       : turnRoom({ anchorStart, peek: PEEK, contentEnd, viewportHeight });
 
-  // Open at the end.
   useLayoutEffect(() => {
     virtualizer.scrollToEnd();
   }, [virtualizer]);
 
-  // Settle the room, and keep a held entry where it is held.
   useLayoutEffect(() => {
     if (nextRoom !== room) setRoom(nextRoom);
     const viewport = viewportRef.current;
@@ -308,7 +287,6 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       }
       turn.current = null;
     }
-    // Hold once the room for it is drawn.
     if (!hold.current || nextRoom !== room) return;
     const start = startOf(hold.current.key);
     if (start === undefined) {
@@ -322,7 +300,6 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     if (Math.abs(viewport.scrollTop - top) > 0.5) viewport.scrollTop = top;
   });
 
-  // Whether the content goes on below the view, for the button that goes there.
   const [below, setBelow] = useState(false);
   const measureBelow = useCallback(() => {
     const viewport = viewportRef.current;
@@ -332,8 +309,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   }, [contentEnd]);
   useLayoutEffect(measureBelow);
 
-  // Showing earlier conversations puts them above what is in view; the entry that
-  // was first stays where it was on the screen.
+  // Earlier conversations go above; the first entry in view stays where it was on screen.
   const showEarlier = () => {
     const after = rows.findIndex((row) => row.key === "earlier") + 1;
     const first = rows[after];
@@ -344,9 +320,8 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     setShownFor(thread.id);
   };
 
-  // The reader scrolls: from their first wheel step, key or touch until the
-  // scrolling it set off has stopped. Their scrolling ends any hold, and the
-  // virtualizer leaves the scroll position to them meanwhile.
+  // From the reader's first wheel step, key or touch until the scrolling it set off
+  // stops. Their scrolling ends any hold, and the virtualizer leaves the position to them.
   const gesture = useRef({ on: false, at: 0 });
   const unpin = useCallback(() => {
     if (!pinned.current) return;
@@ -388,8 +363,8 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     virtualizer.scrollToEnd({ behavior: far ? "auto" : "smooth" });
   };
 
-  // A note above the composer leads to the entry it is on: brought near the top,
-  // held there while what is around it is measured, and marked for a moment.
+  // A note above the composer leads to its entry: held near the top while its
+  // surroundings are measured, and flashed.
   const [flash, setFlash] = useState<string | null>(null);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;

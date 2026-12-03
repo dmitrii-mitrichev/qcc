@@ -1,7 +1,3 @@
-// The symbols of a file the viewer shows (its functions, types, constants, …, as
-// tree-sitter's tags see them), in a list from a button in the viewer's header:
-// filtered as you type, nested as the code is, a pick going to its line.
-
 import { ListTreeIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -13,7 +9,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { Tag } from "@/lib/tagsProtocol";
 import { fileTags, parses } from "@/lib/tagsClient";
 
-/** Only a file shown as source, in a language there is a grammar for, has an outline. */
+/** Only a file shown as source, in a language with a grammar. */
 export const hasOutline = ({ document }: FileContext) => document !== undefined && parses(document.language);
 
 type Read = { state: "reading" } | { state: "read"; tags: readonly Tag[] } | { state: "failed" };
@@ -22,7 +18,7 @@ export function OutlineButton({ thread, document }: FileContext) {
   const [open, setOpen] = useState(false);
   const [read, setRead] = useState<Read>({ state: "reading" });
 
-  // Parsed when the list opens, again when the file changes while it is open.
+  // Parsed when the list opens, and again when the file changes while open.
   useEffect(() => {
     if (!open || !document) return;
     let current = true;

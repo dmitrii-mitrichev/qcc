@@ -9,16 +9,14 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 
-/** Where the fork works: the thread's own directory, or one of its own. */
 type Place = "same" | "environment";
 
-/** Fork a thread from the end of one of its turns. */
 export function ForkDialog(props: { thread: Thread; turnId: TurnId; close: () => void }) {
   const { thread, turnId, close } = props;
   const plugins = useApp((state) => state.allPlugins);
   const environment = environmentsOf(plugins)[0];
-  // Two agents in one directory step on each other's files: a thread with a
-  // directory of its own gets a fork with one too.
+  // Two agents in one directory step on each other's files: a thread with a directory of
+  // its own gets a fork with one too.
   const [place, setPlace] = useState<Place>(thread.environment && environment ? "environment" : "same");
   const [prompt, setPrompt] = useState("");
   const [working, setWorking] = useState(false);

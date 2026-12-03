@@ -1,6 +1,4 @@
-// Projects: named sets of repositories and folders that threads are grouped by.
-// The daemon keeps them; this module makes, edits and deletes them, and moves
-// threads between them.
+// Projects are named sets of repositories and folders that threads are grouped by; the daemon keeps them.
 
 import { FolderPlusIcon, Settings2Icon } from "lucide-react";
 
@@ -11,7 +9,6 @@ import { type UiModule, ui } from "../../ui/registry";
 import { MoveThreadDialog } from "./MoveThreadDialog";
 import { ProjectDialog } from "./ProjectDialog";
 
-/** Edit `project`, or make a new one starting from `draft`. */
 function openProject(project?: Project, draft?: { name: string; folders: string[] }) {
   ui.showDialog(({ close }) => <ProjectDialog close={close} project={project} draft={draft} />);
 }

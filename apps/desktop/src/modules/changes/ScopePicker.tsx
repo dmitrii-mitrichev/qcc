@@ -1,5 +1,4 @@
-// Which part of the thread's work the diff shows: all of it, the uncommitted work,
-// one commit, or a run of them (shift-click), the uncommitted work possibly among them.
+// All the work, the uncommitted work, one commit, or a shift-clicked run of them.
 
 import { ChevronDownIcon, GitCommitHorizontalIcon, PencilIcon } from "lucide-react";
 import { type MouseEvent, useRef, useState } from "react";
@@ -12,15 +11,11 @@ import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
 
-/**
- * Whether there is anything to pick: without commits since the base, all the work
- * is the uncommitted work.
- */
+/** Without commits since the base, all the work is the uncommitted work. */
 export function picking(state: ChangesState): boolean {
   return state.revisions.length > 0 || state.scope.kind !== "all";
 }
 
-/** What an empty list says, by what it was asked for. */
 export function nothingChanged(state: ChangesState): string {
   if (state.scope.kind === "all") return "The agent has not changed any files.";
   if (state.scope.kind === "unsaved") return "Nothing is uncommitted.";
@@ -40,7 +35,7 @@ export function ScopePicker({
 }) {
   const [open, setOpen] = useState(false);
   const span = spanOfScope(scope, revisions);
-  // The row a shift-click extends from: the last one clicked, or the newest shown.
+  // The last row clicked, or the newest shown.
   const anchor = useRef<number | null>(null);
   const now = Date.now();
 

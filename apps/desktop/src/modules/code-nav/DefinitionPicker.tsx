@@ -1,6 +1,3 @@
-// The definitions a name has when there are several: a short list to pick from,
-// filtered as you type, each with its path, line, kind and line of code.
-
 import type { Definition } from "./definitions";
 import {
   CommandDialog,

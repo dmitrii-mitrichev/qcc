@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 
-/** A titled group of facts in the side panel. */
 export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
   return (
     <section className="flex flex-col gap-2 border-b px-4 py-3 last:border-b-0">
@@ -13,7 +12,6 @@ export function Section({ title, aside, children }: { title: string; aside?: Rea
   );
 }
 
-/** Label on the left, value on the right. */
 export function Fact({ label, children, title }: { label: string; children: ReactNode; title?: string }) {
   return (
     <div className="flex items-baseline justify-between gap-3 text-sm" title={title}>

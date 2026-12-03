@@ -1,6 +1,5 @@
-// The tab bar of a thread's view: the thread's own tabs (blocks of `thread.tabs`,
-// placed by the layout and never closed) on the left, then the tabs the user opened
-// (a file, a diff), which close with their cross, the middle button or Ctrl+W.
+// The thread's own tabs (blocks of `thread.tabs`, placed by the layout, never closed)
+// come first, then the tabs the user opened, which close with the cross, middle button or Ctrl+W.
 
 import { XIcon } from "lucide-react";
 import { type MouseEvent, useEffect, useRef } from "react";
@@ -19,20 +18,18 @@ import {
 } from "@/components/ui/context-menu";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-/** An open tab with the kind that draws it. */
 export type ShownTab = { tab: OpenTab; kind: TabKind };
 
 export function ThreadTabBar(props: {
   threadId: ThreadId;
   blocks: readonly Block[];
   open: readonly ShownTab[];
-  /** The id of the tab shown: a block's or an open tab's. */
+  /** A block's id or an open tab's. */
   active: string;
 }) {
   const { threadId, blocks, open, active } = props;
   const list = useRef<HTMLDivElement>(null);
 
-  // The tab shown stays in view however many are open, as when one opens at the end.
   useEffect(() => {
     const element = list.current?.querySelector<HTMLElement>(`[data-tab-id="${CSS.escape(active)}"]`);
     element?.scrollIntoView({ block: "nearest", inline: "nearest" });
@@ -40,8 +37,7 @@ export function ThreadTabBar(props: {
 
   return (
     <Tabs value={active} onValueChange={(value) => store().showTab(threadId, String(value))} className="border-b px-4">
-      {/* Too many to fit: the row scrolls sideways, by the wheel and to the tab shown; no
-          scrollbar, which would cross the tabs' underline. It does not wrap. */}
+      {/* Scrolls sideways instead of wrapping; no scrollbar, which would cross the tabs' underline. */}
       <TabsList
         ref={list}
         variant="line"
@@ -87,8 +83,8 @@ function OpenTabTrigger({ threadId, tab, kind }: { threadId: ThreadId; tab: Open
             data-tab-id={tab.id}
             title={kind.hint?.(tab.params) ?? kind.title(tab.params)}
             className="group/tab max-w-56 flex-none gap-1 pr-1 pl-2 after:bg-primary"
-            // The middle button would start the webview's autoscroll; it closes instead.
-            // On release, as WebKitGTK does not send `auxclick` everywhere.
+            // The middle button would start the webview's autoscroll; it closes instead,
+            // on release, as WebKitGTK does not send `auxclick` everywhere.
             onMouseDown={(event: MouseEvent) => event.button === 1 && event.preventDefault()}
             onMouseUp={onMiddle}
           />
@@ -96,7 +92,7 @@ function OpenTabTrigger({ threadId, tab, kind }: { threadId: ThreadId; tab: Open
       >
         {Icon && <Icon className="size-3.5! text-muted-foreground" />}
         <span className="min-w-0 truncate">{kind.title(tab.params)}</span>
-        {/* Not a button: a trigger is one already. It takes the click before the tab does. */}
+        {/* Not a button: the trigger is one already. It takes the click before the tab does. */}
         <span
           role="button"
           tabIndex={-1}

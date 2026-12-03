@@ -42,7 +42,7 @@ const DIMENSIONS: { value: Dimension; label: string }[] = [
   { value: "model", label: "Model" },
 ];
 
-/** The fill of each series slot, in the palette's order; the rest share a neutral gray. */
+/** In the palette's order; the rest share a neutral gray. */
 const SLOT_FILL = ["bg-chart-1", "bg-chart-2", "bg-chart-3", "bg-chart-4"];
 const OTHER_FILL = "bg-muted-foreground/45";
 
@@ -53,7 +53,6 @@ const dayLabel = (day: number, long = false) =>
 
 type Series = { key: string; label: string; fill: string };
 
-/** Spending, turns and the tools used over time, across all agents. */
 export function MetricsView() {
   const [history, setHistory] = useState<UsageHistoryResult | null>(null);
   const [tools, setTools] = useState<UsageToolsResult | null>(null);
@@ -93,11 +92,10 @@ export function MetricsView() {
     const rows = byGroup(shown, keyOf);
     const totals = emptyTotals();
     for (const bucket of shown) addBucket(totals, bucket);
-    // Series in slot order, so the stack and the legend read the same way every time.
+    // Slot order, so the stack and the legend read the same way every time.
     const named = rows.filter((row) => slots.has(row.key)).sort((a, b) => slots.get(a.key)! - slots.get(b.key)!);
     const series: Series[] = named.map((row) => ({ key: row.key, label: row.label, fill: SLOT_FILL[slots.get(row.key)!]! }));
     if (rows.some((row) => !slots.has(row.key))) series.push({ key: OTHER, label: "Other", fill: OTHER_FILL });
-    // Groups without a slot of their own are drawn together as "Other".
     const keyed = (threadId: string) => {
       const group = keyOf(threadId);
       return slots.has(group.key) ? group : { key: OTHER, label: "Other" };
@@ -182,7 +180,6 @@ function Picker<T extends string | number>({
   );
 }
 
-/** The range in four numbers. */
 function Summary({ totals }: { totals: Totals }) {
   const tiles = [
     { label: "Tokens in + out", value: compactNumber(tokensOf(totals)), title: exactNumber(tokensOf(totals)) },
@@ -207,7 +204,7 @@ const averageText = (totals: Totals) => {
   return average === null ? "—" : elapsed(average);
 };
 
-/** Tokens per day, stacked by group. Hovering a day spells it out above the bars. */
+/** Hovering a day spells it out above the bars. */
 function TokenChart({ days, series }: { days: readonly Day[]; series: readonly Series[] }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const scale = Math.max(1, ...days.map((day) => tokensOf(day.totals)));
@@ -288,7 +285,7 @@ function Legend({ series }: { series: readonly Series[] }) {
 
 const dimensionTitle: Record<Dimension, string> = { project: "Project", agent: "Agent", model: "Model" };
 
-/** Everything the chart shows, as numbers: also how to read it without color. */
+/** Also how to read the chart without color. */
 function GroupTable({
   rows,
   slots,

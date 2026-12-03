@@ -27,11 +27,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 
-/**
- * Archive a thread, from wherever the user asked. With threads under it, the user
- * first sees what goes along; whatever stays afterwards is shown with the reason.
- * Resolves once archiving is done or a dialog has taken over.
- */
+/** Resolves once archiving is done or a dialog has taken over. */
 export async function archiveThread(
   ui: Pick<UiRegistry, "showDialog" | "closeDialog" | "getSnapshot">,
   thread: Thread,
@@ -41,13 +37,13 @@ export async function archiveThread(
   };
   const members = liveDescendants(Object.values(store().getState().threads), thread.id);
   if (members.length === 0) {
-    // Most archives of one thread are over at once; a slow one (a large worktree,
-    // an agent slow to let go) shows how it goes.
+    // Most archives finish at once; a slow one (a large worktree, an agent slow to let
+    // go) shows progress.
     const progress: DialogRenderer = ({ close }) => <ProgressDialog thread={thread} close={close} />;
     const timer = setTimeout(() => ui.showDialog(progress), PROGRESS_DELAY_MS);
     const stayed = await store().archive(thread.id, false);
     clearTimeout(timer);
-    // Only if it is still up: the user may have hidden it and opened another.
+    // Only if still up: the user may have hidden it and opened another.
     if (ui.getSnapshot().dialog === progress) ui.closeDialog();
     afterwards(stayed);
     return;
@@ -55,7 +51,6 @@ export async function archiveThread(
   ui.showDialog(({ close }) => <TreeDialog thread={thread} members={members} close={close} afterwards={afterwards} />);
 }
 
-/** Asked before archiving a thread that has threads under it. */
 function TreeDialog(props: {
   thread: Thread;
   members: TreeMember[];
@@ -136,7 +131,6 @@ function TreeDialog(props: {
   );
 }
 
-/** An archive that takes a while: what it is doing, thread by thread. */
 function ProgressDialog(props: { thread: Thread; close: () => void }) {
   const progress = useApp((state) => state.archives[props.thread.id]);
   const threads = progress && progress.length > 0 ? progress : null;
@@ -162,7 +156,6 @@ function ProgressDialog(props: { thread: Thread; close: () => void }) {
   );
 }
 
-/** Shown when threads stayed: most often a worktree with uncommitted work. */
 function StayedDialog(props: { thread: Thread; stayed: Stayed[]; close: () => void }) {
   const { stayed } = props;
   const [archiving, setArchiving] = useState(false);
@@ -182,7 +175,6 @@ function StayedDialog(props: { thread: Thread; stayed: Stayed[]; close: () => vo
     };
     return <ProgressDialog thread={props.thread} close={hide} />;
   }
-  // Only the thread asked for stayed: say its reason as the old dialog did.
   const only = stayed.length === 1 && stayed[0]?.id === props.thread.id ? stayed[0] : null;
   const one = only !== null;
   return (

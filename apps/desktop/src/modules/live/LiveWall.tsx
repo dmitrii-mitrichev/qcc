@@ -49,11 +49,7 @@ const icons: Record<TailLine["kind"], LucideIcon> = {
   you: UserIcon,
 };
 
-/**
- * Keep the timelines of `ids` current while the wall is open. Holds are taken for
- * newcomers before old ones are let go, so a thread that stays is never dropped
- * and followed again.
- */
+/** Holds for newcomers are taken before old ones are released, so a thread that stays is never dropped and re-followed. */
 function useFollowing(ids: readonly ThreadId[]) {
   const holds = useRef(new Map<ThreadId, () => void>());
   const key = ids.join("\n");
@@ -75,27 +71,21 @@ function useFollowing(ids: readonly ThreadId[]) {
   }, []);
 }
 
-/** Scroll a tail to its latest step, and mark it when earlier steps are cut off above. */
 function toEnd(element: HTMLElement) {
   element.scrollTop = element.scrollHeight;
   element.dataset.clipped = String(element.scrollTop > 0);
 }
 
-/**
- * The agent's latest steps in a box of bounded height that always shows its end:
- * the latest step is the one worth seeing, and the whole timeline is a click away.
- * While the steps fit, they read from the top like any list.
- */
+/** Bounded height, pinned to the end: the latest step is the one worth seeing. While the steps fit they read from the top. */
 function Tail({ thread, density }: { thread: Thread; density: Density }) {
   const entries = useApp((state) => state.timelines[thread.id]?.entries);
   const { steps, detail } = DENSITY[density];
   const lines = useMemo(() => tailOf(entries ?? [], steps, detail), [entries, steps, detail]);
   const box = useRef<HTMLDivElement>(null);
-  // After every render, as the steps change with each event of the thread.
   useLayoutEffect(() => {
     if (box.current) toEnd(box.current);
   });
-  // And when the tile changes width, which rewraps the steps.
+  // And when the tile's width changes, which rewraps the steps.
   useEffect(() => {
     const element = box.current;
     if (!element) return;
@@ -105,7 +95,6 @@ function Tail({ thread, density }: { thread: Thread; density: Density }) {
   }, []);
   const pathChars = density === "compact" ? 40 : 60;
   return (
-    // The rule and its padding stay put while the steps scroll under them.
     <div className={cn("flex-none border-t", density === "compact" ? "pt-1.5" : "pt-2")}>
       <div
         ref={box}
@@ -219,7 +208,6 @@ function Tile({ thread, now, density }: { thread: Thread; now: number; density: 
           </span>
         )}
         {compact && fill !== null && (
-          // In a compact tile the context is a short gauge at the end of the line.
           <span className="ml-auto flex flex-none items-center gap-1.5 tabular-nums" title={contextTitle}>
             <Progress value={percent} aria-label="Context used" className="w-10" />
             <span className={cn(fill > 0.85 && "text-destructive")}>{percent}%</span>
@@ -281,7 +269,6 @@ function DensityToggle({ value, choose }: { value: Density; choose: (density: De
   );
 }
 
-/** Every agent at work, side by side, each showing its last steps as they happen. */
 export function LiveWall() {
   const threads = useApp((state) => state.threads);
   const now = useNow(1000);
@@ -290,8 +277,8 @@ export function LiveWall() {
     setDensity(next);
     saveText(DENSITY_KEY, next);
   };
-  // The wall is chosen on a slower clock than the times on it tick: a tile does not
-  // vanish under the pointer the second its recent window runs out.
+  // A slower clock than the times shown, so a tile does not vanish under the pointer the
+  // second its recent window runs out.
   const minute = Math.floor(now / 60_000);
   const shown = useMemo(() => wallThreads(Object.values(threads), minute * 60_000 + 59_999), [threads, minute]);
   useFollowing(useMemo(() => shown.map((thread) => thread.id), [shown]));
@@ -317,9 +304,7 @@ export function LiveWall() {
           <p className="hint">Agents show up here while they work, wait for you, or have just finished.</p>
         </div>
       ) : (
-        // Each tile's tail has a bounded height, so a tile is only as tall as its
-        // header, a few steps and an open question. The class names stay literal for
-        // Tailwind to find them.
+        // Class names stay literal for Tailwind to find them.
         <div
           className={cn(
             "grid min-h-0 flex-1 content-start overflow-y-auto",

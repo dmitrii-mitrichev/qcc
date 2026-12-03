@@ -10,26 +10,22 @@ export function relativeTime(ts: number, now: number): string {
   return new Date(ts).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-/** The last segment of a path: the name a directory goes by. */
+/** The last segment of a path. */
 export function baseName(path: string): string {
   const trimmed = path.replace(/\/+$/, "");
   return trimmed.slice(trimmed.lastIndexOf("/") + 1) || path;
 }
 
-/** A path as seen from a directory: inside it, without the directory. */
 export function relativePath(path: string, from: string): string {
   return path.startsWith(`${from}/`) ? path.slice(from.length + 1) : path;
 }
 
-/** The end of a path, which is the part that tells directories apart. */
+/** Keeps the end of a path, the part that tells directories apart. */
 export function tailPath(path: string, max: number): string {
   return path.length <= max ? path : `…${path.slice(path.length - max + 1)}`;
 }
 
-/**
- * A size in bytes as people read it: `12 B`, `3.4 KB`, `340 KB`, `1.2 MB`. Units go by
- * 1024, as file managers on Linux and the attachment limit (in MiB) count them.
- */
+/** `12 B`, `3.4 KB`, `1.2 MB`; units of 1024, as Linux file managers and the attachment limit (MiB) count. */
 export function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   const units = ["KB", "MB", "GB"];
@@ -48,17 +44,17 @@ export function compactNumber(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}M`;
 }
 
-/** A count in full, grouped by thousands: `12,345`. */
+/** `12,345`. */
 export function exactNumber(value: number): string {
   return value.toLocaleString("en");
 }
 
-/** A share from 0 to 1 as a whole percentage: `42%`; `—` when there is none. */
+/** `42%`; `—` for null. */
 export function percent(share: number | null): string {
   return share === null ? "—" : `${Math.round(share * 100)}%`;
 }
 
-/** How long something has been going: `42s`, `3m 05s`, `1h 12m`. */
+/** `42s`, `3m 05s`, `1h 12m`. */
 export function elapsed(ms: number): string {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   if (seconds < 60) return `${seconds}s`;
@@ -71,7 +67,6 @@ export function plural(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
 }
 
-/** What went wrong, in words, whatever was thrown. */
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

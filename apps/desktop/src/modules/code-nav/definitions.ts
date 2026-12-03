@@ -1,32 +1,28 @@
-// Where a name is defined, found as GitHub's search-based code navigation finds it:
-// first among the definitions tree-sitter sees in the file looked at, then in the
-// thread's other files that have the name as a whole word (`thread.search`), each
-// parsed for its definitions. No index and no language server: what it finds is
-// what the tags queries call definitions (`lib/tags.ts`).
+// Go to definition the way GitHub's search-based navigation does: tree-sitter
+// definitions in the current file first, then in the thread's files that contain the
+// name as a whole word (`thread.search`). No index or language server; a definition is
+// whatever the tags queries call one (`lib/tags.ts`).
 
 import type { SearchMatch, ThreadSearchResult } from "../../api/protocol.gen";
 import { languageOfPath } from "../../state/languages";
 import { CONTAINER_ONLY, type Tag } from "@/lib/tagsProtocol";
 
-/** A definition found: where it is, what kind of thing, and its line, to choose by. */
 export type Definition = {
   path: string;
   name: string;
   kind: string;
-  /** Where its name stands, line from 1; columns are UTF-16 offsets. */
+  /** 1-based line; columns are UTF-16 offsets. */
   line: number;
   start: number;
   end: number;
-  /** Its line, as the file has it. */
   text: string;
 };
 
-/** At most this many files are read and parsed for one lookup, the likeliest first. */
+/** Files read and parsed per lookup, likeliest first. */
 export const MAX_FILES = 40;
-/** At most this many matches of the name are asked of the search. */
 export const MAX_MATCHES = 2000;
 
-/** The definitions of `name` among a file's tags: not the blocks that only hold others (an `impl`). */
+/** Excludes blocks that only hold other definitions (an `impl`). */
 export function definitionsNamed(tags: readonly Tag[], name: string): Tag[] {
   return tags.filter((tag) => tag.name === name && !CONTAINER_ONLY.has(tag.kind));
 }
@@ -45,7 +41,6 @@ export function familyOf(language: string | null): string | null {
   return language === null ? null : (FAMILIES[language] ?? language);
 }
 
-/** How many leading segments of the directories of two paths agree. */
 function closeness(a: string, b: string): number {
   const left = a.split("/").slice(0, -1);
   const right = b.split("/").slice(0, -1);
@@ -55,9 +50,8 @@ function closeness(a: string, b: string): number {
 }
 
 /**
- * The files worth parsing for a definition of the name, from the search's matches:
- * those in a language that parses (`parses`), the language of the file looked from
- * (or its family) first, then the nearer in the tree, at most `limit`, `skip` left out.
+ * Files worth parsing, from the search's matches: parseable ones only, the source file's
+ * language (or family) first, then nearest in the tree; at most `limit`, `skip` left out.
  */
 export function candidateFiles(
   matches: readonly SearchMatch[],
@@ -86,9 +80,8 @@ export function candidateFiles(
 }
 
 /**
- * Of the definitions found in other files, those in the family of the language
- * looked from when there are some there: a Rust name is not defined in a script
- * that happens to use the same word.
+ * Keeps only definitions in the source language's family when there are any: a Rust
+ * name is not defined in a script that happens to use the same word.
  */
 export function sameFamilyFirst(found: readonly Definition[], language: string | null): Definition[] {
   const family = familyOf(language);
@@ -101,36 +94,32 @@ export function definitionOf(path: string, tag: Tag, lines: readonly string[]): 
   return { path, name: tag.name, kind: tag.kind, line: tag.line, start: tag.start, end: tag.end, text: lines[tag.line - 1] ?? "" };
 }
 
-/** What a lookup needs of the world: a file's tags, a search, a file's text. */
 export type Lookup = {
   tags(language: string | null, path: string, text: string): Promise<Tag[] | null>;
   parses(language: string | null): boolean;
   search(name: string): Promise<ThreadSearchResult>;
-  /** A file's text, or null when it is not text (or too large, or gone). */
+  /** Null when not text, too large, or gone. */
   read(path: string): Promise<string | null>;
 };
 
-/** Where the name was asked from: a file's lines (`lines`), or a diff of one (no lines). */
+/** `lines` is null for a diff, which is not parsed as a file. */
 export type LookFrom = {
   path: string;
   language: string | null;
-  /** The file as drawn, when it is a whole file; a diff's lines are not one to parse. */
   lines: readonly string[] | null;
-  /** The place clicked, so the definition clicked on is not where it goes. */
+  /** So the definition clicked on is not where it goes. */
   line: number;
   start: number;
 };
 
-/** What a lookup found; `incomplete` when there were more files with the name than were looked in. */
+/** `incomplete` when more files had the name than were looked in. */
 export type Found = { definitions: Definition[]; incomplete: boolean };
 
-/** How many files are read at once. */
 const AT_ONCE = 6;
 
 /**
- * The definitions of `name`: those in the file looked from when it has some
- * other than the one clicked on, else those the thread's other files have.
- * `stale` says the lookup is no longer wanted, so it stops reading files.
+ * Definitions in the current file other than the one clicked on, else those in the
+ * thread's other files. `stale` stops reading files once the lookup is not wanted.
  */
 export async function findDefinitions(
   name: string,

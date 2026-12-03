@@ -11,7 +11,6 @@ const icons: Record<McpState, React.ReactNode> = {
   disabled: <CircleOffIcon className="size-3.5 text-muted-foreground" />,
 };
 
-/** How a server is doing, as an icon and, unless `bare`, a word. */
 export function McpStateMark({ state, bare, suffix }: { state: McpState; bare?: boolean; suffix?: string }) {
   return (
     <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap" title={mcpStateLabel[state]}>

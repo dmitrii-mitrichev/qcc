@@ -10,13 +10,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 
-/** The entries one under another: the one in progress stands out, those done are struck through. */
 export function TodoChecklist({ todos }: { todos: readonly Todo[] }) {
   return (
     <ul className="flex flex-col gap-0.5 text-sm">
       {todos.map((todo, index) => (
         <li
-          // Entries have no ids, and the agent rewrites the list whole: their place is theirs.
+          // Entries have no ids and the agent rewrites the list whole, so the index is the identity.
           key={index}
           className={cn(
             "flex items-start gap-2 rounded-md px-1.5 py-0.5",
@@ -44,16 +43,12 @@ function TodoMark({ status }: { status: Todo["status"] }) {
   }
 }
 
-// Whether the pinned list is unfolded; one choice for every thread.
+// One choice for every thread.
 const OPEN = "qcc.todos.open";
 
-/**
- * The thread's task list pinned over the composer: a line with how far the agent got
- * and what it works on, unfolding into the whole list.
- */
 export function TodoPanel({ thread }: ThreadContext) {
   const [chosen, setChosen] = useState(() => readText(OPEN) !== "false");
-  // A list worked through is folded until asked for; that is not the user's choice for the next one.
+  // A finished list is folded until asked for; that is not the user's choice for the next one.
   const [finishedOpen, setFinishedOpen] = useState(false);
   const todos = todosOf(thread);
   const progress = todoProgress(todos);
@@ -80,7 +75,6 @@ export function TodoPanel({ thread }: ThreadContext) {
           aria-label="Tasks done"
           className="w-16 shrink-0"
         />
-        {/* Folded, the line says what the agent works on; unfolded, the list does. */}
         {!open && <span className="min-w-0 truncate text-muted-foreground">{progressLine(progress)}</span>}
         <ChevronDownIcon className="ml-auto size-4 shrink-0 text-muted-foreground transition-transform group-data-[panel-open]/todos:rotate-180" />
       </CollapsibleTrigger>
@@ -91,7 +85,6 @@ export function TodoPanel({ thread }: ThreadContext) {
   );
 }
 
-/** The list's face as a chip beside the composer, if the user moves it there. */
 export function TodoSummary({ thread }: ThreadContext) {
   return (
     <>
@@ -100,7 +93,6 @@ export function TodoSummary({ thread }: ThreadContext) {
   );
 }
 
-/** How far the agent got, where the thread is listed. */
 export function TodoBadge({ thread }: { thread: Thread }) {
   const progress = todoProgress(todosOf(thread));
   return (
@@ -117,7 +109,6 @@ export function TodoBadge({ thread }: { thread: Thread }) {
   );
 }
 
-/** The list as the agent set it at one point of the timeline, folded to its count. */
 export function TodosItem({ item, timing }: ItemRendererProps) {
   if (item.type !== "todos") return null;
   const progress = todoProgress(item.todos);

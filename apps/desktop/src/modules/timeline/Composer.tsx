@@ -23,8 +23,7 @@ import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
-// What Enter does while the agent works; Alt+Enter does the other. Remembered for
-// every thread.
+// What Enter does while the agent works (Alt+Enter does the other); shared by every thread.
 const DELIVERY = "qcc.composer.delivery";
 
 function readDelivery(): SendMode {
@@ -48,17 +47,15 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   const busy = thread.status === "active";
   const steerable = provider?.capabilities.steer ?? false;
   const canSteer = busy && steerable;
-  // While nothing runs a message simply starts a turn.
   const delivery: SendMode = canSteer ? preferred : "queue";
   const other: SendMode = delivery === "steer" ? "queue" : "steer";
   const queued = useMemo(() => queuedMessages(timeline), [timeline]);
   const files = useComposerAttachments(thread.id);
   const pictures = provider?.capabilities.images ?? false;
-  // Notes left on the timeline go out ahead of the text, and are enough to send alone.
+  // Notes go out ahead of the text and are enough to send alone.
   const { notes } = useThreadNotes(thread.id);
   const canSend =
     (text.trim() !== "" || files.attachments.length > 0 || notes.length > 0) && files.ready && !sending;
-  // Skills after `/`, files after `@`: whatever modules offer for a trigger.
   const sources = useUi((snapshot) => snapshot.completions);
   const completionContext = useMemo(() => ({ thread, provider }), [thread, provider]);
   const completion = useCompletion({ text, setText, input, sources, context: completionContext });
@@ -75,8 +72,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
 
   useEffect(() => input.current?.focus(), []);
 
-  // Text from the timeline, such as a quote of what the user selected there: it goes
-  // where the text ends, and so does the caret, ready for the reply to it.
+  // Text inserted from the timeline (a quote) goes at the end, and so does the caret.
   const caretToEnd = useRef(false);
   useEffect(
     () =>
@@ -114,7 +110,6 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     saveText(DELIVERY, mode);
   };
 
-  /** Put a queued message back into the composer, after what is typed there. */
   const edit = async (message: QueuedMessage) => {
     const back = await store().unqueue(thread.id, message.queueId);
     if (back === null) return;
@@ -151,7 +146,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
           void send(delivery);
         }}
       >
-        {/* Blocks the layout pins over the message box (`thread.dock`), such as the task list. */}
+        {/* Blocks the layout pins over the message box (`thread.dock`). */}
         <div className="mb-2 empty:hidden">
           <BlockStack slot="thread.dock" context={props.context} />
         </div>
@@ -225,7 +220,6 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 <PaperclipIcon />
               </InputGroupButton>
               {files.dragging && <span className="text-primary">Drop to attach</span>}
-              {/* Blocks the layout puts beside the composer, as chips (`thread.composer`). */}
               <BlockChips slot="thread.composer" context={props.context} />
               <span className={busy ? "status-working" : undefined}>{status}</span>
               {busy && !steerable && (
@@ -290,7 +284,6 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   );
 }
 
-/** Messages waiting for the running turn, each of which can still be changed. */
 function QueuedList(props: {
   messages: readonly QueuedMessage[];
   canSteer: boolean;
@@ -335,7 +328,6 @@ function QueuedList(props: {
   );
 }
 
-/** How much of the model's context window the last request used: the Context pattern. */
 function ContextUsage({ used, limit }: { used: number; limit: number | null }) {
   const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : null;
   const label = percent !== null ? `${percent}% context` : `${compactNumber(used)} tokens`;

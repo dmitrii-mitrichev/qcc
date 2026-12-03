@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 
 import { deferScrollWrites } from "./deferScrollWrites";
 
-// `deferScrollWrites` replaces a private method of the virtualizer. If an update of
-// @tanstack/react-virtual renames it or stops consulting it, this fails, rather than
-// scrolling up a long timeline quietly losing half of each wheel step again.
+// `deferScrollWrites` replaces a private virtualizer method. If a @tanstack/react-virtual
+// update renames it or stops consulting it, this fails instead of quietly losing half of
+// each wheel step again.
 describe("deferScrollWrites", () => {
   function virtualizer() {
     const element = { scrollTop: 0, scrollHeight: 1000, clientHeight: 100 } as unknown as HTMLElement;
@@ -25,8 +25,7 @@ describe("deferScrollWrites", () => {
     const { instance, scrollToFn } = virtualizer();
     let busy = true;
     deferScrollWrites(instance, () => busy);
-    // Private too: the correction the virtualizer applies when the size of an entry
-    // above the view turns out other than guessed.
+    // Private too: the correction applied when an entry above the view measures other than guessed.
     const internals = instance as unknown as { _holdOffset: number; applyScrollAdjustment: (delta: number) => void };
 
     internals.applyScrollAdjustment(12);

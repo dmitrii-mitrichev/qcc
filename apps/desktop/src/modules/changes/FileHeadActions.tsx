@@ -5,13 +5,10 @@ import { FILE_TAB } from "../../ui/kit";
 import { ui, useUi } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 
-/** The kind of tab of a file's diff, this module's; a file itself opens in `FILE_TAB`, whoever draws it. */
+/** A file itself opens in `FILE_TAB`, whoever draws it. */
 export const DIFF_TAB = "diff";
 
-/**
- * Buttons on a changed file: open its diff in a tab of its own, and open the file
- * as it is now, when some module draws files. Neither knows who draws the tab.
- */
+/** Opening the file as it is now is offered only when some module draws files. */
 export function FileHeadActions({
   thread,
   path,
@@ -21,7 +18,7 @@ export function FileHeadActions({
   thread: Thread;
   path: string;
   changed: ChangedFile | undefined;
-  /** Offer the diff's own tab; not inside that tab. */
+  /** Not inside that tab itself. */
   diffTab?: boolean;
 }) {
   const files = useUi((snapshot) => snapshot.tabKinds.has(FILE_TAB));

@@ -1,6 +1,4 @@
-// What a thread's right-click menu offers: opening, naming, read state, copying
-// its id or directory, stopping and archiving. Other modules add their own
-// entries the same way (moving it to a project lives with projects).
+// Other modules add their own entries the same way (moving to a project lives with projects).
 
 import { isUnread } from "../../state/reads";
 import { findProvider, folderOf } from "../../state/selectors";

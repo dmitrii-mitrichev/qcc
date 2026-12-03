@@ -7,7 +7,6 @@ import type { ItemRendererProps } from "../../ui/registry";
 // A settled item never changes, so what its plugin drew for it is kept.
 const drawn = new Map<string, unknown>();
 
-/** Makes the renderer of one plugin's extension items. */
 export function pluginItemRenderer(plugin: string) {
   return function PluginItem({ item, timing }: ItemRendererProps) {
     const cacheKey = `${item.id}:${item.status}`;
@@ -42,7 +41,7 @@ export function pluginItemRenderer(plugin: string) {
         </div>
       );
     }
-    // Until the plugin answers, or if it cannot, the item is shown as its data.
+      // Until the plugin answers, or if it cannot, the item is shown as its data.
     return (
       <DataTrace
         title={kind}

@@ -25,10 +25,7 @@ import { Button } from "@/components/ui/button";
 import { Toggle } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
-/**
- * Each thread's tree as it was left, so the panel coming back shows it at once,
- * and whether it was read with ignored files.
- */
+/** Each thread's tree as left, so the panel shows it at once when it comes back. */
 const memory = new Map<string, { tree: FileTree; ignored: boolean }>();
 
 /** Tells reads apart, so an answer overtaken by a later read of its folder is dropped. */
@@ -36,12 +33,6 @@ let reads = 0;
 
 const NO_CHANGES: ReadonlyMap<string, ChangeKind> = new Map();
 
-/**
- * The files of the thread's directory as git sees them (or all of them, what git
- * ignores dimmed, when the user asks), a folder read when it is unfolded; a click
- * on a file opens it in a tab. Files the thread changed are
- * marked, and so are the folders they are in.
- */
 export function FileTree(context: ThreadContext) {
   const plugins = useApp((state) => state.allPlugins);
   return changesShown(context.thread, plugins) ? <TreeWithChanges thread={context.thread} /> : <TreeView thread={context.thread} changed={NO_CHANGES} />;
@@ -58,8 +49,8 @@ function TreeWithChanges({ thread }: { thread: Thread }) {
 
 function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<string, ChangeKind> }) {
   const showIgnored = useShowIgnored();
-  // The tree left with ignored files shown loses them at once if they are hidden
-  // now; either way a tree read with the other choice is read again.
+  // A saved tree read with ignored files drops them at once if they are hidden now;
+  // either way a tree read with the other choice is read again.
   const [saved] = useState(() => memory.get(thread.id));
   const [tree, setTree] = useState<FileTree>(() => {
     if (!saved) return EMPTY_TREE;
@@ -88,11 +79,10 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
     [thread.id, showIgnored],
   );
 
-  // The folders in view read again: on a click, and when the agent ends a turn.
   const readAll = useCallback(() => {
     for (const path of shownDirs(latest.current)) read(path);
   }, [read]);
-  // Once the agent stops; a turn too quick to be seen working still moves `last_seq`.
+  // A turn too quick to be seen working still moves `last_seq`.
   const settled = thread.status === "active" ? null : thread.last_seq;
   const first = useRef(true);
   useEffect(() => {
@@ -103,8 +93,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
     }
     if (settled !== null) readAll();
   }, [settled, read, readAll]);
-  // Ignored files shown or hidden: the folders in view are read again with the
-  // new choice, after the ones no longer shown are dropped.
+  // Folders no longer shown are dropped before the ones in view are read again.
   useEffect(() => {
     if (readWith.current === showIgnored) return;
     readWith.current = showIgnored;
@@ -122,7 +111,6 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
     if (next.read) read(path);
   };
 
-  // Folders with a changed file somewhere under them.
   const changedDirs = useMemo(() => {
     const dirs = new Set<string>();
     for (const path of changed.keys()) {
@@ -163,7 +151,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
         const shown = !entry.dir && active === openTabId(FILE_TAB, path);
         const Icon = entry.dir ? (open ? FolderOpenIcon : FolderIcon) : FileIcon;
         return (
-          // Keyed by the row's path, which `treeRows` shows once at most.
+          // `treeRows` shows each path at most once.
           <li key={path}>
             <button
               type="button"

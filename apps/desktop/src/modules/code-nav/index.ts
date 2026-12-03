@@ -1,9 +1,6 @@
-// Finding one's way in code the window draws — a file in the viewer, a file's diff —
-// with no language server: a click on a word marks every place it stands in that
-// file or that file's diff; Shift+F12 (or the header's Usages button) lists where it
-// stands in all the thread's files, in a tab; Ctrl+click (or F12) goes to its
-// definition, found with tree-sitter's tags queries in this file or the thread's
-// others; a file's outline lists its symbols. It works through `ui.sourceDecorator`
+// Code navigation in the file viewer and diffs, without a language server: occurrences
+// of the clicked word, usages across the thread's files (Shift+F12), go to definition via
+// tree-sitter tags (Ctrl+click / F12) and a file outline. Built on `ui.sourceDecorator`
 // and `ui.fileAction`.
 
 import { SearchIcon } from "lucide-react";
@@ -19,7 +16,7 @@ export const codeNavModule: UiModule = {
   id: "core.code-nav",
   activate(ui) {
     ui.sourceDecorator({ id: "code-nav.occurrences", order: 0, attach: occurrencesSession });
-    // Before the occurrences: it sees Escape, which they take.
+    // Before the occurrences, so it sees Escape, which they take.
     ui.sourceDecorator({
       id: "code-nav.usages",
       order: -1,

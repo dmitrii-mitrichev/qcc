@@ -1,7 +1,5 @@
-// What plugins contribute to the window. A plugin describes its views as trees of
-// UI nodes; this module turns each contribution into a block like the built-in
-// modules' blocks, so a plugin's tab sits next to the timeline (or in the panel
-// beside the thread) like any other and the user can move it to any slot that fits it.
+// Plugins describe their views as trees of UI nodes; each contribution becomes a block
+// like the built-in modules' blocks, so the user can move it to any slot that fits it.
 
 import { PuzzleIcon } from "lucide-react";
 
@@ -14,7 +12,6 @@ import { PluginWebView } from "./PluginWebView";
 
 const CONTRIBUTIONS = "plugins.contributions";
 
-/** The module made from what the daemon's plugins contribute right now. */
 export function contributionsModule(contributions: UiContributionsResult): UiModule {
   return {
     id: CONTRIBUTIONS,
@@ -63,7 +60,7 @@ export function contributionsModule(contributions: UiContributionsResult): UiMod
 export const pluginUiModule: UiModule = {
   id: "core.plugin-ui",
   activate(ui: UiRegistry) {
-    // The set of plugins is read again on every connection, and with it their UI.
+    // Plugins, and so their UI, are read again on every connection.
     let seen: readonly PluginInfo[] | null = null;
     const sync = () => {
       const { plugins, daemon } = store().getState();

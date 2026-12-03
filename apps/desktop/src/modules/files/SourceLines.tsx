@@ -6,13 +6,12 @@ import type { SourceSurface } from "../../ui/kit/sourceSessions";
 import type { SourceDocument } from "../../ui/registry";
 import { type HighlightToken, loadHighlighter } from "@/lib/highlighter";
 
-/** Past this many lines a file is shown plain: highlighting it would stall the window. */
+/** Larger files are shown plain: highlighting them would stall the window. */
 export const HIGHLIGHT_UP_TO = 5000;
 
-/** The height of a line of code, fixed so the list of lines can be virtualized. */
+/** Fixed so the lines can be virtualized. */
 const LINE_HEIGHT = 20;
 
-/** The gutter of the line asked for: the line's tint over the page's color. */
 const MARKED_GUTTER = {
   background:
     "linear-gradient(color-mix(in srgb, var(--brand) 15%, transparent), color-mix(in srgb, var(--brand) 15%, transparent)), var(--background)",
@@ -39,11 +38,7 @@ function useTokens(lines: readonly string[], language: string | null): Highlight
 
 type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
 
-/**
- * A document's lines, numbered, only those in view drawn; `line` is brought into
- * view and marked. Decorations stand over the text; a click on it and keys pressed
- * while it has focus go to the decorators' sessions (`ui/kit/SourceCode.tsx`).
- */
+/** Clicks and keys while focused go to the decorators' sessions (`ui/kit/SourceCode.tsx`). */
 export function SourceLines({
   document,
   line,
@@ -54,7 +49,7 @@ export function SourceLines({
   document: SourceDocument;
   line?: number;
   opened: number;
-  /** Take the focus when brought to `line`, for keys to go to the decorators at once. */
+  /** So keys go to the decorators at once. */
   focus?: boolean;
   surface: SourceSurface;
 }) {
@@ -68,7 +63,7 @@ export function SourceLines({
     overscan: 20,
   });
   const width = String(lines.length).length;
-  // The lines stand absolutely, so the widest of them sets the width to scroll across.
+  // Lines are positioned absolutely, so the widest sets the scroll width.
   const widest = useMemo(() => lines.reduce((most, text) => Math.max(most, text.length), 0), [lines]);
   const target = line !== undefined ? Math.min(Math.max(line, 1), lines.length) : undefined;
 
@@ -128,7 +123,7 @@ export function SourceLines({
               >
                 <span
                   className="sticky left-0 flex-none bg-background pr-3 pl-3 text-right text-muted-foreground/70 select-none"
-                  // Opaque over the code scrolled under it, and as marked as the rest of its line.
+                  // Opaque over code scrolled under it, and marked like the rest of its line.
                   style={{ width: `${width + 3}ch`, ...(number === target ? MARKED_GUTTER : {}) }}
                 >
                   {number}
@@ -146,7 +141,7 @@ export function SourceLines({
   );
 }
 
-/** Ticks over the scrollbar's track where the decorated lines are; nearby lines share one. */
+/** Nearby lines share one tick. */
 function Ruler({ lines, count }: { lines: readonly number[]; count: number }) {
   const ticks = useMemo(() => {
     const seen = new Set<number>();

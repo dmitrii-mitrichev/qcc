@@ -12,10 +12,7 @@ import { useChanges } from "../../ui/kit/useChanges";
 
 export type DiffTabParams = { path: string };
 
-/**
- * The diff of one changed file in a tab of its own: read through the same reader as
- * the Changes tab, so it keeps up as the agent goes on editing it.
- */
+/** Uses the Changes tab's reader, so it keeps up as the agent goes on editing the file. */
 export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
   const { path } = params;
   const { reader, state, changes, error, loading, reload } = useChanges(thread);
@@ -29,7 +26,7 @@ export function DiffTab({ thread, params }: TabProps<DiffTabParams>) {
   const documents = useMemo(() => (file && id && !file.binary ? [diffDocument(thread, file, id)] : []), [thread, file, id]);
   const surface = useSourceSurface(documents);
 
-  // Asked again whenever the reader moves on: it reads the file when it is new or stale.
+  // The reader reads the file when it is new or stale.
   useEffect(() => reader.want([path]), [reader, state, path]);
 
   return (

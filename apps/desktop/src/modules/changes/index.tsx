@@ -1,6 +1,5 @@
-// What the agent changed in its working directory: in full as a tab, and beside the
-// timeline in the side panel, and the diff of one file in a tab of its own. A thread in an environment shows what it changed
-// there; a thread in a directory of its own, what is uncommitted in it.
+// A thread in an environment shows what it changed there; a thread in a directory of its
+// own, what is uncommitted in it.
 
 import { FileDiffIcon } from "lucide-react";
 
@@ -26,7 +25,6 @@ export const changesModule: UiModule = {
       when: ({ thread }) => changesShown(thread, store().getState().allPlugins),
       render: ({ thread }) => <ChangesView thread={thread} />,
     });
-    // The same changes, compact: a list of files to keep in view beside the timeline.
     ui.block({
       id: "changes.panel",
       title: "Changes",
@@ -36,7 +34,6 @@ export const changesModule: UiModule = {
       when: ({ thread }) => changesShown(thread, store().getState().allPlugins),
       render: ChangesPanel,
     });
-    // The diff of one file, opened from either of them.
     ui.tabKind<DiffTabParams>({
       kind: DIFF_TAB,
       key: ({ path }) => path,

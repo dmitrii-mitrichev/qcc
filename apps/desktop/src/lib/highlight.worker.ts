@@ -1,6 +1,5 @@
-// Highlights code away from the window, so a long diff never stalls it. Asked for a
-// piece of code, it answers with its tokens a few hundred lines at a time; between
-// those it reads its messages, so a piece no longer wanted is dropped mid-way.
+// Answers with tokens a few hundred lines at a time and reads its messages in between,
+// so a piece no longer wanted is dropped mid-way.
 
 import type { GrammarState, HighlighterCore } from "shiki/core";
 
@@ -9,7 +8,7 @@ import type { HighlightAnswer, HighlightAsk, Token } from "./highlightProtocol";
 
 /** Lines tokenized between two looks at the messages. */
 const CHUNK = 200;
-/** Lines longer than this are left plain: a minified line would take seconds. */
+/** A minified line would take seconds. */
 const MAX_LINE = 2000;
 
 let shiki: Promise<HighlighterCore> | undefined;

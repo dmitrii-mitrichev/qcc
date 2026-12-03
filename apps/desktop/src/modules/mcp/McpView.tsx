@@ -21,7 +21,6 @@ import { McpStateMark } from "./McpState";
 
 const ORDER: McpState[] = ["failed", "needs-auth", "starting", "ready", "disabled"];
 
-/** The servers set up in qcc, and those agents bring from their own configuration. */
 export function McpView() {
   const settings = useApp((state) => state.settings?.settings);
   const threadMap = useApp((state) => state.threads);
@@ -122,7 +121,6 @@ function ServerCard({ name, server, usage }: { name: string; server: McpServerSe
   );
 }
 
-/** How a server is doing across the threads that report it. */
 function UsageLine({ usage }: { usage: McpUsage }) {
   const states = ORDER.filter((state) => usage.counts[state]);
   if (states.length === 0) {

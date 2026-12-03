@@ -38,7 +38,6 @@ const textColor: Record<LimitLevel, string> = {
   full: "text-destructive",
 };
 
-/** The providers that report limits and what is known of each. */
 function useKnown() {
   // The example agent (echo) only when examples are shown, as everywhere else.
   const plugins = useApp((state) => state.plugins);
@@ -64,7 +63,6 @@ function RefreshButton({ label = false }: { label?: boolean }) {
   );
 }
 
-/** One window: its name, a bar and when it starts over. */
 function WindowRow({ window }: { window: WindowView }) {
   return (
     <div className="flex flex-col gap-1">
@@ -78,7 +76,6 @@ function WindowRow({ window }: { window: WindowView }) {
   );
 }
 
-/** Everything known of one provider's limits. */
 export function ProviderLimitsDetails({ id, name, limits }: { id: ProviderId; name: string; limits: ProviderLimits }) {
   const now = useNow(30_000);
   const error = useApp((state) => state.limitErrors.find((entry) => entry.provider === id)?.message);
@@ -113,7 +110,6 @@ export function ProviderLimitsDetails({ id, name, limits }: { id: ProviderId; na
   );
 }
 
-/** A provider at a glance: its main windows as small bars, the details in a popover. */
 function GlanceRow({ id, name, limits }: { id: ProviderId; name: string; limits: ProviderLimits }) {
   const now = useNow(30_000);
   const windows = mainWindows(limits, now);
@@ -121,7 +117,7 @@ function GlanceRow({ id, name, limits }: { id: ProviderId; name: string; limits:
   const short = shortProviderName(name);
   const level = worst(allWindows(limits, now));
   const title = `${glance(short, windows)}${stale ? ` (as of ${age(limits.updated_at, now)})` : ""}`;
-  // Opening the details is a good moment to bring old numbers up to date.
+  // Opening the details is a good moment to refresh old numbers.
   const opened = (open: boolean) => {
     if (open && Date.now() - limits.updated_at > REFRESH_AFTER) void store().refreshLimits();
   };
@@ -158,7 +154,6 @@ function GlanceRow({ id, name, limits }: { id: ProviderId; name: string; limits:
   );
 }
 
-/** The sidebar section: each provider's 5-hour and weekly windows, always in view. */
 export function LimitsGlance() {
   const { providers, known } = useKnown();
   const refreshing = useApp((state) => state.limitsRefreshing);
@@ -175,7 +170,6 @@ export function LimitsGlance() {
   );
 }
 
-/** Every provider's limits in full: a block to put where the user likes. */
 export function LimitsView() {
   const { providers, known } = useKnown();
   return (

@@ -1,9 +1,7 @@
-// The definitions in a file, as tree-sitter's tags queries see them: the way
-// GitHub's search-based code navigation finds them, with no language server and no
-// index. A file is parsed with its language's grammar and the query's
-// `@definition.<kind>` captures, each with the `@name` it defines, become tags.
-// It runs wherever `web-tree-sitter` does: in the tags worker, and under node in
-// the tests.
+// Definitions in a file from tree-sitter's tags queries, the way GitHub's search-based
+// code navigation finds them, with no language server or index: the query's
+// `@definition.<kind>` captures, each with its `@name`, become tags. Runs wherever
+// `web-tree-sitter` does: in the tags worker and under node in tests.
 
 import { Language, type Node, Parser, Query } from "web-tree-sitter";
 
@@ -12,13 +10,12 @@ import { type Grammar, grammars as known } from "./treeSitterGrammars";
 
 export { type Tag, CONTAINER_ONLY };
 
-/** Kinds that methods are defined in: a function in one of them is its method. */
+/** A function directly in one of these kinds is its method. */
 const TYPES = new Set(["class", "struct", "enum", "union", "interface", "trait", "impl", "object", "record"]);
 
-/** Past this many characters a file is not parsed: no one jumps around a minified bundle. */
+/** Past this a file is not parsed: no one jumps around a minified bundle. */
 export const MAX_TEXT = 2_000_000;
 
-/** Finer kinds for the queries' coarse ones, by the node that is defined. */
 const NODE_KINDS: Record<string, string> = {
   struct_item: "struct",
   enum_item: "enum",
@@ -31,9 +28,8 @@ const NODE_KINDS: Record<string, string> = {
 type Loaded = { language: Language; query: Query };
 
 /**
- * Parses files of the known languages into their tags. `fetch` reads the bytes of
- * a grammar's `.wasm` (and of web-tree-sitter's own, at `runtime`): in a worker by
- * the URL Vite gives the asset, in the tests from disk.
+ * `fetch` reads the bytes of a grammar's `.wasm` (and web-tree-sitter's own, at `runtime`):
+ * in a worker by the URL Vite gives the asset, in tests from disk.
  */
 export class Tagger {
   private ready: Promise<Parser> | null = null;
@@ -69,7 +65,7 @@ export class Tagger {
     return loading;
   }
 
-  /** The tags of `text` in grammar `name` (`grammarOf`), or null when it has none or the text is too long. */
+  /** Null when the grammar has none or the text is too long. */
   async tags(name: string, text: string): Promise<Tag[] | null> {
     if (text.length > MAX_TEXT) return null;
     const loaded = await this.language(name);
@@ -86,10 +82,9 @@ export class Tagger {
   }
 }
 
-/** The tags the query finds under `root`, in the order of the text, nested. */
 export function tagsOf(query: Query, root: Node): Tag[] {
   // One name may be caught by several patterns (Rust's methods are functions too):
-  // the first pattern of the query says what it is, upstream's before ours.
+  // the first pattern of the query decides, upstream's before ours.
   const byName = new Map<number, { pattern: number; found: Found }>();
   for (const match of query.matches(root)) {
     const definition = match.captures.find((capture) => capture.name.startsWith("definition."));
@@ -104,7 +99,6 @@ export function tagsOf(query: Query, root: Node): Tag[] {
   return nest([...byName.values()].map((one) => one.found));
 }
 
-/** A tag and the span of the text its definition takes, by offset. */
 export type Found = { tag: Tag; from: number; to: number; node: string };
 
 function foundOf(kind: string, name: Node, node: Node): Found {
@@ -130,7 +124,6 @@ function refineKind(kind: string, node: Node): string {
   return kind;
 }
 
-/** The head of a block, up to its body: `impl<T> Display for Wrapper<T>`. */
 function headOf(text: string): string {
   const brace = text.indexOf("{");
   const head = (brace < 0 ? text.split("\n")[0]! : text.slice(0, brace)).replace(/\s+/g, " ").trim();
@@ -138,10 +131,9 @@ function headOf(text: string): string {
 }
 
 /**
- * Put tags in the order of the text and say how deep each is: inside the text of
- * how many others. A function directly in a type is its method; a Rust "method"
- * outside of one (a function in a module's block, which upstream takes for an impl's)
- * is a function.
+ * Orders tags by the text and nests them. A function directly in a type is its method;
+ * a Rust "method" outside one (a function in a module's block, which upstream takes for an
+ * impl's) is a function.
  */
 export function nest(found: Found[]): Tag[] {
   found.sort((a, b) => a.from - b.from || b.to - a.to);

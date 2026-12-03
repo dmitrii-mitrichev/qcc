@@ -3,7 +3,6 @@ import type { ReactNode } from "react";
 import type { ChangedFile, EnvironmentChanges } from "../../api/protocol.gen";
 import { ChangeKindMark, DiffStat } from "../../ui/kit";
 
-/** The changed files, each a link to its diff, with the buttons `actions` adds at its end. */
 export function ChangedFiles({
   changes,
   open,

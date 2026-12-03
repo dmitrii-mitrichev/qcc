@@ -1,6 +1,5 @@
-// Commands plugins contribute (`qcc <plugin> <command>` on the command line). Each
-// one goes into the command palette; those that act on a thread are also offered
-// in the thread's header. Running one asks for its parameters in a dialog.
+// Plugin commands (`qcc <plugin> <command>`) go into the palette; those acting on a
+// thread also into its header. Parameters are asked for in a dialog.
 
 import type { CommandContribution, CommandListResult, PluginInfo, ThreadId } from "../../api/protocol.gen";
 import { store } from "../../state/store";
@@ -14,7 +13,6 @@ export function openCommand(ui: UiRegistry, command: CommandContribution, thread
   ui.showDialog(({ close }) => <CommandDialog command={command} threadId={threadId} close={close} />);
 }
 
-/** The module made from the commands the daemon's plugins contribute right now. */
 export function commandsModule({ commands }: CommandListResult): UiModule {
   return {
     id: COMMANDS,

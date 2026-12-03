@@ -25,7 +25,6 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { openAutomation, takeFocus } from "./open";
 
-/** Every automation: when it runs, how its latest runs went, and the threads they started. */
 export function AutomationsView() {
   const automations = useApp((state) => state.automations);
   const connected = useApp((state) => state.daemon.status === "connected");
@@ -65,7 +64,7 @@ export function AutomationsView() {
   );
 }
 
-/** How long ago, in words that read after "Last:". */
+/** Reads after "Last:". */
 function ago(ts: number, now: number): string {
   const time = relativeTime(ts, now);
   if (time === "now") return "just now";
@@ -174,7 +173,6 @@ function AutomationCard({ entry, now }: { entry: AutomationEntry; now: number })
   );
 }
 
-/** The latest runs of one automation, read again whenever it runs. */
 function RunList({ id, lastAt }: { id: string; lastAt: number | undefined }) {
   const [runs, setRuns] = useState<AutomationRun[] | null>(null);
   useEffect(() => {

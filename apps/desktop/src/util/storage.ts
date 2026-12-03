@@ -1,8 +1,7 @@
-// The window's own memory. Storage may be missing or refuse writes (private
-// windows, a full quota); then nothing is remembered past this window, and the app
-// still works until it closes.
+// Storage may be missing or refuse writes (private windows, a full quota); then nothing
+// is remembered past this window and the app still works.
 
-/** The text saved under `key`, or null when there is none or it cannot be read. */
+/** Null when there is none or it cannot be read. */
 export function readText(key: string): string | null {
   try {
     return globalThis.localStorage?.getItem(key) ?? null;
@@ -11,7 +10,7 @@ export function readText(key: string): string | null {
   }
 }
 
-/** The value saved under `key` as JSON, or null when there is none or it does not parse. */
+/** Null when there is none or it does not parse. */
 export function readJson(key: string): unknown {
   const text = readText(key);
   if (!text) return null;

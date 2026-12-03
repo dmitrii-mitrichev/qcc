@@ -1,7 +1,5 @@
-// Go to a name's definition from code the window draws: Ctrl+click (Cmd+click on
-// macOS) on it, or F12 for the word clicked last. With Ctrl (Cmd) held the word
-// under the mouse is underlined, as a link. One definition opens its file at its
-// line; several are offered in a short list; none is said in the header for a moment.
+// Ctrl+click (Cmd on macOS) or F12 for the word clicked last; with Ctrl held the word
+// under the mouse is underlined as a link. Several definitions are offered in a list.
 
 import { store } from "../../state/store";
 import { openFile } from "../../ui/kit";
@@ -11,10 +9,9 @@ import { DefinitionPicker } from "./DefinitionPicker";
 import { type Definition, type Lookup, MAX_MATCHES, findDefinitions } from "./definitions";
 import { fileTags, parses } from "@/lib/tagsClient";
 
-/** How long a word on the outcome stays in the header. */
+/** How long "not found" and the like stay in the header. */
 const SAID_FOR = 4000;
 
-/** The world as the window has it: the daemon's search and files, the tags worker. */
 function lookupIn(threadId: string): Lookup {
   return {
     tags: fileTags,
@@ -34,16 +31,15 @@ function lookupIn(threadId: string): Lookup {
   };
 }
 
-/** Only documents of a language there is a grammar for: elsewhere Ctrl+click stays free. */
+/** Elsewhere Ctrl+click stays free. */
 export const hasDefinitions = (document: { language: string | null }) => parses(document.language);
 
 export function definitionSession(view: SourceView): SourceSession {
-  // The word last clicked, for F12.
   let chosen: { word: Word; line: number } | null = null;
   let link: SourceDecoration | null = null;
   let said: string | null = null;
   let unsay: ReturnType<typeof setTimeout> | undefined;
-  // Each lookup has its number; an answer to an older one is dropped.
+  // An answer to an older lookup is dropped.
   let asked = 0;
   let disposed = false;
 
@@ -63,7 +59,6 @@ export function definitionSession(view: SourceView): SourceSession {
     link = next;
     view.changed();
   };
-  // Ctrl (Cmd) let go of with the mouse still: the word is no longer a link.
   const letGo = (event: KeyboardEvent) => {
     if (!event.ctrlKey && !event.metaKey) setLink(null);
   };

@@ -53,10 +53,8 @@ export function ParentLink({ parent }: { parent: Thread }) {
   );
 }
 
-/** The id of the Agents block: the full view of a thread's children. */
 export const AGENTS = "agents";
 
-/** What a child is up to, in a line. */
 export function childStatus(thread: Thread): string {
   const attention = attentionOf(thread);
   if (attention === "active") return activityText(thread) || "Working";
@@ -67,7 +65,7 @@ export function childStatus(thread: Thread): string {
   return thread.activity?.kind === "agentMessage" && thread.activity.detail ? thread.activity.detail : "Done";
 }
 
-/** The dot each state shows, the one the sidebar's rows use. */
+/** Same as the sidebar rows' dots. */
 const STATE_DOT: Record<ChildState, string> = {
   waiting: "waiting",
   working: "active",
@@ -76,10 +74,6 @@ const STATE_DOT: Record<ChildState, string> = {
   done: "idle",
 };
 
-/**
- * The threads a thread started and theirs in turn, as a tree: what each is doing,
- * and the questions they ask. Archived ones are left out unless asked for.
- */
 export function ChildrenView({ parent }: { parent: Thread }) {
   const threads = useApp((state) => state.threads);
   const [filter, change] = useChildFilter(parent.id);
@@ -126,7 +120,7 @@ function Toolbar({
   change: (change: Partial<ChildFilter>) => void;
 }) {
   const plugins = useApp((state) => state.allPlugins);
-  // Options nobody would match are left out, unless chosen: then they stay to be unchosen.
+  // Options nobody would match are left out unless chosen, so they can be unchosen.
   const states = CHILD_STATES.filter((state) => list.states[state] > 0 || filter.states.includes(state));
   const providers = [...new Set([...list.providers.keys(), ...filter.providers])].sort();
   if (list.total === 0) return null;
@@ -238,7 +232,6 @@ function Toolbar({
   );
 }
 
-/** Archived agents on and off, as the sidebar's foot does it for threads. */
 function ArchiveToggle({ count, shown, change }: { count: number; shown: boolean; change: (change: Partial<ChildFilter>) => void }) {
   return (
     <Tooltip>
@@ -303,7 +296,6 @@ function EmptyList({
       </Empty>
     );
   }
-  // Nothing narrows the list, so everything in reach is archived.
   return (
     <Empty>
       <EmptyHeader>
@@ -322,10 +314,9 @@ function EmptyList({
   );
 }
 
-/** How far a row of the tree stands in. */
 const indent = (depth: number) => ({ marginLeft: `${depth * 1.5}rem` });
 
-/** A thread shown only because something under it matches: its name, to place the match. */
+/** A thread shown only because something under it matches. */
 function PathRow({ row }: { row: ChildRow }) {
   const attention = attentionOf(row.thread);
   return (
@@ -361,7 +352,7 @@ function ChildCard({ row, nestedShown }: { row: ChildRow; nestedShown: boolean }
           {threadTitle(child)}
         </Button>
         {child.archived && <Badge variant="outline">Archived</Badge>}
-        {/* Out of sight in the direct view, a child's own agents are at least counted. */}
+        {/* Hidden in the direct view, a child's own agents are at least counted. */}
         {!nestedShown && row.children > 0 && (
           <Badge variant="secondary" title="Threads this one started">
             <NetworkIcon /> {row.children}

@@ -39,7 +39,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   // In a project, the directory is one of its folders unless asked otherwise.
   const [otherDir, setOtherDir] = useState(false);
   const [cwd, setCwd] = useState(initial.cwd);
-  // A separate copy is a decision for each thread: it starts off and is not remembered.
+  // A separate copy is decided per thread: it starts off and is not remembered.
   const [environment, setEnvironment] = useState("");
   const [base, setBase] = useState("");
   // A model means something only to the agent it was chosen for.
@@ -117,7 +117,6 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                 options={providerOptions}
                 onChange={(value) => {
                   if ((value ?? "") !== provider?.id) {
-                    // What the user set for that agent, if anything.
                     const defaults = value ? settings?.providers?.[value] : undefined;
                     setModel(defaults?.model ?? null);
                     setEffort(defaults?.effort ?? null);

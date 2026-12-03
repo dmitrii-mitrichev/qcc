@@ -1,6 +1,4 @@
-// The tab of a word's usages: every place it stands in the thread's files, by file,
-// each line highlighted by its file's language with the word marked; a click opens
-// the file there, with the word marked as if clicked in it.
+// A click on a usage opens the file there, with the word marked as if clicked in it.
 
 import { CaseSensitiveIcon, ChevronRightIcon, RefreshCwIcon, SearchIcon, WholeWordIcon } from "lucide-react";
 import { memo, useEffect, useMemo, useState } from "react";
@@ -27,7 +25,7 @@ import {
   usagesSummary,
 } from "./usages";
 
-/** Past this many lines a file's rows are shown plain: highlighting would stall the window. */
+/** Larger files' rows are shown plain: highlighting would stall the window. */
 const HIGHLIGHT_UP_TO = 1000;
 
 type Search =
@@ -35,11 +33,7 @@ type Search =
   | { state: "failed"; error: string }
   | { state: "found"; result: ThreadSearchResult };
 
-/**
- * Search the thread's files, again when the agent settles an edit or ends a turn
- * (as the file viewer reads its file again) and on `again`. What was found stays
- * while the search runs again.
- */
+/** Re-run when the agent settles an edit or ends a turn, and on `again`; old results stay meanwhile. */
 function useSearch(thread: Thread, params: UsagesTabParams) {
   const { word, wholeWord = true, caseSensitive = true, limit = FIRST_LIMIT } = params;
   const [search, setSearch] = useState<Search>({ state: "searching" });
@@ -74,7 +68,6 @@ function useSearch(thread: Thread, params: UsagesTabParams) {
   return { search, again: () => setAsked((count) => count + 1) };
 }
 
-/** The tab's title: the word. */
 export function usagesTitle({ word }: UsagesTabParams): string {
   return `Usages: ${word}`;
 }
@@ -86,7 +79,7 @@ export function UsagesTab({ thread, params }: TabProps<UsagesTabParams>) {
   const files = useMemo(() => (result ? groupUsages(result.matches, from) : []), [result, from]);
   const incomplete = result?.incomplete ?? false;
   const more = moreLimit(limit);
-  // The tab's parameters hold the switches, so the tab comes back as it was left.
+  // The switches live in the tab's params, so the tab comes back as it was left.
   const set = (patch: Partial<UsagesTabParams>) =>
     ui.openTab(thread.id, { kind: USAGES_TAB, params: { ...params, ...patch } }, { record: false });
 
@@ -165,7 +158,7 @@ export function UsagesTab({ thread, params }: TabProps<UsagesTabParams>) {
   );
 }
 
-/** Each line's tokens, one line at a time: the lines are apart in the file, and some are cut. */
+/** One line at a time: the lines are apart in the file, and some are cut. */
 function useLineTokens(lines: readonly UsageLine[], language: string | null): CodeToken[][] | null {
   const wanted = lines.length > HIGHLIGHT_UP_TO ? null : language;
   const [highlighter, setHighlighter] = useState<{ language: string; value: Highlighter } | null>(null);

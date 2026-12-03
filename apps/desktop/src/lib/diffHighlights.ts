@@ -1,28 +1,25 @@
-// Highlighting for long diffs: only the lines in view are asked for, a hunk side
-// at a time, of a worker that does the work away from the window. What comes back
-// is kept with the parsed file, so a file scrolled away and back, or read again
-// unchanged, is not highlighted twice.
+// Highlighting for long diffs: only lines in view are requested from a worker, one hunk
+// side at a time. Results are kept with the parsed file, so a file scrolled away and
+// back, or re-read unchanged, is not highlighted twice.
 
 import { type DiffFile, type HighlightRun, highlightRuns } from "../state/diff";
 import { languageOfPath } from "../state/languages";
 import type { HighlightAnswer, HighlightAsk, Token } from "./highlightProtocol";
 
-/** Files longer than this stay plain: they are lockfiles and data more than code. */
+/** Longer files stay plain: they are lockfiles and data more than code. */
 const HIGHLIGHT_UP_TO = 10_000;
 
 type FileHighlight = {
   language: string | null;
   runs: HighlightRun[];
-  /** For each line of the file, the runs it is in (a context line is on both sides). */
+  /** Per line, the runs it is in (a context line is on both sides). */
   runsOf: number[][];
   tokens: (Token[] | undefined)[];
-  /** Runs asked for or done. */
   asked: Set<number>;
 };
 
 type Job = { file: DiffFile; run: number; owners: Set<string> };
 
-/** Lines of one file a view shows: `from` to `to`, by index in `file.lines`. */
 export type InView = { file: DiffFile; from: number; to: number };
 
 export class DiffHighlights {
@@ -41,15 +38,13 @@ export class DiffHighlights {
     return () => this.listeners.delete(listener);
   };
 
-  /** The tokens of a line, once they have come. */
   tokens(file: DiffFile, index: number): Token[] | undefined {
     return this.files.get(file)?.tokens[index];
   }
 
   /**
-   * What `owner` (one view) shows now. Runs in view are asked for; runs only this
-   * view wanted and no longer does are called off, so a fast scroll does not leave
-   * a queue of work behind it.
+   * Runs only this view wanted and no longer does are cancelled, so a fast scroll does
+   * not leave a queue of work behind it.
    */
   show(owner: string, inView: readonly InView[]) {
     for (const { file, from, to } of inView) {
@@ -150,5 +145,4 @@ export class DiffHighlights {
   }
 }
 
-/** The one highlighter of diffs in the window. */
 export const diffHighlights = new DiffHighlights();

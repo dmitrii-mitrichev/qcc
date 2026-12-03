@@ -1,6 +1,5 @@
-// Forking a thread: a new thread that goes on from one of its replies, with the
-// conversation up to there, while the thread itself stays as it is. The fork is
-// offered under each turn's last reply, and a fork links back to where it came from.
+// A fork goes on from one of a thread's replies with the conversation up to there, while
+// the thread itself stays as it is.
 
 import { GitForkIcon } from "lucide-react";
 
@@ -12,12 +11,11 @@ import { type ItemContext, type UiModule, ui } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 import { ForkDialog } from "./ForkDialog";
 
-/** The ended turn whose last reply the item is. */
 function turnOf({ item, timeline }: ItemContext) {
   return item.type === "agentMessage" && timeline ? turnOfReply(timeline.turns, item.id) : undefined;
 }
 
-/** Why the thread cannot be forked from the item's turn now; null when it can. */
+/** Null when it can be forked. */
 function blocker(context: ItemContext): string | null {
   const turn = turnOf(context);
   if (!turn || !context.timeline) return "Only a reply that ended a turn can be forked from";
@@ -25,7 +23,6 @@ function blocker(context: ItemContext): string | null {
   return forkBlocker(context.timeline.turns, turn, provider && { name: provider.name, capabilities: provider.capabilities });
 }
 
-/** The header's way back to the thread a fork came from. */
 function ForkedFrom({ thread }: { thread: Thread }) {
   const origin = thread.forked_from;
   const source = useApp((state) => (origin ? state.threads[origin.thread] : undefined));

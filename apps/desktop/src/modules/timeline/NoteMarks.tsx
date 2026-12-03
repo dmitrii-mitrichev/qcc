@@ -21,11 +21,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 
 /**
- * The passages notes are on, painted with the CSS Custom Highlight API: it marks
- * ranges of text without touching the nodes, which are React's (and react-markdown's)
- * to change. One highlight per kind of mark for the whole window, styled in
- * `styles.css` (`::highlight(qcc-note)`, …). Where the API is missing, only the markers
- * in the margin show the notes.
+ * Note passages are painted with the CSS Custom Highlight API, which marks ranges without
+ * touching the nodes (they are React's and react-markdown's). One highlight per mark kind,
+ * styled in `styles.css` (`::highlight(qcc-note)`, …). Without the API only the margin
+ * markers show.
  */
 const HIGHLIGHTS: Record<NoteMark["state"], string> = {
   pending: "qcc-note",
@@ -44,10 +43,9 @@ function highlight(state: NoteMark["state"]): Highlight | null {
   return found;
 }
 
-/** A mark found in the text: its range (none for a note on the whole reply) and where its line is. */
+/** `range` is null for a note on the whole reply. */
 type Placed = { mark: NoteMark; range: Range | null; top: number };
 
-/** The text nodes under `root`, in order: what a quote is looked for in. */
 function textNodes(root: Node): Text[] {
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
   const nodes: Text[] = [];
@@ -55,7 +53,6 @@ function textNodes(root: Node): Text[] {
   return nodes;
 }
 
-/** The text node and offset under a point of the screen. */
 function caretAt(x: number, y: number): { node: Node; offset: number } | null {
   if ("caretPositionFromPoint" in document && typeof document.caretPositionFromPoint === "function") {
     const position = document.caretPositionFromPoint(x, y);
@@ -66,12 +63,10 @@ function caretAt(x: number, y: number): { node: Node; offset: number } | null {
 }
 
 /**
- * A reply's text with the notes left on it shown where they were left: the passage of
- * each note on a fragment highlighted, with a marker in the margin by its first line;
- * a note on the whole reply as a marker by the reply's first line. A note waiting for
- * the next message opens for editing from its marker or a click on its passage; a sent
- * one shows what it said. A note whose passage is not found here stays a card under
- * the entry (`EntryNotes`). Outside a row of the timeline it is just the text.
+ * A reply's text with its notes shown in place: each noted passage highlighted with a
+ * marker in the margin (a note on the whole reply marks its first line). A note whose
+ * passage is not found here stays a card under the entry (`EntryNotes`). Outside a
+ * timeline row it is just the text.
  */
 export function NotedText({ text, children }: { text: string; children: ReactNode }) {
   const target = useNoteTarget();
@@ -91,10 +86,9 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
   const body = useRef<HTMLDivElement>(null);
   const found = useRef<{ mark: NoteMark; range: Range | null }[]>([]);
   const [placed, setPlaced] = useState<Placed[]>([]);
-  /** The sent note whose text is shown. */
   const [shown, setShown] = useState<string | null>(null);
 
-  // Where each line is: measured again whenever the text moves under the marks.
+  // Measured again whenever the text moves under the marks.
   const measure = useCallback(() => {
     const box = frame.current?.getBoundingClientRect();
     if (!box) return;
@@ -107,8 +101,7 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
     );
   }, []);
 
-  // Look for the passages once the text is drawn, before it is painted, so a note does
-  // not flash as a card under the entry first.
+  // In a layout effect, so a note does not flash as a card under the entry before it is placed.
   useLayoutEffect(() => {
     const root = body.current;
     if (!root || marks.length === 0) {
@@ -156,8 +149,7 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
     return () => observer.disconnect();
   }, [measure]);
 
-  // A click on a highlighted passage opens its note, unless it ends a selection or
-  // lands on a link or a button inside the text.
+  // Not when the click ends a selection or lands on a link or button inside the text.
   const pick = (event: MouseEvent) => {
     if (found.current.length === 0) return;
     if (!window.getSelection()?.isCollapsed) return;
@@ -176,7 +168,6 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
         {props.children}
       </div>
       {placed.map((place, index) => {
-        // Marks on one line stand side by side in the margin, the later ones further out.
         const before = placed.slice(0, index).filter((other) => Math.abs(other.top - place.top) < 8).length;
         return (
           <Marker
@@ -194,7 +185,6 @@ function Noted(props: { threadId: string; entryKey: string; text: string; childr
   );
 }
 
-/** A mark's marker in the margin, and the popover with its note. */
 function Marker(props: {
   threadId: string;
   place: Placed;
@@ -206,12 +196,11 @@ function Marker(props: {
   const { threadId, place, draft, shown, show } = props;
   const { mark, range } = place;
   const trigger = useRef<HTMLButtonElement>(null);
-  // Whether the editor holds something a press elsewhere would throw away.
   const dirty = useRef(false);
   const editing = mark.state === "draft" || (mark.state === "pending" && draft?.noteId === mark.id);
   const open = mark.state === "sent" ? shown : editing;
 
-  // Opened from elsewhere (the pencil above the composer): bring the passage into view
+  // Opened from elsewhere (the pencil above the composer): scroll the passage into view
   // once the timeline has brought its entry near.
   useEffect(() => {
     if (!editing) return;
@@ -233,7 +222,7 @@ function Marker(props: {
     if (editing) closeDraft(threadId);
   };
 
-  // The popover stands under the passage, not under the marker, so it does not cover it.
+  // Anchored to the passage, not the marker, so it does not cover the passage.
   const anchor = range ? { getBoundingClientRect: () => range.getBoundingClientRect() } : trigger;
   const sent = mark.state === "sent";
   const label = sent ? "A note sent with a message" : mark.state === "draft" ? "A new note" : "A note: it goes with your next message";
@@ -265,7 +254,6 @@ function Marker(props: {
   return (
     <Popover open={open} onOpenChange={change}>
       {mark.state === "pending" && mark.note ? (
-        // A waiting note says what it is at a glance; a press opens it for editing.
         <Tooltip disabled={editing}>
           <TooltipTrigger delay={300} render={button} />
           <TooltipContent className="max-w-80 whitespace-pre-wrap">{mark.note.text}</TooltipContent>

@@ -66,7 +66,6 @@ describe("sameFamilyFirst", () => {
   });
 });
 
-/** A thread of files whose tags are given outright, keyed by text. */
 function world(files: Record<string, { text: string; tags: Tag[] }>, seen: string[] = []): Lookup {
   return {
     parses: parsesAll,

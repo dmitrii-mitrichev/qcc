@@ -1,5 +1,4 @@
-// Mentions: the composer's `@` list of the files and folders in the thread's
-// working directory (its worktree, for a thread in one), found by the daemon.
+// The composer's `@` list of files and folders in the thread's working directory, found by the daemon.
 
 import { FileIcon, FolderIcon } from "lucide-react";
 

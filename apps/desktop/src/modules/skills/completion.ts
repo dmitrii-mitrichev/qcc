@@ -1,5 +1,4 @@
-// The composer's `/` list: the skills the thread's agent can be pointed at, and
-// the slash commands it runs, in a group of their own.
+// The composer's `/` list: skills, and the agent's slash commands in a group of their own.
 
 import { SparklesIcon, SquareSlashIcon } from "lucide-react";
 
@@ -10,7 +9,7 @@ import { offeredCommands, offeredSkills, visibleSkills } from "../../state/skill
 import { store } from "../../state/store";
 import type { ComposerCompletion } from "../../ui/registry";
 
-/** At most this many entries of each kind; a narrower query finds the rest. */
+/** Per kind; a narrower query finds the rest. */
 const LIMIT = 50;
 
 async function catalogOf(thread: Thread): Promise<AgentCatalog> {

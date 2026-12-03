@@ -1,7 +1,4 @@
-// Usage limits of the agents' subscriptions: how much of the 5-hour and weekly
-// windows each provider's account has spent and when they start over. Limits are
-// the account's, not a thread's, so they stand in the sidebar, always in view; the
-// details open from there, and a block with all of them can be put anywhere.
+// Limits are the account's, not a thread's, so they stand in the sidebar, always in view.
 
 import { GaugeIcon } from "lucide-react";
 

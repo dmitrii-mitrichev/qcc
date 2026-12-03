@@ -1,6 +1,3 @@
-// What agents used across threads: commands, tools, MCP tools and skills, in the
-// range the Metrics view shows, for every thread or one group of them.
-
 import { useMemo, useState } from "react";
 
 import type { ToolBucket } from "../../api/protocol.gen";
@@ -27,11 +24,10 @@ const KINDS: { value: KindFilter; label: string }[] = [
   { value: "commands", label: "Programs" },
 ];
 
-/** Rows listed before the rest is left out. */
 const LISTED = 25;
 const ALL = "all";
 
-/** Quick tools take less than a second; "0s" would read as nothing. */
+/** "0s" would read as nothing. */
 const duration = (ms: number) => (ms <= 0 ? "—" : ms < 1000 ? "<1s" : elapsed(ms));
 
 export function ToolsSection({
@@ -42,7 +38,7 @@ export function ToolsSection({
 }: {
   /** Already cut to the range shown. */
   buckets: readonly ToolBucket[];
-  /** The groups of the current dimension, to narrow the counts to one. */
+  /** To narrow the counts to one group. */
   groups: readonly Row[];
   groupOf: (threadId: string) => Group;
   dimension: string;

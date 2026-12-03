@@ -37,7 +37,7 @@ function summarize(value: unknown): string {
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
 }
 
-/** Draws every built-in item type. Registered per type, so any one can be replaced. */
+/** Registered per type, so any one can be replaced. */
 export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
   switch (item.type) {
     case "agentMessage":
@@ -51,19 +51,16 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
             <StatusMark status={item.status} />
           )}
           {item.text && item.status !== "pending" && (
-            // The reply's own actions: faint until the pointer is over the reply, so a
-            // long conversation does not read as a column of buttons.
+            // Faint until hover, so a long conversation does not read as a column of buttons.
             <div className="mt-1 flex items-center gap-1">
               <StatusMark status={item.status} />
-              {/* How long the whole turn took, under its last reply. */}
               <Duration
                 timing={turn}
                 running={false}
                 className="text-xs text-muted-foreground/70 tabular-nums"
               />
-              {/* The buttons sit flush: each one's padding is the space around its icon, so
-                  text-to-icon and icon-to-icon gaps come out equal. A 20px box keeps the hover
-                  fill close to the 16px line of the duration instead of hanging below it. */}
+              {/* Flush buttons: each one's padding is the space around its icon, so all gaps
+                  come out equal. A 20px box keeps the hover fill close to the 16px duration line. */}
               <div className="flex items-center">
                 <CopyButton
                   text={item.text}
@@ -144,7 +141,7 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
     case "search":
       return <ToolTrace icon={<SearchIcon />} title={`Search ${item.query}`} hint={item.query} status={item.status} timing={timing} />;
     case "tool": {
-      // The file a tool works on, whatever the agent calls the tool: a key of its input says.
+      // Whatever the agent calls the tool, a key of its input names the file.
       const file = toolFileRef(item.input);
       return (
         <ToolTrace
@@ -163,7 +160,7 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
         />
       );
     }
-    // The task list is the `todos` module's to draw; other kinds have renderers of their own.
+    // Drawn by the `todos` module; other kinds have renderers of their own.
     case "todos":
     case "extension":
       return null;

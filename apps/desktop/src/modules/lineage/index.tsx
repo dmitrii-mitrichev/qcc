@@ -1,7 +1,4 @@
-// Threads that start threads. An agent that delegates through qcc becomes the
-// parent of what it starts; this module links the two ways: up to the parent from
-// the header, down to the children in a tab of their own, and at a glance beside the
-// composer: how many are working, and whether one waits for the user.
+// An agent that delegates through qcc becomes the parent of what it starts.
 
 import { NetworkIcon } from "lucide-react";
 

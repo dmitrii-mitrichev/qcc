@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-/** The fill of each group: the palette's series in a fixed order, the rest gray. */
+/** The palette's series in a fixed order, the rest gray. */
 const FILL: Record<Group, string> = {
   messages: "bg-chart-1",
   system: "bg-chart-2",
@@ -25,7 +25,7 @@ const percentText = (tokens: number, window: number | null) => {
   return value > 0 && value < 1 ? "<1%" : `${Math.round(value)}%`;
 };
 
-/** The chart keeps to the latest requests: older ones would be slivers. */
+/** Older requests would be slivers. */
 const CHART_POINTS = 48;
 
 const time = (ts: number) => new Date(ts).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
@@ -62,7 +62,6 @@ export function ContextPanel({ thread, timeline, provider }: ThreadContext) {
   );
 }
 
-/** Why the numbers are a guess, for the badge's tooltip. */
 const estimateNote = (breaksDown: boolean) =>
   breaksDown
     ? "The agent has not broken its context down yet; until it does, the parts are reckoned from its token usage."
@@ -93,7 +92,6 @@ function Headline({ view, breaksDown }: { view: ContextView; breaksDown: boolean
   );
 }
 
-/** Context held at each request of the conversation: how fast it fills. */
 function ContextChart({ points, limit }: { points: readonly UsagePoint[]; limit: number | null }) {
   const [hovered, setHovered] = useState<number | null>(null);
   const shown = points.slice(-CHART_POINTS);
@@ -149,7 +147,6 @@ function Compactions({ compactions }: { compactions: ThreadStats["compactions"] 
   );
 }
 
-/** Everything the thread's sessions spent, as one number. */
 function Spent({ stats }: { stats: ThreadStats }) {
   const total = threadTotal(stats);
   const tokens = total.input_tokens + total.output_tokens + (total.cached_input_tokens ?? 0);
@@ -163,11 +160,7 @@ function Spent({ stats }: { stats: ThreadStats }) {
   );
 }
 
-/**
- * The window as one bar: the parts in it, in their groups' colors and the agent's
- * order, then what is kept back for compacting, then what is free. Hovering a
- * segment names it.
- */
+/** Segments in the agent's order, then what is kept back for compacting, then what is free. */
 function Bar({ view }: { view: ContextView }) {
   const [hovered, setHovered] = useState<string | null>(null);
   const scale = view.window ?? Math.max(1, view.used + view.buffer);
@@ -236,7 +229,6 @@ function Parts({ view }: { view: ContextView }) {
   );
 }
 
-/** A part with its tokens and share; one with entries opens to list them. */
 function PartRow({ part, window, swatch }: { part: Part; window: number | null; swatch?: boolean }) {
   const label = (
     <span className="flex min-w-0 items-center gap-1.5">

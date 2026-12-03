@@ -33,7 +33,6 @@ const explain: Record<DeliverMode, { title: string; text: (source: string) => st
   },
 };
 
-/** Bring a worktree's work back to the checkout it was made from. */
 export function DeliverButtons(props: { thread: Thread; disabled: boolean; done: () => void }) {
   const [asking, setAsking] = useState<DeliverMode | null>(null);
   const [working, setWorking] = useState(false);

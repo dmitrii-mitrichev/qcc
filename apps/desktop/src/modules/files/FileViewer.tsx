@@ -17,9 +17,8 @@ import { filePosition } from "./position";
 import { SourceLines } from "./SourceLines";
 
 /**
- * `column` (from 1, in characters, as `path:line:column` is read; only with `line`)
- * puts the caret there once the file is read: the source decorators get it as a
- * click, so the word there is marked as if the user had clicked it.
+ * `column` (1-based, in characters; only with `line`) puts the caret there once the file
+ * is read, delivered to the source decorators as a click so the word there is marked.
  */
 export type FileTabParams = { path: string; line?: number; column?: number };
 
@@ -33,17 +32,13 @@ function isMarkdown(path: string): boolean {
   return /\.(md|markdown|mdx)$/i.test(path);
 }
 
-/**
- * Read a thread's file, again when the agent settles an edit or ends a turn (it may
- * have changed it) and on `reload`. What was shown stays while it is read again.
- */
+/** Re-read when the agent settles an edit or ends a turn (it may have changed the file) and on `reload`; the old text stays meanwhile. */
 function useFile(thread: Thread, path: string) {
   const [read, setRead] = useState<Read>({ state: "reading" });
   const [asked, setAsked] = useState(0);
   const entries = useApp((app) => app.timelines[thread.id]?.entries);
   const edits = useMemo(() => settledEdits(entries ?? []), [entries]);
-  // While the agent works, each edit it settles; once it stops, anything that happened
-  // (a turn too quick to be seen working ends with its events).
+  // Once the agent stops, any event counts: a turn too quick to be seen working ends with its events.
   const moment = thread.status === "active" ? `working:${edits}` : `still:${thread.last_seq}`;
 
   useEffect(() => {
@@ -64,9 +59,8 @@ function useFile(thread: Thread, path: string) {
 }
 
 /**
- * Put the caret at `line`:`column` once each time the tab is asked for (`opened`)
- * with one, as soon as the file is read: a click there for the decorators. Says
- * whether there is a caret to put, for the view to take the focus (keys go to it).
+ * Applied once per time the tab is asked for (`opened`), as soon as the file is read.
+ * Returns whether there is a caret, so the view takes the focus (keys go to it).
  */
 function useCaret(
   document: SourceDocument | null,
@@ -95,9 +89,8 @@ function useCaret(
 }
 
 /**
- * Tell back and forward where the user is in the file, should they go elsewhere
- * (`filePosition`); only clicks since the tab was last asked for count. Call before
- * `useCaret`, whose click is one since then.
+ * Only clicks since the tab was last asked for count. Call before `useCaret`, whose
+ * click is one since then.
  */
 function usePosition(
   props: Pick<TabProps<FileTabParams>, "thread" | "params" | "tab">,
@@ -118,17 +111,12 @@ function usePosition(
   });
 }
 
-/**
- * A file of the thread's directory, read only: text with line numbers, highlighted
- * by its language, at a line when asked; markdown drawn or as source; a picture
- * as itself; anything else as its size.
- */
 export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const { path, line } = params;
   const { read, reload } = useFile(thread, path);
   const shown = read.state === "read" ? read : read.state === "reading" ? read.previous : undefined;
   const markdown = isMarkdown(path);
-  // Asked for at a line, it shows the source, where the lines are.
+  // Opened at a line: show the source, where the lines are.
   const [rendered, setRendered] = useState(line === undefined);
   useEffect(() => {
     if (line !== undefined) setRendered(false);
@@ -248,7 +236,7 @@ function Content(props: {
         return (
           <div className="min-h-0 flex-1 overflow-auto px-6 py-4">
             <div className="max-w-3xl">
-              {/* Its links count from the file's own folder. */}
+              {/* Relative links resolve from the file's own folder. */}
               <FileBase dir={dir}>
                 <Markdown text={content.text} />
               </FileBase>

@@ -13,10 +13,7 @@ import { CommentsBar, ReviewBar, useReview } from "./review";
 import { ScopePicker, nothingChanged, picking } from "./ScopePicker";
 import { useChanges } from "../../ui/kit/useChanges";
 
-/**
- * The diff beside the timeline: what the agent has changed so far, kept current while
- * it works. Delivering the changes stays in the Changes tab, where there is room.
- */
+/** Delivering the changes stays in the Changes tab, where there is room. */
 export function ChangesPanel({ thread }: ThreadContext) {
   const { reader, state, changes, error, loading, totals, reload, setScope } = useChanges(thread);
   const files = useMemo(() => readFiles(state), [state]);

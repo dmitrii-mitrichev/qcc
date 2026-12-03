@@ -91,7 +91,6 @@ function AgentCard({ thread, now }: { thread: Thread; now: number }) {
   );
 }
 
-/** The control panel: every agent at once, sorted by what it wants from you. */
 export function Overview() {
   const threads = useApp((state) => state.threads);
   const live = useMemo(

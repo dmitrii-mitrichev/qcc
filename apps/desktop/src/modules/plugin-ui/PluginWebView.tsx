@@ -18,15 +18,14 @@ function isRequest(data: unknown): data is Request {
 }
 
 /**
- * A page of a plugin's web bundle. It runs in a sandboxed frame under the plugin's
- * own origin (`qcc-plugin://<plugin-id>`): it cannot reach the app or another
- * plugin's pages, cannot navigate the window or open others, and its responses
- * carry a policy that forbids the network. All it can do is send actions, which
- * go to the plugin that shipped it and to no one else.
+ * Runs in a sandboxed frame under the plugin's own origin (`qcc-plugin://<plugin-id>`):
+ * it cannot reach the app or another plugin's pages, navigate the window or open others,
+ * and its responses carry a policy that forbids the network. It can only send actions,
+ * which go to the plugin that shipped it.
  *
- * `allow-same-origin` keeps that origin instead of an anonymous one — WebKit does
- * not load a custom scheme's files into an anonymous document. It is safe here
- * because the origin is never the app's.
+ * `allow-same-origin` keeps that origin instead of an anonymous one, because WebKit does
+ * not load a custom scheme's files into an anonymous document. Safe because the origin
+ * is never the app's.
  */
 export function PluginWebView(props: { plugin: string; view: string; entry: string; title: string; thread?: Thread }) {
   const { plugin, view, entry, title } = props;

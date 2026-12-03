@@ -1,9 +1,8 @@
-// Shiki as qcc uses it: its themes and languages, shared by the highlighter of the
-// window and the one in a worker.
+// Shared by the window's highlighter and the worker's.
 
 import type { HighlighterCore } from "shiki/core"
 
-// The languages code is highlighted in. Each one loads the first time it is used.
+// Each language loads the first time it is used.
 export const languages = {
   bash: () => import("shiki/langs/shellscript.mjs"),
   c: () => import("shiki/langs/c.mjs"),
@@ -82,8 +81,7 @@ export function getLanguage(language: string) {
   return aliases[name] ?? null
 }
 
-// A highlighter with the light and dark themes and no language yet; each language
-// loads the first time it is used.
+// Light and dark themes and no language yet.
 export async function createShiki(): Promise<HighlighterCore> {
   const [{ createHighlighterCore }, { createJavaScriptRegexEngine }] =
     await Promise.all([import("shiki/core"), import("shiki/engine/javascript")])
@@ -97,7 +95,6 @@ export async function createShiki(): Promise<HighlighterCore> {
   })
 }
 
-// Loads `lang` into `shiki` unless it is there already.
 export async function ensureLanguage(
   shiki: HighlighterCore,
   lang: keyof typeof languages

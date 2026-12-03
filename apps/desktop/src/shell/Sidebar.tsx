@@ -50,7 +50,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
-  // The shell offers what modules contribute, and nothing when they are left out.
   const newThread = useUi((snapshot) => snapshot.commands.find((command) => command.id === "thread.new"));
   const newProject = useUi((snapshot) => snapshot.commands.find((command) => command.id === "project.new"));
   const groupActions = useUi((snapshot) => snapshot.groupActions);
@@ -63,7 +62,6 @@ export function Sidebar() {
   const collapsed = useApp((state) => state.collapsed);
   const connected = useApp((state) => state.daemon.status === "connected");
   const width = useApp((state) => state.sidebarWidth);
-  // The screens' buttons: the top row and the foot are two slots of the layout.
   const topSlot = useSlot("views");
   const footSlot = useSlot("views.foot");
   const top = useMemo(() => topSlot.filter(isAppBlock), [topSlot]);
@@ -86,7 +84,6 @@ export function Sidebar() {
   const foldedGroups = useApp((state) => state.foldedGroups);
   const allFolded = groups.length > 0 && groups.every((group) => foldedGroups.has(group.key));
 
-  /** One thread's row in `group`, with its family lines and where a dragged thread would land. */
   const renderRow = (row: TreeRow, group: ThreadGroup) => {
     const { thread, depth, children } = row;
     const attention = attentionOf(thread);
@@ -107,14 +104,12 @@ export function Sidebar() {
         onPointerDown={(event) => start(event, thread, group.threads, group.key)}
       >
         {landing === "beside" && (
-          // Where it lands among the threads next to this one.
           <span
             aria-hidden
             className="pointer-events-none absolute right-1 bottom-0 z-10 h-0.5 rounded bg-primary"
             style={{ left: `${8 + indent * INDENT}px` }}
           />
         )}
-        {/* A line down from each ancestor's dot ties a family together. */}
         {Array.from({ length: indent }, (_, level) => (
           <span
             key={level}
@@ -124,7 +119,6 @@ export function Sidebar() {
           />
         ))}
         {indent > 0 && (
-          // The elbow from the parent's line to this thread's dot.
           <span
             aria-hidden
             className="pointer-events-none absolute border-t border-muted-foreground/30"
@@ -152,7 +146,7 @@ export function Sidebar() {
           <span className="thread-time">{relativeTime(thread.updated_at, now)}</span>
           <span className={`thread-meta flex min-w-0 items-center gap-1.5${children > 0 ? " mr-11" : ""}`}>
             <AgentMark mark={mark} />
-            {/* The project always stays; ProjectLabel says which of the two gives way first. */}
+            {/* The project always stays; ProjectLabel decides which of the two gives way first. */}
             <ProjectLabel
               thread={thread}
               beside={status === null ? "nothing" : status.tone === "quiet" ? "quiet" : "loud"}
@@ -265,7 +259,6 @@ export function Sidebar() {
         </nav>
         <SidebarBlocks />
         {(bottom.length > 0 || archivedCount > 0) && (
-          // Setup and preferences sit at the foot, where they leave the threads their room.
           <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
             <nav className="flex flex-1 flex-wrap items-center gap-1" aria-label="Setup">
               {bottom.map((view) => (
@@ -307,11 +300,7 @@ export function Sidebar() {
   );
 }
 
-/**
- * The button of one view: its icon, with its name, its count and its shortcut in a
- * tooltip. A view that counts something reads its count here, so only its own
- * button redraws when the count changes.
- */
+/** A view that counts something reads its count here, so only its own button redraws when it changes. */
 function ViewButton({ view, current, side }: { view: AppBlock; current: boolean; side: "top" | "bottom" }) {
   return view.useBadge ? (
     <CountedViewButton view={view} useBadge={view.useBadge} current={current} side={side} />
@@ -340,7 +329,6 @@ function ViewButtonBody({
 }) {
   const shortcut = useUi((snapshot) => snapshot.commands.find((command) => command.id === openViewCommand(view.id))?.shortcut);
   const Icon = view.icon ?? AppWindowIcon;
-  // A right click on the button offers to move or hide its block, like a tab's.
   return (
     <BlockMenu block={view} render={<span className="contents" />}>
       <Tooltip>
@@ -384,7 +372,6 @@ function ViewButtonBody({
   );
 }
 
-/** The agent of a thread row, as a mark that names it in full on hover. */
 function AgentMark({ mark }: { mark: Mark }) {
   return (
     <Tooltip>
@@ -396,7 +383,6 @@ function AgentMark({ mark }: { mark: Mark }) {
   );
 }
 
-/** The project a thread row works on, with its full path on hover and a branch for a worktree. */
 function ProjectLabel({ thread, beside }: { thread: Thread; beside: "nothing" | "quiet" | "loud" }) {
   // Beside what the agent is doing the project keeps up to its share of the row and the
   // status is cut first; beside a question or a failure it takes what the status leaves.
@@ -420,7 +406,6 @@ function ProjectLabel({ thread, beside }: { thread: Thread; beside: "nothing" | 
   );
 }
 
-/** What a row says after its project, cut first when the row is narrow; whole on hover. */
 function StatusText({ status }: { status: RowStatus }) {
   const tone = { waiting: " font-medium text-(--blue)", failed: " font-medium text-destructive", quiet: "" }[status.tone];
   // A quiet status takes what is left and is cut first. A loud one is short and keeps its
@@ -436,7 +421,6 @@ function StatusText({ status }: { status: RowStatus }) {
   );
 }
 
-/** Indentation per level of delegation, and how deep it goes before it stops. */
 const INDENT = 14;
 const MAX_INDENT = 4;
 /** Where the middle of a root's dot is: its padding, its border, half the dot. */
@@ -444,11 +428,8 @@ const GUIDE_X = 8 + 1 + 4 - 0.5;
 /** How far down a row the middle of its dot is: border, padding, half a line. */
 const DOT_Y = 1 + 6 + 10;
 
-/**
- * Folds or unfolds the threads a thread started. Folded, it counts every hidden
- * thread and shows the most pressing state among them, so a child asking for an
- * answer is not lost under a collapsed parent.
- */
+/** Folded, it counts every hidden descendant and shows their most pressing state, so a
+ *  child asking for an answer is not lost under a collapsed parent. */
 function FamilyToggle({ row }: { row: TreeRow }) {
   const { thread, children, collapsed, hidden, hiddenAttention } = row;
   const Chevron = collapsed ? ChevronRightIcon : ChevronDownIcon;
@@ -473,7 +454,6 @@ function FamilyToggle({ row }: { row: TreeRow }) {
   );
 }
 
-/** What follows the pointer while a thread is dragged: its name and what letting go does. */
 function DragGhost({ drag }: { drag: DragState }) {
   const { drop } = drag;
   const what = !drop

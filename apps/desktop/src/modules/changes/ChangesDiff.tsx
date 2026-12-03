@@ -1,6 +1,5 @@
-// The diff of a thread's changes as one list that draws only the rows in sight. Each
-// file's diff is read when it comes into view, highlighted line by line in a worker,
-// and the whole diff scrolls sideways as one.
+// A virtualized diff of a thread's changes: each file is read when it comes into
+// view and highlighted line by line in a worker; the whole diff scrolls sideways as one.
 
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRightIcon, FoldVerticalIcon, MessageSquarePlusIcon, UnfoldVerticalIcon } from "lucide-react";
@@ -43,26 +42,20 @@ import type { SourceDecoration, SourceDocument, SourceStatus } from "../../ui/re
 import { Button } from "@/components/ui/button";
 import type { Review } from "./review";
 
-/** Rows past the last one in sight whose files are read ahead, so scrolling finds them ready. */
 const READ_AHEAD = 80;
 
 const NO_FILES: ChangedFile[] = [];
 
 const statusTag: Record<ChangedFile["kind"], string> = { added: "new", untracked: "new", deleted: "deleted", modified: "" };
 
-/** Lines of context left in sight above the first change when a file opens whole. */
+/** Context lines kept above the first change when a file opens whole. */
 const LEAD_LINES = 4;
 
-/**
- * Pixels kept clear above a place scrolled to, for the file's header stuck over the
- * top of the view: a header's height (as `estimateRowHeight` guesses it) and a line.
- */
+/** Clearance for the file header stuck over the view: a header (as `estimateRowHeight` guesses it) plus a line. */
 const UNDER_HEADER = 31 + LINE_HEIGHT;
 
-/** Draws the buttons a view adds to a file's header. */
 export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
 
-/** Where the first row in sight was, to keep it in place when rows above it change. */
 type Anchor = { key: string; offset: number; header: string; headerOffset: number };
 
 export function ChangesDiff({
@@ -80,15 +73,12 @@ export function ChangesDiff({
   reader: ThreadChangesReader;
   state: ChangesState;
   review: Review;
-  /** What comes before the diff (the list of files, the comments' bar); `jump` brings a file into view. */
+  /** Content before the diff; `jump` brings a file into view. */
   lead: (jump: (path: string) => void) => ReactNode;
-  /** What stays above the diff as it scrolls (the comments' bar); `go` brings a comment into view. */
+  /** Stays above the diff as it scrolls; `go` brings a comment into view. */
   bar?: (go: (stop: CommentStop) => void) => ReactNode;
-  /** Pixels between the diff and the sides of the view. */
   inset: number;
-  /** A place to bring into view, asked for from elsewhere (a reviewer's finding). */
   focus?: ChangesFocus | null;
-  /** Buttons at the end of a file's header, before its own. */
   fileActions?: FileActions;
 }) {
   const owner = useId();
@@ -115,8 +105,8 @@ export function ChangesDiff({
   const first = items[0]?.index ?? 0;
   const last = items.at(-1)?.index ?? 0;
 
-  // Keep the row at the top of the view in place when rows above it come or go: a
-  // diff read in, a file folded, a comment drawn.
+  // Keeps the top row in place when rows above it come or go (a diff read in, a file
+  // folded, a comment drawn).
   const anchor = useRef<Anchor | null>(null);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
@@ -159,12 +149,10 @@ export function ChangesDiff({
     if (Math.abs(start - offset - element.scrollTop) >= 1) element.scrollTop = start - offset;
   }, [rows, virtualizer]);
 
-  // Read the diffs of the open files in sight, then those just past them.
   useEffect(() => {
     reader.want(wantedPaths(rows, first - 1, last - 1 + READ_AHEAD));
   }, [reader, rows, first, last, state]);
 
-  // Highlight the lines in sight, and only those.
   useEffect(() => {
     const inView = new Map<DiffFile, InView>();
     for (let index = Math.max(1, first); index <= last; index++) {
@@ -181,8 +169,7 @@ export function ChangesDiff({
   useEffect(() => () => diffHighlights.show(owner, []), [owner]);
   useSyncExternalStore(diffHighlights.subscribe, diffHighlights.getVersion);
 
-  // Each open file whose diff is read is a source document, by its path: a click on
-  // a word and the keys pressed here go to the source decorators.
+  // Open, read files are source documents by path, so clicks and keys here reach the source decorators.
   const documents = useMemo(() => {
     const open: SourceDocument[] = [];
     for (const row of rows) {
@@ -220,7 +207,7 @@ export function ChangesDiff({
       const at = rowsRef.current.findIndex((row) => row.key === key);
       const start = virtualizer.measurementsCache[at + 1]?.start;
       if (!element || at < 0 || start === undefined) return;
-      // Held by its header from here on, as diffs above and below it are read in.
+      // Anchored to its header from now on, as diffs above and below it are read in.
       anchor.current = { key, offset: 0, header: key, headerOffset: 0 };
       element.scrollTop = start;
     },
@@ -230,8 +217,8 @@ export function ChangesDiff({
     setOpened((current) => new Map(current).set(path, open));
   }, []);
 
-  // A file asked for whole is brought to its first change once it is read so: the
-  // lines before it would otherwise push the change out of sight.
+  // A file opened whole is scrolled to its first change once read; otherwise the
+  // lines before it push the change out of sight.
   const seek = useRef<string | null>(null);
   const showWhole = useCallback(
     (path: string, on: boolean) => {
@@ -251,7 +238,6 @@ export function ChangesDiff({
       return;
     }
     if (diff?.state !== "read" || !diff.full) {
-      // Not read whole yet: wait, unless reading it failed.
       if (diff?.state === "failed") seek.current = null;
       return;
     }
@@ -262,12 +248,10 @@ export function ChangesDiff({
     const at = rows.findIndex((row) => row.key === key);
     const start = virtualizer.measurementsCache[at + 1]?.start;
     if (at < 0 || start === undefined) return;
-    // Held there from now on, as rows above it come and go, clear of the stuck header.
     anchor.current = { key, offset: UNDER_HEADER, header: `f:${path}`, headerOffset: 0 };
     element.scrollTop = start - UNDER_HEADER;
   }, [rows, state, virtualizer]);
 
-  // A place asked for: its file is opened, read, then scrolled to.
   const focusing = useRef<ChangesFocus | null>(null);
   const focusSeen = useRef(0);
   useEffect(() => {
@@ -289,12 +273,11 @@ export function ChangesDiff({
     const room = found !== null && found !== `f:${want.path}` ? UNDER_HEADER : 0;
     anchor.current = { key, offset: room, header: `f:${want.path}`, headerOffset: 0 };
     element.scrollTop = start - room;
-    // Not read yet: the header is in view, so it is read; the line comes after.
     if (found !== null || failed) focusing.current = null;
   }, [rows, state, virtualizer, fileOf]);
 
-  // A comment stepped to from the bar: its file is opened, read, then scrolled to
-  // with the commented line under the stuck header, and the comment marked.
+  // A comment stepped to from the bar: open and read its file, then scroll the line under
+  // the stuck header.
   const seeking = useRef<{ id: LineComment["id"]; path: string } | null>(null);
   const [seekSeq, setSeekSeq] = useState(0);
   const goToComment = useCallback(
@@ -332,16 +315,14 @@ export function ChangesDiff({
     if (at < 0 || start === undefined) return;
     anchor.current = { key, offset: room, header, headerOffset: 0 };
     element.scrollTop = start - room;
-    // Not read yet: its header is in view, so it is read; the comment comes after.
     if (read || failed) {
       seeking.current = null;
       if (read) review.flash(want.id);
     }
   }, [rows, state, virtualizer, fileOf, review, seekSeq]);
 
-  // The header of the file at the top of the view, stuck there while its diff is in
-  // sight and pushed up by the next file's. The rows are placed absolutely, out of
-  // their file's flow, so the header is drawn again over them rather than made sticky.
+  // Rows are positioned absolutely, out of their file's flow, so the current file's header
+  // is drawn again over them instead of being `position: sticky`.
   const fileSpans = useMemo(() => {
     const spans = new Map<string, { header: number; end: number }>();
     rows.forEach((row, index) => {
@@ -371,7 +352,7 @@ export function ChangesDiff({
         onKeyDown={(event) => keySource(event, sessions)}
       >
         {stuck && stuckRow?.kind === "file" && (
-          // No height of its own, so the rows under it keep their places.
+          // Zero height so the rows under it keep their places.
           <div className="pointer-events-none sticky top-0 left-0 z-10 h-0" style={{ width: viewWidth || "100%" }}>
             <div
               className="pointer-events-auto bg-background font-sans leading-normal"
@@ -459,10 +440,8 @@ export function ChangesDiff({
 }
 
 /**
- * Which file's header to draw stuck over the top of the view scrolled to `top`,
- * and how far up the next file pushes it: none while the view shows what comes
- * before the diff, or the header itself in its place. `measured[i + 1]` is
- * `rows[i]` (the first item is the lead).
+ * The file header to draw stuck at `top` and how far the next file pushes it up; none
+ * while the lead is in view. `measured[i + 1]` is `rows[i]` (the first item is the lead).
  */
 function stuckHeader(
   rows: readonly DiffRow[],
@@ -488,7 +467,6 @@ function stuckHeader(
   return shift <= -header.size ? null : { index: span.header, shift };
 }
 
-/** The width of `ref`'s box as it changes. */
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
   useLayoutEffect(() => {
@@ -528,11 +506,10 @@ const LineRow = memo(function LineRow({
   index: number;
   line: DiffLine;
   tokens: Token[] | undefined;
-  /** The source decorators' marks over the line. */
   decorations: readonly SourceDecoration[] | undefined;
   gutter: string;
   inset: number;
-  /** The width of the view, which the file's box takes, whatever the line's. */
+  /** The file's box takes the view's width, whatever the line's. */
   viewWidth: number;
   start: number;
   pick?: (file: DiffFile, index: number) => void;
@@ -545,10 +522,9 @@ const LineRow = memo(function LineRow({
       data-source-doc={file.path}
       data-source-line={index + 1}
     >
-      {/* The file's box is as wide as the view, like its header, while the lines may
-          be wider and scroll sideways under it: the box's sides are drawn stuck over
-          the line, and its margins hide what scrolls past them, so a long line stays
-          inside the box rather than running out to the edge of the view. */}
+      {/* The box is as wide as the view while lines may be wider and scroll under it:
+          its sides are drawn stuck over the line and its margins hide what scrolls past,
+          so a long line stays inside the box. */}
       <div
         aria-hidden
         className="pointer-events-none sticky left-0 z-[1] flex h-full flex-none"
@@ -617,7 +593,7 @@ function PinnedRow({
   status,
 }: {
   row: Exclude<DiffRow, { kind: "line" }>;
-  /** Drawn over the top of the view as the file scrolls under it, rather than in its place. */
+  /** Drawn over the top of the view as the file scrolls under it. */
   stuck?: boolean;
   changed: ChangedFile | undefined;
   file: DiffFile | undefined;
@@ -626,7 +602,6 @@ function PinnedRow({
   toggle: (path: string, open: boolean) => void;
   showWhole: (path: string, on: boolean) => void;
   fileActions?: FileActions;
-  /** What the source decorators say about the file (`3/17`), in its header. */
   status?: readonly SourceStatus[];
 }) {
   switch (row.kind) {

@@ -12,7 +12,7 @@ const store = new AppStore(tauriApi);
 provideStore(store);
 store.start();
 for (const module of builtinModules) ui.activate(module);
-// Open tabs of a kind no module draws any more (one that went away) are let go.
+// Open tabs of a kind no module draws any more are let go.
 store.dropUnknownTabKinds(ui.hasTabKind);
 
 createRoot(document.getElementById("root")!).render(

@@ -1,19 +1,14 @@
-// The notes waiting in each thread for its next message, and the one being written.
-// Like the composer's draft they belong to the window: they survive switching
-// threads, not a restart. What they are and how they make a message is
-// `state/notes.ts`.
+// Notes waiting for each thread's next message. Like the composer's draft they belong
+// to the window: they survive switching threads, not a restart. The model is `state/notes.ts`.
 
 import { useCallback, useSyncExternalStore } from "react";
 
 import { type Note, addNote, editNote, keepSent, removeNote } from "../../state/notes";
 
-/** A note being written or changed under an entry: a new one (`noteId` null) or a saved one. */
+/** `noteId` is null for a new note. */
 export type NoteDraft = { entryKey: string; noteId: string | null; quote: string; fragment: boolean; at?: number };
 
-/**
- * `sent`: the notes that went out with a message, kept to show where they were left,
- * read only. They are not stored with the message, so a restart forgets them.
- */
+/** `sent` notes are shown read-only where they were left; not stored with the message, so a restart forgets them. */
 type ThreadNotes = { notes: readonly Note[]; draft: NoteDraft | null; sent: readonly Note[] };
 
 const EMPTY: ThreadNotes = { notes: [], draft: null, sent: [] };
@@ -39,7 +34,6 @@ function watch(watcher: () => void): () => void {
   return () => watchers.delete(watcher);
 }
 
-/** A thread's notes and the one being written, kept current. */
 export function useThreadNotes(threadId: string): ThreadNotes {
   const get = useCallback(() => read(threadId), [threadId]);
   return useSyncExternalStore(watch, get);
@@ -49,12 +43,10 @@ export function threadNotes(threadId: string): readonly Note[] {
   return read(threadId).notes;
 }
 
-/** Open the editor for a new note on an entry, quoting `quote`. */
 export function startNote(threadId: string, draft: Omit<NoteDraft, "noteId">): void {
   write(threadId, (current) => ({ ...current, draft: { ...draft, noteId: null } }));
 }
 
-/** Open the editor on a saved note. */
 export function editSavedNote(threadId: string, note: Note): void {
   write(threadId, (current) => ({
     ...current,
@@ -66,7 +58,7 @@ export function closeDraft(threadId: string): void {
   write(threadId, (current) => (current.draft ? { ...current, draft: null } : current));
 }
 
-/** Save what the editor holds: a new note, or the changed text of one (removed when emptied). */
+/** Removes a saved note when its text is emptied. */
 export function saveDraftNote(threadId: string, text: string): void {
   write(threadId, (current) => {
     const draft = current.draft;
@@ -94,15 +86,13 @@ export function deleteNote(threadId: string, id: string): void {
   });
 }
 
-/** The notes went out with a message: from now on they are shown as sent. */
 export function clearNotes(threadId: string): void {
   write(threadId, (current) =>
     current.notes.length === 0 ? current : { ...current, notes: [], sent: keepSent(current.sent, current.notes) },
   );
 }
 
-// Which notes of an entry its text shows where they were left: the text finds their
-// passages once it is drawn, and the cards under the entry are for the rest.
+// Notes an entry's text shows in place; the cards under the entry are for the rest.
 const anchored = new Map<string, readonly string[]>();
 const anchorWatchers = new Set<() => void>();
 const NONE: readonly string[] = [];
@@ -111,7 +101,7 @@ function anchorKey(threadId: string, entryKey: string): string {
   return `${threadId}\n${entryKey}`;
 }
 
-/** Say which marks (note ids, or `DRAFT_MARK`) the text of an entry shows. */
+/** Ids are note ids or `DRAFT_MARK`. */
 export function setAnchored(threadId: string, entryKey: string, ids: readonly string[]): void {
   const key = anchorKey(threadId, entryKey);
   const current = anchored.get(key) ?? NONE;
@@ -121,7 +111,6 @@ export function setAnchored(threadId: string, entryKey: string, ids: readonly st
   for (const watcher of anchorWatchers) watcher();
 }
 
-/** The marks the text of an entry shows, kept current. */
 export function useAnchored(threadId: string, entryKey: string): readonly string[] {
   const key = anchorKey(threadId, entryKey);
   const get = useCallback(() => anchored.get(key) ?? NONE, [key]);
@@ -132,8 +121,7 @@ export function useAnchored(threadId: string, entryKey: string): readonly string
   return useSyncExternalStore(subscribe, get);
 }
 
-// Bringing the entry a note is on into view: the timeline of the thread listens
-// while it is drawn.
+// The thread's timeline listens while drawn, to bring a note's entry into view.
 type Revealer = (entryKey: string) => void;
 const revealers = new Map<string, Revealer>();
 

@@ -8,12 +8,10 @@ import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { SKILLS_VIEW } from "./SkillsView";
 
-/** Whether there is a skill to switch for a thread. */
 export function useHasThreadSkills(): boolean {
   return useApp((state) => visibleSkills(state.skills, state.plugins).length > 0);
 }
 
-/** Which skills the thread's sessions get, with switches for this thread alone. */
 export function ThreadSkills({ thread }: { thread: Thread }) {
   const all = useApp((state) => state.skills);
   const plugins = useApp((state) => state.plugins);

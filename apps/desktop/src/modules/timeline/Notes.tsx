@@ -19,26 +19,21 @@ import { Textarea } from "@/components/ui/textarea";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-/** Which thread and entry a note left from inside a row of the timeline is about. */
 type NoteTarget = { threadId: string; entryKey: string };
 
 const NoteTargetContext = createContext<NoteTarget | null>(null);
 
-/** Lets what is drawn for an entry leave notes on it, for the thread shown. */
 export function NoteTargetProvider(props: NoteTarget & { children: ReactNode }) {
   const { threadId, entryKey } = props;
   return <NoteTargetContext value={{ threadId, entryKey }}>{props.children}</NoteTargetContext>;
 }
 
-/** The thread and entry notes left here are about; null outside a row of the timeline. */
+/** Null outside a timeline row. */
 export function useNoteTarget(): NoteTarget | null {
   return useContext(NoteTargetContext);
 }
 
-/**
- * The button under a reply that starts a note on all of it. Drawn only inside a row
- * of the timeline; the note quotes the start of `text`.
- */
+/** Drawn only inside a timeline row; the note quotes the start of `text`. */
 export function NoteButton(props: { text: string; className?: string }) {
   const target = useContext(NoteTargetContext);
   const keep = useKeepInPlace();
@@ -71,9 +66,8 @@ export function NoteButton(props: { text: string; className?: string }) {
 }
 
 /**
- * The notes left on one entry, and the editor when a note on it is being written:
- * those its text does not show where they were left (`NotedText`), because the entry
- * has no such text or the passage is not found in it.
+ * Notes on one entry that its text does not show in place (`NotedText`): the entry has
+ * no such text or the passage is not found in it.
  */
 export function EntryNotes(props: { threadId: string; entryKey: string }) {
   const { threadId, entryKey } = props;
@@ -98,7 +92,6 @@ export function EntryNotes(props: { threadId: string; entryKey: string }) {
   );
 }
 
-/** A saved note where it was left: what it quotes, what it says, and its controls. */
 function NoteCard({ threadId, note }: { threadId: string; note: Note }) {
   return (
     <div
@@ -139,16 +132,15 @@ function NoteCard({ threadId, note }: { threadId: string; note: Note }) {
 }
 
 /**
- * Writing a note: Enter saves it, Shift+Enter breaks the line, Escape lets it go. Under
- * its entry it is a box of its own; in a popover over the passage (`popup`) the popover
- * is the box, and the passage is in view already, so it is not quoted again.
+ * Under its entry it is a box of its own; in a popover over the passage (`popup`) the
+ * popover is the box and the passage is in view already, so it is not quoted again.
  */
 export function NoteEditor(props: {
   threadId: string;
   draft: NoteDraft;
   initial: string;
   popup?: boolean;
-  /** Told of every change, so a popover knows whether closing it would lose something. */
+  /** So a popover knows whether closing it would lose something. */
   onTextChange?: (text: string) => void;
 }) {
   const { threadId, draft, popup = false, onTextChange } = props;
@@ -160,10 +152,9 @@ export function NoteEditor(props: {
     if (!element) return;
     element.focus({ preventScroll: true });
     element.setSelectionRange(element.value.length, element.value.length);
-    // A popover places itself; scrolling the timeline from it would pull the passage away.
+  // A popover places itself; scrolling the timeline from it would pull the passage away.
     if (popup) return;
-    // Brought into view, without moving the timeline more than it takes, once the
-    // timeline has made room for it: its row is measured after this render.
+  // Waits a frame: the timeline makes room for it and its row is measured after this render.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => element.closest("[data-note-editor]")?.scrollIntoView({ block: "nearest" }));
     });
@@ -196,7 +187,7 @@ export function NoteEditor(props: {
           setText(event.target.value);
           onTextChange?.(event.target.value);
         }}
-        // The keys are the note's: the timeline around takes Space and arrows for scrolling.
+        // The timeline around takes Space and arrows for scrolling.
         onKeyDown={(event) => {
           event.stopPropagation();
           if (event.key === "Escape") {
@@ -237,7 +228,6 @@ export function NoteEditor(props: {
   );
 }
 
-/** The notes waiting above the composer: each leads to its entry and can be taken off. */
 export function ComposerNotes({ threadId }: { threadId: string }) {
   const { notes } = useThreadNotes(threadId);
   if (notes.length === 0) return null;

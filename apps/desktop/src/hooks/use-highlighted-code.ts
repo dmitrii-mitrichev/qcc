@@ -27,8 +27,7 @@ export function useHighlightedCode(value: string, language: string) {
     }
   }, [language])
 
-  // The complete lines, highlighted. While the code streams, only the new
-  // lines are tokenized, starting from the grammar state of the last one.
+  // While the code streams only new lines are tokenized, from the last line's grammar state.
   const [done, setDone] = React.useState<{
     highlighter: typeof highlighter
     text: string

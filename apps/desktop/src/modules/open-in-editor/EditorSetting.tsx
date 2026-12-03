@@ -1,5 +1,3 @@
-// The editor command in the settings screen, applied at once like the window's other preferences.
-
 import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 

@@ -1,23 +1,19 @@
-// Usages: every place the clicked word stands in the thread's files, found by the
-// daemon (`thread.search`, as ripgrep finds text), listed in a tab of their own. The
-// session here offers that list for the word clicked last (Shift+F12, or the
-// button in the header); the tab is `UsagesTab.tsx`.
+// Usages of the clicked word in the thread's files, found by the daemon's
+// `thread.search` (ripgrep) and listed in their own tab (`UsagesTab.tsx`).
 
 import type { SearchMatch } from "../../api/protocol.gen";
 import { type LineSpan, type Word, utf16Offset } from "../../state/sourceText";
 import type { SourceClick, SourceSession, SourceView } from "../../ui/registry";
 
-/** The kind of tab the usages of a word are listed in. */
 export const USAGES_TAB = "usages";
 
-/** The most matches the daemon gives for one search. */
+/** The daemon's cap on matches per search. */
 export const MAX_LIMIT = 5000;
-/** How many matches a search asks for first. */
 export const FIRST_LIMIT = 500;
 
 export type UsagesTabParams = {
   word: string;
-  /** The file the word was clicked in: listed first. */
+  /** Listed first. */
   from?: string;
   /** Absent: true, as the daemon has it. */
   wholeWord?: boolean;
@@ -27,26 +23,23 @@ export type UsagesTabParams = {
   limit?: number;
 };
 
-/** One line of a file that has the word, as the search gave it. */
 export type UsageLine = {
   line: number;
-  /** The line, perhaps cut around the match. */
+  /** Perhaps cut around the match. */
   text: string;
-  /** How many characters were cut off its start (`SearchMatch.text_start`). */
+  /** Characters cut off its start (`SearchMatch.text_start`). */
   textStart: number;
-  /** Where each match stands in `text`, UTF-16, in order. */
+  /** UTF-16 offsets into `text`, in order. */
   spans: LineSpan[];
-  /** The first match's column in the whole line, from 1, in characters: where to open the file. */
+  /** The first match's 1-based column in the whole line, in characters. */
   column: number;
 };
 
-/** The matches of one file. */
 export type UsageFile = { path: string; count: number; lines: UsageLine[] };
 
 /**
- * Where a match stands in its `line_text`, as UTF-16 offsets (what strings and the
- * views count in): its column counts characters from the start of the whole line,
- * of which `text_start` were cut off.
+ * A match's span in `line_text` as UTF-16 offsets; its column counts characters from
+ * the start of the whole line, of which `text_start` were cut off.
  */
 export function matchSpan(match: SearchMatch): LineSpan {
   const skip = Math.max(0, match.column - 1 - (match.text_start ?? 0));
@@ -56,9 +49,8 @@ export function matchSpan(match: SearchMatch): LineSpan {
 }
 
 /**
- * The matches by file, in the daemon's order but with `current` (the file the word
- * was clicked in) first; matches on one line share a row, when the line was cut
- * the same way for them (a long line is cut around each match on its own).
+ * Matches by file in the daemon's order, `current` first. Matches on one line share a
+ * row only when the line was cut the same way for them (a long line is cut around each).
  */
 export function groupUsages(matches: readonly SearchMatch[], current?: string): UsageFile[] {
   const files = new Map<string, UsageFile>();
@@ -84,30 +76,25 @@ export function groupUsages(matches: readonly SearchMatch[], current?: string): 
   return list;
 }
 
-/** The limit to ask for to see more than `limit` matches; null when it is the most there is. */
+/** Null when `limit` is already the most there is. */
 export function moreLimit(limit: number): number | null {
   return limit >= MAX_LIMIT ? null : Math.min(MAX_LIMIT, limit * 4);
 }
 
-/** `3 matches in 2 files`; `500+` when the search stopped early. */
 export function usagesSummary(count: number, files: number, incomplete: boolean): string {
   const matches = `${count}${incomplete ? "+" : ""} ${count === 1 && !incomplete ? "match" : "matches"}`;
   return `${matches} in ${files} ${files === 1 ? "file" : "files"}`;
 }
 
-/** Whether a key asks for the usages of the word clicked: Shift+F12. */
 export function isUsagesKey(event: KeyboardEvent): boolean {
   return event.key === "F12" && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey;
 }
 
-/** Opens the usages tab of a thread. */
 export type OpenUsages = (threadId: string, params: UsagesTabParams) => void;
 
 /**
- * For each document: the word clicked last, and the way to its usages — a button in
- * the header and Shift+F12 while the view has focus. It is asked before the
- * occurrences, so it sees Escape, which they take, and its button stands before
- * their count.
+ * Asked before the occurrences session, so it sees Escape (which they take) and its
+ * button stands before their count.
  */
 export function usagesSession(view: SourceView, open: OpenUsages): SourceSession {
   let word: Word | null = null;

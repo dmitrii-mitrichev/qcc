@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 
-/** Put a thread into a project, move it to another, or take it out. */
 export function MoveThreadDialog({ threadId, close }: { threadId: ThreadId; close: () => void }) {
   const thread = useApp((state) => state.threads[threadId]);
   const projects = useApp((state) => state.projects);

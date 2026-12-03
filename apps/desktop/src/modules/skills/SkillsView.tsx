@@ -13,7 +13,7 @@ import { Switch } from "@/components/ui/switch";
 
 export const SKILLS_VIEW = "skills";
 
-/** The skills plugins offer, with a switch that gives one to no thread. */
+/** The switch gives a skill to no thread. */
 export function SkillsView() {
   const all = useApp((state) => state.skills);
   const plugins = useApp((state) => state.plugins);
@@ -78,7 +78,7 @@ export function SkillsView() {
   );
 }
 
-/** One agent's own skills, asked of it when the list is first opened. */
+/** Asked of the agent when the list is first opened. */
 function AgentSkills({ provider }: { provider: ProviderInfo }) {
   const list = useApp((state) => state.agentSkills[provider.id]);
   const can = provider.capabilities.list_skills;

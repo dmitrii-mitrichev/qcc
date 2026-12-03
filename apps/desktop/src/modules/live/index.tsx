@@ -1,6 +1,3 @@
-// The live wall: every agent that is working, waiting or just finished, each with
-// what it is doing right now, so they can be watched together.
-
 import { RadioIcon } from "lucide-react";
 import { useMemo } from "react";
 
@@ -12,7 +9,7 @@ import { LiveWall } from "./LiveWall";
 
 export const LIVE = "live";
 
-/** How many agents the wall has at work; tinted when one of them waits for the user. */
+/** Tinted when one of them waits for the user. */
 function useLiveBadge(): ViewBadge | null {
   const threads = useApp((state) => state.threads);
   return useMemo(() => {

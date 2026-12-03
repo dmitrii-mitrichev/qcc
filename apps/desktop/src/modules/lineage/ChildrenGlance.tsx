@@ -1,6 +1,3 @@
-// The children of a thread at a glance, beside the composer: a chip that counts them
-// by what they are up to, and a short list behind it that leads to each of them.
-
 import { ChevronRightIcon, NetworkIcon } from "lucide-react";
 import { useMemo } from "react";
 
@@ -15,7 +12,6 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { cn } from "@/lib/utils";
 import { AGENTS, childStatus } from "./LineageViews";
 
-/** The face of the chip: how many children, and how many wait, work, failed or are done. */
 export function ChildrenChip({ children }: { children: readonly Thread[] }) {
   const tally = useMemo(() => tallyChildren(children), [children]);
   return (
@@ -38,7 +34,7 @@ export function ChildrenChip({ children }: { children: readonly Thread[] }) {
   );
 }
 
-/** The children in short: each one's state and a way to it, the ones that want the user first. */
+/** The ones that want the user come first. */
 export function ChildrenGlance({ children }: { children: readonly Thread[] }) {
   const now = useNow(1000);
   const tally = useMemo(() => tallyChildren(children), [children]);

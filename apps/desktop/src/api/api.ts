@@ -1,5 +1,5 @@
-// The app's only door to the daemon. The backend passes requests and notifications
-// through untouched, so everything here is typed by the generated protocol.
+// The backend passes requests and notifications through untouched, so everything here
+// is typed by the generated protocol.
 
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -15,7 +15,6 @@ export type Notification = {
   [N in keyof Notifications]: { method: N; params: Notifications[N] };
 }[keyof Notifications];
 
-/** Error codes of the daemon API that the app reacts to. */
 export const codes = {
   notConnected: -1,
   threadBusy: -32005,
@@ -50,10 +49,7 @@ export interface Api {
   daemonState(): Promise<DaemonState>;
 }
 
-/**
- * Calls `handler` with the payload of every Tauri event of a name. Returns a function
- * that stops it; nothing reaches the handler after that, even an event already on its way.
- */
+/** After the returned stop function is called, nothing reaches the handler, even an event already on its way. */
 export function subscribe<T>(event: string, handler: (payload: T) => void): () => void {
   let stopped = false;
   const unlisten = listen<T>(event, ({ payload }) => {

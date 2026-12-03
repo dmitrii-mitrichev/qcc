@@ -27,7 +27,6 @@ function ConnectionBanner({ daemon }: { daemon: DaemonState }) {
   );
 }
 
-/** The frame: sidebar, the selected thread, and whatever dialog a module opened. */
 export function App() {
   const daemon = useApp((state) => state.daemon);
   const selected = useApp((state) => state.selected);
@@ -39,8 +38,8 @@ export function App() {
   const foot = useSlot("views.foot");
   const blocks = useUi((snapshot) => snapshot.blocks);
   const viewId = useApp((state) => state.view);
-  // A screen opened by name (a command, a link) shows even when the user moved its
-  // block out of the screens' list; only blocks that need nothing can fill the window.
+  // A screen opened by name (a command, a link) shows even when the user moved its block
+  // out of the screens' list; only blocks that need nothing can fill the window.
   const View = (blocks.filter(isAppBlock).find((block) => block.id === viewId) ?? views.find(isAppBlock) ?? foot.find(isAppBlock))?.render;
   const [palette, setPalette] = useState(false);
   const sidebarWidth = useApp((state) => state.sidebarWidth);
@@ -61,7 +60,6 @@ export function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, [commands]);
 
-  // A notice says what just happened; it does not stay.
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(store().dismissNotice, 8000);

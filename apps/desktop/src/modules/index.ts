@@ -1,5 +1,4 @@
-// The built-in modules. Each one is self-contained: to add a feature, write a
-// module that registers its contributions and list it here.
+// To add a feature, write a module that registers its contributions and list it here.
 
 import type { UiModule } from "../ui/registry";
 import { automationsModule } from "./automations";

@@ -1,5 +1,4 @@
-// One group of the thread list: a project, or a folder of threads in no project.
-// Its heading folds it; folded, the heading tells what the hidden threads need.
+// Folded, a group's heading tells what its hidden threads need.
 
 import { ChevronRightIcon, FolderClosedIcon, FolderOpenIcon } from "lucide-react";
 import type { KeyboardEvent, ReactNode } from "react";
@@ -26,23 +25,20 @@ export function GroupSection({
 }: {
   group: ThreadGroup;
   folded: boolean;
-  /** What the hidden threads need; only a folded group has one. */
   summary: GroupSummary | null;
   actions: readonly GroupAction[];
   connected: boolean;
-  /** A thread dragged over the heading would become a thread of its own. */
+  /** A thread dragged over the heading would become a root thread. */
   dropOnTop: boolean;
-  /** Fold this group, or with `all` every group, or unfold. */
   onFold: (fold: boolean, all: boolean) => void;
-  /** What stays in sight while folded: the selected thread. */
+  /** Stays in sight while folded: the selected thread. */
   peek: ReactNode;
   children: ReactNode;
 }) {
   const name = group.kind === "project" ? group.project.name : baseName(group.folder);
   const FolderIcon = folded ? FolderClosedIcon : FolderOpenIcon;
 
-  // Like a tree view: Left folds the group or leaves a row for its heading, Right
-  // unfolds it or goes to its first row.
+  // Tree-view keys: Left folds or goes to the heading, Right unfolds or goes to the first row.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const section = event.currentTarget;
@@ -70,7 +66,6 @@ export function GroupSection({
       <div
         data-group-top
         data-group={group.key}
-        // Sticky, the heading of the group in view stays at the top while its threads scroll.
         className={cn(
           "sticky top-0 z-10 flex items-center gap-0.5 rounded-md bg-secondary pr-1",
           dropOnTop && "bg-primary/15",
@@ -112,7 +107,7 @@ export function GroupSection({
               variant="ghost"
               size="icon-xs"
               disabled={!connected}
-              // Folded, the summary needs the room: every action waits for the pointer.
+              // Folded, the summary needs the room: actions show only on hover.
               className={cn(
                 folded
                   ? "hidden group-has-[:focus-visible]/section:inline-flex group-hover/section:inline-flex"
@@ -139,11 +134,7 @@ export function GroupSection({
   );
 }
 
-/**
- * The hidden threads at a glance: how many wait for an answer, failed, work or have
- * a reply not yet read, then how many there are. Waiting comes first and stands out: an agent is stopped
- * until the user answers it.
- */
+/** Waiting comes first and stands out: an agent is stopped until the user answers it. */
 function Summary({ summary }: { summary: GroupSummary }) {
   return (
     <span aria-label={summaryText(summary)} className="ml-auto flex flex-none items-center gap-1 pl-1 text-[11px] font-medium tabular-nums">
@@ -155,7 +146,6 @@ function Summary({ summary }: { summary: GroupSummary }) {
       {summary.unread > 0 && (
         <Pill className="bg-foreground/10 text-foreground" dot="border-foreground bg-foreground" count={summary.unread} />
       )}
-      {/* The count gives way to the heading's buttons when they show. */}
       <span className="min-w-4 text-right text-muted-foreground group-has-[:focus-visible]/section:hidden group-hover/section:hidden">
         {summary.threads}
       </span>

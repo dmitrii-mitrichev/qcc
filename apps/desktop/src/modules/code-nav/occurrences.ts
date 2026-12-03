@@ -1,11 +1,10 @@
-// The places the word under a click stands in the document (a file, or the lines of
-// one file's diff): marked, the one gone to
-// stressed, and F3 / Enter (with Shift, backwards) to go from one to the next.
+// Occurrences of the clicked word in the document (a file, or one file's diff lines);
+// F3 / Enter (Shift backwards) steps through them.
 
 import { type Found, findWord } from "../../state/sourceText";
 import type { SourceClick, SourceDecoration, SourceSession, SourceView } from "../../ui/registry";
 
-/** The place to stay at when the places change: the first at or after `from`, else the last. */
+/** Where to stay when the places change: the first at or after `from`, else the last. */
 export function nearest(found: readonly Found[], from: Found): number {
   const index = found.findIndex(
     (place) => place.line > from.line || (place.line === from.line && place.end > from.start),
@@ -13,7 +12,7 @@ export function nearest(found: readonly Found[], from: Found): number {
   return index < 0 ? found.length - 1 : index;
 }
 
-/** The index `step` places on from `index`, going round past either end. */
+/** Wraps around either end. */
 export function step(index: number, count: number, by: 1 | -1): number {
   return (index + by + count) % count;
 }
@@ -23,7 +22,7 @@ export function occurrencesSession(view: SourceView): SourceSession {
   let found: readonly Found[] = [];
   let current = 0;
   let decorations: readonly SourceDecoration[] = [];
-  // Each word is looked for once per version of the file.
+  // Each word is searched once per version of the file.
   let searched = new Map<string, Found[]>();
 
   const search = (text: string): Found[] => {

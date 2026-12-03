@@ -16,7 +16,7 @@ async function fromDisk(url: string): Promise<Uint8Array> {
 
 const tagger = new Tagger(() => import("web-tree-sitter/web-tree-sitter.wasm?url").then((m) => m.default), fromDisk);
 
-/** The tags as `kind name @line` lines, indented by depth: easy to read in a failure. */
+/** Indented by depth, easy to read in a failure. */
 async function outline(language: string, text: string): Promise<string[]> {
   const tags = await tagger.tags(grammarOf(language)!, text);
   return (tags ?? []).map((tag: Tag) => `${"  ".repeat(tag.depth)}${tag.kind} ${tag.label ?? tag.name} @${tag.line}`);

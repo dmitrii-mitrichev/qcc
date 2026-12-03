@@ -7,10 +7,9 @@ import { elapsed, plural } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Fact, Quiet, Section } from "./Facts";
 
-/** Tools listed by name before the rest is only counted. */
 const LISTED = 6;
 
-/** Echo and quick answers take less than a second; "0s" would read as nothing. */
+/** "0s" would read as nothing. */
 const duration = (ms: number) => (ms > 0 && ms < 1000 ? "<1s" : elapsed(ms));
 
 export function ActivityPanel({ timeline }: ThreadContext) {
@@ -62,7 +61,6 @@ export function ActivityPanel({ timeline }: ThreadContext) {
   );
 }
 
-/** How a use went, for its title: failures and time. */
 function useTitle(row: ToolRow): string {
   const parts = [`${row.calls} ${row.calls === 1 ? "use" : "uses"}`];
   if (row.failed > 0) parts.push(`${row.failed} failed`);
@@ -88,7 +86,6 @@ function ToolSection({ title, rows, noun }: { title: string; rows: readonly Tool
   );
 }
 
-/** MCP calls by server, then the tools most used. */
 function McpSection({ rows }: { rows: readonly ToolRow[] }) {
   const servers = byServer(rows);
   if (servers.length === 0) return null;

@@ -1,6 +1,4 @@
-// Opening the directory a thread works in (its worktree, for a thread in one) in
-// the user's editor: a button in the thread's header, an entry of its menu and a
-// command; and a file of it, from a button beside the file where it is shown. The backend finds and starts the editor; see src-tauri/src/editor.rs.
+// The backend finds and starts the editor; see src-tauri/src/editor.rs.
 
 import { isTauri } from "@tauri-apps/api/core";
 import { SquareArrowOutUpRightIcon } from "lucide-react";
@@ -15,7 +13,7 @@ import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
 import { getEditor, useEditor } from "./preference";
 
-/** Open the thread's directory, or say on screen why it did not open. */
+/** Shows on screen why it did not open. */
 export async function openThreadInEditor(thread: Thread): Promise<void> {
   const exists = await directoryExists(thread.cwd).catch(() => undefined);
   const target = editorTarget(thread, exists);
@@ -30,7 +28,7 @@ export async function openThreadInEditor(thread: Thread): Promise<void> {
   }
 }
 
-/** Whether the directory is there, asked again when the thread's directory or environment changes. */
+/** Asked again when the thread's directory or environment changes. */
 function useDirectoryExists(thread: Thread): boolean | undefined {
   const [exists, setExists] = useState<{ path: string; exists: boolean }>();
   const state = thread.environment?.state;
@@ -73,7 +71,6 @@ function OpenInEditorButton({ thread }: ThreadContext) {
   );
 }
 
-/** The button beside a file the window shows: open that file in the editor. */
 function OpenFileInEditorButton({ thread, path }: FileContext) {
   const command = useEditor();
   const editor = command ? command.split(/\s+/)[0] : "the editor";

@@ -9,7 +9,6 @@ import {
   CommandShortcut,
 } from "@/components/ui/command";
 
-/** Every contributed command that is available now, filtered as you type. */
 export function CommandPalette({ commands, close }: { commands: readonly Command[]; close: () => void }) {
   const available = commands.filter((command) => command.enabled?.() ?? true);
 

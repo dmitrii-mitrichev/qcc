@@ -1,5 +1,3 @@
-// The control panel: all agents on one screen.
-
 import { LayoutDashboardIcon } from "lucide-react";
 
 import { store } from "../../state/store";

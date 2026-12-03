@@ -1,6 +1,4 @@
-// MCP servers: a screen to set up the ones qcc gives every agent and to see how
-// they and the agents' own servers are doing. The servers of one thread's session
-// are switched in the side panel's Thread tab (`ThreadMcp`).
+// Per-thread switches live in the side panel's Thread tab (`ThreadMcp`).
 
 import { ServerIcon } from "lucide-react";
 
