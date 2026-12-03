@@ -1115,7 +1115,11 @@ pub(crate) async fn run(
                 let from = last.map_or(0, |last| events.len().saturating_sub(last));
                 print_json(&Shown { thread: &result.thread, events: &events[from..] })?;
             } else {
-                out(render::thread_details(&result.thread));
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|elapsed| elapsed.as_millis() as u64)
+                    .unwrap_or(0);
+                out(render::thread_details(&result.thread, now));
                 let lines: Vec<String> = events.iter().filter_map(render::event).collect();
                 let from = last.map_or(0, |last| lines.len().saturating_sub(last));
                 if from > 0 {

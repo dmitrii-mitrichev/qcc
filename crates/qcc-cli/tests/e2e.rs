@@ -4346,3 +4346,34 @@ fn the_thread_keeps_the_agents_latest_task_list() {
         pairs(&[("Read the code", "completed"), ("Write the test", "completed")])
     );
 }
+
+/// What the agent waits on: a wakeup shows on the thread while the agent is idle,
+/// and goes when it fires and the agent takes up work on its own.
+#[test]
+fn the_thread_shows_what_its_agent_waits_on_until_it_fires() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/wake 2 time to check the build");
+    daemon.wait_for(&id, "turn/completed");
+    let thread = daemon.thread(&id);
+    let waits = thread["waits"].as_array().cloned().unwrap_or_default();
+    assert_eq!(waits.len(), 1, "{thread}");
+    assert_eq!(waits[0]["kind"], "timer");
+    assert_eq!(waits[0]["label"], "time to check the build");
+    // Counted from when the agent set it.
+    let at = waits[0]["at"].as_u64().unwrap();
+    let ended = thread["last_turn_at"].as_u64().unwrap();
+    assert!(at >= ended + 1000 && at <= ended + 3000, "{at} vs {ended}");
+
+    let shown = daemon.qcc(&["thread", "show", &id]).stdout;
+    assert!(shown.contains("waits     timer      time to check the build  in "), "{shown}");
+    let listed = daemon.qcc(&["thread", "list"]).stdout;
+    assert!(listed.contains("(waits on timer)"), "{listed}");
+
+    daemon.eventually(&id, "woke up on its own", |events| {
+        events.iter().filter(|e| e["type"] == "turn/completed").count() == 2
+    });
+    let thread = daemon.thread(&id);
+    assert!(thread.get("waits").is_none(), "{thread}");
+    assert_eq!(thread["activity"]["detail"], "time to check the build");
+}

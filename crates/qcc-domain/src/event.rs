@@ -10,6 +10,7 @@ use crate::item::Item;
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
+use crate::wait::AgentWait;
 
 /// A message for the agent: what the user wrote, and what qcc tells the agent
 /// along with it.
@@ -218,6 +219,11 @@ pub enum EventPayload {
     /// replaces the one before. Empty when a new session starts.
     #[serde(rename = "mcp/servers")]
     McpServersChanged { servers: Vec<McpServerStatus> },
+
+    /// What the agent waits on in the background: the whole list, which replaces
+    /// the one before.
+    #[serde(rename = "thread/waits")]
+    WaitsChanged { waits: Vec<AgentWait> },
 
     /// The MCP servers the thread keeps off: the whole list, sorted.
     #[serde(rename = "thread/mcp-disabled")]

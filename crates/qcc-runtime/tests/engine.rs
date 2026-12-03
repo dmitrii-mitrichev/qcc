@@ -1,6 +1,7 @@
 use qcc_domain::{
     Delta, EventPayload, InteractionRequest, InteractionResolution, ItemKey, ItemShape,
     McpServerStatus, McpState, TextChannel, Thread, ThreadEvent, ThreadStatus, TurnStatus,
+    WaitKind, WaitReport,
 };
 use qcc_runtime::{EngineError, NewThread, SequentialMint, Supervisor, SupervisorError, Timeline};
 
@@ -142,6 +143,54 @@ fn mcp_servers_are_kept_whole_and_forgotten_with_the_session() {
     assert_eq!(types(&events), ["mcp/servers"]);
     journal.extend(events);
     assert!(engine.thread().mcp_servers.is_empty());
+    assert_projection(&journal, &engine.thread().clone());
+}
+
+fn wait(id: &str, kind: WaitKind, at: Option<u64>, after_ms: Option<u64>) -> WaitReport {
+    WaitReport { id: id.into(), kind, label: format!("wait {id}"), at, after_ms, every: None }
+}
+
+#[test]
+fn waits_are_kept_whole_and_go_with_the_session() {
+    let mut supervisor = supervisor();
+    let mut journal = supervisor.create(new_thread("t1"), 1).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    journal.extend(engine.session_started(None, false, 2));
+
+    let timer = wait("w", WaitKind::Timer, Some(60_000), None);
+    let monitor = wait("m", WaitKind::Monitor, None, Some(300_000));
+    let events = engine.apply_deltas(
+        [
+            Delta::Waits { waits: vec![timer.clone()] },
+            Delta::Waits { waits: vec![timer.clone(), monitor.clone()] },
+        ],
+        1_000,
+    );
+    assert_eq!(types(&events), ["thread/waits", "thread/waits"]);
+    journal.extend(events);
+    let at: Vec<_> = engine.thread().waits.iter().map(|w| (w.id.as_str(), w.at)).collect();
+    // The monitor gives up five minutes after the agent said it started.
+    assert_eq!(at, [("w", Some(60_000)), ("m", Some(301_000))]);
+    // Waiting is not something the thread did.
+    assert_eq!(engine.thread().updated_at, 2);
+
+    // Said again later: nothing changed, the monitor keeps its time.
+    let again = Delta::Waits { waits: vec![timer.clone(), monitor.clone()] };
+    assert!(engine.apply_deltas([again], 9_000).is_empty());
+    journal.extend(engine.apply_deltas([Delta::Waits { waits: vec![monitor] }], 9_500));
+    assert_eq!(engine.thread().waits.len(), 1);
+
+    // The session ends: nothing it waited on will come back.
+    journal.extend(engine.session_released(None, 10_000));
+    assert!(engine.thread().waits.is_empty());
+    assert_projection(&journal, &engine.thread().clone());
+
+    // Nor does anything a session that died waited on.
+    journal.extend(engine.session_started(None, true, 11_000));
+    journal.extend(engine.apply_deltas([Delta::Waits { waits: vec![timer] }], 11_000));
+    assert_eq!(engine.thread().waits.len(), 1);
+    journal.extend(engine.session_failed("agent crashed".into(), 12_000));
+    assert!(engine.thread().waits.is_empty());
     assert_projection(&journal, &engine.thread().clone());
 }
 

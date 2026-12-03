@@ -296,6 +296,41 @@ interface types {
     entries: list<context-entry>,
   }
 
+  /// What sort of thing an agent waits on in the background.
+  enum wait-kind {
+    /// A shell command left running.
+    command,
+    /// A watch on a command's output or a condition; the agent hears of each event.
+    monitor,
+    /// A sub-agent working on its own.
+    agent,
+    /// The agent wakes itself up at a set time.
+    timer,
+    /// A prompt the agent scheduled to run on its own, once or over and over.
+    schedule,
+    /// Background work of a kind the agent says no more about.
+    other,
+  }
+
+  /// One thing the agent waits on in the background: it may come back to work on
+  /// its own when it fires.
+  record agent-wait {
+    /// Stable within the session: the agent's own id of the task or job.
+    id: string,
+    kind: wait-kind,
+    /// What it is, in the agent's words: the command's description, the prompt a
+    /// timer brings back.
+    label: string,
+    /// When it fires (a timer, a schedule's next run) or gives up at the latest (a
+    /// monitor), in milliseconds since the Unix epoch.
+    at: option<u64>,
+    /// For an agent that says only how long from now: the core counts it from when
+    /// it first hears of the wait. Ignored when `at` is given.
+    after-ms: option<u64>,
+    /// How often it fires, in the agent's words (`Every minute`), for a recurring one.
+    every: option<string>,
+  }
+
   variant delta {
     /// The provider took a prompt. Items never open a turn; only this does.
     turn-open,
@@ -320,6 +355,10 @@ interface types {
     /// An MCP server left the session (`set-mcp-servers` dropped it): it is no
     /// longer listed.
     mcp-removed(string),
+    /// What the agent waits on in the background now, whole: each report replaces
+    /// the one before. The waits end with the session; an agent that keeps none
+    /// never sends this.
+    waits(list<agent-wait>),
     /// What the context window holds now, part by part. Only from a provider that
     /// declares `context-usage`.
     context-usage(context-usage),

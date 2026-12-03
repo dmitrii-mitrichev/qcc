@@ -16,6 +16,8 @@
 //! | `/card <text>`       | an item of the plugin's own kind, drawn by the plugin        |
 //! | `/todo <a>; <b>`     | sets its task list: `[x] a` done, `[~] a` in progress, else  |
 //! |                      | pending; `/todo` alone clears it                             |
+//! | `/wake <secs> <text>`| ends the turn with a wakeup set: it waits on a timer, and    |
+//! |                      | when that fires starts a turn of its own that says `<text>`  |
 //! | `/fail <message>`    | the turn fails                                               |
 //! | `/skills`            | says what the session was told (skills, project folders)     |
 //! | `/mcp`               | lists the MCP servers the session was given                  |
@@ -135,6 +137,8 @@ struct Session {
     history: Vec<String>,
     /// The prompt of the running turn, which joins the history when the turn ends.
     prompt: Option<String>,
+    /// The timer of the wakeup it set (`/wake`), and what it says when it wakes.
+    wakeup: Option<(u64, String)>,
 }
 
 /// Where a session's history is kept.
@@ -371,6 +375,30 @@ impl Echo {
                     status: ItemStatus::Completed,
                 }));
                 out.push(text("Done."));
+                out.push(text_close());
+                out.push(completed());
+            }
+            "/wake" => {
+                let (seconds, said) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                let seconds: u64 = seconds.parse().map_err(|_| "/wake takes seconds first")?;
+                let said = match said.trim() {
+                    "" => "woke up".to_owned(),
+                    said => said.to_owned(),
+                };
+                if let Some((timer, _)) = session.wakeup.take() {
+                    timers::cancel(timer);
+                }
+                let timer = timers::start(seconds * 1000)?;
+                out.push(Delta::Waits(vec![AgentWait {
+                    id: "wakeup".into(),
+                    kind: WaitKind::Timer,
+                    label: said.clone(),
+                    at: None,
+                    after_ms: Some(seconds * 1000),
+                    every: None,
+                }]));
+                session.wakeup = Some((timer, said));
+                out.push(text(format!("Waking up in {seconds}s.")));
                 out.push(text_close());
                 out.push(completed());
             }
@@ -743,7 +771,11 @@ impl Provider for Echo {
 
     fn stop(&mut self, thread: String) -> Result<(), String> {
         self.interrupt_turn(&thread)?;
-        if self.sessions.remove(&thread).is_some() {
+        if let Some(session) = self.sessions.remove(&thread) {
+            // What it waited on goes with it.
+            if let Some((timer, _)) = session.wakeup {
+                timers::cancel(timer);
+            }
             deltas::emit(&thread, &[Delta::SessionEnded(Some("stopped".into()))])?;
         }
         Ok(())
@@ -1048,6 +1080,20 @@ impl Plugin for Echo {
     }
 
     fn on_timer(&mut self, timer: u64) {
+        // A wakeup fired: the agent takes up work on its own, in a turn nobody asked for.
+        if let Some((thread, session)) = self
+            .sessions
+            .iter_mut()
+            .find(|(_, session)| session.wakeup.as_ref().is_some_and(|(set, _)| *set == timer))
+        {
+            let (_, said) = session.wakeup.take().unwrap_or_default();
+            let out =
+                [Delta::TurnOpen, Delta::Waits(Vec::new()), text(said), text_close(), completed()];
+            if let Err(error) = deltas::emit(thread, &out) {
+                log::error(format!("emit failed: {error}"));
+            }
+            return;
+        }
         let Some((thread, session)) = self.sessions.iter_mut().find(|(_, session)| {
             matches!(
                 &session.turn,

@@ -25,6 +25,7 @@ pub mod provider;
 pub mod stats;
 pub mod thread;
 pub mod usage;
+pub mod wait;
 
 pub use attachment::{Attachment, guess_mime, is_image_mime};
 pub use automation::{
@@ -56,3 +57,4 @@ pub use thread::{
     ThreadEnvironment, ThreadState, ThreadStatus, TranscriptEntry, TurnStatus,
 };
 pub use usage::{ThreadUsage, TokenUsage, UsageBucket, UsageSnapshot};
+pub use wait::{AgentWait, WaitKind, WaitReport};

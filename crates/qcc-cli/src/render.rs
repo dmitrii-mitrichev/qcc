@@ -7,7 +7,7 @@ use qcc_domain::{
     Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState, EventPayload,
     InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState, PermissionMode,
     ProviderLimits, SettingKind, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus, Todo,
-    TodoStatus, TurnStatus,
+    TodoStatus, TurnStatus, WaitKind,
 };
 
 fn status(status: ThreadStatus) -> &'static str {
@@ -19,13 +19,60 @@ fn status(status: ThreadStatus) -> &'static str {
 }
 
 pub fn thread_line(thread: &Thread) -> String {
-    format!(
+    let mut line = format!(
         "{}  {:<8}  {:<12}  {}",
         thread.id,
         if thread.archived { "archived" } else { status(thread.status) },
         thread.provider,
         thread.title.as_deref().unwrap_or("(untitled)")
-    )
+    );
+    // An idle thread may still come back on its own: say what it waits on.
+    if !thread.waits.is_empty() {
+        let kinds: Vec<&str> = thread.waits.iter().map(|wait| wait_kind(wait.kind)).collect();
+        line.push_str(&format!("  (waits on {})", kinds.join(", ")));
+    }
+    line
+}
+
+fn wait_kind(kind: WaitKind) -> &'static str {
+    match kind {
+        WaitKind::Command => "command",
+        WaitKind::Monitor => "monitor",
+        WaitKind::Agent => "sub-agent",
+        WaitKind::Timer => "timer",
+        WaitKind::Schedule => "schedule",
+        WaitKind::Other => "task",
+    }
+}
+
+/// What the agent waits on, a line each, with when it fires or gives up.
+fn waits(thread: &Thread, now: u64) -> Vec<String> {
+    thread
+        .waits
+        .iter()
+        .enumerate()
+        .map(|(at, wait)| {
+            let mut line = format!(
+                "{:<10}{:<10} {}",
+                if at == 0 { "waits" } else { "" },
+                wait_kind(wait.kind),
+                clip(&wait.label, 80)
+            );
+            if let Some(every) = &wait.every {
+                line.push_str(&format!("  ({})", every.to_lowercase()));
+            }
+            let when = match (wait.kind, wait.at) {
+                (_, Some(due)) if due <= now => None,
+                (WaitKind::Monitor, Some(due)) => Some(format!("gives up in {}", span(due - now))),
+                (_, Some(due)) => Some(format!("in {}", span(due - now))),
+                (_, None) => None,
+            };
+            if let Some(when) = when {
+                line.push_str(&format!("  {when}"));
+            }
+            line
+        })
+        .collect()
 }
 
 /// Threads as a tree: children under their parents, oldest first at each level.
@@ -125,7 +172,7 @@ pub fn command(command: &CommandContribution) -> String {
     format!("{usage}\n  {}", info.description)
 }
 
-pub fn thread_details(thread: &Thread) -> String {
+pub fn thread_details(thread: &Thread, now: u64) -> String {
     let mut lines = vec![
         format!("thread    {}", thread.id),
         format!("title     {}", thread.title.as_deref().unwrap_or("(untitled)")),
@@ -186,6 +233,7 @@ pub fn thread_details(thread: &Thread) -> String {
         lines.push(format!("todos     {} done", todo_count(&thread.todos)));
         lines.extend(thread.todos.iter().map(|todo| format!("          {}", todo_line(todo))));
     }
+    lines.extend(waits(thread, now));
     lines.push(String::new());
     lines.join("\n")
 }
@@ -582,8 +630,9 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         | EventPayload::ItemTextDelta { .. }
         | EventPayload::UsageUpdated { .. }
         | EventPayload::ContextUsageUpdated { .. }
-        // `thread show` lists the servers; every change of one is not news.
+        // `thread show` lists the servers and the waits; every change is not news.
         | EventPayload::McpServersChanged { .. }
+        | EventPayload::WaitsChanged { .. }
         | EventPayload::InteractionResolved { .. }
         | EventPayload::ProviderUnhandled { .. } => return None,
     })
