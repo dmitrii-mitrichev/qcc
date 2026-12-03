@@ -53,6 +53,10 @@ pub enum ItemShape {
         /// The skill the call puts to use, for a call that loads one.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         skill: Option<String>,
+        /// The sub-agent the call runs, for a call that starts one. Its steps are
+        /// items whose `parent` is this call.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subagent: Option<SubAgent>,
     },
     /// Plugin-defined item, `kind` is `"<plugin-id>/<name>"`.
     Extension {
@@ -75,6 +79,22 @@ impl ItemShape {
     pub fn is_text(&self) -> bool {
         matches!(self, Self::AgentMessage { .. } | Self::Reasoning { .. } | Self::Plan { .. })
     }
+}
+
+/// A sub-agent started by a tool call, as the agent describes it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SubAgent {
+    /// The short task it was given (`Find the config loader`).
+    pub description: String,
+    /// The kind of sub-agent, in the agent's words (`Explore`, `general-purpose`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prompt: Option<String>,
+    /// For one that runs in the background past its call: the id of the thread's
+    /// wait that stands for it while it runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wait: Option<String>,
 }
 
 /// Where one entry of the agent's task list stands. Bridges map their agent's own
@@ -125,6 +145,10 @@ impl ItemStatus {
 pub struct Item {
     pub id: ItemId,
     pub status: ItemStatus,
+    /// The call whose sub-agent took this step. Such an item belongs to the turn of
+    /// its parent, and may still run after that turn ended.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ItemId>,
     #[serde(flatten)]
     pub shape: ItemShape,
 }

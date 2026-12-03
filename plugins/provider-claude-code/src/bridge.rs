@@ -234,6 +234,7 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
 
 fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     ItemShape::Tool(ToolItem {
+        subagent: None,
         name: name.to_owned(),
         input: input.to_string(),
         output,
@@ -535,6 +536,7 @@ impl Bridge {
         // Thinking is often withheld: the deltas come, but empty.
         if !text.is_empty() {
             deltas.push(Delta::ItemTextDelta(TextDelta {
+                parent: None,
                 key: stream(key, parent),
                 channel,
                 text: text.to_owned(),
@@ -551,6 +553,7 @@ impl Bridge {
                 let name = str_field(block, "name").to_owned();
                 let input = block.get("input").cloned().unwrap_or(Value::Null);
                 deltas.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
                     key: ItemKey::Provider(id.clone()),
                     shape: self.running_shape(&name, &input, parent.is_some()),
                 }));
@@ -566,6 +569,7 @@ impl Bridge {
             // Settles the stream, or makes the item when nothing was streamed
             // (sub-agent messages are not).
             deltas.push(Delta::ItemTextClose(TextClose {
+                parent: None,
                 key: stream(key, parent),
                 channel,
                 text: Some(text.to_owned()),
@@ -614,6 +618,7 @@ impl Bridge {
             change.diff = Some(applied);
         }
         deltas.push(Delta::ItemClose(ItemClose {
+            parent: None,
             key: ItemKey::Provider(id.to_owned()),
             shape,
             status,

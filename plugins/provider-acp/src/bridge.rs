@@ -203,6 +203,7 @@ impl Tool {
                 first_str(&self.input, &["pattern", "query"]).unwrap_or(&self.title).to_owned(),
             ),
             _ => ItemShape::Tool(ToolItem {
+                subagent: None,
                 name: self.title.clone(),
                 input: self.input.to_string(),
                 output: self.output.clone(),
@@ -519,6 +520,7 @@ impl Bridge {
         // The answer is complete; close it before the turn's bookkeeping.
         if let Some(stream) = self.stream.take() {
             deltas.push(Delta::ItemTextClose(TextClose {
+                parent: None,
                 key: stream.key(),
                 channel: stream.channel(),
                 text: None,
@@ -580,6 +582,7 @@ impl Bridge {
                 // core ends the text stream above it; so do we.
                 self.stream = None;
                 deltas.push(Delta::ItemClose(ItemClose {
+                    parent: None,
                     key: ItemKey::Anonymous("plan".into()),
                     shape: ItemShape::Todos(plan_entries(&update["entries"])),
                     status: ItemStatus::Completed,
@@ -611,6 +614,7 @@ impl Bridge {
         // The agent switches between thinking and answering without saying so.
         if let Some(previous) = self.stream.filter(|previous| *previous != stream) {
             deltas.push(Delta::ItemTextClose(TextClose {
+                parent: None,
                 key: previous.key(),
                 channel: previous.channel(),
                 text: None,
@@ -618,6 +622,7 @@ impl Bridge {
         }
         self.stream = Some(stream);
         deltas.push(Delta::ItemTextDelta(TextDelta {
+            parent: None,
             key: stream.key(),
             channel: stream.channel(),
             text: text.to_owned(),
@@ -640,7 +645,12 @@ impl Bridge {
         };
         match status {
             Some(status) => {
-                deltas.push(Delta::ItemClose(ItemClose { key, shape: tool.shape(), status }));
+                deltas.push(Delta::ItemClose(ItemClose {
+                    parent: None,
+                    key,
+                    shape: tool.shape(),
+                    status,
+                }));
                 self.tools.remove(&id);
                 self.closed.insert(id);
             }
@@ -648,7 +658,7 @@ impl Bridge {
                 tool.opened = true;
                 // The core ends the text stream above a tool call; so do we.
                 self.stream = None;
-                deltas.push(Delta::ItemOpen(ItemOpen { key, shape: tool.shape() }));
+                deltas.push(Delta::ItemOpen(ItemOpen { parent: None, key, shape: tool.shape() }));
             }
             None => {}
         }
@@ -669,6 +679,7 @@ impl Bridge {
             tool.opened = true;
             self.stream = None;
             output.deltas.push(Delta::ItemOpen(ItemOpen {
+                parent: None,
                 key: ItemKey::Provider(tool_id.clone()),
                 shape: tool.shape(),
             }));
@@ -1011,6 +1022,7 @@ mod tests {
         assert_eq!(
             updated.deltas,
             [Delta::ItemClose(ItemClose {
+                parent: None,
                 key: ItemKey::Anonymous("plan".into()),
                 shape: ItemShape::Todos(vec![
                     Todo {

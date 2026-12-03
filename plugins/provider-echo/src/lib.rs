@@ -175,6 +175,7 @@ fn assistant() -> ItemKey {
 
 fn text(text: impl Into<String>) -> Delta {
     Delta::ItemTextDelta(TextDelta {
+        parent: None,
         key: assistant(),
         channel: TextChannel::AgentMessage,
         text: text.into(),
@@ -183,6 +184,7 @@ fn text(text: impl Into<String>) -> Delta {
 
 fn text_close() -> Delta {
     Delta::ItemTextClose(TextClose {
+        parent: None,
         key: assistant(),
         channel: TextChannel::AgentMessage,
         text: None,
@@ -325,6 +327,7 @@ impl Echo {
                 let key = ItemKey::Provider(format!("call-{}", session.request_id()));
                 let tool = |output: Option<String>| {
                     ItemShape::Tool(ToolItem {
+                        subagent: None,
                         name: rest.to_owned(),
                         input: "{}".into(),
                         output,
@@ -334,8 +337,13 @@ impl Echo {
                     })
                 };
                 out.push(text("Calling a tool."));
-                out.push(Delta::ItemOpen(ItemOpen { key: key.clone(), shape: tool(None) }));
+                out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
+                    key: key.clone(),
+                    shape: tool(None),
+                }));
                 out.push(Delta::ItemClose(ItemClose {
+                    parent: None,
                     key,
                     shape: tool(Some(format!("{rest} ok"))),
                     status: ItemStatus::Completed,
@@ -371,8 +379,17 @@ impl Echo {
             "/todo" => {
                 let key = ItemKey::Provider(format!("todos-{}", session.request_id()));
                 let shape = ItemShape::Todos(todos(rest));
-                out.push(Delta::ItemOpen(ItemOpen { key: key.clone(), shape: shape.clone() }));
-                out.push(Delta::ItemClose(ItemClose { key, shape, status: ItemStatus::Completed }));
+                out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
+                    key: key.clone(),
+                    shape: shape.clone(),
+                }));
+                out.push(Delta::ItemClose(ItemClose {
+                    parent: None,
+                    key,
+                    shape,
+                    status: ItemStatus::Completed,
+                }));
                 out.push(completed());
             }
             "/card" => {
@@ -382,8 +399,17 @@ impl Echo {
                     kind: CARD_KIND.into(),
                     payload: payload.to_string(),
                 });
-                out.push(Delta::ItemOpen(ItemOpen { key: key.clone(), shape: shape.clone() }));
-                out.push(Delta::ItemClose(ItemClose { key, shape, status: ItemStatus::Completed }));
+                out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
+                    key: key.clone(),
+                    shape: shape.clone(),
+                }));
+                out.push(Delta::ItemClose(ItemClose {
+                    parent: None,
+                    key,
+                    shape,
+                    status: ItemStatus::Completed,
+                }));
                 out.push(completed());
             }
             "/ask" => {
@@ -405,10 +431,12 @@ impl Echo {
             "/approve" if session.mode == Some(PermissionMode::ReadOnly) => {
                 let key = ItemKey::Provider(session.request_id());
                 out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
                     key: key.clone(),
                     shape: command_item(rest, None),
                 }));
                 out.push(Delta::ItemClose(ItemClose {
+                    parent: None,
                     key,
                     shape: command_item(rest, None),
                     status: ItemStatus::Declined,
@@ -420,10 +448,12 @@ impl Echo {
             {
                 let key = ItemKey::Provider(session.request_id());
                 out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
                     key: key.clone(),
                     shape: command_item(rest, None),
                 }));
                 out.push(Delta::ItemClose(ItemClose {
+                    parent: None,
                     key,
                     shape: command_item(rest, Some(0)),
                     status: ItemStatus::Completed,
@@ -434,6 +464,7 @@ impl Echo {
                 let request_id = session.request_id();
                 let key = ItemKey::Provider(request_id.clone());
                 out.push(Delta::ItemOpen(ItemOpen {
+                    parent: None,
                     key: key.clone(),
                     shape: command_item(rest, None),
                 }));
@@ -755,6 +786,7 @@ impl Provider for Echo {
                 };
                 vec![
                     Delta::ItemClose(ItemClose {
+                        parent: None,
                         key: ItemKey::Provider(request_id),
                         shape: command_item(&command, exit_code),
                         status,

@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.4.0;
+package qcc:plugin@0.5.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -76,6 +76,21 @@ interface types {
     mcp-server: option<string>,
     /// The skill the call puts to use, for a call that loads one.
     skill: option<string>,
+    /// The sub-agent the call runs, for a call that starts one. Its steps are items
+    /// whose `parent` is this call.
+    subagent: option<subagent>,
+  }
+
+  /// A sub-agent started by a tool call, as the agent describes it.
+  record subagent {
+    /// The short task it was given.
+    description: string,
+    /// The kind of sub-agent, in the agent's words (`Explore`, `general-purpose`).
+    kind: option<string>,
+    prompt: option<string>,
+    /// For one that runs in the background past its call: the id of the `agent-wait`
+    /// that stands for it while it runs.
+    wait: option<string>,
   }
 
   /// Where one entry of the agent's task list stands; the bridge maps its agent's
@@ -155,9 +170,16 @@ interface types {
     point: option<string>,
   }
 
+  /// `parent`, here and in the other item deltas, is the call whose sub-agent took
+  /// the step: a `tool` item with `subagent`. It counts where the item first appears.
+  /// Such an item belongs to its parent's turn: it may come after that turn ended (a
+  /// sub-agent in the background), and the end of a turn leaves it open while its
+  /// parent has already settled. The session's end settles it. A parent the core does
+  /// not know is dropped.
   record item-open {
     key: item-key,
     shape: item-shape,
+    parent: option<item-key>,
   }
 
   /// Always carries the full terminal shape.
@@ -165,12 +187,14 @@ interface types {
     key: item-key,
     shape: item-shape,
     status: item-status,
+    parent: option<item-key>,
   }
 
   record text-delta {
     key: item-key,
     channel: text-channel,
     text: string,
+    parent: option<item-key>,
   }
 
   record text-close {
@@ -178,6 +202,7 @@ interface types {
     channel: text-channel,
     /// The provider-final text; absent, the streamed text stands.
     text: option<string>,
+    parent: option<item-key>,
   }
 
   record interaction-ask {

@@ -659,6 +659,11 @@ export type InteractionResolveParams = {
 export type Item = {
 	id: ItemId,
 	status: ItemStatus,
+	/**
+	 *  The call whose sub-agent took this step. Such an item belongs to the turn of
+	 *  its parent, and may still run after that turn ended.
+	 */
+	parent?: ItemId | null,
 } & ItemShape;
 
 /**  Minted by the delta assembler, never by a provider or a bridge. */
@@ -674,7 +679,12 @@ export type ItemShape = { type: "agentMessage"; text: string } | { type: "reason
  */
 mcp_server?: string | null; 
 /**  The skill the call puts to use, for a call that loads one. */
-skill?: string | null } | 
+skill?: string | null; 
+/**
+ *  The sub-agent the call runs, for a call that starts one. Its steps are
+ *  items whose `parent` is this call.
+ */
+subagent?: SubAgent | null } | 
 /**  Plugin-defined item, `kind` is `"<plugin-id>/<name>"`. */
 { type: "extension"; kind: string; payload?: Value };
 
@@ -1283,6 +1293,20 @@ export type StopMode =
 "interrupt" | 
 /**  Also detach the provider session. The thread can be resumed by sending input. */
 "release";
+
+/**  A sub-agent started by a tool call, as the agent describes it. */
+export type SubAgent = {
+	/**  The short task it was given (`Find the config loader`). */
+	description: string,
+	/**  The kind of sub-agent, in the agent's words (`Explore`, `general-purpose`). */
+	kind?: string | null,
+	prompt?: string | null,
+	/**
+	 *  For one that runs in the background past its call: the id of the thread's
+	 *  wait that stands for it while it runs.
+	 */
+	wait?: string | null,
+};
 
 /**
  *  The unit of work: one conversation with one provider in one working directory.

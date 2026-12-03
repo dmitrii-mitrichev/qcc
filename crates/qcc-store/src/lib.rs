@@ -857,6 +857,7 @@ mod tests {
                 [
                     Delta::TurnOpen,
                     Delta::ItemTextDelta {
+                        parent: None,
                         key: ItemKey::Stream("assistant".into()),
                         channel: TextChannel::AgentMessage,
                         text: "hi".into(),
@@ -1060,6 +1061,7 @@ mod tests {
         store.append(&scenario(&mut supervisor)).unwrap();
         let engine = supervisor.engine(&"b".into()).unwrap();
         let tool = |name: &str, server: Option<&str>| ItemShape::Tool {
+            subagent: None,
             name: name.into(),
             input: serde_json::Value::Null,
             output: None,
@@ -1069,13 +1071,22 @@ mod tests {
         let key = |name: &str| ItemKey::Provider(name.into());
         let mut events = engine.apply_deltas(
             [
-                Delta::ItemOpen { key: key("1"), shape: tool("search", Some("docs")) },
-                Delta::ItemOpen { key: key("2"), shape: tool("search", Some("docs")) },
+                Delta::ItemOpen {
+                    parent: None,
+                    key: key("1"),
+                    shape: tool("search", Some("docs")),
+                },
+                Delta::ItemOpen {
+                    parent: None,
+                    key: key("2"),
+                    shape: tool("search", Some("docs")),
+                },
             ],
             1_000,
         );
         events.extend(engine.apply_deltas(
             [Delta::ItemClose {
+                parent: None,
                 key: key("1"),
                 shape: tool("search", Some("docs")),
                 status: ItemStatus::Completed,
@@ -1084,6 +1095,7 @@ mod tests {
         ));
         events.extend(engine.apply_deltas(
             [Delta::ItemClose {
+                parent: None,
                 key: key("2"),
                 shape: tool("search", Some("docs")),
                 status: ItemStatus::Failed,

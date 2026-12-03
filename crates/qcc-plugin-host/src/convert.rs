@@ -15,7 +15,7 @@ use qcc_domain::{
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 use qcc_domain::{LimitStatus, LimitWindow, RateLimits};
-use qcc_domain::{Todo, TodoStatus, WaitKind, WaitReport};
+use qcc_domain::{SubAgent, Todo, TodoStatus, WaitKind, WaitReport};
 
 use crate::api::{
     Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
@@ -105,6 +105,12 @@ fn shape(shape: wit::ItemShape) -> Result<ItemShape, String> {
             output: t.output,
             mcp_server: t.mcp_server,
             skill: t.skill,
+            subagent: t.subagent.map(|s| SubAgent {
+                description: s.description,
+                kind: s.kind,
+                prompt: s.prompt,
+                wait: s.wait,
+            }),
         },
         wit::ItemShape::Extension(e) => {
             ItemShape::Extension { kind: e.kind, payload: json(&e.payload)? }
@@ -161,18 +167,27 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
             claim_if_idle: b.claim_if_idle,
             point: b.point,
         },
-        wit::Delta::ItemOpen(o) => Delta::ItemOpen { key: key(o.key), shape: shape(o.shape)? },
+        wit::Delta::ItemOpen(o) => {
+            Delta::ItemOpen { key: key(o.key), shape: shape(o.shape)?, parent: o.parent.map(key) }
+        }
         wit::Delta::ItemClose(c) => Delta::ItemClose {
             key: key(c.key),
             shape: shape(c.shape)?,
             status: item_status(c.status),
+            parent: c.parent.map(key),
         },
-        wit::Delta::ItemTextDelta(d) => {
-            Delta::ItemTextDelta { key: key(d.key), channel: channel(d.channel), text: d.text }
-        }
-        wit::Delta::ItemTextClose(c) => {
-            Delta::ItemTextClose { key: key(c.key), channel: channel(c.channel), text: c.text }
-        }
+        wit::Delta::ItemTextDelta(d) => Delta::ItemTextDelta {
+            key: key(d.key),
+            channel: channel(d.channel),
+            text: d.text,
+            parent: d.parent.map(key),
+        },
+        wit::Delta::ItemTextClose(c) => Delta::ItemTextClose {
+            key: key(c.key),
+            channel: channel(c.channel),
+            text: c.text,
+            parent: c.parent.map(key),
+        },
         wit::Delta::Usage(u) => Delta::Usage {
             usage: UsageSnapshot {
                 total: token_usage(u.total),

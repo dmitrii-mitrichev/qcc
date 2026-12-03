@@ -538,6 +538,7 @@ mod tests {
         let turn = TurnId::new("u");
         let todo = |text: &str, status| Todo { text: text.into(), status, active_form: None };
         let list = |status, todos: Vec<Todo>| Item {
+            parent: None,
             id: ItemId::new("i"),
             status,
             shape: ItemShape::Todos { todos },
@@ -619,6 +620,7 @@ mod tests {
         let mut thread = thread();
         let turn = TurnId::new("u");
         let command = |status| Item {
+            parent: None,
             id: ItemId::new("i"),
             status,
             shape: ItemShape::Command {
@@ -765,6 +767,7 @@ mod tests {
     fn activity_is_one_short_line() {
         let long = "x".repeat(ACTIVITY_MAX_CHARS * 2);
         let item = Item {
+            parent: None,
             id: ItemId::new("i"),
             status: ItemStatus::Completed,
             shape: ItemShape::AgentMessage { text: format!("\n\n  {long}\nsecond line") },

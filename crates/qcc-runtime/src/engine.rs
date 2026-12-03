@@ -273,7 +273,7 @@ impl ThreadEngine {
         self.failed = true;
         self.awaiting_turn = false;
         let mut payloads = vec![EventPayload::ProviderError { message: message.clone() }];
-        self.assembler.settle(TurnStatus::Failed, Some(message), &mut payloads);
+        self.assembler.settle_session(TurnStatus::Failed, Some(message), &mut payloads);
         self.emit(payloads, now)
     }
 

@@ -41,7 +41,7 @@ pub use ids::{
     AutomationId, CommentId, InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId,
 };
 pub use interaction::{InteractionOption, InteractionRequest, InteractionResolution, OptionKind};
-pub use item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
+pub use item::{Item, ItemShape, ItemStatus, SubAgent, Todo, TodoStatus};
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
 pub use project::{ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, project_of};
 pub use provider::{

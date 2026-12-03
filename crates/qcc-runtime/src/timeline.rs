@@ -17,7 +17,7 @@ pub enum TimelineViolation {
     TurnCompletedWithOpenItem(TurnId, ItemId),
     #[error("turn {0} completed with interaction {1} still pending")]
     TurnCompletedWithPendingInteraction(TurnId, InteractionId),
-    #[error("item {0} refers to turn {1}, which is not the open turn")]
+    #[error("item {0} refers to turn {1}, which is not its turn")]
     ItemOutsideTurn(ItemId, TurnId),
     #[error("item {0} started while it is already open")]
     ItemAlreadyOpen(ItemId),
@@ -42,7 +42,8 @@ pub enum TimelineViolation {
 #[derive(Debug, Default, Clone)]
 pub struct Timeline {
     open_turn: Option<TurnId>,
-    open_items: BTreeMap<u64, Item>,
+    /// Each with its turn: a sub-agent's step may be open in a turn that ended.
+    open_items: BTreeMap<u64, (TurnId, Item)>,
     next_item_ordinal: u64,
     pending_interactions: Vec<InteractionId>,
     seen_turns: HashSet<TurnId>,
@@ -83,9 +84,14 @@ impl Timeline {
                     return Err(TimelineViolation::TurnNotOpen(turn_id.clone()));
                 }
                 self.open_turn = None;
-                let open_item = self.open_items.values().next().map(|item| item.id.clone());
+                let outliving = detached(self.open_items.values().map(|(_, item)| item));
+                let open_item = self
+                    .open_items
+                    .values()
+                    .find(|(_, item)| !outliving.contains(&item.id))
+                    .map(|(_, item)| item.id.clone());
                 let pending = self.pending_interactions.first().cloned();
-                self.open_items.clear();
+                self.open_items.retain(|_, (_, item)| outliving.contains(&item.id));
                 self.pending_interactions.clear();
                 if let Some(item_id) = open_item {
                     return Err(TimelineViolation::TurnCompletedWithOpenItem(
@@ -102,7 +108,13 @@ impl Timeline {
                 Ok(())
             }
             EventPayload::ItemStarted { turn_id, item } => {
-                if self.open_turn.as_ref() != Some(turn_id) {
+                // A sub-agent's step joins its parent's turn, which may have ended.
+                let in_turn = if item.parent.is_some() {
+                    self.seen_turns.contains(turn_id)
+                } else {
+                    self.open_turn.as_ref() == Some(turn_id)
+                };
+                if !in_turn {
                     return Err(TimelineViolation::ItemOutsideTurn(
                         item.id.clone(),
                         turn_id.clone(),
@@ -111,7 +123,7 @@ impl Timeline {
                 if self.ordinal_of(&item.id).is_some() {
                     return Err(TimelineViolation::ItemAlreadyOpen(item.id.clone()));
                 }
-                self.open_items.insert(self.next_item_ordinal, item.clone());
+                self.open_items.insert(self.next_item_ordinal, (turn_id.clone(), item.clone()));
                 self.next_item_ordinal += 1;
                 if item.status != ItemStatus::Pending {
                     return Err(TimelineViolation::ItemStartedSettled(item.id.clone()));
@@ -122,7 +134,7 @@ impl Timeline {
                 let ordinal = self
                     .ordinal_of(item_id)
                     .ok_or_else(|| TimelineViolation::ItemNotOpen(item_id.clone()))?;
-                if let Some(item) = self.open_items.get_mut(&ordinal)
+                if let Some((_, item)) = self.open_items.get_mut(&ordinal)
                     && let Some(buffer) = item.shape.text_mut()
                 {
                     buffer.push_str(text);
@@ -133,8 +145,9 @@ impl Timeline {
                 let ordinal = self
                     .ordinal_of(&item.id)
                     .ok_or_else(|| TimelineViolation::ItemNotOpen(item.id.clone()))?;
-                self.open_items.remove(&ordinal);
-                if self.open_turn.as_ref() != Some(turn_id) {
+                let (started_in, _) =
+                    self.open_items.remove(&ordinal).expect("found by its ordinal");
+                if &started_in != turn_id {
                     return Err(TimelineViolation::ItemOutsideTurn(
                         item.id.clone(),
                         turn_id.clone(),
@@ -236,21 +249,50 @@ impl Timeline {
                 resolution: InteractionResolution::Cancelled,
             });
         }
-        let Some(turn_id) = self.open_turn.clone() else {
-            return events;
-        };
-        for item in self.open_items.values() {
+        // Sub-agents that outlived their turn are gone with the owner as well.
+        for (turn_id, item) in self.open_items.values() {
             let mut item = item.clone();
-            item.status = settled_item_status(&item, status);
+            let turn_status = if Some(turn_id) == self.open_turn.as_ref() {
+                status
+            } else {
+                TurnStatus::Interrupted
+            };
+            item.status = settled_item_status(&item, turn_status);
             events.push(EventPayload::ItemCompleted { turn_id: turn_id.clone(), item });
         }
-        events.push(EventPayload::TurnCompleted { turn_id, status, error, point: None });
+        if let Some(turn_id) = self.open_turn.clone() {
+            events.push(EventPayload::TurnCompleted { turn_id, status, error, point: None });
+        }
         events
     }
 
     fn ordinal_of(&self, item_id: &ItemId) -> Option<u64> {
-        self.open_items.iter().find(|(_, item)| &item.id == item_id).map(|(ordinal, _)| *ordinal)
+        self.open_items
+            .iter()
+            .find(|(_, (_, item))| &item.id == item_id)
+            .map(|(ordinal, _)| *ordinal)
     }
+}
+
+/// The open items a turn's end leaves open: sub-agent steps whose parent call is no
+/// longer open (it settled while its sub-agent went on in the background), and the
+/// steps under those.
+pub(crate) fn detached<'a>(open: impl Iterator<Item = &'a Item>) -> HashSet<ItemId> {
+    let open: Vec<&Item> = open.collect();
+    let mut attached: HashSet<&ItemId> =
+        open.iter().filter(|item| item.parent.is_none()).map(|item| &item.id).collect();
+    loop {
+        let before = attached.len();
+        for item in &open {
+            if item.parent.as_ref().is_some_and(|parent| attached.contains(parent)) {
+                attached.insert(&item.id);
+            }
+        }
+        if attached.len() == before {
+            break;
+        }
+    }
+    open.iter().filter(|item| !attached.contains(&item.id)).map(|item| item.id.clone()).collect()
 }
 
 /// Status of an item its bridge left open when the turn settled. Streamed text keeps

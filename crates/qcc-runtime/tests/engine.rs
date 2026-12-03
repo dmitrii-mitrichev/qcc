@@ -41,6 +41,7 @@ fn types(events: &[ThreadEvent]) -> Vec<String> {
 
 fn text(text: &str) -> Delta {
     Delta::ItemTextDelta {
+        parent: None,
         key: ItemKey::Stream("assistant".into()),
         channel: TextChannel::AgentMessage,
         text: text.into(),
@@ -303,6 +304,7 @@ fn restart_settles_what_the_dead_session_left_open() {
             Delta::TurnOpen,
             text("thinking"),
             Delta::ItemOpen {
+                parent: None,
                 key: ItemKey::Provider("call".into()),
                 shape: ItemShape::Command {
                     command: "sleep 100".into(),

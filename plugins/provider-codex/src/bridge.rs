@@ -170,6 +170,7 @@ fn tool_shape(item: &Value) -> Option<ItemShape> {
             })
         }
         "mcpToolCall" => ItemShape::Tool(ToolItem {
+            subagent: None,
             name: format!("{}.{}", str_field(item, "server"), str_field(item, "tool")),
             input: item.get("arguments").unwrap_or(&Value::Null).to_string(),
             output: ["result", "error"]
@@ -180,6 +181,7 @@ fn tool_shape(item: &Value) -> Option<ItemShape> {
             skill: None,
         }),
         "dynamicToolCall" => ItemShape::Tool(ToolItem {
+            subagent: None,
             name: str_field(item, "tool").to_owned(),
             input: item.get("arguments").unwrap_or(&Value::Null).to_string(),
             output: None,
@@ -642,7 +644,7 @@ impl Bridge {
                     self.sleeping = Some(id);
                 } else if let Some(shape) = tool_shape(item) {
                     let key = ItemKey::Provider(str_field(item, "id").to_owned());
-                    deltas.push(Delta::ItemOpen(ItemOpen { key, shape }));
+                    deltas.push(Delta::ItemOpen(ItemOpen { parent: None, key, shape }));
                 }
             }
             "item/agentMessage/delta" => text_delta(params, TextChannel::AgentMessage, deltas),
@@ -667,6 +669,7 @@ impl Bridge {
                     // Reasoning is often withheld: the item comes, but empty.
                     if !text.is_empty() {
                         deltas.push(Delta::ItemTextClose(TextClose {
+                            parent: None,
                             key,
                             channel,
                             text: Some(text),
@@ -678,7 +681,7 @@ impl Bridge {
                         "declined" => ItemStatus::Declined,
                         _ => ItemStatus::Completed,
                     };
-                    deltas.push(Delta::ItemClose(ItemClose { key, shape, status }));
+                    deltas.push(Delta::ItemClose(ItemClose { parent: None, key, shape, status }));
                 }
             }
             "thread/tokenUsage/updated" => {
@@ -721,6 +724,7 @@ impl Bridge {
             "turn/plan/updated" => {
                 // Every update is the whole plan: a fresh snapshot item each time.
                 deltas.push(Delta::ItemClose(ItemClose {
+                    parent: None,
                     key: ItemKey::Anonymous("todos".into()),
                     shape: ItemShape::Todos(plan_steps(&params["plan"])),
                     status: ItemStatus::Completed,
@@ -781,6 +785,7 @@ fn text_delta(params: &Value, channel: TextChannel, deltas: &mut Vec<Delta>) {
     let text = str_field(params, "delta");
     if !text.is_empty() {
         deltas.push(Delta::ItemTextDelta(TextDelta {
+            parent: None,
             key: ItemKey::Provider(str_field(params, "itemId").to_owned()),
             channel,
             text: text.to_owned(),
@@ -969,6 +974,7 @@ mod tests {
         assert_eq!(
             updated.deltas,
             [Delta::ItemClose(ItemClose {
+                parent: None,
                 key: ItemKey::Anonymous("todos".into()),
                 shape: ItemShape::Todos(vec![
                     Todo {

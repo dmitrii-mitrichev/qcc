@@ -42,7 +42,19 @@ fn item(item: &Item) -> String {
         }
         other => format!("{other:?}"),
     };
-    format!("{} {:?} {body}", item.id, item.status)
+    match &item.parent {
+        Some(parent) => format!("{} {:?} {body} <{parent}", item.id, item.status),
+        None => format!("{} {:?} {body}", item.id, item.status),
+    }
+}
+
+fn turn_of(payload: &EventPayload) -> Option<String> {
+    match payload {
+        EventPayload::ItemStarted { turn_id, .. } | EventPayload::ItemCompleted { turn_id, .. } => {
+            Some(turn_id.to_string())
+        }
+        _ => None,
+    }
 }
 
 fn render(payload: &EventPayload) -> String {
@@ -338,4 +350,135 @@ fn text_delta_into_a_non_text_item_is_rejected() {
             GrammarViolation::CloseWithPendingStatus(qcc_domain::ItemKey::Provider("c".into())),
         ]
     );
+}
+
+#[test]
+fn a_sub_agent_steps_under_its_call_and_keeps_out_of_the_main_stream() {
+    let (events, violations) = assemble(json!([
+        {"kind": "turn.open"},
+        {"kind": "item.text-delta", "key": {"stream": "assistant"}, "channel": "agentMessage", "text": "Asking"},
+        {"kind": "item.open", "key": {"provider": "agent"}, "shape": {"type": "tool", "name": "Agent"}},
+        {"kind": "item.text-delta", "key": {"stream": "assistant"}, "channel": "agentMessage", "text": "Meanwhile"},
+        {"kind": "item.open", "key": {"provider": "grep"}, "shape": {"type": "search", "query": "x"},
+         "parent": {"provider": "agent"}},
+        {"kind": "item.text-close", "key": {"stream": "assistant:agent"}, "channel": "agentMessage",
+         "text": "Found", "parent": {"provider": "agent"}},
+        {"kind": "turn.boundary", "status": "completed"},
+    ]));
+    assert_eq!(violations, vec![]);
+    assert_eq!(
+        events,
+        [
+            "turn/started turn_1",
+            "item/started item_1 Pending agentMessage \"\"",
+            "item/text/delta item_1 \"Asking\"",
+            "item/completed item_1 Completed agentMessage \"Asking\"",
+            "item/started item_2 Pending tool Agent -> None",
+            "item/started item_3 Pending agentMessage \"\"",
+            "item/text/delta item_3 \"Meanwhile\"",
+            // The sub-agent's tool call does not end the main agent's text.
+            "item/started item_4 Pending Search { query: \"x\" } <item_2",
+            "item/started item_5 Pending agentMessage \"Found\" <item_2",
+            "item/completed item_5 Completed agentMessage \"Found\" <item_2",
+            "item/completed item_2 Completed tool Agent -> None",
+            "item/completed item_3 Completed agentMessage \"Meanwhile\"",
+            "item/completed item_4 Completed Search { query: \"x\" } <item_2",
+            "turn/completed turn_1 Completed",
+        ]
+    );
+}
+
+#[test]
+fn a_background_sub_agent_goes_on_in_its_turn_after_the_turn_ended() {
+    let mut assembler = assembler();
+    let mut payloads = Vec::new();
+    for delta in deltas(json!([
+        {"kind": "turn.open"},
+        {"kind": "item.open", "key": {"provider": "agent"}, "shape": {"type": "tool", "name": "Agent"}},
+        {"kind": "item.open", "key": {"provider": "sleep"},
+         "shape": {"type": "command", "command": "sleep 10"}, "parent": {"provider": "agent"}},
+        {"kind": "item.close", "key": {"provider": "agent"}, "status": "completed",
+         "shape": {"type": "tool", "name": "Agent", "output": "launched"}},
+        {"kind": "turn.boundary", "status": "completed"},
+        // No turn is open: the step still finds its parent's turn.
+        {"kind": "item.close", "key": {"provider": "sleep"}, "status": "completed",
+         "shape": {"type": "command", "command": "sleep 10", "exit_code": 0}},
+        {"kind": "turn.open"},
+        {"kind": "item.text-close", "key": {"stream": "assistant:agent"}, "channel": "agentMessage",
+         "text": "DONE", "parent": {"provider": "agent"}},
+        {"kind": "item.open", "key": {"provider": "late"},
+         "shape": {"type": "command", "command": "sleep 99"}, "parent": {"provider": "agent"}},
+        {"kind": "turn.boundary", "status": "completed"},
+        {"kind": "session.ended"},
+    ])) {
+        payloads.extend(assembler.apply(delta));
+    }
+    assert_eq!(assembler.take_violations(), vec![]);
+    assert_eq!(Timeline::check(&payloads), vec![]);
+    let events: Vec<String> = payloads
+        .iter()
+        .map(|payload| match turn_of(payload) {
+            Some(turn) => format!("{} @{turn}", render(payload)),
+            None => render(payload),
+        })
+        .collect();
+    assert_eq!(
+        events,
+        [
+            "turn/started turn_1",
+            "item/started item_1 Pending tool Agent -> None @turn_1",
+            "item/started item_2 Pending command \"sleep 10\" -> None <item_1 @turn_1",
+            "item/completed item_1 Completed tool Agent -> Some(\"launched\") @turn_1",
+            "turn/completed turn_1 Completed",
+            "item/completed item_2 Completed command \"sleep 10\" -> Some(0) <item_1 @turn_1",
+            "turn/started turn_2",
+            "item/started item_3 Pending agentMessage \"DONE\" <item_1 @turn_1",
+            "item/completed item_3 Completed agentMessage \"DONE\" <item_1 @turn_1",
+            "item/started item_4 Pending command \"sleep 99\" -> None <item_1 @turn_1",
+            "turn/completed turn_2 Completed",
+            "item/completed item_4 Interrupted command \"sleep 99\" -> None <item_1 @turn_1",
+            "session/ended None",
+        ]
+    );
+}
+
+#[test]
+fn a_step_of_an_unknown_parent_needs_the_open_turn() {
+    let (events, violations) = assemble(json!([
+        {"kind": "item.open", "key": {"provider": "a"}, "shape": {"type": "search", "query": "x"},
+         "parent": {"provider": "nobody"}},
+        {"kind": "turn.open"},
+        {"kind": "item.open", "key": {"provider": "b"}, "shape": {"type": "search", "query": "y"},
+         "parent": {"provider": "nobody"}},
+        {"kind": "turn.boundary", "status": "completed"},
+    ]));
+    assert_eq!(violations, vec![GrammarViolation::NoOpenTurn("item.open")]);
+    assert_eq!(events[1], "item/started item_1 Pending Search { query: \"y\" }");
+}
+
+#[test]
+fn recovery_settles_a_sub_agent_that_outlived_its_turn() {
+    let mut assembler = assembler();
+    let mut timeline = Timeline::default();
+    for delta in deltas(json!([
+        {"kind": "turn.open"},
+        {"kind": "item.open", "key": {"provider": "agent"}, "shape": {"type": "tool", "name": "Agent"}},
+        {"kind": "item.open", "key": {"provider": "sleep"},
+         "shape": {"type": "command", "command": "sleep 10"}, "parent": {"provider": "agent"}},
+        {"kind": "item.close", "key": {"provider": "agent"}, "status": "completed",
+         "shape": {"type": "tool", "name": "Agent"}},
+        {"kind": "turn.boundary", "status": "completed"},
+    ])) {
+        for payload in assembler.apply(delta) {
+            timeline.apply(&payload).expect("grammar holds");
+        }
+    }
+    let settlement = timeline.settlement(qcc_domain::TurnStatus::Interrupted, None);
+    assert_eq!(
+        settlement.iter().map(render).collect::<Vec<_>>(),
+        ["item/completed item_2 Interrupted command \"sleep 10\" -> None <item_1"]
+    );
+    for payload in &settlement {
+        timeline.apply(payload).expect("settlement holds to the grammar");
+    }
 }

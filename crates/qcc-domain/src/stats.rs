@@ -135,11 +135,12 @@ mod tests {
     use crate::ids::ItemId;
 
     fn item(status: ItemStatus, shape: ItemShape) -> Item {
-        Item { id: ItemId::new("i"), status, shape }
+        Item { parent: None, id: ItemId::new("i"), status, shape }
     }
 
     fn tool(name: &str, mcp_server: Option<&str>, skill: Option<&str>) -> ItemShape {
         ItemShape::Tool {
+            subagent: None,
             name: name.into(),
             input: serde_json::Value::Null,
             output: None,

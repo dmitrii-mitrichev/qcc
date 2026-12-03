@@ -68,16 +68,36 @@ pub enum Delta {
         point: Option<String>,
     },
 
+    /// `parent`, on this and the other item deltas, is the call whose sub-agent
+    /// took the step (see [`crate::Item::parent`]). It counts where the item first
+    /// appears; a parent the assembler does not know is dropped.
     #[serde(rename = "item.open")]
-    ItemOpen { key: ItemKey, shape: ItemShape },
+    ItemOpen {
+        key: ItemKey,
+        shape: ItemShape,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<ItemKey>,
+    },
 
     /// Always carries the full terminal shape.
     #[serde(rename = "item.close")]
-    ItemClose { key: ItemKey, shape: ItemShape, status: ItemStatus },
+    ItemClose {
+        key: ItemKey,
+        shape: ItemShape,
+        status: ItemStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<ItemKey>,
+    },
 
     /// Streamed text. Opens the item on first sight of the key.
     #[serde(rename = "item.text-delta")]
-    ItemTextDelta { key: ItemKey, channel: TextChannel, text: String },
+    ItemTextDelta {
+        key: ItemKey,
+        channel: TextChannel,
+        text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<ItemKey>,
+    },
 
     /// Settles a text stream with the provider-final `text` or, absent that, with what
     /// was streamed.
@@ -87,6 +107,8 @@ pub enum Delta {
         channel: TextChannel,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        parent: Option<ItemKey>,
     },
 
     #[serde(rename = "usage")]

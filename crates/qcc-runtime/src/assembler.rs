@@ -6,7 +6,7 @@ use qcc_domain::{
 };
 
 use crate::mint::IdMint;
-use crate::timeline::settled_item_status;
+use crate::timeline::{detached, settled_item_status};
 
 /// A delta the grammar does not allow in the current state. The delta is dropped before
 /// any state changes; the violation is reported so a broken bridge is visible.
@@ -30,7 +30,16 @@ pub enum GrammarViolation {
 
 struct OpenItem {
     key: ItemKey,
+    /// The parent's key, for a sub-agent's step.
+    parent: Option<ItemKey>,
+    turn: TurnId,
     item: Item,
+}
+
+/// Where an item goes: its turn, and its parent if a sub-agent's call owns it.
+struct Place {
+    turn: TurnId,
+    parent: Option<(ItemKey, ItemId)>,
 }
 
 struct PendingInteraction {
@@ -45,14 +54,16 @@ struct PendingInteraction {
 /// * turn, item and interaction ids are minted here and nowhere else;
 /// * only `turn.open` and a claiming `turn.boundary` open a turn;
 /// * every item's first event is `item/started` and it settles exactly once;
-/// * when a turn settles, nothing stays open underneath it.
+/// * when a turn settles, nothing stays open underneath it, except the steps of a
+///   sub-agent whose call already settled: they settle with the session.
 pub struct DeltaAssembler {
     mint: Box<dyn IdMint>,
     turn: Option<TurnId>,
     open: Vec<OpenItem>,
-    /// Provider-named items that already settled in this provider session: repeated
-    /// closes are deduplicated and an explicit reopen reuses the id.
-    settled: HashMap<String, ItemId>,
+    /// Provider-named items that already settled in this provider session, with
+    /// their turn: repeated closes are deduplicated, an explicit reopen reuses the
+    /// id, and a sub-agent's later steps find their parent.
+    settled: HashMap<String, (ItemId, TurnId)>,
     /// Input was submitted and no turn has opened since.
     input_pending: bool,
     interactions: Vec<PendingInteraction>,
@@ -119,8 +130,8 @@ impl DeltaAssembler {
                 }
                 self.settle_into(status, error, point, &mut out);
             }
-            Delta::ItemOpen { key, shape } => {
-                let Some(turn_id) = self.require_turn("item.open") else {
+            Delta::ItemOpen { key, shape, parent } => {
+                let Some(place) = self.place(parent, "item.open") else {
                     return out;
                 };
                 if self.position(&key).is_some() {
@@ -128,64 +139,60 @@ impl DeltaAssembler {
                     return out;
                 }
                 if !shape.is_text() {
-                    self.release_streams(&turn_id, &mut out);
+                    self.release_streams(&place, &mut out);
                 }
-                let id = self.id_for(&key);
-                let item = Item { id, status: ItemStatus::Pending, shape };
-                out.push(EventPayload::ItemStarted { turn_id, item: item.clone() });
-                self.open.push(OpenItem { key, item });
+                let item = self.new_item(&key, &place, shape);
+                out.push(EventPayload::ItemStarted {
+                    turn_id: place.turn.clone(),
+                    item: item.clone(),
+                });
+                self.open.push(OpenItem::new(key, place, item));
             }
-            Delta::ItemClose { key, shape, status } => {
-                let Some(turn_id) = self.require_turn("item.close") else {
-                    return out;
-                };
+            Delta::ItemClose { key, shape, status, parent } => {
                 if !status.is_terminal() {
                     self.violations.push(GrammarViolation::CloseWithPendingStatus(key));
                     return out;
                 }
-                let item = match self.position(&key) {
+                let (turn_id, item) = match self.position(&key) {
                     Some(index) => {
                         // The carried shape wins, including a mid-flight reclassification.
                         let open = self.open.remove(index);
-                        Item { id: open.item.id, status, shape }
+                        (open.turn, Item { status, shape, ..open.item })
                     }
                     None => {
+                        let Some(place) = self.place(parent, "item.close") else {
+                            return out;
+                        };
                         if self.is_settled(&key) {
                             return out;
                         }
                         if !shape.is_text() {
-                            self.release_streams(&turn_id, &mut out);
+                            self.release_streams(&place, &mut out);
                         }
-                        let id = self.id_for(&key);
+                        let item = self.new_item(&key, &place, shape);
                         out.push(EventPayload::ItemStarted {
-                            turn_id: turn_id.clone(),
-                            item: Item {
-                                id: id.clone(),
-                                status: ItemStatus::Pending,
-                                shape: shape.clone(),
-                            },
+                            turn_id: place.turn.clone(),
+                            item: item.clone(),
                         });
-                        Item { id, status, shape }
+                        (place.turn, Item { status, ..item })
                     }
                 };
-                self.remember_settled(&key, &item.id);
+                self.remember_settled(&key, &item.id, &turn_id);
                 out.push(EventPayload::ItemCompleted { turn_id, item });
             }
-            Delta::ItemTextDelta { key, channel, text } => {
-                let Some(turn_id) = self.require_turn("item.text-delta") else {
-                    return out;
-                };
+            Delta::ItemTextDelta { key, channel, text, parent } => {
                 let index = match self.position(&key) {
                     Some(index) => index,
                     None => {
-                        let id = self.id_for(&key);
-                        let item = Item {
-                            id,
-                            status: ItemStatus::Pending,
-                            shape: channel.shape(String::new()),
+                        let Some(place) = self.place(parent, "item.text-delta") else {
+                            return out;
                         };
-                        out.push(EventPayload::ItemStarted { turn_id, item: item.clone() });
-                        self.open.push(OpenItem { key: key.clone(), item });
+                        let item = self.new_item(&key, &place, channel.shape(String::new()));
+                        out.push(EventPayload::ItemStarted {
+                            turn_id: place.turn.clone(),
+                            item: item.clone(),
+                        });
+                        self.open.push(OpenItem::new(key.clone(), place, item));
                         self.open.len() - 1
                     }
                 };
@@ -199,24 +206,25 @@ impl DeltaAssembler {
                     out.push(EventPayload::ItemTextDelta { item_id: item.id.clone(), text });
                 }
             }
-            Delta::ItemTextClose { key, channel, text } => {
-                let Some(turn_id) = self.require_turn("item.text-close") else {
-                    return out;
-                };
-                let item = match self.position(&key) {
+            Delta::ItemTextClose { key, channel, text, parent } => {
+                let (turn_id, item) = match self.position(&key) {
                     Some(index) => {
                         if !self.open[index].item.shape.is_text() {
                             self.violations.push(GrammarViolation::NotATextItem(key));
                             return out;
                         }
-                        let mut item = self.open.remove(index).item;
+                        let open = self.open.remove(index);
+                        let mut item = open.item;
                         if let (Some(buffer), Some(text)) = (item.shape.text_mut(), text) {
                             *buffer = text;
                         }
                         item.status = ItemStatus::Completed;
-                        item
+                        (open.turn, item)
                     }
                     None => {
+                        let Some(place) = self.place(parent, "item.text-close") else {
+                            return out;
+                        };
                         // Nothing was streamed: only a provider-final text makes an item.
                         let Some(text) = text else {
                             return out;
@@ -224,20 +232,15 @@ impl DeltaAssembler {
                         if self.is_settled(&key) {
                             return out;
                         }
-                        let id = self.id_for(&key);
-                        let shape = channel.shape(text);
+                        let item = self.new_item(&key, &place, channel.shape(text));
                         out.push(EventPayload::ItemStarted {
-                            turn_id: turn_id.clone(),
-                            item: Item {
-                                id: id.clone(),
-                                status: ItemStatus::Pending,
-                                shape: shape.clone(),
-                            },
+                            turn_id: place.turn.clone(),
+                            item: item.clone(),
                         });
-                        Item { id, status: ItemStatus::Completed, shape }
+                        (place.turn, Item { status: ItemStatus::Completed, ..item })
                     }
                 };
-                self.remember_settled(&key, &item.id);
+                self.remember_settled(&key, &item.id, &turn_id);
                 out.push(EventPayload::ItemCompleted { turn_id, item });
             }
             Delta::Usage { usage } => out.push(EventPayload::UsageUpdated { usage }),
@@ -272,11 +275,11 @@ impl DeltaAssembler {
                 out.push(EventPayload::SessionIdentified { provider_session });
             }
             Delta::SessionReset => {
-                self.settle(TurnStatus::Interrupted, None, &mut out);
+                self.settle_session(TurnStatus::Interrupted, None, &mut out);
                 self.settled.clear();
             }
             Delta::SessionEnded { reason } => {
-                self.settle(TurnStatus::Interrupted, None, &mut out);
+                self.settle_session(TurnStatus::Interrupted, None, &mut out);
                 self.settled.clear();
                 out.push(EventPayload::SessionEnded { reason });
             }
@@ -306,6 +309,23 @@ impl DeltaAssembler {
         }
     }
 
+    /// Like [`Self::settle`], and the steps of sub-agents that outlived their
+    /// turns settle too: the session they ran in is gone.
+    pub fn settle_session(
+        &mut self,
+        status: TurnStatus,
+        error: Option<String>,
+        out: &mut Vec<EventPayload>,
+    ) {
+        self.settle(status, error, out);
+        for open in std::mem::take(&mut self.open) {
+            let mut item = open.item;
+            item.status = settled_item_status(&item, TurnStatus::Interrupted);
+            self.remember_settled(&open.key, &item.id, &open.turn);
+            out.push(EventPayload::ItemCompleted { turn_id: open.turn, item });
+        }
+    }
+
     fn start_turn(&mut self, out: &mut Vec<EventPayload>) {
         let turn_id = self.mint.turn();
         self.turn = Some(turn_id.clone());
@@ -324,11 +344,16 @@ impl DeltaAssembler {
             return;
         };
         self.cancel_interactions(out);
-        for open in std::mem::take(&mut self.open) {
+        let outliving = detached(self.open.iter().map(|open| &open.item));
+        let (outlive, settle): (Vec<_>, Vec<_>) = std::mem::take(&mut self.open)
+            .into_iter()
+            .partition(|open| outliving.contains(&open.item.id));
+        self.open = outlive;
+        for open in settle {
             let mut item = open.item;
             item.status = settled_item_status(&item, status);
-            self.remember_settled(&open.key, &item.id);
-            out.push(EventPayload::ItemCompleted { turn_id: turn_id.clone(), item });
+            self.remember_settled(&open.key, &item.id, &open.turn);
+            out.push(EventPayload::ItemCompleted { turn_id: open.turn, item });
         }
         self.input_pending = false;
         out.push(EventPayload::TurnCompleted { turn_id, status, error, point });
@@ -343,25 +368,57 @@ impl DeltaAssembler {
         }
     }
 
-    /// A non-text item ends the anonymous text streams before it: later text mints a
-    /// fresh item instead of continuing above the tool call.
-    fn release_streams(&mut self, turn_id: &TurnId, out: &mut Vec<EventPayload>) {
-        let (streams, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.open)
-            .into_iter()
-            .partition(|open| matches!(open.key, ItemKey::Stream(_)) && open.item.shape.is_text());
+    /// A non-text item ends the anonymous text streams before it, of the same agent:
+    /// later text mints a fresh item instead of continuing above the tool call.
+    fn release_streams(&mut self, place: &Place, out: &mut Vec<EventPayload>) {
+        let parent = place.parent.as_ref().map(|(key, _)| key);
+        let (streams, rest): (Vec<_>, Vec<_>) =
+            std::mem::take(&mut self.open).into_iter().partition(|open| {
+                matches!(open.key, ItemKey::Stream(_))
+                    && open.item.shape.is_text()
+                    && open.parent.as_ref() == parent
+            });
         self.open = rest;
         for open in streams {
             let mut item = open.item;
             item.status = ItemStatus::Completed;
-            out.push(EventPayload::ItemCompleted { turn_id: turn_id.clone(), item });
+            out.push(EventPayload::ItemCompleted { turn_id: open.turn, item });
         }
     }
 
-    fn require_turn(&mut self, delta: &'static str) -> Option<TurnId> {
-        if self.turn.is_none() {
-            self.violations.push(GrammarViolation::NoOpenTurn(delta));
+    /// A sub-agent's step goes into its parent's turn, open or not; any other item
+    /// needs the open turn.
+    fn place(&mut self, parent: Option<ItemKey>, delta: &'static str) -> Option<Place> {
+        if let Some(parent) = parent
+            && let Some((id, turn)) = self.owner(&parent)
+        {
+            return Some(Place { turn, parent: Some((parent, id)) });
         }
-        self.turn.clone()
+        let Some(turn) = self.turn.clone() else {
+            self.violations.push(GrammarViolation::NoOpenTurn(delta));
+            return None;
+        };
+        Some(Place { turn, parent: None })
+    }
+
+    fn owner(&self, key: &ItemKey) -> Option<(ItemId, TurnId)> {
+        if let Some(index) = self.position(key) {
+            let open = &self.open[index];
+            return Some((open.item.id.clone(), open.turn.clone()));
+        }
+        match key {
+            ItemKey::Provider(id) => self.settled.get(id).cloned(),
+            ItemKey::Stream(_) => None,
+        }
+    }
+
+    fn new_item(&mut self, key: &ItemKey, place: &Place, shape: qcc_domain::ItemShape) -> Item {
+        Item {
+            id: self.id_for(key),
+            status: ItemStatus::Pending,
+            parent: place.parent.as_ref().map(|(_, id)| id.clone()),
+            shape,
+        }
     }
 
     fn position(&self, key: &ItemKey) -> Option<usize> {
@@ -375,16 +432,22 @@ impl DeltaAssembler {
     /// A provider-named item that settled earlier keeps its id when it reopens.
     fn id_for(&mut self, key: &ItemKey) -> ItemId {
         if let ItemKey::Provider(id) = key
-            && let Some(item_id) = self.settled.remove(id)
+            && let Some((item_id, _)) = self.settled.remove(id)
         {
             return item_id;
         }
         self.mint.item()
     }
 
-    fn remember_settled(&mut self, key: &ItemKey, item_id: &ItemId) {
+    fn remember_settled(&mut self, key: &ItemKey, item_id: &ItemId, turn_id: &TurnId) {
         if let ItemKey::Provider(id) = key {
-            self.settled.insert(id.clone(), item_id.clone());
+            self.settled.insert(id.clone(), (item_id.clone(), turn_id.clone()));
         }
+    }
+}
+
+impl OpenItem {
+    fn new(key: ItemKey, place: Place, item: Item) -> Self {
+        Self { key, parent: place.parent.map(|(key, _)| key), turn: place.turn, item }
     }
 }
