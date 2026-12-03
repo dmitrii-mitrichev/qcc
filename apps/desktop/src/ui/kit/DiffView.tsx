@@ -53,7 +53,6 @@ export function diffDocument(thread: Thread, file: DiffFile, id: string): Source
  * Null until the highlighter is loaded, and for a language it does not know. Only an open
  * file is highlighted, so folded ones cost nothing.
  */
- */
 function useHighlightedLines(file: DiffFile, open: boolean): (CodeToken[] | undefined)[] | null {
   const language = file.binary || file.lines.length > HIGHLIGHT_UP_TO ? null : languageOfPath(file.path);
   const [loaded, setLoaded] = useState<{ language: string; highlighter: Highlighter } | null>(null);

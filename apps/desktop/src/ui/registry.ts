@@ -532,7 +532,6 @@ export class UiRegistry {
    * second. It is a place for back and forward unless `record: false`, which changes the tab in
    * place. Returns whether anyone draws the kind.
    */
-   */
   openTab(
     threadId: string,
     tab: { kind: string; params: TabParams },
