@@ -1,14 +1,10 @@
-//! Git worktree environment.
+//! Every thread gets a `git worktree` on a branch of its own. A directory or branch
+//! the user named is theirs and handled with more care (see [`jobs::Prepare`] and
+//! [`jobs::Remove`]).
 //!
-//! Every thread gets a `git worktree` of the repository it was started in, on a
-//! branch of its own, so threads work side by side without touching the main
-//! checkout or each other. The directory and the branch are the plugin's to choose
-//! unless the user names them; what is theirs is then handled with more care (see
-//! [`jobs::Prepare`] and [`jobs::Remove`]).
-//!
-//! Git is a process, and no host import blocks, so each request is a [`jobs`] state
-//! machine: it names the commands to run, this file runs them and feeds their exits
-//! back, and the request is answered through `completions` when the job finishes.
+//! No host import blocks, so each request is a [`jobs`] state machine: it names the
+//! commands to run, this file runs them and feeds their exits back, and the request
+//! is answered through `completions` when the job finishes.
 
 pub mod jobs;
 
@@ -20,10 +16,9 @@ use qcc_plugin_sdk::prelude::*;
 use jobs::{Answer, Cmd, Exit, Job, Record, Step};
 
 const ENVIRONMENT: &str = "git-worktree";
-/// How much of a command's standard error is kept: the end, where the error is.
+/// Only the end of stderr is kept: that is where the error is.
 const STDERR_TAIL: usize = 4096;
 
-/// A command of a job that has not exited yet.
 struct Running {
     job: u64,
     tag: u32,
@@ -33,16 +28,14 @@ struct Running {
     truncated: bool,
     timer: Option<u64>,
     timed_out: bool,
-    /// The repository lock it holds, if any.
     lock: Option<String>,
 }
 
 #[derive(Default)]
 struct Worktrees {
-    /// Jobs by their completion token.
     jobs: HashMap<u64, (String, Job)>,
     running: HashMap<u64, Running>,
-    /// Timeout timers and the processes they stop.
+    /// Timeout timer -> the process it stops.
     timers: HashMap<u64, u64>,
     last_token: u64,
     /// Repositories with a command running that changes their worktrees, and the
@@ -82,7 +75,6 @@ fn known(thread: &str) -> Result<Record, String> {
 }
 
 impl Worktrees {
-    /// Start a job. The request it serves is answered when the job finishes.
     fn begin<T>(&mut self, thread: String, mut job: Job) -> Result<Reply<T>, String> {
         self.last_token += 1;
         let token = self.last_token;
@@ -92,8 +84,7 @@ impl Worktrees {
         Ok(Reply::Later(token))
     }
 
-    /// Carry out a step, and the steps that follow from commands that could not
-    /// even be started.
+    /// Also carries out the steps that follow from commands that fail to start.
     fn advance(&mut self, token: u64, step: Step) {
         let mut steps = VecDeque::from([step]);
         while let Some(step) = steps.pop_front() {
@@ -128,8 +119,7 @@ impl Worktrees {
         }
     }
 
-    /// A command holding `lock` is over: start the next one waiting for it, if its
-    /// job is still on.
+    /// Hands `lock` to the next waiting command whose job is still on.
     fn release(&mut self, lock: &str) {
         let Some(mut waiting) = self.locks.remove(lock) else { return };
         while let Some((job, cmd)) = waiting.pop_front() {
@@ -256,13 +246,12 @@ impl Environment for Worktrees {
             name: "Git worktree".into(),
             // Any git checkout can say what is uncommitted in it.
             inspects_directories: true,
-            // The worktree can go where the user says, on a branch they name.
             custom_placement: true,
         }
     }
 
     fn prepare(&mut self, request: EnvironmentPrepare) -> Result<Reply<String>, String> {
-        // Asked again for a thread that has its worktree: it is the same one.
+        // Asked again for a thread that has its worktree: reuse it.
         if let Some(record) = record(&request.thread)? {
             return Ok(Reply::Now(record.cwd));
         }
@@ -278,7 +267,6 @@ impl Environment for Worktrees {
     }
 
     fn remove(&mut self, request: EnvironmentRemove) -> Result<Reply<()>, String> {
-        // Nothing of ours to remove.
         let Some(record) = record(&request.thread)? else { return Ok(Reply::Now(())) };
         // A folder the user had before the worktree is theirs to keep, even empty.
         let tidy = record.placed && made_parents()?.iter().any(|parent| parent == record.parent());
@@ -326,7 +314,7 @@ impl Plugin for Worktrees {
                 let room = run.limit.saturating_sub(run.stdout.len());
                 run.stdout.extend_from_slice(&data[..data.len().min(room)]);
                 if data.len() > room && !run.truncated {
-                    // Enough: the rest would only be thrown away.
+                    // The rest would only be thrown away.
                     run.truncated = true;
                     let _ = process::kill(process);
                 }

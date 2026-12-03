@@ -1,7 +1,5 @@
-//! What the plugin does, as state machines over finished commands.
-//!
-//! Nothing here touches the host: a job says which commands to run and is told how
-//! each one ended. [`crate`] moves the bytes.
+//! Jobs as state machines over finished commands. Nothing here touches the host: a
+//! job says which commands to run and is told how each one ended.
 
 use std::collections::HashMap;
 
@@ -13,19 +11,16 @@ use serde_json::{Value, json};
 /// A setup or teardown script may install dependencies; give it time.
 pub const SCRIPT_TIMEOUT_MS: u64 = 15 * 60 * 1000;
 const GIT_TIMEOUT_MS: u64 = 2 * 60 * 1000;
-/// Output a command may produce before it is cut off.
 const OUTPUT_LIMIT: usize = 1024 * 1024;
 pub const DIFF_LIMIT: usize = 2 * 1024 * 1024;
-/// New files beyond this many are left out of a diff.
 const MAX_UNTRACKED_DIFFS: usize = 100;
 
 pub const SETUP_SCRIPT: &str = ".qcc-env-setup.sh";
 pub const TEARDOWN_SCRIPT: &str = ".qcc-env-teardown.sh";
 pub const INCLUDE_FILE: &str = ".worktreeinclude";
 
-/// Copies the untracked files of the source checkout that `.worktreeinclude` names
-/// into the new worktree. `$1` is the source, `$2` the worktree. Never replaces a
-/// file the worktree has and never follows a symlink.
+/// Copies the untracked files `.worktreeinclude` names from the source (`$1`) into
+/// the worktree (`$2`). Never replaces a file the worktree has, never follows a symlink.
 const INCLUDE_SCRIPT: &str = r#"
 src=$1; dst=$2
 [ -f "$dst/.worktreeinclude" ] || exit 0
@@ -40,18 +35,17 @@ done
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cmd {
-    /// Names the command to the job that asked for it.
     pub tag: u32,
     pub program: &'static str,
     pub args: Vec<String>,
     pub cwd: Option<String>,
     pub env: Vec<(String, String)>,
-    /// Standard output beyond this is dropped and the command is stopped.
+    /// Stdout beyond this is dropped and the command is stopped.
     pub limit: usize,
     pub timeout_ms: u64,
-    /// The repository whose list of worktrees the command changes. Commands with the
-    /// same one run one at a time: git does not guard that list against itself, and
-    /// a `worktree add` can read the record another one is still writing.
+    /// Commands that change one repository's worktree list run one at a time: git
+    /// does not guard that list, and a `worktree add` can read the record another one
+    /// is still writing.
     pub lock: Option<String>,
 }
 
@@ -71,7 +65,6 @@ fn git(tag: u32, dir: &str, args: &[&str]) -> Cmd {
     }
 }
 
-/// A git command that adds a worktree to `dir`'s repository or removes one from it.
 fn git_worktree(tag: u32, dir: &str, args: &[&str]) -> Cmd {
     Cmd { lock: Some(dir.to_owned()), ..git(tag, dir, args) }
 }
@@ -95,7 +88,6 @@ fn script(tag: u32, dir: &str, script: &str, env: Vec<(String, String)>) -> Cmd 
     }
 }
 
-/// Remove `dir` if it is empty.
 fn rmdir(tag: u32, dir: &str) -> Cmd {
     Cmd {
         tag,
@@ -109,15 +101,12 @@ fn rmdir(tag: u32, dir: &str) -> Cmd {
     }
 }
 
-/// How a command ended.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Exit {
     /// Absent when a signal ended it or it could not be started.
     pub code: Option<i32>,
     pub stdout: Vec<u8>,
-    /// The end of standard error.
     pub stderr: String,
-    /// It produced more than its limit and was stopped.
     pub truncated: bool,
     pub timed_out: bool,
 }
@@ -131,7 +120,6 @@ impl Exit {
         String::from_utf8_lossy(&self.stdout).into_owned()
     }
 
-    /// Why it failed, in its own words.
     fn reason(&self) -> String {
         if self.timed_out {
             return "timed out".into();
@@ -148,8 +136,8 @@ impl Exit {
     }
 }
 
-/// Whether a failed `git status` in a worktree says the worktree no longer exists:
-/// its directory is gone, or git no longer knows it.
+/// A failed `git status` saying the worktree's directory is gone or git no longer
+/// knows it.
 fn worktree_gone(exit: &Exit) -> bool {
     exit.code == Some(128)
         && !exit.truncated
@@ -158,7 +146,6 @@ fn worktree_gone(exit: &Exit) -> bool {
             .any(|message| exit.stderr.contains(message))
 }
 
-/// What the plugin remembers about a worktree it made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Record {
     /// Root of the checkout the worktree was made from.
@@ -171,16 +158,14 @@ pub struct Record {
     /// The commit the changes of the thread are counted from: where the branch
     /// started, or where a branch that was there already stood.
     pub base: String,
-    /// The user said where the worktree goes; it is not under the plugin's root.
+    /// The user chose the directory; it is not under the plugin's root.
     pub placed: bool,
-    /// The user named the branch.
     pub named: bool,
     /// The branch was there before the worktree and was continued, not made.
     pub reused: bool,
 }
 
 impl Record {
-    /// The folder that holds the worktree's directory.
     pub fn parent(&self) -> &str {
         self.worktree.rsplit_once('/').map_or("", |(parent, _)| parent)
     }
@@ -193,8 +178,7 @@ impl Record {
             "branch": self.branch,
             "base": self.base,
         });
-        // Written only when set: the record of a worktree nobody placed or named
-        // reads as it always did.
+        // Written only when set, so older records and new unplaced ones look alike.
         for (name, set) in [("placed", self.placed), ("named", self.named), ("reused", self.reused)]
         {
             if set {
@@ -207,7 +191,7 @@ impl Record {
     pub fn from_json(bytes: &[u8]) -> Option<Self> {
         let value: Value = serde_json::from_slice(bytes).ok()?;
         let field = |name: &str| Some(value.get(name)?.as_str()?.to_owned());
-        // Absent from the records of worktrees made before these could be asked for.
+        // Absent from records written before these flags existed.
         let flag = |name: &str| value.get(name).and_then(Value::as_bool).unwrap_or(false);
         Some(Self {
             toplevel: field("toplevel")?,
@@ -238,7 +222,6 @@ pub enum Answer {
         diff: String,
         truncated: bool,
     },
-    /// What delivering did, in a sentence.
     Delivered(String),
 }
 
@@ -287,8 +270,6 @@ fn join(dir: &str, name: &str) -> String {
     format!("{}/{name}", dir.trim_end_matches('/'))
 }
 
-// ----- prepare ------------------------------------------------------------------------
-
 mod prepare {
     pub const TOPLEVEL: u32 = 0;
     pub const BASE: u32 = 1;
@@ -297,15 +278,10 @@ mod prepare {
     pub const SETUP: u32 = 4;
     pub const UNDO_WORKTREE: u32 = 5;
     pub const UNDO_BRANCH: u32 = 6;
-    /// Set the source's uncommitted work aside, to carry it into the worktree.
     pub const STASH: u32 = 7;
-    /// Bring that work into the worktree.
     pub const POP: u32 = 8;
-    /// Give it back to the source when the worktree could not be made.
     pub const RESTORE: u32 = 9;
-    /// Look at the directory and the branch the user asked for.
     pub const PROBE: u32 = 10;
-    /// Remove the folder made for the worktree's directory along with it.
     pub const UNDO_PARENT: u32 = 11;
 }
 
@@ -391,39 +367,30 @@ if [ -n "$branch" ]; then
 fi
 "#;
 
-/// What the worktree's branch is made from.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Start {
-    /// A new branch at the base commit.
     New,
-    /// A local branch that exists already.
     Local,
     /// A new local branch that follows this remote one.
     Remote(String),
 }
 
-/// `git worktree add` on a new branch, then the files `.worktreeinclude` names, then
-/// the repository's setup script. A failed setup takes the worktree down again.
+/// `git worktree add`, then the `.worktreeinclude` files, then the setup script; a
+/// failed setup takes the worktree down again.
 ///
-/// A thread moving in from the source checkout takes its uncommitted work along:
-/// it is stashed in the source before the worktree is made and popped in the
-/// worktree after setup. If anything fails, the worktree goes and the stash is
-/// popped back where it came from.
+/// Carried uncommitted work is stashed in the source before the worktree is made and
+/// popped in it after setup; on any failure it is popped back in the source.
 ///
-/// The user may say where the worktree goes and what its branch is called
-/// ([`Prepare::placed`]). Then [`PROBE_SCRIPT`] looks at both first, and a branch that
-/// was there before is never deleted when something fails.
+/// With a user-chosen place or branch ([`Prepare::placed`]), [`PROBE_SCRIPT`] checks
+/// both first, and a branch that was there before is never deleted on failure.
 pub struct Prepare {
     thread: String,
     source: String,
     root: String,
     base: Option<String>,
-    /// Where the user asked the worktree to be.
     dir: Option<String>,
-    /// An existing branch of the name asked for may be continued.
     reuse: bool,
     start: Start,
-    /// The folder holding the worktree's directory did not exist before.
     made_parent: bool,
     /// Where in the checkout the thread was started, with a trailing slash; empty at
     /// the root.
@@ -436,7 +403,6 @@ pub struct Prepare {
 }
 
 impl Prepare {
-    /// Carry the source's uncommitted work into the worktree.
     pub fn carrying(mut self, carry: bool) -> Self {
         self.carry = carry;
         self
@@ -456,7 +422,6 @@ impl Prepare {
         self
     }
 
-    /// Take the worktree down again, give the stash back, and fail with `reason`.
     fn undo(&mut self, reason: String) -> Step {
         self.failure = Some(reason);
         Step::Run(vec![git_worktree(
@@ -466,7 +431,6 @@ impl Prepare {
         )])
     }
 
-    /// What is left to undo once the worktree and its branch are gone.
     fn undo_rest(&mut self) -> Step {
         if std::mem::take(&mut self.made_parent) {
             // Only an empty folder goes: another thread may have moved in meanwhile.
@@ -529,8 +493,6 @@ impl Prepare {
         )])
     }
 
-    /// The place is fine: set the uncommitted work aside if it goes along, then
-    /// make the worktree.
     fn proceed(&mut self) -> Step {
         if self.carry {
             let message = format!("qcc: thread {} moves into a worktree", self.thread);
@@ -578,8 +540,8 @@ impl Prepare {
             }
             BASE => {
                 let commit = exit.text().trim().to_owned();
-                // `--quiet` makes a missing commit a bare exit code 1; anything else is
-                // git failing for its own reasons.
+                // With `--quiet` a missing commit is a bare exit code 1; anything else
+                // is git failing.
                 if exit.timed_out || !matches!(exit.code, Some(0 | 1)) {
                     return Step::Finish(Err(format!("git rev-parse: {}", exit.reason())));
                 }
@@ -622,7 +584,7 @@ impl Prepare {
             }
             PROBE => {
                 if !exit.ok() {
-                    // Exit code 3 is the script refusing, in words of its own.
+                    // Exit code 3 is the script's own refusal.
                     return Step::Finish(Err(if exit.code == Some(3) && !exit.timed_out {
                         exit.reason()
                     } else {
@@ -695,8 +657,7 @@ impl Prepare {
                 }])
             }
             INCLUDE => {
-                // A file that could not be copied is the setup script's problem to
-                // notice, not a reason to give up on the worktree.
+                // A file that could not be copied is not a reason to give up.
                 let env = vec![
                     ("QCC_SOURCE_DIR".to_owned(), record.toplevel.clone()),
                     ("QCC_THREAD_ID".to_owned(), self.thread.clone()),
@@ -726,7 +687,7 @@ impl Prepare {
                 self.stashed = false;
                 self.ready()
             }
-            // A branch that was there before the worktree is not this job's to delete.
+            // A branch that existed before the worktree is not ours to delete.
             UNDO_WORKTREE if record.reused => self.undo_rest(),
             UNDO_WORKTREE => Step::Run(vec![git(
                 UNDO_BRANCH,
@@ -750,8 +711,8 @@ impl Prepare {
     fn add(&self) -> Cmd {
         let record = &self.record;
         let args: Vec<&str> = match &self.start {
-            // `--no-track`: the branch is the thread's own, not a follower of its base,
-            // whatever `branch.autoSetupMerge` says.
+            // `--no-track` whatever `branch.autoSetupMerge` says: the branch is the
+            // thread's own, not a follower of its base.
             Start::New => vec![
                 "worktree",
                 "add",
@@ -762,7 +723,6 @@ impl Prepare {
                 &record.base,
             ],
             Start::Local => vec!["worktree", "add", &record.worktree, &record.branch],
-            // The local branch goes on from the remote one and follows it.
             Start::Remote(upstream) => {
                 vec!["worktree", "add", "--track", "-b", &record.branch, &record.worktree, upstream]
             }
@@ -771,41 +731,34 @@ impl Prepare {
     }
 }
 
-// ----- remove -------------------------------------------------------------------------
-
 mod remove {
     pub const STATUS: u32 = 0;
     pub const TEARDOWN: u32 = 1;
     pub const WORKTREE: u32 = 2;
     pub const BRANCH: u32 = 3;
     pub const RMDIR: u32 = 4;
-    /// Where a branch the user named stands now.
     pub const TIP: u32 = 5;
 }
 
 /// The teardown script, `git worktree remove`, and the branch if nothing on it would
 /// be lost. Uncommitted work stops it unless forced.
 ///
-/// A branch the user named is theirs: it may be pushed, or about to be. It goes
-/// only when this plugin made it and nothing was committed on it; one that was
-/// there before the worktree always stays.
+/// A branch the user named may be pushed or about to be: it goes only when this
+/// plugin made it and nothing was committed on it.
 pub struct Remove {
     record: Record,
     force: bool,
-    /// Remove the folder that held the worktree's directory, if that leaves it empty.
     tidy_parent: bool,
 }
 
 impl Remove {
     pub fn new(record: Record, force: bool) -> Self {
-        // The folder under the plugin's root is the thread's own. One the user
-        // chose is left alone unless [`Self::tidying_parent`] says otherwise.
         let tidy_parent = !record.placed;
         Self { record, force, tidy_parent }
     }
 
-    /// Whether the folder holding the worktree's directory goes too once it is
-    /// empty: for a directory the user chose, only a folder this plugin made.
+    /// For a directory the user chose, its emptied parent goes only if this plugin
+    /// made it; the parent under the plugin's root always goes.
     pub fn tidying_parent(mut self, tidy: bool) -> Self {
         self.tidy_parent = tidy || !self.record.placed;
         self
@@ -827,14 +780,12 @@ impl Remove {
         Step::Run(vec![git(remove::STATUS, &self.record.worktree, &["status", "--porcelain"])])
     }
 
-    /// `-d`, not `-D`: git refuses when the branch has commits that are nowhere
-    /// else, and then the branch stays.
+    /// `-d`, not `-D`: git keeps a branch with commits that are nowhere else.
     fn delete_branch(&self) -> Step {
         let record = &self.record;
         Step::Run(vec![git(remove::BRANCH, &record.toplevel, &["branch", "-d", &record.branch])])
     }
 
-    /// The worktree and what goes of its branch are gone; the folder is last.
     fn tidy(&self) -> Step {
         if !self.tidy_parent {
             return Step::Finish(Ok(Answer::Removed { parent_gone: false }));
@@ -848,8 +799,8 @@ impl Remove {
         match tag {
             STATUS => {
                 // Only a worktree that is really gone lets a failed status through:
-                // anything else (a timeout, too much output, git not starting) says
-                // nothing about uncommitted work, and the next step is `--force`.
+                // a timeout or too much output says nothing about uncommitted work,
+                // and the next step is `--force`.
                 if !exit.ok() {
                     if worktree_gone(&exit) {
                         return self.teardown();
@@ -870,8 +821,7 @@ impl Remove {
                 }
                 self.teardown()
             }
-            // A failing teardown is the repository's problem; it never keeps the
-            // worktree alive.
+            // A failing teardown never keeps the worktree alive.
             TEARDOWN => Step::Run(vec![git_worktree(
                 WORKTREE,
                 &record.toplevel,
@@ -894,7 +844,7 @@ impl Remove {
                     &["rev-parse", "--verify", "--quiet", &commit],
                 )])
             }
-            // Still where it started: the branch holds nothing, and goes.
+            // Still where it started: nothing on it to lose.
             TIP if exit.ok() && exit.text().trim() == record.base => self.delete_branch(),
             TIP | BRANCH => self.tidy(),
             _ => Step::Finish(Ok(Answer::Removed {
@@ -904,23 +854,18 @@ impl Remove {
     }
 }
 
-// ----- inspect ------------------------------------------------------------------------
-
-/// The changes or the diff of a directory that is not one of our worktrees: the
-/// thread works in a checkout of the user's own. Its uncommitted work against HEAD,
-/// measured from the top of the checkout so paths read the same as a worktree's.
+/// Changes or diff of a checkout that is not one of our worktrees: uncommitted work
+/// against HEAD, measured from the top of the checkout so paths read as a worktree's.
 pub struct Inspect {
     cwd: String,
     diff: bool,
     paths: Vec<String>,
     scope: ChangeScope,
-    /// The diff shows whole files: see [`Diff::whole_files`].
     full: bool,
-    /// The job that does the work, once the top of the checkout is known.
     inner: Option<Box<Job>>,
 }
 
-/// The tag of `rev-parse`, apart from the tags of the job it leads to.
+/// Kept apart from the tags of the inner job.
 const TOPLEVEL_OF: u32 = u32::MAX;
 
 impl Inspect {
@@ -928,7 +873,6 @@ impl Inspect {
         Self { cwd, diff, paths, scope, full: false, inner: None }
     }
 
-    /// The diff, when asked for, shows whole files: see [`Diff::whole_files`].
     #[must_use]
     pub fn whole_files(mut self, full: bool) -> Self {
         self.full = full;
@@ -974,16 +918,13 @@ impl Inspect {
     }
 }
 
-// ----- changes ------------------------------------------------------------------------
-
 const NO_RENAMES: &str = "--no-renames";
 
 fn untracked(tag: u32, worktree: &str, paths: &[String]) -> Cmd {
     only(git(tag, worktree, &["ls-files", "-z", "--others", "--exclude-standard"]), paths)
 }
 
-/// Narrow `cmd` to `paths`, every file when there are none. They are taken as they
-/// are, not as patterns: a file may well be named `*.rs`.
+/// Paths are taken literally, not as patterns: a file may well be named `*.rs`.
 fn only(mut cmd: Cmd, paths: &[String]) -> Cmd {
     if !paths.is_empty() {
         cmd.args.push("--".to_owned());
@@ -1001,7 +942,6 @@ fn nul_separated(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
-/// `git diff --name-status -z`: status and path alternate.
 pub fn parse_name_status(bytes: &[u8]) -> Vec<(ChangeKind, String)> {
     let parts = nul_separated(bytes);
     parts
@@ -1019,7 +959,7 @@ pub fn parse_name_status(bytes: &[u8]) -> Vec<(ChangeKind, String)> {
         .collect()
 }
 
-/// `git diff --numstat -z`: `added<TAB>deleted<TAB>path`; binary files have dashes.
+/// Binary files have dashes for counts.
 pub fn parse_numstat(bytes: &[u8]) -> Vec<(String, Option<u32>, Option<u32>)> {
     nul_separated(bytes)
         .into_iter()
@@ -1032,8 +972,7 @@ pub fn parse_numstat(bytes: &[u8]) -> Vec<(String, Option<u32>, Option<u32>)> {
         .collect()
 }
 
-/// What a scope compares, as git's arguments: a commit and either another one or,
-/// when `to` is absent, the working tree, whose new files then count too.
+/// Without `to` the scope ends at the working tree, whose new files then count too.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ends {
     from: String,
@@ -1055,26 +994,23 @@ impl Ends {
         })
     }
 
-    /// `git diff`'s arguments for these ends, after its options.
     fn args(&self) -> Vec<&str> {
         let mut args = vec![self.from.as_str()];
         args.extend(self.to.as_deref());
         args
     }
 
-    /// New files git does not track are part of the working tree only.
+    /// Untracked files belong to the working tree only, never to a range of commits.
     fn untracked(&self) -> bool {
         self.to.is_none()
     }
 }
 
-/// The exit of a listing that found nothing, for one there was no need to run.
 fn listed_nothing() -> Exit {
     Exit { code: Some(0), ..Exit::default() }
 }
 
-/// A revision named by a viewer, as `changes` listed it: a commit's hash. Anything
-/// else is refused before it reaches git, where it could pass for an option.
+/// Only a commit hash: anything else could pass for an option once it reaches git.
 fn commit_id(id: &str) -> Result<String, String> {
     if (4..=64).contains(&id.len()) && id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
         Ok(id.to_owned())
@@ -1083,7 +1019,6 @@ fn commit_id(id: &str) -> Result<String, String> {
     }
 }
 
-/// `git log -z --format=%H%x1f%ct%x1f%s`: hash, commit time in seconds, subject.
 pub fn parse_log(bytes: &[u8]) -> Vec<Revision> {
     nul_separated(bytes)
         .into_iter()
@@ -1106,12 +1041,8 @@ mod changes {
     pub const COUNT: usize = 5;
 }
 
-/// Commits listed since the base; a branch with more is shown its latest ones.
 const MAX_REVISIONS: usize = 300;
 
-/// Between the ends a scope names (by default everything since the base commit,
-/// committed or not, plus files git does not know yet); of `paths` alone when there
-/// are any. Also lists the commits made since the base.
 pub struct Changes {
     record: Record,
     paths: Vec<String>,
@@ -1138,14 +1069,12 @@ impl Changes {
         };
         let log_range = format!("{base}..HEAD");
         let max = format!("--max-count={MAX_REVISIONS}");
-        // Along the branch's own line: a merge of another branch is one commit here,
-        // not every commit it brought.
+        // A merge of another branch is one commit here, not every commit it brought.
         let log = ["log", "--first-parent", &max, "-z", "--format=%H%x1f%ct%x1f%s", &log_range];
         let mut run = vec![diff(NAMES, "--name-status"), diff(STATS, "--numstat")];
         if ends.untracked() {
             run.push(untracked(UNTRACKED, worktree, paths));
         } else {
-            // A range of commits has no new files in it.
             self.exits[UNTRACKED as usize] = Some(listed_nothing());
         }
         run.push(git(BRANCH, worktree, &["rev-parse", "--abbrev-ref", "HEAD"]));
@@ -1162,7 +1091,7 @@ impl Changes {
             return Step::Wait;
         }
         let exits: Vec<Exit> = self.exits.drain(..).flatten().collect();
-        // The branch and the log are decoration; the rest is the answer.
+        // The branch and the log are decoration; only the rest may fail the job.
         if let Some(failed) = exits[..BRANCH as usize].iter().find(|exit| !exit.ok()) {
             return Step::Finish(Err(format!("git: {}", failed.reason())));
         }
@@ -1183,15 +1112,12 @@ impl Changes {
         }));
         files.sort_by(|a, b| a.path.cmp(&b.path));
         let branch = exits[BRANCH as usize].text().trim().to_owned();
-        // Like the branch, the commits are decoration: without them, there is no
-        // picking one, but the changes are still right.
         let revisions = if exits[LOG as usize].ok() {
             parse_log(&exits[LOG as usize].stdout)
         } else {
             Vec::new()
         };
         Step::Finish(Ok(Answer::Changes(EnvironmentChanges {
-            // A detached HEAD has no branch name.
             branch: (exits[BRANCH as usize].ok() && branch != "HEAD" && !branch.is_empty())
                 .then_some(branch),
             base: Some(self.record.base.clone()),
@@ -1201,13 +1127,10 @@ impl Changes {
     }
 }
 
-// ----- deliver ------------------------------------------------------------------------
-
-/// Applies everything the worktree has since its base (commits, uncommitted and new
-/// files) to the source checkout as uncommitted changes: all of it or, when it does
-/// not fit, nothing. The worktree's own index is left alone: new files are added to
-/// a copy of it. `$1` worktree, `$2` base commit, `$3` source checkout. The last
-/// line of output says how many files changed.
+/// Applies everything since the base (commits, uncommitted and new files) to the
+/// source as uncommitted changes, all or nothing. New files are added to a copy of
+/// the worktree's index so its own is left alone. `$1` worktree, `$2` base, `$3`
+/// source; the last output line is the number of files changed.
 const APPLY_SCRIPT: &str = r#"
 set -euo pipefail
 wt=$1; base=$2; src=$3
@@ -1225,10 +1148,9 @@ git -C "$src" apply "$tmp/patch"
 git -C "$src" apply --numstat "$tmp/patch" | wc -l
 "#;
 
-/// Commits what the worktree has uncommitted on the thread's branch, then merges
-/// the branch into whatever the source checkout has checked out. A conflict undoes
-/// the merge. `$1` worktree, `$2` branch, `$3` source checkout, `$4` thread. The
-/// last line of output names the branch merged into.
+/// Commits the worktree's uncommitted work, then merges the branch into whatever the
+/// source has checked out; a conflict undoes the merge. `$1` worktree, `$2` branch,
+/// `$3` source, `$4` thread; the last output line names the branch merged into.
 const MERGE_SCRIPT: &str = r#"
 set -euo pipefail
 wt=$1; branch=$2; src=$3; thread=$4
@@ -1258,8 +1180,6 @@ fi
 echo "$target"
 "#;
 
-/// Brings the worktree's work back to the source checkout. See [`APPLY_SCRIPT`] and
-/// [`MERGE_SCRIPT`].
 pub struct Deliver {
     record: Record,
     thread: String,
@@ -1322,28 +1242,22 @@ impl Deliver {
     }
 }
 
-// ----- diff ---------------------------------------------------------------------------
-
 mod diff {
     pub const TRACKED: u32 = 0;
     pub const UNTRACKED: u32 = 1;
-    /// One new file, shown as an addition.
     pub const NEW_FILE: u32 = 2;
 }
 
-/// Lines of context around each change in a diff of whole files: more than any
-/// file has, so each file's hunks merge into one that runs from its first line to
-/// its last. Far below `i32::MAX`, which git keeps it in, so adding a line number
-/// to it cannot overflow.
+/// More context than any file has, so each file's hunks merge into one. Far below
+/// `i32::MAX`, which git keeps it in, so adding a line number cannot overflow.
 const WHOLE_FILE_CONTEXT: &str = "--unified=100000000";
 
-/// The same changes as one patch, of `paths` alone when there are any. New files
-/// are diffed against nothing, one by one, because git only diffs what it tracks.
+/// New files are diffed against nothing, one by one, because git only diffs what it
+/// tracks.
 pub struct Diff {
     record: Record,
     paths: Vec<String>,
     scope: ChangeScope,
-    /// Whole files as context: see [`Diff::whole_files`].
     full: bool,
     tracked: Option<Exit>,
     untracked: Option<Exit>,
@@ -1368,9 +1282,8 @@ impl Diff {
         }
     }
 
-    /// Show each changed file whole, its unchanged lines as the context of one hunk,
-    /// so a viewer can read the changes in place. New files are whole anyway. The
-    /// size limit stays: a large file comes back cut short and says so.
+    /// Each changed file whole, as the context of one hunk. The size limit stays: a
+    /// large file comes back cut short and says so.
     #[must_use]
     pub fn whole_files(mut self, full: bool) -> Self {
         self.full = full;
@@ -1391,7 +1304,6 @@ impl Diff {
         let mut tracked = only(git(diff::TRACKED, worktree, &args), &self.paths);
         tracked.limit = DIFF_LIMIT;
         if !ends.untracked() {
-            // A range of commits has no new files in it.
             self.untracked = Some(listed_nothing());
             return Step::Run(vec![tracked]);
         }
@@ -1476,7 +1388,6 @@ mod tests {
         Exit { code: Some(1), stderr: stderr.into(), ..Exit::default() }
     }
 
-    /// How git itself fails: exit code 128.
     fn fatal(stderr: &str) -> Exit {
         Exit { code: Some(128), stderr: stderr.into(), ..Exit::default() }
     }
@@ -1528,7 +1439,6 @@ mod tests {
                 "abc123"
             ]
         );
-        // Worktrees of one repository are added one at a time.
         assert_eq!(add[0].lock.as_deref(), Some("/src/app"));
         assert_eq!(base[0].lock, None);
 
@@ -1536,13 +1446,11 @@ mod tests {
         assert_eq!(include[0].program, "bash");
         assert_eq!(&include[0].args[3..], ["/src/app", "/data/thr_1/app"]);
 
-        // A file that could not be copied does not stop the setup.
         let setup = run(job.on_exit(prepare::INCLUDE, failed("cannot copy .env")));
         assert_eq!(setup[0].cwd.as_deref(), Some("/data/thr_1/app"));
         assert_eq!(setup[0].args.last().unwrap(), SETUP_SCRIPT);
         assert_eq!(setup[0].timeout_ms, SCRIPT_TIMEOUT_MS);
 
-        // The thread works where it was started: in the same subdirectory.
         let Step::Finish(Ok(Answer::Ready { record, made_parent: false })) =
             job.on_exit(prepare::SETUP, out(""))
         else {
@@ -1607,7 +1515,6 @@ mod tests {
         run(job.on_exit(prepare::STASH, out("Saved working directory and index state")));
         run(job.on_exit(prepare::ADD, out("")));
         run(job.on_exit(prepare::INCLUDE, out("")));
-        // Popped in the worktree, after its setup.
         let pop = run(job.on_exit(prepare::SETUP, out("")));
         assert_eq!(pop[0].args, ["-C", "/data/thr_1/app", "stash", "pop", "--index"]);
         assert!(matches!(
@@ -1615,7 +1522,6 @@ mod tests {
             Step::Finish(Ok(Answer::Ready { .. }))
         ));
 
-        // Nothing to carry: no pop.
         let mut job = carrying();
         job.on_exit(prepare::BASE, out("abc123\n"));
         job.on_exit(prepare::STASH, out("No local changes to save\n"));
@@ -1626,7 +1532,6 @@ mod tests {
             Step::Finish(Ok(Answer::Ready { .. }))
         ));
 
-        // A failed pop takes the worktree down and gives the work back to the source.
         let mut job = carrying();
         job.on_exit(prepare::BASE, out("abc123\n"));
         job.on_exit(prepare::STASH, out("Saved"));
@@ -1705,12 +1610,10 @@ mod tests {
         job.start();
         let teardown = run(job.on_exit(remove::STATUS, out("")));
         assert_eq!(teardown[0].cwd.as_deref(), Some("/data/thr_1/app"));
-        // A failing teardown does not keep the worktree alive.
         let worktree = run(job.on_exit(remove::TEARDOWN, failed("docker: not found")));
         assert_eq!(&worktree[0].args[2..], ["worktree", "remove", "--force", "/data/thr_1/app"]);
         assert_eq!(worktree[0].lock.as_deref(), Some(record().toplevel.as_str()));
         let branch = run(job.on_exit(remove::WORKTREE, out("")));
-        // The safe delete: git keeps a branch with commits that are nowhere else.
         assert_eq!(&branch[0].args[2..], ["branch", "-d", "qcc/thr_1"]);
         let rmdir = run(job.on_exit(remove::BRANCH, failed("not fully merged")));
         assert_eq!(
@@ -1862,7 +1765,6 @@ mod tests {
         assert_eq!(ends(range(Some("f00d"), Some("beef"))), Ok(("f00d beef".into(), false)));
         assert_eq!(ends(range(None, Some("beef"))), Ok(("abc123 beef".into(), false)));
         assert_eq!(ends(range(Some("f00d"), None)), Ok(("f00d".into(), true)));
-        // Only a commit's hash: nothing git could take for an option or a path.
         for bad in ["--output=/tmp/x", "HEAD", "f00d..beef", "abc"] {
             assert!(ends(range(Some(bad), None)).is_err(), "{bad}");
             assert!(ends(range(None, Some(bad))).is_err(), "{bad}");
@@ -1876,7 +1778,6 @@ mod tests {
         assert_eq!(first.len(), changes::COUNT - 1);
         assert_eq!(first[0].args[2..], ["diff", NO_RENAMES, "--name-status", "-z", "f00d", "beef"]);
         assert!(first.iter().all(|cmd| cmd.tag != changes::UNTRACKED));
-        // The commits are still listed from the base, whatever the scope.
         assert_eq!(first.last().unwrap().args.last().unwrap(), "abc123..HEAD");
         job.on_exit(changes::BRANCH, out("qcc/thr_1\n"));
         job.on_exit(changes::LOG, out(""));
@@ -1918,7 +1819,6 @@ mod tests {
         assert_eq!(job.on_exit(diff::UNTRACKED, out("b.txt\0a.txt\0")), Step::Wait);
         let next = run(job.on_exit(diff::TRACKED, out("diff --git a/x b/x\n")));
         assert_eq!(&next[0].args[5..], ["--no-index", "--", "/dev/null", "b.txt"]);
-        // Exit code 1 is how `--no-index` says "they differ".
         let differ = |text: &str| Exit { code: Some(1), ..out(text) };
         let next = run(job.on_exit(diff::NEW_FILE, differ("diff --git a/b.txt b/b.txt\n")));
         assert_eq!(next[0].args.last().unwrap(), "a.txt");
@@ -1943,7 +1843,6 @@ mod tests {
             assert_eq!(cmd.args[cmd.args.len() - 3..], ["--", "src/*.rs", "new.txt"]);
             assert!(cmd.env.contains(&("GIT_LITERAL_PATHSPECS".to_owned(), "1".to_owned())));
         }
-        // Only the new file asked for comes back from `ls-files`, and is diffed.
         assert_eq!(job.on_exit(diff::UNTRACKED, out("new.txt\0")), Step::Wait);
         let next = run(job.on_exit(diff::TRACKED, out("")));
         assert_eq!(next[0].args.last().unwrap(), "new.txt");
@@ -1972,9 +1871,7 @@ mod tests {
                 "a.txt"
             ]
         );
-        // `ls-files` lists files, it does not diff them.
         assert!(!first[1].args.iter().any(|arg| arg == WHOLE_FILE_CONTEXT));
-        // A new file is whole anyway, and diffed the same way as without the flag.
         assert_eq!(job.on_exit(diff::UNTRACKED, out("a.txt\0")), Step::Wait);
         let next = run(job.on_exit(diff::TRACKED, out("")));
         assert_eq!(
@@ -1983,7 +1880,6 @@ mod tests {
         );
         assert_eq!(next[0].limit, DIFF_LIMIT);
 
-        // Without the flag, git keeps its few lines of context.
         let first = run(Diff::new(record(), Vec::new(), ChangeScope::All).start());
         assert!(!first[0].args.iter().any(|arg| arg == WHOLE_FILE_CONTEXT));
     }
@@ -2019,7 +1915,6 @@ mod tests {
         let mut job = Diff::new(record(), Vec::new(), ChangeScope::All);
         job.start();
         job.on_exit(diff::UNTRACKED, out("new.txt\0"));
-        // The tracked diff hit its limit and was stopped: no exit code.
         let big = Exit { code: None, truncated: true, ..out("diff --git a/x b/x\n") };
         let step = job.on_exit(diff::TRACKED, big);
         assert_eq!(
@@ -2028,8 +1923,6 @@ mod tests {
         );
     }
 
-    /// A worktree at `/tasks/T-1/app`, on `branch` when the user named one, up to
-    /// the answer of the probe.
     fn placing(branch: Option<&str>, reuse: bool) -> Prepare {
         let mut job = Prepare::new("thr_1".into(), "/src/app/web".into(), "/data".into(), None)
             .placed(Some("/tasks/T-1/app".into()), branch.map(str::to_owned), reuse);
@@ -2059,20 +1952,17 @@ mod tests {
         let Step::Finish(Ok(Answer::Ready { record, made_parent: true })) = step else {
             panic!("{step:?}");
         };
-        // The thread works in the same subdirectory of the directory it was given.
         assert_eq!(record.cwd, "/tasks/T-1/app/web");
         assert_eq!(record.parent(), "/tasks/T-1");
         assert!(record.placed && record.named && !record.reused);
         assert_eq!(Record::from_json(&record.to_json()), Some(record));
 
-        // Only a directory: the branch is qcc's own, and the probe is told none.
         let mut job = placing(None, false);
         let probe = run(job.on_exit(prepare::BASE, out("abc123\n")));
         assert_eq!(&probe[0].args[4..6], ["/tasks/T-1/app", ""]);
         let add = run(job.on_exit(prepare::PROBE, out("parent=kept\n")));
         assert_eq!(&add[0].args[5..7], ["-b", "qcc/thr_1"]);
 
-        // A refusal is passed on in the probe's own words, and nothing was run.
         let mut job = placing(Some("feature/T-1"), false);
         job.on_exit(prepare::BASE, out("abc123\n"));
         let refused = Exit {
@@ -2096,7 +1986,6 @@ mod tests {
 
     #[test]
     fn a_branch_that_exists_is_continued_and_never_deleted() {
-        // A local one is checked out as it is; changes count from where it stood.
         let mut job = placing(Some("feature/T-1"), true);
         let probe = run(job.on_exit(prepare::BASE, out("abc123\n")));
         assert_eq!(probe[0].args[6], "1");
@@ -2104,7 +1993,6 @@ mod tests {
         assert_eq!(&add[0].args[2..], ["worktree", "add", "/tasks/T-1/app", "feature/T-1"]);
         job.on_exit(prepare::ADD, out(""));
         job.on_exit(prepare::INCLUDE, out(""));
-        // A failed setup takes the worktree down and leaves the branch.
         let undo = run(job.on_exit(prepare::SETUP, failed("no deps")));
         assert_eq!(&undo[0].args[2..4], ["worktree", "remove"]);
         assert_eq!(
@@ -2112,7 +2000,6 @@ mod tests {
             Step::Finish(Err(".qcc-env-setup.sh: no deps".into()))
         );
 
-        // One known from a remote becomes a local branch that follows it.
         let mut job = placing(Some("feature/T-1"), true);
         job.on_exit(prepare::BASE, out("abc123\n"));
         let said = "parent=kept\nbranch=remote\nupstream=origin/feature/T-1\nbase=def456\n";
@@ -2172,7 +2059,6 @@ mod tests {
         }
     }
 
-    /// A removal up to the answer of `git worktree remove`.
     fn removing(record: Record, tidy: bool) -> Remove {
         let mut job = Remove::new(record, false).tidying_parent(tidy);
         job.start();
@@ -2183,7 +2069,6 @@ mod tests {
 
     #[test]
     fn a_branch_the_user_named_goes_only_when_nothing_is_on_it() {
-        // Made for the worktree and still where it started: nothing to lose.
         let mut job = removing(placed_record(false), true);
         let tip = run(job.on_exit(remove::WORKTREE, out("")));
         assert_eq!(
@@ -2199,7 +2084,6 @@ mod tests {
             Step::Finish(Ok(Answer::Removed { parent_gone: true }))
         );
 
-        // It has commits: pushed or not, it stays. So does one git cannot find.
         for tip in [out("def456\n"), failed("")] {
             let mut job = removing(placed_record(false), true);
             job.on_exit(remove::WORKTREE, out(""));
@@ -2207,12 +2091,11 @@ mod tests {
             assert_eq!(folder[0].program, "rmdir");
         }
 
-        // It was there before the worktree: not even looked at.
         let mut job = removing(placed_record(true), true);
         let folder = run(job.on_exit(remove::WORKTREE, out("")));
         assert_eq!(folder[0].program, "rmdir");
-        // The folder is still in use by another worktree: it stays, and so does the
-        // note that it is ours to remove.
+        // Still used by another worktree: it stays, and so does the note that it is
+        // ours to remove.
         let busy = failed("rmdir: /tasks/T-1: Directory not empty");
         assert_eq!(
             job.on_exit(remove::RMDIR, busy),
@@ -2227,7 +2110,6 @@ mod tests {
             job.on_exit(remove::WORKTREE, out("")),
             Step::Finish(Ok(Answer::Removed { parent_gone: false }))
         );
-        // The folder under the plugin's own root always goes, whatever is asked.
         let mut job = removing(record(), false);
         job.on_exit(remove::WORKTREE, out(""));
         let folder = run(job.on_exit(remove::BRANCH, out("")));
@@ -2238,7 +2120,6 @@ mod tests {
     fn records_made_before_placement_read_as_they_were() {
         let old = br#"{"toplevel":"/src/app","worktree":"/data/thr_1/app","cwd":"/data/thr_1/app","branch":"qcc/thr_1","base":"abc123"}"#;
         assert_eq!(Record::from_json(old), Some(record()));
-        // And a worktree nobody placed or named is still written the same way.
         let written: Value = serde_json::from_slice(&record().to_json()).unwrap();
         assert_eq!(written, serde_json::from_slice::<Value>(old).unwrap());
     }
