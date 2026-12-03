@@ -51,7 +51,7 @@ export function SubAgentTrace(props: {
       timing={timing}
       description={description}
     >
-      <div className="flex min-w-0 flex-col gap-2 border-l border-border pl-3">
+      <div className="flex min-w-0 flex-col gap-2">
         {subagent.prompt && (
           <div className="text-muted-foreground">
             <Markdown text={subagent.prompt} />

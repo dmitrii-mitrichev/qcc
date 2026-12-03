@@ -391,6 +391,15 @@ impl Thread {
                 self.last_turn_status = Some(*status);
                 self.last_turn_at = Some(event.ts);
             }
+            // A sub-agent's step tells what the thread is doing while its turn runs;
+            // one in the background must not stand for the thread's last word.
+            EventPayload::ItemStarted { item, .. } | EventPayload::ItemCompleted { item, .. }
+                if item.parent.is_some() =>
+            {
+                if self.turn_started_at.is_some() {
+                    self.activity = Some(ThreadActivity::of(item));
+                }
+            }
             EventPayload::ItemStarted { item, .. } | EventPayload::ItemCompleted { item, .. } => {
                 self.activity = Some(ThreadActivity::of(item));
                 // Only a list the agent actually settled counts: a call that was
@@ -761,6 +770,39 @@ mod tests {
         thread.fork_at = Some("point".into());
         apply(&mut thread, vec![EventPayload::ConversationReset]);
         assert_eq!((thread.provider_session.as_deref(), thread.fork_at.as_deref()), (None, None));
+    }
+
+    #[test]
+    fn a_sub_agent_in_the_background_does_not_speak_for_the_thread() {
+        let mut thread = thread();
+        let turn = TurnId::new("u");
+        let message = |id: &str, text: &str, parent: Option<&str>| Item {
+            id: ItemId::new(id),
+            status: ItemStatus::Completed,
+            parent: parent.map(ItemId::new),
+            shape: ItemShape::AgentMessage { text: text.into() },
+        };
+        let mut seq = 0;
+        let mut apply = |thread: &mut Thread, payload: EventPayload| {
+            seq += 1;
+            thread.apply(&ThreadEvent { thread_id: thread.id.clone(), seq, ts: seq * 10, payload });
+        };
+        apply(&mut thread, EventPayload::TurnStarted { turn_id: turn.clone() });
+        let during = message("s1", "Looking", Some("a"));
+        apply(&mut thread, EventPayload::ItemCompleted { turn_id: turn.clone(), item: during });
+        assert_eq!(thread.activity.as_ref().unwrap().detail, "Looking");
+        let reply = message("m", "All done", None);
+        apply(&mut thread, EventPayload::ItemCompleted { turn_id: turn.clone(), item: reply });
+        let ended = EventPayload::TurnCompleted {
+            turn_id: turn.clone(),
+            status: TurnStatus::Completed,
+            error: None,
+            point: None,
+        };
+        apply(&mut thread, ended);
+        let after = message("s2", "Still at it", Some("a"));
+        apply(&mut thread, EventPayload::ItemCompleted { turn_id: turn, item: after });
+        assert_eq!(thread.activity.as_ref().unwrap().detail, "All done");
     }
 
     #[test]
