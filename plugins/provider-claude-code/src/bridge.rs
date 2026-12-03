@@ -1980,7 +1980,6 @@ mod tests {
         assert!(late.deltas.is_empty());
     }
 
-
     #[test]
     fn task_tools_keep_the_list_and_sub_agents_keep_theirs_to_themselves() {
         let mut bridge = Bridge::new(Some("s".into()));

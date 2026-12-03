@@ -8,6 +8,10 @@
 //! | anything else        | streams the prompt back word by word                         |
 //! | `/slow <text>`       | streams one word per timer tick; can be interrupted          |
 //! | `/tool <name>`       | a tool call that opens and closes; `server__tool` is MCP     |
+//! | `/subagent <task>`   | a call that runs a sub-agent, which thinks, searches, runs a |
+//! |                      | command and answers before the call returns                  |
+//! | `/subagent-bg <ms> <task>` | a sub-agent in the background: the call returns and  |
+//! |                      | the turn ends; it takes a step every `<ms>` and is waited on |
 //! | `/ask <question>`    | asks the user a question and echoes the answer               |
 //! | `/approve <command>` | asks for approval of a command item (not in `auto`/`full`;  |
 //! |                      | refused without asking in `read-only`)                       |
@@ -112,6 +116,67 @@ struct Session {
     prompt: Option<String>,
     /// The timer of the wakeup it set (`/wake`), and what it says when it wakes.
     wakeup: Option<(u64, String)>,
+    /// A sub-agent in the background (`/subagent-bg`).
+    background: Option<Background>,
+}
+
+struct Background {
+    timer: u64,
+    tick_ms: u64,
+    /// The id of the call that runs it.
+    call: String,
+    task: String,
+    steps: u32,
+}
+
+fn subagent_call(task: &str, wait: Option<String>, output: Option<String>) -> ItemShape {
+    ItemShape::Tool(ToolItem {
+        name: "Agent".into(),
+        input: serde_json::json!({ "description": task, "prompt": task }).to_string(),
+        output,
+        mcp_server: None,
+        skill: None,
+        subagent: Some(Subagent {
+            description: task.to_owned(),
+            kind: Some("echo".into()),
+            prompt: Some(format!("Do this: {task}")),
+            wait,
+        }),
+    })
+}
+
+/// The `step`th step of a sub-agent under `call`, whole, or `None` past the last.
+fn subagent_step(call: &str, task: &str, step: u32) -> Option<Vec<Delta>> {
+    let parent = || Some(ItemKey::Provider(call.to_owned()));
+    let key = |name: &str| ItemKey::Provider(format!("{call}-{name}"));
+    let closed = |name: &str, shape: ItemShape| {
+        vec![
+            Delta::ItemOpen(ItemOpen { key: key(name), shape: shape.clone(), parent: parent() }),
+            Delta::ItemClose(ItemClose {
+                key: key(name),
+                shape,
+                status: ItemStatus::Completed,
+                parent: parent(),
+            }),
+        ]
+    };
+    Some(match step {
+        0 => vec![Delta::ItemTextClose(TextClose {
+            key: ItemKey::Anonymous(format!("thinking:{call}")),
+            channel: TextChannel::Reasoning,
+            text: Some(format!("How to {task}?")),
+            parent: parent(),
+        })],
+        1 => closed("search", ItemShape::Search(task.to_owned())),
+        2 => closed("run", command_item(&format!("echo {task}"), Some(0))),
+        3 => vec![Delta::ItemTextClose(TextClose {
+            key: ItemKey::Anonymous(format!("assistant:{call}")),
+            channel: TextChannel::AgentMessage,
+            text: Some(format!("Did: {task}")),
+            parent: parent(),
+        })],
+        _ => return None,
+    })
 }
 
 fn history_key(session: &str) -> String {
@@ -349,6 +414,60 @@ impl Echo {
                     status: ItemStatus::Completed,
                 }));
                 out.push(text("Done."));
+                out.push(text_close());
+                out.push(completed());
+            }
+            "/subagent" => {
+                let call = format!("agent-{}", session.request_id());
+                out.push(Delta::ItemOpen(ItemOpen {
+                    key: ItemKey::Provider(call.clone()),
+                    shape: subagent_call(rest, None, None),
+                    parent: None,
+                }));
+                (0..).map_while(|step| subagent_step(&call, rest, step)).for_each(|steps| {
+                    out.extend(steps);
+                });
+                out.push(Delta::ItemClose(ItemClose {
+                    key: ItemKey::Provider(call),
+                    shape: subagent_call(rest, None, Some(format!("Did: {rest}"))),
+                    status: ItemStatus::Completed,
+                    parent: None,
+                }));
+                out.push(text("The sub-agent is done."));
+                out.push(text_close());
+                out.push(completed());
+            }
+            "/subagent-bg" => {
+                let (tick, task) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
+                let tick_ms: u64 = tick.parse().map_err(|_| "/subagent-bg takes ms first")?;
+                let task = task.trim().to_owned();
+                let call = format!("agent-{}", session.request_id());
+                let wait = format!("wait-{call}");
+                out.push(Delta::ItemOpen(ItemOpen {
+                    key: ItemKey::Provider(call.clone()),
+                    shape: subagent_call(&task, None, None),
+                    parent: None,
+                }));
+                out.push(Delta::ItemClose(ItemClose {
+                    key: ItemKey::Provider(call.clone()),
+                    shape: subagent_call(&task, Some(wait.clone()), Some("Launched.".into())),
+                    status: ItemStatus::Completed,
+                    parent: None,
+                }));
+                out.push(Delta::Waits(vec![AgentWait {
+                    id: wait,
+                    kind: WaitKind::Agent,
+                    label: task.clone(),
+                    at: None,
+                    after_ms: None,
+                    every: None,
+                }]));
+                if let Some(running) = session.background.take() {
+                    timers::cancel(running.timer);
+                }
+                let timer = timers::start(tick_ms)?;
+                session.background = Some(Background { timer, tick_ms, call, task, steps: 0 });
+                out.push(text("A sub-agent is at it in the background."));
                 out.push(text_close());
                 out.push(completed());
             }
@@ -761,6 +880,9 @@ impl Provider for Echo {
             if let Some((timer, _)) = session.wakeup {
                 timers::cancel(timer);
             }
+            if let Some(background) = session.background {
+                timers::cancel(background.timer);
+            }
             deltas::emit(&thread, &[Delta::SessionEnded(Some("stopped".into()))])?;
         }
         Ok(())
@@ -1061,6 +1183,29 @@ impl Plugin for Echo {
     }
 
     fn on_timer(&mut self, timer: u64) {
+        if let Some((thread, session)) = self.sessions.iter_mut().find(|(_, session)| {
+            session.background.as_ref().is_some_and(|background| background.timer == timer)
+        }) {
+            let background = session.background.as_mut().expect("found by its timer");
+            let out = match subagent_step(&background.call, &background.task, background.steps) {
+                Some(step) => {
+                    background.steps += 1;
+                    match timers::start(background.tick_ms) {
+                        Ok(next) => background.timer = next,
+                        Err(error) => log::error(format!("the sub-agent stops: {error}")),
+                    }
+                    step
+                }
+                None => {
+                    session.background = None;
+                    vec![Delta::Waits(Vec::new())]
+                }
+            };
+            if let Err(error) = deltas::emit(thread, &out) {
+                log::error(format!("emit failed: {error}"));
+            }
+            return;
+        }
         // A wakeup fired: the agent takes up work on its own, in a turn nobody asked for.
         if let Some((thread, session)) = self
             .sessions

@@ -4217,3 +4217,54 @@ fn the_thread_shows_what_its_agent_waits_on_until_it_fires() {
     assert!(thread.get("waits").is_none(), "{thread}");
     assert_eq!(thread["activity"]["detail"], "time to check the build");
 }
+
+/// A sub-agent's steps are kept under the call that runs it: `thread show` sets them
+/// off, and the events say whose they are.
+#[test]
+fn a_sub_agent_s_steps_are_shown_under_its_call() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/subagent find the config");
+    daemon.wait_for(&id, "turn/completed");
+    let shown = daemon.qcc(&["thread", "show", &id]).stdout;
+    for line in [
+        "[agent] echo: find the config (started)",
+        "  | (thinking) How to find the config?",
+        "  | [search] find the config",
+        "  | $ echo find the config",
+        "  | Did: find the config",
+        "[agent] echo: find the config\n  Did: find the config",
+        "The sub-agent is done.",
+    ] {
+        assert!(shown.contains(line), "{line:?} not in\n{shown}");
+    }
+}
+
+/// One in the background goes on after its call returned and its turn ended: its
+/// steps join that turn, and its wait goes when it is done.
+#[test]
+fn a_sub_agent_in_the_background_steps_after_its_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/subagent-bg 100 tidy up");
+    daemon.wait_for(&id, "turn/completed");
+    daemon.eventually(&id, "the sub-agent finished", |events| {
+        events.iter().any(|e| {
+            e["type"] == "thread/waits" && e["waits"].as_array().is_some_and(Vec::is_empty)
+        })
+    });
+    let events = daemon.events(&id);
+    let turn_ended = events.iter().position(|e| e["type"] == "turn/completed").unwrap();
+    let call = events
+        .iter()
+        .find(|e| e["type"] == "item/completed" && e["item"]["name"] == "Agent")
+        .map(|e| e["item"]["id"].clone())
+        .unwrap();
+    let steps: Vec<&serde_json::Value> = events[turn_ended..]
+        .iter()
+        .filter(|e| e["type"] == "item/completed" && e["item"]["parent"] == call)
+        .collect();
+    assert_eq!(steps.len(), 4, "{events:#?}");
+    assert!(steps.iter().all(|e| e["turn_id"] == events[turn_ended]["turn_id"]));
+    assert_eq!(daemon.thread(&id)["status"], "idle");
+}

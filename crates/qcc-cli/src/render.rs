@@ -6,8 +6,8 @@ use qcc_client::protocol::methods::{
 use qcc_domain::{
     Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState, EventPayload,
     InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState, PermissionMode,
-    ProviderLimits, SettingKind, Thread, ThreadEvent, ThreadId, ThreadState, ThreadStatus, Todo,
-    TodoStatus, TurnStatus, WaitKind,
+    ProviderLimits, SettingKind, SubAgent, Thread, ThreadEvent, ThreadId, ThreadState,
+    ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
 };
 
 fn status(status: ThreadStatus) -> &'static str {
@@ -492,6 +492,13 @@ fn item(item: &Item) -> Option<String> {
         ItemShape::FileChange { path, .. } => format!("[edit] {path}{suffix}"),
         ItemShape::FileRead { path } => format!("[read] {path}{suffix}"),
         ItemShape::Search { query } => format!("[search] {query}{suffix}"),
+        ItemShape::Tool { subagent: Some(subagent), output, .. } => {
+            let head = format!("[agent] {}{suffix}", subagent_title(subagent));
+            match output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()) {
+                Some(output) => format!("{head}\n{}", indent(output)),
+                None => head,
+            }
+        }
         ItemShape::Tool { name, output, .. } => {
             match output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()) {
                 Some(output) => format!("[tool] {name}{suffix}\n{}", indent(output)),
@@ -500,6 +507,22 @@ fn item(item: &Item) -> Option<String> {
         }
         ItemShape::Extension { kind, .. } => format!("[{kind}]{suffix}"),
     })
+}
+
+fn subagent_title(subagent: &SubAgent) -> String {
+    match &subagent.kind {
+        Some(kind) => format!("{kind}: {}", subagent.description),
+        None => subagent.description.clone(),
+    }
+}
+
+/// A sub-agent's steps come before its call settles, so its start is told, and
+/// the steps are set off under it.
+fn step(item: &Item, text: String) -> String {
+    if item.parent.is_none() {
+        return text;
+    }
+    text.lines().map(|line| format!("  | {line}")).collect::<Vec<_>>().join("\n")
 }
 
 fn attachment_line(attachment: &Attachment) -> String {
@@ -537,7 +560,14 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             }
             line
         }
-        EventPayload::ItemCompleted { item: completed, .. } => item(completed)?,
+        EventPayload::ItemCompleted { item: completed, .. } => step(completed, item(completed)?),
+        EventPayload::ItemStarted { item: started, .. } => match &started.shape {
+            ItemShape::Tool { subagent: Some(subagent), .. } => step(
+                started,
+                format!("[agent] {} (started)", subagent_title(subagent)),
+            ),
+            _ => return None,
+        },
         EventPayload::TurnCompleted { status, error, .. } => match (status, error) {
             (TurnStatus::Completed, _) => return None,
             (TurnStatus::Failed, Some(error)) => format!("turn failed: {error}"),
@@ -624,7 +654,6 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         | EventPayload::SessionIdentified { .. }
         | EventPayload::SessionEnded { reason: None }
         | EventPayload::TurnStarted { .. }
-        | EventPayload::ItemStarted { .. }
         | EventPayload::ItemTextDelta { .. }
         | EventPayload::UsageUpdated { .. }
         | EventPayload::ContextUsageUpdated { .. }
