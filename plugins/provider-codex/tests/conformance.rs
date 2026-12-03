@@ -273,3 +273,24 @@ fn usage_limits_are_read_without_a_session() {
     assert_eq!(limits.windows.len(), 1);
     assert_eq!(processes.spawns()[0].args, ["app-server"]);
 }
+
+/// The agent sleeping within its turn waits on a timer until it wakes.
+#[test]
+fn a_sleep_is_a_wait_until_the_agent_wakes() {
+    let (mut harness, _) = replay(&["sleep"]);
+    harness.start(Some("Sleep for 5 seconds, then say awake")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "sleep");
+    let waits: Vec<Vec<(String, Option<u64>)>> = harness
+        .events()
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::WaitsChanged { waits } => {
+                Some(waits.iter().map(|wait| (wait.label.clone(), wait.at)).collect())
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, [vec![("Sleeping".to_owned(), Some(1_796_319_672_327))], vec![]]);
+    assert_eq!(harness.agent_messages(), ["awake"]);
+}
