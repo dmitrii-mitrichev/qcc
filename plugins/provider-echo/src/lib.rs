@@ -130,6 +130,7 @@ struct Background {
 }
 
 fn subagent_call(task: &str, wait: Option<String>, output: Option<String>) -> ItemShape {
+    let reported = output.is_some();
     ItemShape::Tool(ToolItem {
         name: "Agent".into(),
         input: serde_json::json!({ "description": task, "prompt": task }).to_string(),
@@ -137,6 +138,10 @@ fn subagent_call(task: &str, wait: Option<String>, output: Option<String>) -> It
         mcp_server: None,
         skill: None,
         subagent: Some(Subagent {
+            // Once it reported, it says what it spent, made up.
+            tokens: reported.then_some(12_345),
+            tool_uses: reported.then_some(2),
+            duration_ms: reported.then_some(1_500),
             description: task.to_owned(),
             kind: Some("echo".into()),
             prompt: Some(format!("Do this: {task}")),
@@ -450,7 +455,7 @@ impl Echo {
                 }));
                 out.push(Delta::ItemClose(ItemClose {
                     key: ItemKey::Provider(call.clone()),
-                    shape: subagent_call(&task, Some(wait.clone()), Some("Launched.".into())),
+                    shape: subagent_call(&task, Some(wait.clone()), None),
                     status: ItemStatus::Completed,
                     parent: None,
                 }));

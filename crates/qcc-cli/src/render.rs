@@ -493,7 +493,10 @@ fn item(item: &Item) -> Option<String> {
         ItemShape::FileRead { path } => format!("[read] {path}{suffix}"),
         ItemShape::Search { query } => format!("[search] {query}{suffix}"),
         ItemShape::Tool { subagent: Some(subagent), output, .. } => {
-            let head = format!("[agent] {}{suffix}", subagent_title(subagent));
+            let mut head = format!("[agent] {}{suffix}", subagent_title(subagent));
+            if let Some(spent) = subagent_spent(subagent) {
+                head.push_str(&format!("  ({spent})"));
+            }
             match output.as_deref().map(str::trim_end).filter(|o| !o.is_empty()) {
                 Some(output) => format!("{head}\n{}", indent(output)),
                 None => head,
@@ -514,6 +517,21 @@ fn subagent_title(subagent: &SubAgent) -> String {
         Some(kind) => format!("{kind}: {}", subagent.description),
         None => subagent.description.clone(),
     }
+}
+
+/// `12345 tokens, 2 tool calls, 1.5s`: what the agent says the sub-agent spent.
+fn subagent_spent(subagent: &SubAgent) -> Option<String> {
+    let plural =
+        |count: u64, one: &str| format!("{count} {one}{}", if count == 1 { "" } else { "s" });
+    let parts: Vec<String> = [
+        subagent.tokens.map(|tokens| plural(tokens, "token")),
+        subagent.tool_uses.map(|uses| plural(uses, "tool call")),
+        subagent.duration_ms.map(|ms| format!("{:.1}s", ms as f64 / 1000.0)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// A sub-agent's steps come before its call settles, so its start is told, and

@@ -562,3 +562,68 @@ fn a_sub_agent_in_the_background_steps_under_its_call_after_the_turn() {
     assert_eq!(under, ["run sleep 10", "say DONE"]);
     assert_eq!(subagent_of(&harness).wait.as_deref(), Some("a8f0502018cd88fa8"));
 }
+
+/// The agent's call, settled: what the sub-agent reported back, and the sub-agent.
+fn agent_call(harness: &Harness) -> (Option<String>, SubAgent) {
+    harness
+        .completed_items()
+        .into_iter()
+        .find_map(|item| match item.shape {
+            ItemShape::Tool { output, subagent: Some(subagent), .. } => Some((output, subagent)),
+            _ => None,
+        })
+        .expect("a call that runs a sub-agent")
+}
+
+/// In `auto` mode a sub-agent reports through its `SubagentHandback` tool, and its
+/// call's result only points there: the report is the call's, and the hand-back is
+/// no step of its own.
+#[test]
+fn a_report_handed_back_is_the_call_s_result() {
+    let (mut harness, _) = replay(&["handback"]);
+    harness.start(Some("Use the Agent tool")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "handback");
+    let (report, subagent) = agent_call(&harness);
+    assert_eq!(
+        report.as_deref(),
+        Some(
+            "The README at /work/README.md is short. Its title is \"# Demo\", and its only \
+             content line is: \"The answer is 42.\""
+        )
+    );
+    assert_eq!(
+        (subagent.tokens, subagent.tool_uses, subagent.duration_ms),
+        (Some(20666), Some(1), Some(3148))
+    );
+    let agent = Some("Agent".to_owned());
+    let under: Vec<String> = steps(&harness)
+        .into_iter()
+        .filter(|(_, parent)| parent == &agent)
+        .map(|(kind, _)| kind)
+        .collect();
+    assert_eq!(under, ["read /work/README.md"]);
+}
+
+/// One in the background hands back after its turn ended: the report is its last word
+/// under its call.
+#[test]
+fn a_report_handed_back_from_the_background_is_its_last_word() {
+    let (mut harness, _) = replay(&["handback-background"]);
+    harness.start(Some("Start a sub-agent in the background")).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "handback-background");
+    let agent = Some("Agent".to_owned());
+    let under: Vec<String> = steps(&harness)
+        .into_iter()
+        .filter(|(_, parent)| parent == &agent)
+        .map(|(kind, _)| kind)
+        .collect();
+    assert_eq!(under.len(), 3, "{under:?}");
+    let mut commands = under[..2].to_vec();
+    commands.sort();
+    assert_eq!(commands, ["run cat /work/README.md", "run sleep 5"]);
+    assert!(under[2].starts_with("say The README at /work/README.md states"), "{under:?}");
+    // The call's own result only tells the model how to wait for it.
+    assert_eq!(agent_call(&harness).0, None);
+}

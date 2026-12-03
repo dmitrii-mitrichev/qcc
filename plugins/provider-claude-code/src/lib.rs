@@ -7,6 +7,7 @@ pub mod limits;
 pub mod models;
 mod probe;
 pub mod skills;
+pub mod subagents;
 pub mod tasks;
 pub mod waits;
 

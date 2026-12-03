@@ -233,7 +233,15 @@ fn spawned(item: &Value, output: Option<String>) -> ItemShape {
         output,
         mcp_server: None,
         skill: None,
-        subagent: Some(Subagent { description: name, kind: None, prompt: None, wait: None }),
+        subagent: Some(Subagent {
+            duration_ms: None,
+            tokens: None,
+            tool_uses: None,
+            description: name,
+            kind: None,
+            prompt: None,
+            wait: None,
+        }),
     })
 }
 

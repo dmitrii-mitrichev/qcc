@@ -4233,7 +4233,7 @@ fn a_sub_agent_s_steps_are_shown_under_its_call() {
         "  | [search] find the config",
         "  | $ echo find the config",
         "  | Did: find the config",
-        "[agent] echo: find the config\n  Did: find the config",
+        "[agent] echo: find the config  (12345 tokens, 2 tool calls, 1.5s)\n  Did: find the config",
         "The sub-agent is done.",
     ] {
         assert!(shown.contains(line), "{line:?} not in\n{shown}");

@@ -29,13 +29,15 @@
 //!   messages come whole, with `parent_tool_use_id` naming the call that runs it.
 //!   One sent to the background goes on after its call returned and after the
 //!   turn ended; `task_started` ties its task id to the call, and
-//!   `task_notification` says it is done.
+//!   `task_notification` says it is done. How it reports back is in
+//!   [`crate::subagents`].
 
 use std::collections::{HashMap, HashSet};
 
 use qcc_plugin_sdk::json::str_field;
 pub use qcc_plugin_sdk::stdio::Output;
 
+use crate::subagents::{self, HANDBACK_TOOL};
 use crate::tasks::{Tasks, is_task_tool};
 use crate::waits::Waits;
 use qcc_plugin_sdk::stdio::{self, LineBridge};
@@ -147,6 +149,8 @@ pub struct Bridge {
     sub_tools: HashMap<String, String>,
     /// Sub-agents running in the background: their call's id and their task id.
     background: HashMap<String, String>,
+    /// What sub-agents handed back (`SubagentHandback`) before their calls returned, by call.
+    handed_back: HashMap<String, String>,
     tasks: Tasks,
     /// Changed since it was last handed out to be saved.
     tasks_changed: bool,
@@ -272,6 +276,9 @@ fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape 
 fn subagent(input: &Value, wait: Option<String>) -> Subagent {
     let text = |name: &str| Some(str_field(input, name).to_owned()).filter(|text| !text.is_empty());
     Subagent {
+        duration_ms: None,
+        tokens: None,
+        tool_uses: None,
         description: str_field(input, "description").to_owned(),
         kind: text("subagent_type"),
         prompt: text("prompt"),
@@ -352,6 +359,7 @@ impl Bridge {
             tools: HashMap::new(),
             sub_tools: HashMap::new(),
             background: HashMap::new(),
+            handed_back: HashMap::new(),
             tasks: Tasks::default(),
             tasks_changed: false,
             waits: Waits::default(),
@@ -583,6 +591,10 @@ impl Bridge {
         let (channel, key, text) = match str_field(block, "type") {
             "text" => (TextChannel::AgentMessage, "assistant", str_field(block, "text")),
             "thinking" => (TextChannel::Reasoning, "thinking", str_field(block, "thinking")),
+            "tool_use" if str_field(block, "name") == HANDBACK_TOOL && parent.is_some() => {
+                self.hand_back(block, parent.unwrap_or_default(), deltas);
+                return;
+            }
             "tool_use" => {
                 let id = str_field(block, "id").to_owned();
                 let name = str_field(block, "name").to_owned();
@@ -647,9 +659,25 @@ impl Bridge {
                 None => generic_tool(&name, &input, Some(output)),
             }
         } else if is_agent_tool(&name) {
-            let mut shape = generic_tool(&name, &input, Some(output));
+            let background = self.background.get(id).cloned();
+            let handed_back = self.handed_back.remove(id);
+            // One in the background has not reported yet: its call's result only tells the
+            // model how to wait for it.
+            let (report, spent) = match background {
+                Some(_) => (None, subagents::Spent::default()),
+                None => (
+                    subagents::report(details, handed_back, &output),
+                    subagents::spent(details, &output),
+                ),
+            };
+            let mut shape = generic_tool(&name, &input, report);
             if let ItemShape::Tool(tool) = &mut shape {
-                tool.subagent = Some(subagent(&input, self.background.get(id).cloned()));
+                tool.subagent = Some(Subagent {
+                    tokens: spent.tokens,
+                    tool_uses: spent.tool_uses,
+                    duration_ms: spent.duration_ms,
+                    ..subagent(&input, background)
+                });
             }
             shape
         } else {
@@ -893,6 +921,23 @@ impl Bridge {
         }
     }
 
+    /// A sub-agent's report is no step of its own. The report of one in the background
+    /// comes after its call returned, so it is its last word under the call; any other's
+    /// is the call's result.
+    fn hand_back(&mut self, block: &Value, call: &str, deltas: &mut Vec<Delta>) {
+        let report = str_field(&block["input"], "message").to_owned();
+        if self.background.contains_key(call) {
+            deltas.push(Delta::ItemTextClose(TextClose {
+                key: ItemKey::Provider(str_field(block, "id").to_owned()),
+                channel: TextChannel::AgentMessage,
+                text: Some(report).filter(|report| !report.is_empty()),
+                parent: Some(ItemKey::Provider(call.to_owned())),
+            }));
+        } else {
+            self.handed_back.insert(call.to_owned(), report);
+        }
+    }
+
     /// Keeps track of the sub-agents sent to the background, by their calls.
     fn on_task(&mut self, message: &Value, deltas: &mut Vec<Delta>) {
         let call = str_field(message, "tool_use_id");
@@ -930,6 +975,7 @@ impl Bridge {
     fn settle(&mut self, status: TurnStatus, error: Option<String>, deltas: &mut Vec<Delta>) {
         // The calls of sub-agents in the background go on past the turn.
         self.sub_tools.retain(|_, parent| self.background.contains_key(parent));
+        self.handed_back.clear();
         let (tools, sub_tools) = (&mut self.tools, &self.sub_tools);
         tools.retain(|id, _| sub_tools.contains_key(id));
         self.approvals.clear();

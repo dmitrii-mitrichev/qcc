@@ -110,6 +110,9 @@ fn shape(shape: wit::ItemShape) -> Result<ItemShape, String> {
                 kind: s.kind,
                 prompt: s.prompt,
                 wait: s.wait,
+                tokens: s.tokens,
+                tool_uses: s.tool_uses,
+                duration_ms: s.duration_ms,
             }),
         },
         wit::ItemShape::Extension(e) => {

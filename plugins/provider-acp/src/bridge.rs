@@ -205,6 +205,9 @@ impl Tool {
             ),
             _ => ItemShape::Tool(ToolItem {
                 subagent: first_str(&self.input, &["subagent_type"]).map(|kind| Subagent {
+                    duration_ms: None,
+                    tokens: None,
+                    tool_uses: None,
                     description: first_str(&self.input, &["description"])
                         .unwrap_or(&self.title)
                         .to_owned(),

@@ -1306,6 +1306,10 @@ export type SubAgent = {
 	 *  wait that stands for it while it runs.
 	 */
 	wait?: string | null,
+	/**  What it spent, by its agent's count, once it is done. */
+	tokens?: number | null,
+	tool_uses?: number | null,
+	duration_ms?: number | null,
 };
 
 /**

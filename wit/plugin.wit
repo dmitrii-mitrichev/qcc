@@ -91,6 +91,10 @@ interface types {
     /// For one that runs in the background past its call: the id of the `agent-wait`
     /// that stands for it while it runs.
     wait: option<string>,
+    /// What it spent, by its agent's count, once it is done.
+    tokens: option<u64>,
+    tool-uses: option<u64>,
+    duration-ms: option<u64>,
   }
 
   /// Where one entry of the agent's task list stands; the bridge maps its agent's

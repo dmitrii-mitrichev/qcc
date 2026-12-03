@@ -1,0 +1,62 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Start a sub-agent in the background"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"340a8c1a-3cb0-4787-8223-ebf9e357e19d"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":17,"cached_input_tokens":24964},"context_used":24966}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"Agent","input":{"description":"Sleep then read README","prompt":"Step 1: Run `sleep 5` using the Bash tool. Step 2: Read the file README.md in the working directory /work (use the absolute path /work/README.md). Report the answer that the README states. Keep the report short.","run_in_background":true,"subagent_type":"general-purpose"},"subagent":{"description":"Sleep then read README","kind":"general-purpose","prompt":"Step 1: Run `sleep 5` using the Bash tool. Step 2: Read the file README.md in the working directory /work (use the absolute path /work/README.md). Report the answer that the README states. Keep the report short."}}}
+{"type":"thread/waits","waits":[{"id":"a12a70e7dbdf6f91c","kind":"agent","label":"Sleep then read README"}]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"Agent","input":{"description":"Sleep then read README","prompt":"Step 1: Run `sleep 5` using the Bash tool. Step 2: Read the file README.md in the working directory /work (use the absolute path /work/README.md). Report the answer that the README states. Keep the report short.","run_in_background":true,"subagent_type":"general-purpose"},"subagent":{"description":"Sleep then read README","kind":"general-purpose","prompt":"Step 1: Run `sleep 5` using the Bash tool. Step 2: Read the file README.md in the working directory /work (use the absolute path /work/README.md). Report the answer that the README states. Keep the report short.","wait":"a12a70e7dbdf6f91c"}}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":28887},"context_used":28889}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"I"}
+{"type":"item/text/delta","item_id":"item_2","text":" started the background"}
+{"type":"item/text/delta","item_id":"item_2","text":" s"}
+{"type":"item/text/delta","item_id":"item_2","text":"ub-agent to"}
+{"type":"item/text/delta","item_id":"item_2","text":" run `sleep 5`"}
+{"type":"item/text/delta","item_id":"item_2","text":" and read"}
+{"type":"item/text/delta","item_id":"item_2","text":" README"}
+{"type":"item/text/delta","item_id":"item_2","text":".md,"}
+{"type":"item/text/delta","item_id":"item_2","text":" and I'm not waiting"}
+{"type":"item/text/delta","item_id":"item_2","text":" on it."}
+{"type":"item/text/delta","item_id":"item_2","text":" Its result will ar"}
+{"type":"item/text/delta","item_id":"item_2","text":"rive as"}
+{"type":"item/text/delta","item_id":"item_2","text":" a notification."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"I started the background sub-agent to run `sleep 5` and read README.md, and I'm not waiting on it. Its result will arrive as a notification."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","parent":"item_1","type":"command","command":"sleep 5"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":4,"output_tokens":323,"cached_input_tokens":53851},"last":{"input_tokens":2,"output_tokens":98,"cached_input_tokens":28887},"model_context_window":1000000,"context_used":28889}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"f289d581-e8a5-4448-ade8-d5894d2e66e0"}
+{"type":"thread/status","status":"idle"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","parent":"item_1","type":"command","command":"cat /work/README.md"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","parent":"item_1","type":"command","command":"cat /work/README.md","output":"# Demo\n\nThe answer is 42."}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_1","type":"command","command":"sleep 5","output":"(Bash completed with no output)"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","parent":"item_1","type":"agentMessage","text":"The README at /work/README.md states: \"The answer is 42.\" Both steps completed: `sleep 5` ran with no output, then the file was read."}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"completed","parent":"item_1","type":"agentMessage","text":"The README at /work/README.md states: \"The answer is 42.\" Both steps completed: `sleep 5` ran with no output, then the file was read."}}
+{"type":"thread/waits","waits":[]}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":4,"output_tokens":323,"cached_input_tokens":53851},"last":{"input_tokens":4,"output_tokens":8,"cached_input_tokens":29448},"model_context_window":1000000,"context_used":29452}}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_6","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_6","text":"The background sub-agent"}
+{"type":"item/text/delta","item_id":"item_6","text":" finished. It reports that the"}
+{"type":"item/text/delta","item_id":"item_6","text":" README at /"}
+{"type":"item/text/delta","item_id":"item_6","text":"wo"}
+{"type":"item/text/delta","item_id":"item_6","text":"rk/README."}
+{"type":"item/text/delta","item_id":"item_6","text":"md says:"}
+{"type":"item/text/delta","item_id":"item_6","text":" \"The answer is 42.\""}
+{"type":"item/text/delta","item_id":"item_6","text":" It"}
+{"type":"item/text/delta","item_id":"item_6","text":" ran `sleep 5"}
+{"type":"item/text/delta","item_id":"item_6","text":"` first"}
+{"type":"item/text/delta","item_id":"item_6","text":", then read the file."}
+{"type":"item/text/delta","item_id":"item_6","text":" I haven't checked the file"}
+{"type":"item/text/delta","item_id":"item_6","text":" myself."}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_6","status":"completed","type":"agentMessage","text":"The background sub-agent finished. It reports that the README at /work/README.md says: \"The answer is 42.\" It ran `sleep 5` first, then read the file. I haven't checked the file myself."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":8,"output_tokens":484,"cached_input_tokens":83299},"last":{"input_tokens":4,"output_tokens":161,"cached_input_tokens":29448},"model_context_window":1000000,"context_used":29452}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"2f0cade6-6e3e-42fa-a659-24855f22ab5c"}
+{"type":"thread/status","status":"idle"}
+{"type":"turn/started","turn_id":"turn_3"}
+{"type":"thread/status","status":"active"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":8,"output_tokens":484,"cached_input_tokens":83299},"last":{"input_tokens":0,"output_tokens":0,"cached_input_tokens":0},"model_context_window":1000000,"context_used":0}}
+{"type":"turn/completed","turn_id":"turn_3","status":"completed"}
+{"type":"thread/status","status":"idle"}
