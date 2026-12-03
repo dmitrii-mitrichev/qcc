@@ -1,5 +1,3 @@
-//! `qcc settings`: the daemon settings.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 

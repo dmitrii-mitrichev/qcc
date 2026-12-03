@@ -1,5 +1,3 @@
-//! `qcc mcp`: the MCP servers every agent session gets on top of the agent's own.
-
 use std::collections::BTreeMap;
 use std::process::ExitCode;
 

@@ -1,5 +1,3 @@
-//! `qcc skill`: the skills plugins offer agents, and turning them off for all.
-
 use std::process::ExitCode;
 
 use clap::Subcommand;

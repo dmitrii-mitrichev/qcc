@@ -59,7 +59,6 @@ impl Daemon {
         }
     }
 
-    /// Run `qcc` against this daemon.
     fn qcc(&self, args: &[&str]) -> Output {
         self.qcc_env(args, &[])
     }
@@ -94,7 +93,6 @@ impl Daemon {
         }
     }
 
-    /// Spawn a thread without waiting for it; returns its id.
     fn spawn(&self, prompt: &str) -> String {
         let output =
             self.qcc(&["thread", "spawn", "--provider", "echo", "--prompt", prompt, "--json"]);
@@ -108,7 +106,6 @@ impl Daemon {
         output.json_lines()
     }
 
-    /// Poll the journal until an event of `kind` shows up.
     fn wait_for(&self, thread: &str, kind: &str) -> Value {
         let events = self.eventually(thread, &format!("saw a {kind} event"), |events| {
             events.iter().any(|e| e["type"] == kind)
@@ -116,7 +113,6 @@ impl Daemon {
         events.into_iter().find(|e| e["type"] == kind).unwrap()
     }
 
-    /// Poll a thread's events until `check` holds for them, and return them.
     fn eventually(&self, thread: &str, what: &str, check: impl Fn(&[Value]) -> bool) -> Vec<Value> {
         let deadline = Instant::now() + Duration::from_secs(20);
         loop {
@@ -336,7 +332,6 @@ fn projects_group_threads_by_their_folders() {
         output.json()["thread"]["id"].as_str().unwrap().to_owned()
     };
 
-    // A thread from before the project joins it when the project is made.
     let early = spawn_in(app, &[]);
     assert!(daemon.thread(&early).get("project").is_none());
     let made =
@@ -345,7 +340,6 @@ fn projects_group_threads_by_their_folders() {
     let project = made.json()["project"]["id"].as_str().unwrap().to_owned();
     assert_eq!(daemon.thread(&early)["project"], project.as_str());
 
-    // New threads in any of its folders belong to it, children follow their parent.
     let nested = spawn_in(&format!("{api}/src"), &[]);
     assert_eq!(daemon.thread(&nested)["project"], project.as_str());
     let elsewhere = dir.path().to_str().unwrap();
@@ -354,7 +348,6 @@ fn projects_group_threads_by_their_folders() {
     let outside = spawn_in(elsewhere, &[]);
     assert!(daemon.thread(&outside).get("project").is_none());
 
-    // By name as well as by id; and out again.
     assert!(daemon.qcc(&["thread", "project", &outside, "Shop"]).ok);
     assert_eq!(daemon.thread(&outside)["project"], project.as_str());
     assert!(daemon.qcc(&["thread", "project", &outside, "none"]).ok);
@@ -373,7 +366,6 @@ fn projects_group_threads_by_their_folders() {
     assert!(!missing.ok);
     assert!(missing.stderr.contains("not an absolute path to a directory"), "{}", missing.stderr);
 
-    // An icon: set, kept by other changes, replaced, refused when malformed, cleared.
     assert!(listed["projects"][0].get("icon").is_none());
     let icon = |name: &str| {
         let listed = daemon.qcc(&["project", "list", "--json"]).json();
@@ -409,7 +401,6 @@ fn projects_group_threads_by_their_folders() {
     assert!(reply.contains(&format!("- {api}")), "{reply}");
     assert!(!reply.contains(&format!("- {app}")), "{reply}");
 
-    // Deleting a project leaves its threads, outside any project.
     assert!(daemon.qcc(&["project", "delete", "Store"]).ok);
     assert!(daemon.thread(&early).get("project").is_none());
     assert!(
@@ -440,7 +431,6 @@ fn settings_choose_programs_and_fill_in_defaults() {
     let shown = daemon.qcc(&["thread", "show", &id]).stdout;
     assert!(shown.contains("mine: hello"), "{shown}");
 
-    // Defaults of an agent fill in what a spawn leaves out.
     assert!(
         daemon
             .qcc(&["settings", "provider", "echo", "--model", "echo-2", "--permission-mode", "ask"])
@@ -454,7 +444,6 @@ fn settings_choose_programs_and_fill_in_defaults() {
     assert_eq!(thread["model"], "echo-2");
     assert_eq!(thread["permission_mode"], "ask");
 
-    // Back to PATH, and settings that could not work are refused.
     assert!(daemon.qcc(&["settings", "program", "echo"]).ok);
     let refused = daemon.qcc(&["settings", "provider", "echo", "--env", "LD_PRELOAD=/x.so"]);
     assert!(!refused.ok);
@@ -491,7 +480,6 @@ fn mcp_servers_set_up_in_qcc_reach_new_sessions() {
         "docs stdio npx -y docs\nweb http https://example.com/mcp"
     );
 
-    // A server turned off stays in the settings but no session gets it.
     assert!(daemon.qcc(&["mcp", "disable", "docs"]).ok);
     assert!(daemon.qcc(&["mcp", "list"]).stdout.contains("(off)"));
     assert_eq!(told(&daemon.spawn("/mcp")), "web http https://example.com/mcp");
@@ -499,7 +487,6 @@ fn mcp_servers_set_up_in_qcc_reach_new_sessions() {
     assert!(daemon.qcc(&["mcp", "remove", "web"]).ok);
     assert_eq!(told(&daemon.spawn("/mcp")), "docs stdio npx -y docs");
 
-    // The agent says how each server is doing; the thread shows it.
     assert!(daemon.qcc(&["mcp", "add", "broken", "--", "/bin/fail-mcp"]).ok);
     let probe = daemon.spawn("/mcp");
     told(&probe);
@@ -520,7 +507,6 @@ fn mcp_servers_set_up_in_qcc_reach_new_sessions() {
     assert!(!theirs.ok);
     assert!(theirs.stderr.contains("not an MCP server set up in qcc"), "{}", theirs.stderr);
 
-    // One thread turns a server off for itself: its running session drops it.
     let off = daemon.qcc(&["thread", "mcp", &probe, "--off", "docs", "--json"]);
     assert!(off.ok, "{}", off.stderr);
     assert_eq!(off.json()["mcp_disabled"], serde_json::json!(["docs"]));
@@ -542,7 +528,6 @@ fn mcp_servers_set_up_in_qcc_reach_new_sessions() {
     assert!(on.ok, "{}", on.stderr);
     daemon.mcp_servers_become(&probe, &["broken failed", "docs ready"]);
 
-    // What could not work is refused.
     let refused = daemon.qcc(&["mcp", "add", "my docs", "--", "npx"]);
     assert!(!refused.ok);
     assert!(refused.stderr.contains("not an MCP server name"), "{}", refused.stderr);
@@ -573,14 +558,12 @@ fn mcp_settings_reach_running_sessions() {
     assert_eq!(told(&first), "no MCP servers");
     told(&second);
 
-    // A server added in the settings joins the running sessions at once.
     mcp(&["add", "docs", "--", "npx", "-y", "docs"]);
     daemon.mcp_servers_become(&first, &["docs ready"]);
     daemon.mcp_servers_become(&second, &["docs ready"]);
     send(&first, "/mcp");
     assert_eq!(told(&first), "docs stdio npx -y docs");
 
-    // Each thread keeps its own choice: one kept off stays off whatever the settings do.
     assert!(daemon.qcc(&["thread", "mcp", &second, "--off", "docs"]).ok);
     daemon.mcp_servers_become(&second, &[]);
     mcp(&["add", "web", "--url", "https://example.com/mcp"]);
@@ -604,7 +587,6 @@ fn mcp_settings_reach_running_sessions() {
     assert!(daemon.thread(&first)["turn_started_at"].is_u64(), "the turn goes on");
     assert!(daemon.qcc(&["thread", "stop", &first]).ok);
 
-    // Removed, it is gone from every session.
     mcp(&["remove", "web"]);
     daemon.mcp_servers_become(&first, &["docs ready"]);
     daemon.mcp_servers_become(&second, &[]);
@@ -635,7 +617,6 @@ fn a_queued_message_can_be_taken_back() {
     let dropped = dropped.iter().find(|event| event["type"] == "input/dropped").unwrap();
     assert_eq!(dropped["queue_id"], queue_id.as_str());
 
-    // Gone from the queue: neither taken twice nor delivered after the turn.
     assert!(!daemon.qcc(&["thread", "unqueue", &id, &queue_id]).ok);
     assert!(daemon.qcc(&["thread", "stop", &id]).ok);
     let events = daemon.events(&id);
@@ -675,7 +656,6 @@ fn stop_interrupts_a_running_turn() {
         ]
     );
 
-    // Releasing detaches the session; stopping an idle thread is fine.
     assert!(daemon.qcc(&["thread", "stop", &id, "--release"]).ok);
     assert_eq!(daemon.events(&id).last().unwrap()["type"], "session/ended");
     assert!(daemon.qcc(&["thread", "stop", &id]).ok);
@@ -783,7 +763,6 @@ fn a_spawn_from_inside_an_agent_session_records_its_parent() {
 fn an_agent_starts_threads_of_the_users_own_and_lists_them_by_state() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    // A strict thread, as an assistant might run.
     let output = daemon.qcc(&[
         "thread",
         "spawn",
@@ -826,7 +805,6 @@ fn an_agent_starts_threads_of_the_users_own_and_lists_them_by_state() {
     );
     daemon.wait_for(&id, "interaction/requested");
 
-    // The hidden thread is left out unless asked for; a state picks threads out.
     let ids = |args: &[&str]| -> Vec<String> {
         let mut all = vec!["thread", "list", "--json"];
         all.extend_from_slice(args);
@@ -845,7 +823,6 @@ fn an_agent_starts_threads_of_the_users_own_and_lists_them_by_state() {
     let unknown = daemon.qcc(&["thread", "list", "--state", "sleepy"]);
     assert!(!unknown.ok && unknown.stderr.contains("unknown state"), "{}", unknown.stderr);
 
-    // The last lines of a timeline, for a reader that should not take all of it.
     let shown = daemon.qcc(&["thread", "show", &id, "--last", "1"]).stdout;
     assert!(shown.contains("earlier lines left out"), "{shown}");
     assert!(!shown.contains("> /ask ready?"), "{shown}");
@@ -888,7 +865,6 @@ fn plugins_and_daemon_are_listed() {
     assert_eq!(echo["providers"][0]["id"], "echo");
     assert_eq!(echo["providers"][0]["capabilities"]["resume"], true);
     assert_eq!(echo["permissions"]["process"][0], "echo");
-    // Bundled plugins are installed like any other.
     assert!(dir.path().join("plugins/provider-echo/plugin.wasm").is_file());
 
     let models = daemon.qcc(&["provider", "models", "echo", "--json"]).json();
@@ -901,7 +877,6 @@ fn plugins_and_daemon_are_listed() {
     let status = daemon.qcc(&["daemon", "status", "--json"]).json();
     assert_eq!(status["data_dir"], dir.path().to_str().unwrap());
 
-    // A second daemon on the same socket refuses to start.
     let config = qcc_daemon::Config {
         data_dir: dir.path().to_path_buf(),
         socket: daemon.socket.clone(),
@@ -940,7 +915,6 @@ fn a_plugin_is_turned_off_and_on_without_a_restart() {
     assert_eq!(ended["type"], "session/ended");
     assert_eq!(ended["reason"], "plugin provider-echo was turned off");
 
-    // Off: listed with what its manifest says, contributing nothing.
     let off = echo(&daemon).unwrap();
     assert_eq!(off["enabled"], false);
     assert_eq!(off["version"], "0.1.0");
@@ -950,7 +924,6 @@ fn a_plugin_is_turned_off_and_on_without_a_restart() {
     let commands = daemon.qcc(&["command", "list", "--json"]).json();
     assert!(!commands.to_string().contains("provider-echo"), "{commands}");
 
-    // New threads cannot use it; old ones are still read, and say why they do not run.
     let spawned = daemon.qcc(&["thread", "spawn", "--provider", "echo", "--prompt", "hi"]);
     assert!(!spawned.ok);
     assert!(
@@ -964,7 +937,6 @@ fn a_plugin_is_turned_off_and_on_without_a_restart() {
     assert!(!sent.ok);
     assert!(sent.stderr.contains("qcc plugin enable provider-echo"), "{}", sent.stderr);
 
-    // Off survives a restart.
     daemon.stop();
     let daemon = Daemon::start(dir.path());
     assert_eq!(echo(&daemon).unwrap()["enabled"], false);
@@ -982,7 +954,6 @@ fn a_plugin_is_turned_off_and_on_without_a_restart() {
     });
     assert_eq!(echo(&daemon).unwrap()["enabled"], false);
 
-    // On again: it works, for new threads and old ones.
     let enabled = daemon.qcc(&["plugin", "enable", "provider-echo"]);
     assert!(enabled.ok, "{}", enabled.stderr);
     assert_eq!(echo(&daemon).unwrap()["providers"][0]["id"], "echo");
@@ -992,7 +963,6 @@ fn a_plugin_is_turned_off_and_on_without_a_restart() {
     assert!(output.ok, "{}", output.stderr);
     assert!(messages(&daemon.events(&old)).contains(&"again"));
 
-    // An environment goes away with its plugin too.
     assert!(daemon.qcc(&["plugin", "disable", "env-git-worktree"]).ok);
     let source = repo(&dir.path().join("src"), &[("a.txt", "a\n")]);
     let isolated = spawn_in_worktree(&daemon, &source, &[]);
@@ -1123,7 +1093,6 @@ fn permission_mode_is_set_at_spawn_and_can_be_changed() {
     assert!(kinds[changed..].contains(&"session/ended"));
     assert!(kinds[changed..].contains(&"session/started"));
 
-    // Not while a turn is running.
     let busy = daemon.qcc(&["thread", "mode", &id, "full"]);
     assert!(!busy.ok);
     assert!(busy.stderr.contains("stop it before changing the permission mode"), "{}", busy.stderr);
@@ -1186,7 +1155,6 @@ fn write(path: PathBuf, contents: &str) {
     std::fs::write(path, contents).unwrap();
 }
 
-/// A repository with one commit and the given tracked files.
 fn repo(dir: &Path, files: &[(&str, &str)]) -> PathBuf {
     let repo = dir.join("app");
     std::fs::create_dir_all(&repo).unwrap();
@@ -1258,7 +1226,6 @@ fn a_worktree_gives_its_work_back_applied_or_merged() {
     assert!(conflict.stderr.contains("conflicts in: README.md"), "{}", conflict.stderr);
     assert_eq!(git(&repo, &["status", "--porcelain"]), "");
 
-    // A thread without a worktree has nothing to give back.
     let plain = daemon.spawn("hi");
     assert!(!daemon.qcc(&["thread", "deliver", &plain]).ok);
 }
@@ -1284,7 +1251,6 @@ fn a_thread_moves_into_a_worktree_with_its_uncommitted_work() {
     assert!(output.ok, "{}", output.stderr);
     let id = output.json_lines()[0]["thread_id"].as_str().unwrap().to_owned();
 
-    // Work in the source checkout, some of it new.
     write(repo.join("README.md"), "hello\nedited\n");
     write(repo.join("notes.md"), "draft\n");
 
@@ -1344,7 +1310,6 @@ fn spawn_placed(daemon: &Daemon, from: &Path, repo: &Path, place: &str, extra: &
     output.json()["thread"]["id"].as_str().unwrap().to_owned()
 }
 
-/// Why the environment of `thread` could not be made.
 fn refusal(daemon: &Daemon, thread: &str) -> String {
     daemon.wait_for(thread, "environment/failed")["message"].as_str().unwrap().to_owned()
 }
@@ -1411,7 +1376,6 @@ fn worktrees_of_one_task_gather_in_a_folder_on_a_branch_of_the_users_naming() {
     let diff = daemon.qcc(&["thread", "diff", &first]);
     assert!(diff.stdout.contains("+two\n") && diff.stdout.contains("+world\n"), "{}", diff.stdout);
 
-    // Delivered as uncommitted changes, like the work of any worktree.
     let applied = daemon.qcc(&["thread", "deliver", &first]);
     assert!(applied.ok, "{}", applied.stderr);
     assert!(applied.stdout.contains("Applied the changes to 2 files"), "{}", applied.stdout);
@@ -1479,7 +1443,6 @@ fn a_place_that_is_not_free_is_refused_and_nothing_is_touched() {
         why
     };
 
-    // A directory with something in it, a file, and a checkout nobody told qcc about.
     write(root.join("full/notes.md"), "mine\n");
     let why = refused("full", &[]);
     assert!(why.contains("full exists and is not empty"), "{why}");
@@ -1502,7 +1465,6 @@ fn a_place_that_is_not_free_is_refused_and_nothing_is_touched() {
     assert!(daemon.qcc(&["thread", "archive", &nested]).ok);
     assert!(!repo.join("nested").exists());
 
-    // A branch that exists, a name qcc keeps for itself, a name git would not take.
     let why = refused("wt", &["--branch", "taken"]);
     assert!(why.contains("branch taken exists already"), "{why}");
     let why = refused("wt", &["--branch", "qcc/mine"]);
@@ -1515,7 +1477,6 @@ fn a_place_that_is_not_free_is_refused_and_nothing_is_touched() {
     assert!(!root.join("wt").exists());
     assert_eq!(worktrees_and_branches(&repo), before, "a refusal changed the repository");
 
-    // Two threads cannot have one directory, nor one branch of one repository.
     let held = spawn_placed(&daemon, &root, &repo, "wt", &["--branch", "topic"]);
     daemon.wait_for(&held, "environment/ready");
     let same_dir = daemon.qcc(&[
@@ -1593,7 +1554,6 @@ fn a_folder_of_the_users_own_and_a_branch_from_a_remote_are_theirs_to_keep() {
     assert_eq!(git(&repo, &["branch", "--list", "feature/*"]), "");
     assert!(daemon.qcc(&["thread", "archive", &unasked]).ok);
 
-    // Asked, the thread goes on from the remote branch and follows it.
     let reuse = ["--branch", "feature/shared", "--reuse-branch", "--base", "main"];
     let id = spawn_placed(&daemon, &root, &repo, "tasks/T-1/app", &reuse);
     daemon.wait_for(&id, "environment/ready");
@@ -1702,7 +1662,6 @@ fn a_thread_in_a_checkout_of_its_own_reports_what_is_uncommitted_there() {
     let diff = daemon.qcc(&["thread", "diff", &id]);
     assert!(diff.ok, "{}", diff.stderr);
     assert!(diff.stdout.contains("+two") && diff.stdout.contains("+new"), "{}", diff.stdout);
-    // A few lines around the change by default; the whole file with `--full`.
     assert!(!diff.stdout.contains(" line 1\n"), "{}", diff.stdout);
     let full = daemon.qcc(&["thread", "diff", &id, "--full", "src/long.txt", "src/new.txt"]);
     assert!(full.ok, "{}", full.stderr);
@@ -1791,7 +1750,6 @@ fn a_thread_gets_a_worktree_of_its_own_and_reports_what_it_changed() {
     let branch = format!("qcc/{id}");
     assert_eq!(git(&worktree, &["rev-parse", "--abbrev-ref", "HEAD"]).trim(), branch);
 
-    // The worktree outlives the daemon that made it.
     daemon.stop();
     let daemon = Daemon::start(&data);
     assert_eq!(daemon.thread(&id)["cwd"], worktree.join("src").to_str().unwrap());
@@ -1800,7 +1758,6 @@ fn a_thread_gets_a_worktree_of_its_own_and_reports_what_it_changed() {
     assert_eq!(clean["changes"]["files"], serde_json::json!([]));
     assert_eq!(clean["changes"]["branch"], branch.as_str());
 
-    // One committed change, one uncommitted, one deletion, one file git has not seen.
     write(worktree.join("src/a.txt"), "one\ntwo\nthree\n");
     git(&worktree, &["commit", "--quiet", "--all", "--message", "three"]);
     write(worktree.join("README.md"), "hello\nworld\n");
@@ -1830,7 +1787,6 @@ fn a_thread_gets_a_worktree_of_its_own_and_reports_what_it_changed() {
     write(dir.path().join("thread.patch"), &diff.stdout);
     git(&repo, &["apply", "--check", dir.path().join("thread.patch").to_str().unwrap()]);
 
-    // The commit is listed, and the work can be looked at a part at a time.
     let commit = git(&worktree, &["rev-parse", "HEAD"]).trim().to_owned();
     let revisions = &changes["changes"]["revisions"];
     assert_eq!(revisions.as_array().map(Vec::len), Some(1), "{revisions}");
@@ -1856,7 +1812,6 @@ fn a_thread_gets_a_worktree_of_its_own_and_reports_what_it_changed() {
     let bad = daemon.qcc(&["thread", "diff", &id, "--to=--output=/tmp/x"]);
     assert!(!bad.ok && bad.stderr.contains("does not name a commit"), "{}", bad.stderr);
 
-    // None of this touched the main checkout.
     assert_eq!(std::fs::read_to_string(repo.join("src/a.txt")).unwrap(), "one\ntwo\n");
     assert_eq!(git(&repo, &["status", "--porcelain"]), "");
 
@@ -1882,7 +1837,6 @@ fn a_thread_gets_a_worktree_of_its_own_and_reports_what_it_changed() {
     let sent = daemon.qcc(&["thread", "send", &id, "anyone?"]);
     assert!(!sent.ok);
     assert!(sent.stderr.contains("is archived"), "{}", sent.stderr);
-    // The timeline is still there to read.
     let kinds = types(&daemon.events(&id)).join(" ");
     assert!(kinds.ends_with("session/ended environment/removed thread/archived"), "{kinds}");
 }
@@ -1918,7 +1872,6 @@ fn an_untouched_worktree_is_archived_with_its_branch_and_runs_teardown() {
     // Nothing was committed on it, so nothing is lost with the branch.
     assert_eq!(git(&repo, &["branch", "--list", "qcc/*"]), "");
     assert_eq!(git(&repo, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
-    // Archiving twice is not an error.
     assert!(daemon.qcc(&["thread", "archive", &id]).ok);
 }
 
@@ -1944,7 +1897,6 @@ fn a_thread_never_runs_in_the_source_when_its_environment_fails() {
     let changes = daemon.qcc(&["thread", "changes", &id]);
     assert!(changes.stderr.contains("is not ready"), "{}", changes.stderr);
 
-    // Once the directory is a repository, the next message tries again and runs.
     git(&plain, &["init", "--quiet", "--initial-branch", "main"]);
     write(plain.join("a.txt"), "one\n");
     git(&plain, &["add", "--all"]);
@@ -1957,7 +1909,6 @@ fn a_thread_never_runs_in_the_source_when_its_environment_fails() {
     );
     assert_ne!(daemon.thread(&id)["cwd"], plain.to_str().unwrap());
 
-    // A setup script that fails leaves no worktree and no branch behind.
     let broken = repo(
         dir.path(),
         &[("a.txt", "one\n"), (".qcc-env-setup.sh", "echo no deps >&2; exit 3\n")],
@@ -1968,13 +1919,10 @@ fn a_thread_never_runs_in_the_source_when_its_environment_fails() {
     assert_eq!(failed["message"], ".qcc-env-setup.sh: no deps");
     assert_eq!(git(&broken, &["branch", "--list", "qcc/*"]), "");
     assert_eq!(git(&broken, &["worktree", "list", "--porcelain"]).matches("worktree ").count(), 1);
-    // A thread whose environment was never made archives without one.
     assert!(daemon.qcc(&["thread", "archive", &id]).ok);
 
-    // Requests that cannot mean anything are refused up front.
     let unknown = daemon.qcc(&["thread", "spawn", "--provider", "echo", "--env", "docker"]);
     assert!(unknown.stderr.contains("no plugin provides environment \"docker\""));
-    // A thread in a directory of its own outside git has no changes to tell.
     let outside = dir.path().join("outside");
     std::fs::create_dir_all(&outside).unwrap();
     let plain_thread = daemon.qcc(&[
@@ -2022,8 +1970,6 @@ fn a_watching_client_sees_threads_appear_and_change() {
         assert_eq!(listed["threads"][0]["last_turn_status"], "completed");
         assert_eq!(listed["threads"][0]["activity"]["kind"], "agentMessage");
 
-        // A thread that asks for approval: the watcher learns about the thread,
-        // then about the request, with everything needed to answer it.
         let spawned = client
             .call_raw(
                 "thread.spawn",
@@ -2085,7 +2031,6 @@ fn a_watching_client_sees_threads_appear_and_change() {
             }
         }
 
-        // After unsubscribing, nothing more arrives.
         client.call_raw("thread.unsubscribe", json!({ "subscription": 7 })).await.unwrap();
         // Whatever was sent before the unsubscribe was answered is already here.
         while notifications.try_recv().is_ok() {}
@@ -2102,8 +2047,6 @@ fn a_watching_client_sees_threads_appear_and_change() {
     daemon.stop();
 }
 
-/// The bundled notify plugin follows every thread and asks the app to tell the
-/// user when a turn ends, fails or waits for them, as its settings say.
 #[test]
 fn the_user_hears_when_an_agent_finishes_fails_or_asks() {
     use qcc_client::Client;
@@ -2145,7 +2088,6 @@ fn the_user_hears_when_an_agent_finishes_fails_or_asks() {
         assert_eq!(shown["subscription"], 4);
         assert_eq!(shown["plugin"], "notify");
         assert_eq!(shown["thread_id"], done.as_str());
-        // A thread is named after its first message.
         assert_eq!(shown["title"], "hello there");
         assert_eq!(shown["body"], "Finished: hello there");
         assert_eq!(shown["quiet_when_shown"], true);
@@ -2169,7 +2111,6 @@ fn the_user_hears_when_an_agent_finishes_fails_or_asks() {
         assert_eq!(shown["thread_id"], asking_child.as_str(), "{shown}");
         assert_eq!(shown["body"], "Waiting for you: which one?");
 
-        // The user turns finished turns off: only the failure is told.
         let set = daemon.qcc(&["plugin", "set", "notify", "on-finished", "false"]);
         assert!(set.ok, "{}", set.stderr);
         let unheard = spawn("nobody hears this", None).await;
@@ -2178,7 +2119,6 @@ fn the_user_hears_when_an_agent_finishes_fails_or_asks() {
         let shown = next().await;
         assert_eq!(shown["thread_id"], failed_again.as_str(), "{shown}");
 
-        // Turned off, the plugin tells nothing; the thread still runs.
         assert!(daemon.qcc(&["plugin", "disable", "notify"]).ok);
         let silent = spawn("/fail unheard", None).await;
         settle(&silent).await;
@@ -2196,8 +2136,6 @@ fn the_user_hears_when_an_agent_finishes_fails_or_asks() {
     daemon.stop();
 }
 
-/// A message sent while the session is being released waits for the release, then
-/// starts a fresh session, instead of reaching the one going away.
 #[test]
 fn the_model_changes_between_turns_and_the_session_resumes() {
     let dir = tempfile::tempdir().unwrap();
@@ -2227,14 +2165,12 @@ fn the_model_changes_between_turns_and_the_session_resumes() {
 fn the_effort_reaches_the_session_and_changes_between_turns() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
-    // The user's default for the agent fills in a spawn that names none.
     assert!(daemon.qcc(&["settings", "provider", "echo", "--effort", "high"]).ok);
     let id = daemon.spawn("/agent");
     daemon.wait_for(&id, "turn/completed");
     assert_eq!(daemon.thread(&id)["effort"], "high");
     assert_eq!(messages(&daemon.events(&id)), ["model default, effort high"]);
 
-    // Another level for the same model resumes the session the new way.
     assert!(daemon.qcc(&["thread", "agent", &id, "echo", "--effort", "low"]).ok);
     assert_eq!(daemon.thread(&id)["effort"], "low");
     assert!(daemon.qcc(&["thread", "send", &id, "/agent"]).ok);
@@ -2244,7 +2180,6 @@ fn the_effort_reaches_the_session_and_changes_between_turns() {
     let resumed = events[changed..].iter().find(|event| event["type"] == "session/started");
     assert_eq!(resumed.unwrap()["resumed"], true);
 
-    // The models say which levels they take.
     let models = daemon.qcc(&["provider", "models", "echo"]).stdout;
     assert!(models.contains("effort: low (default), high"), "{models}");
 }
@@ -2264,11 +2199,9 @@ fn a_message_tells_the_agent_what_it_is_about() {
     let reply = messages(&events)[1];
     assert!(reply.contains(&format!("looking at qcc thread {other}")), "{reply}");
     assert!(reply.contains("\"hello\", run by echo, idle"), "{reply}");
-    // The note stays with the message in the timeline, apart from its text.
     let submitted = events.iter().rfind(|event| event["type"] == "input/submitted").unwrap();
     assert_eq!(submitted["text"], "/notes");
     assert_eq!(submitted["notes"][0].as_str(), Some(reply));
-    // A message without context carries no notes.
     let first = events.iter().find(|event| event["type"] == "input/submitted").unwrap();
     assert!(first.get("notes").is_none(), "{first}");
 }
@@ -2296,11 +2229,9 @@ fn comments_on_the_changes_reach_the_agent_and_it_resolves_them() {
     assert!(old.ok, "{}", old.stderr);
     assert!(old.stdout.contains("a.txt:3 (removed line)"), "{}", old.stdout);
     let other = old.stdout.split_whitespace().next().unwrap().to_owned();
-    // Empty text and a line 0 are refused.
     assert!(!daemon.qcc(&["comment", "add", "--thread", &id, "a.txt", "1", " "]).ok);
     assert!(!daemon.qcc(&["comment", "add", "--thread", &id, "a.txt", "0", "x"]).ok);
 
-    // The agent is handed the comment in full, with how to resolve it.
     let sent = daemon.qcc(&["thread", "send", &id, "/notes", "--comment", &comment]);
     assert!(sent.ok, "{}", sent.stderr);
     let events = daemon.eventually(&id, "ran the second turn", |e| messages(e).len() >= 2);
@@ -2310,7 +2241,6 @@ fn comments_on_the_changes_reach_the_agent_and_it_resolves_them() {
     assert!(reply.contains("qcc comment resolve"), "{reply}");
     assert!(!reply.contains(&other), "only the comment sent is handed over: {reply}");
 
-    // From inside its session the agent lists and resolves its thread's comments.
     let env = [("QCC_THREAD_ID", id.as_str())];
     let open = daemon.qcc_env(&["comment", "list"], &env);
     assert!(open.stdout.contains(&comment) && open.stdout.contains(&other), "{}", open.stdout);
@@ -2331,7 +2261,6 @@ fn comments_on_the_changes_reach_the_agent_and_it_resolves_them() {
     assert_eq!(open[0][0]["id"], comment.as_str());
     assert!(open[0][0].get("resolution").is_none(), "{open:?}");
 
-    // A watching client hears of every change, with all of the thread's comments.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let (client, mut notifications) =
@@ -2364,7 +2293,6 @@ fn a_thread_starts_its_conversation_afresh_and_compacts_its_context() {
         daemon.eventually(&id, &format!("ended turn {count}"), |events| turns(events) >= count)
     };
 
-    // Compacting is a turn of the agent's own, with no message of the user's.
     let compacted = daemon.qcc(&["thread", "compact", &id, "--follow"]);
     assert!(compacted.ok, "{}", compacted.stderr);
     assert!(compacted.stdout.contains("context compacted:"), "{}", compacted.stdout);
@@ -2373,8 +2301,6 @@ fn a_thread_starts_its_conversation_afresh_and_compacts_its_context() {
     assert!(event["compaction"]["tokens_before"].as_u64().unwrap() > 0, "{event}");
     assert_eq!(inputs(&events), ["first words"]);
 
-    // A new conversation: the next message starts a session of its own, and
-    // the transcript is that conversation's.
     assert!(daemon.qcc(&["thread", "reset", &id]).ok);
     let thread = daemon.thread(&id);
     assert_eq!(thread["conversations"], 1);
@@ -2382,7 +2308,6 @@ fn a_thread_starts_its_conversation_afresh_and_compacts_its_context() {
     assert!(daemon.qcc(&["thread", "send", &id, "second words"]).ok);
     let events = wait_turns(3);
     let reset = events.iter().position(|e| e["type"] == "thread/reset").unwrap();
-    // The old session ends in the old conversation.
     let ended = events.iter().rposition(|e| e["type"] == "session/ended").unwrap();
     assert!(ended < reset, "{events:#?}");
     let started = events[reset..].iter().find(|e| e["type"] == "session/started").unwrap();
@@ -2393,7 +2318,6 @@ fn a_thread_starts_its_conversation_afresh_and_compacts_its_context() {
     let waited = daemon.qcc(&["thread", "wait", &id, "--json"]).json();
     assert_eq!(waited["threads"][0]["last_message"], "second words");
 
-    // Nothing to compact in a conversation not started yet.
     assert!(daemon.qcc(&["thread", "reset", &id]).ok);
     let refused = daemon.qcc(&["thread", "compact", &id]);
     assert!(!refused.ok && refused.stderr.contains("no conversation"), "{}", refused.stderr);
@@ -2405,7 +2329,6 @@ fn the_agent_says_what_its_context_holds() {
     let daemon = Daemon::start(dir.path());
     let id = daemon.spawn("one two three");
     daemon.wait_for(&id, "turn/completed");
-    // Only how full it is until the agent breaks it down.
     let plain = daemon.qcc(&["thread", "context", &id]).stdout;
     assert!(plain.contains("tokens"), "{plain}");
 
@@ -2422,7 +2345,6 @@ fn the_agent_says_what_its_context_holds() {
     let shown = daemon.qcc(&["thread", "context", &id]).stdout;
     assert!(shown.contains("System prompt") && shown.contains("(free)"), "{shown}");
 
-    // A new conversation has an empty context.
     assert!(daemon.qcc(&["thread", "reset", &id]).ok);
     assert!(daemon.thread(&id).get("context").is_none());
 }
@@ -2463,6 +2385,7 @@ fn uses_of_tools_are_counted_across_threads() {
     assert_eq!(mcp["server"], "docs");
 }
 
+/// The message waits for the release instead of reaching the session going away.
 #[test]
 fn a_message_sent_during_a_release_starts_a_new_session() {
     use qcc_client::Client;
@@ -2499,7 +2422,6 @@ fn a_message_sent_during_a_release_starts_a_new_session() {
     assert!(ended < started, "{kinds:?}");
 }
 
-/// A plugin's own UI: views it contributes, actions on them, and its timeline items.
 #[test]
 fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
     use qcc_client::Client;
@@ -2565,7 +2487,6 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
         assert_eq!(tree["tree"]["type"], "stack");
         assert_eq!(presses(&tree), "0");
 
-        // An action changes the plugin's state and answers with the view redrawn.
         let mut press = view.clone();
         press["action"] = "press".into();
         call("ui.action", press.clone()).await.unwrap();
@@ -2606,7 +2527,6 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
             .to_string();
         assert!(error.contains("has no web bundle"), "{error}");
 
-        // The page keeps its state in the plugin through actions.
         let canvas = json!({ "plugin": "provider-echo", "view": "canvas", "thread_id": id });
         let mut save = canvas.clone();
         save["action"] = "save".into();
@@ -2619,7 +2539,6 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
         load["action"] = "load".into();
         assert_eq!(call("ui.action", load).await.unwrap()["tree"]["strokes"][0][1], json!([3, 4]));
 
-        // What a plugin does not contribute cannot be asked of it.
         for (method, params) in [
             ("ui.render", json!({ "plugin": "provider-echo", "view": "nope" })),
             ("ui.render", json!({ "plugin": "nope", "view": "playground" })),
@@ -2672,7 +2591,6 @@ fn a_parent_waits_for_its_children_and_reads_their_answers() {
     assert_eq!(threads[0]["last_message"].as_str().unwrap().trim(), "one two three");
     assert_eq!(threads[1]["last_message"], "second child");
 
-    // In text, each thread with its answer.
     let text = daemon.qcc(&["thread", "wait", &quick]);
     assert!(text.ok);
     assert!(text.stdout.contains("idle, last turn completed"), "{}", text.stdout);
@@ -2697,19 +2615,16 @@ fn a_parent_waits_for_its_children_and_reads_their_answers() {
     let text = daemon.qcc(&["thread", "wait", &asking, "--timeout", "1"]);
     assert!(text.stdout.contains("waiting for the user"), "{}", text.stdout);
 
-    // `--any` returns as soon as one is done.
     let any = daemon.qcc(&["thread", "wait", &asking, &quick, "--any", "--json"]);
     assert!(any.ok, "{}", any.stderr);
     assert_eq!(any.json()["threads"][1]["state"], "idle");
 
-    // A failed turn fails the wait.
     let failing = child("/fail no luck");
     let failed = daemon.qcc(&["thread", "wait", &failing]);
     assert!(!failed.ok);
     assert!(failed.stdout.contains("last turn failed"), "{}", failed.stdout);
     assert!(!daemon.qcc(&["thread", "wait", "thr_gone"]).ok);
 
-    // Delegation nests only so deep.
     let mut current = parent.clone();
     for level in 1..=5 {
         let output = daemon.qcc(&["thread", "spawn", "--parent", &current, "--json"]);
@@ -2744,7 +2659,6 @@ fn a_child_takes_after_its_parent_and_never_runs_looser() {
     assert_eq!(child.json()["thread"]["model"], "echo-2");
     let child = id(&child);
 
-    // Stricter is fine; looser is refused, at spawn and later.
     let strict = spawn(&["--parent", &parent, "--permission-mode", "ask"]);
     assert!(strict.ok, "{}", strict.stderr);
     for mode in ["auto", "full"] {
@@ -2792,20 +2706,17 @@ fn the_user_moves_threads_between_families() {
     let child = spawn(&["--parent", &a]);
     let b = spawn(&["--permission-mode", "ask"]);
 
-    // Out on its own, then under another thread, which the event log keeps.
     assert!(daemon.qcc(&["thread", "parent", &child, "none"]).ok);
     assert_eq!(parent_of(&child), None);
     assert!(daemon.qcc(&["thread", "parent", &b, &a]).ok);
     assert_eq!(parent_of(&b), Some(Value::from(a.clone())));
     assert!(types(&daemon.events(&b)).contains(&"thread/parent"));
 
-    // Never under itself or under what it started.
     for (thread, parent) in [(&a, &a), (&a, &b)] {
         let looped = daemon.qcc(&["thread", "parent", thread, parent]);
         assert!(!looped.ok);
         assert!(looped.stderr.contains("was started under it"), "{}", looped.stderr);
     }
-    // Never under a thread stricter than itself.
     let strict = spawn(&["--permission-mode", "ask"]);
     let looser = daemon.qcc(&["thread", "parent", &a, &strict]);
     assert!(!looser.ok);
@@ -2851,7 +2762,6 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     let unknown = daemon.qcc(&["thread", "spawn", "--provider", "echo", "--skill", "nope"]);
     assert!(!unknown.ok && unknown.stderr.contains("no plugin offers"), "{}", unknown.stderr);
 
-    // Turned on in a running session, the skill is told with the next message.
     let switched = daemon.qcc(&["thread", "skills", &plain, "--on", "echo-demo"]);
     assert!(switched.ok, "{}", switched.stderr);
     assert!(
@@ -2863,7 +2773,6 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     let events = daemon.eventually(&plain, "ran the second turn", |e| messages(e).len() >= 2);
     let note = messages(&events)[1].to_owned();
     assert!(note.contains("qcc now offers the skill echo-demo"), "{note}");
-    // Told once: the next message carries no note.
     assert!(daemon.qcc(&["thread", "send", &plain, "/notes"]).ok);
     let events = daemon.eventually(&plain, "ran the third turn", |e| messages(e).len() >= 3);
     assert_eq!(messages(&events)[2], "no notes");
@@ -2871,7 +2780,6 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     assert!(daemon.qcc(&["thread", "skills", &plain, "--off", "echo-demo"]).ok);
     assert!(daemon.thread(&plain).get("skills_enabled").is_none());
 
-    // Turned off for all, no session gets it, whatever a thread asks.
     assert!(daemon.qcc(&["skill", "disable", "echo-demo"]).ok);
     let output = daemon.qcc(&[
         "thread",
@@ -2889,7 +2797,6 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     assert!(daemon.qcc(&["skill", "list"]).stdout.contains("(on request, off)"));
     assert!(daemon.qcc(&["skill", "enable", "echo-demo"]).ok);
 
-    // The skills an agent finds by itself are shown, as it reports them.
     let own = daemon.qcc(&["provider", "skills", "echo", "--json"]).json();
     assert_eq!(own["skills"][0]["name"], "echo-own");
     assert_eq!(own["skills"][0]["source"], "user");
@@ -2939,14 +2846,12 @@ fn the_app_reads_lists_and_finds_a_threads_files_and_nothing_outside() {
         assert!(!refused.stdout.contains("s\n"), "{outside}");
     }
 
-    // A folder as git sees it: folders first, what .gitignore names and links out left out.
     let root = daemon.qcc(&["thread", "ls", &thread]).stdout;
     assert_eq!(root.lines().collect::<Vec<_>>(), ["src/", ".gitignore", "README.md", "pic.png"]);
     let src = daemon.qcc(&["thread", "ls", &thread, "src"]).stdout;
     assert_eq!(src.lines().collect::<Vec<_>>(), ["src/main.rs"]);
     assert!(!daemon.qcc(&["thread", "ls", &thread, ".."]).ok);
 
-    // Which paths of an agent's text are there, as the app asks before linking them.
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let client = qcc_client::Client::connect(&daemon.socket).await.unwrap();
@@ -3025,14 +2930,11 @@ fn the_composer_finds_a_threads_paths_and_its_agents_skills_there() {
     assert!(output.ok, "{}", output.stderr);
     let thread = output.json()["thread"]["id"].as_str().unwrap().to_owned();
 
-    // Every path the user may mean, shallow first; nothing git or the skipped
-    // folders hide.
     let all = daemon.qcc(&["thread", "paths", &thread]).stdout;
     assert_eq!(
         all.lines().collect::<Vec<_>>(),
         [".gitignore", "src/", "src/composer.rs", "src/lib.rs"]
     );
-    // Fuzzy, best first, with where the characters matched.
     let found = daemon.qcc(&["thread", "paths", &thread, "cmp", "--json"]).json();
     assert_eq!(found["paths"][0]["path"], "src/composer.rs");
     assert_eq!(found["paths"][0]["positions"], serde_json::json!([4, 6, 7]));
@@ -3040,7 +2942,6 @@ fn the_composer_finds_a_threads_paths_and_its_agents_skills_there() {
     assert_eq!(few["paths"].as_array().unwrap().len(), 1);
     assert!(!daemon.qcc(&["thread", "paths", "no-such-thread"]).ok);
 
-    // Asked about the thread, the agent finds the project's own skills as well.
     let own = daemon.qcc(&["provider", "skills", "echo", "--json"]).json();
     let names = |list: &Value| -> Vec<String> {
         list["skills"]
@@ -3055,8 +2956,6 @@ fn the_composer_finds_a_threads_paths_and_its_agents_skills_there() {
     assert_eq!(names(&there), ["echo-own", "echo-project"]);
     assert!(there["skills"][1]["path"].as_str().unwrap().starts_with(work));
 
-    // Its slash commands, by name, the project's among them when asked about the
-    // thread; a command sent reaches the agent as one.
     let commands = |args: &[&str]| -> Vec<String> {
         let mut all = vec!["provider", "commands", "echo", "--json"];
         all.extend(args);
@@ -3099,7 +2998,6 @@ fn a_plugin_is_told_its_own_settings() {
     }
     assert_eq!(ask(&daemon), "greeting=hi there\nloud=false\nvoice=calm\nagent=echo");
 
-    // What does not fit the setting is refused, and nothing changes.
     for (setting, value, why) in [
         ("voice", "shouty", "one of calm, cheery"),
         ("loud", "yes", "true or false"),
@@ -3110,7 +3008,6 @@ fn a_plugin_is_told_its_own_settings() {
         let refused = daemon.qcc(&["plugin", "set", "provider-echo", setting, value]);
         assert!(!refused.ok && refused.stderr.contains(why), "{setting}: {}", refused.stderr);
     }
-    // Back to the default, and the values survive a restart.
     assert!(daemon.qcc(&["plugin", "set", "provider-echo", "greeting"]).ok);
     daemon.stop();
     let daemon = Daemon::start(dir.path());
@@ -3122,7 +3019,6 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     let dir = tempfile::tempdir().unwrap();
     let daemon = Daemon::start(dir.path());
 
-    // Every session is told about the skill and where to read it.
     let probe = daemon.spawn("/skills");
     let told = daemon.qcc(&["thread", "wait", &probe, "--json"]).json();
     let told = told["threads"][0]["last_message"].as_str().unwrap().to_owned();
@@ -3149,7 +3045,6 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     let source = daemon.spawn("fix the parser bug");
     assert!(daemon.qcc(&["thread", "wait", &source]).ok);
 
-    // Handoff: a new thread in the same directory with the conversation so far.
     let handoff = daemon.qcc(&[
         "orchestration",
         "handoff",
@@ -3170,7 +3065,6 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     assert!(echoed.contains("fix the parser bug"), "{echoed}");
     assert!(echoed.ends_with("What to do now: add a regression test"), "{echoed}");
 
-    // Review: a reviewer child whose findings go back to the reviewed thread.
     let review = daemon.qcc(&["orchestration", "review", "--thread", &source, "--focus=errors"]);
     assert!(review.ok, "{}", review.stderr);
     let reviewer =
@@ -3186,7 +3080,6 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     // The echo reviewer's findings are its prompt, echoed.
     assert!(findings.contains("Pay particular attention to: errors"), "{findings}");
 
-    // A thread that is still working is neither handed off nor reviewed.
     let busy = daemon.spawn("/ask ready?");
     daemon.wait_for(&busy, "interaction/requested");
     let refused = daemon.qcc(&["orchestration", "review", "--thread", &busy]);
@@ -3205,7 +3098,6 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
         assert!(!output.ok, "{args:?}");
         assert!(output.stderr.contains(message), "{args:?}: {}", output.stderr);
     }
-    // Inside an agent session the thread is the agent's own.
     let own =
         daemon.qcc_env(&["orchestration", "handoff", "--json"], &[("QCC_THREAD_ID", &source)]);
     assert!(own.ok, "{}", own.stderr);
@@ -3248,7 +3140,6 @@ fn files_and_pasted_images_are_attached_to_messages() {
         "{reply}"
     );
     assert!(lines[1].starts_with("notes.md (text/markdown, 8 bytes) by path: "), "{reply}");
-    // qcc's copies, kept with the thread.
     let own = dir.path().join("attachments").join(&id);
     let submitted = events.iter().rfind(|event| event["type"] == "input/submitted").unwrap();
     let attachments = submitted["attachments"].as_array().unwrap();
@@ -3256,14 +3147,12 @@ fn files_and_pasted_images_are_attached_to_messages() {
     let copy = attachments[0]["path"].as_str().unwrap().to_owned();
     assert!(Path::new(&copy).starts_with(&own), "{copy}");
     assert_eq!(std::fs::read(&copy).unwrap(), png);
-    // The CLI shows them with the message.
     let shown = daemon.qcc(&["thread", "events", &id]).stdout;
     assert!(shown.contains("[attached shot.png (image/png, 18 bytes)]"), "{shown}");
 
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     runtime.block_on(async {
         let client = Client::connect(&daemon.socket).await.unwrap();
-        // A client reads them back to show them.
         let read = client
             .call_raw("thread.attachment", json!({"thread_id": id, "path": copy}))
             .await
@@ -3271,13 +3160,11 @@ fn files_and_pasted_images_are_attached_to_messages() {
         assert_eq!(read["mime"], "image/png");
         let data = base64::engine::general_purpose::STANDARD.encode(png);
         assert_eq!(read["data"], data.as_str());
-        // Nothing but the thread's own attachments.
         let outside = notes.display().to_string();
         let refused =
             client.call_raw("thread.attachment", json!({"thread_id": id, "path": outside})).await;
         assert!(refused.is_err());
 
-        // An empty message is refused; a picture alone is a message.
         let empty = client.call_raw("thread.send", json!({"thread_id": id, "text": " "})).await;
         assert!(empty.is_err());
         let pasted = json!({"data": data, "mime": "image/png"});
@@ -3286,7 +3173,6 @@ fn files_and_pasted_images_are_attached_to_messages() {
         daemon.eventually(&id, "ran the third turn", |e| {
             e.iter().filter(|event| event["type"] == "turn/completed").count() >= 3
         });
-        // A pasted image comes as its bytes, named for its type.
         let ask = json!({"thread_id": id, "text": "/attachments", "attachments": [pasted]});
         client.call_raw("thread.send", ask).await.unwrap();
     });
@@ -3299,7 +3185,6 @@ fn files_and_pasted_images_are_attached_to_messages() {
 }
 
 impl Daemon {
-    /// Make an automation that runs the echo agent in `dir`; returns its id.
     fn automation(
         &self,
         dir: &Path,
@@ -3329,14 +3214,12 @@ impl Daemon {
         output.json()["automation"]["automation"]["id"].as_str().unwrap().to_owned()
     }
 
-    /// An automation's runs, newest first.
     fn runs(&self, automation: &str) -> Vec<Value> {
         let output = self.qcc(&["automation", "show", automation, "--runs", "100", "--json"]);
         assert!(output.ok, "{}", output.stderr);
         output.json()["runs"].as_array().unwrap().clone()
     }
 
-    /// Poll an automation's runs until `check` holds for them, and return them.
     fn runs_until(
         &self,
         automation: &str,
@@ -3379,14 +3262,12 @@ fn an_automation_runs_on_schedule_and_skips_while_its_last_run_works() {
     let skipped = runs.iter().find(|run| run["outcome"] == "skipped").unwrap();
     assert!(skipped["reason"].as_str().unwrap().contains("still at work"), "{skipped:#?}");
 
-    // The thread says which automation started it, and is named after it.
     let shown = daemon.thread(thread);
     assert_eq!(shown["automation"], id.as_str());
     assert_eq!(shown["title"], "Nightly check");
     let human = daemon.qcc(&["thread", "show", thread]);
     assert!(human.stdout.contains(&format!("started   by automation {id}")), "{}", human.stdout);
 
-    // Once the first run is done, the next one starts a thread of its own.
     let runs = daemon.runs_until(&id, "started a second thread", |runs| {
         runs.iter().filter(|run| run["outcome"] == "started").count() >= 2
     });
@@ -3397,7 +3278,6 @@ fn an_automation_runs_on_schedule_and_skips_while_its_last_run_works() {
         .collect();
     assert_ne!(threads[0], threads[1]);
 
-    // Switched off, it runs no more; its history stays.
     let off = daemon.qcc(&["automation", "disable", "Nightly check", "--json"]).json();
     assert_eq!(off["automation"]["automation"]["enabled"], false);
     assert!(off["automation"]["next_run_at"].is_null());
@@ -3418,7 +3298,6 @@ fn an_automation_runs_by_hand_and_can_continue_one_thread() {
         &["--threads", "continue", "--disabled"],
     );
 
-    // A run by hand goes ahead though the automation is switched off.
     let run = daemon.qcc(&["automation", "run", &id, "--json"]).json();
     assert_eq!(run["run"]["trigger"], "manual");
     assert_eq!(run["run"]["outcome"], "started");
@@ -3426,7 +3305,6 @@ fn an_automation_runs_by_hand_and_can_continue_one_thread() {
     let waited = daemon.qcc(&["thread", "wait", &thread, "--json"]);
     assert!(waited.ok, "{}", waited.stderr);
 
-    // The second run is a message to the same thread.
     let again = daemon.qcc(&["automation", "run", "Standup", "--json"]).json();
     assert_eq!(again["run"]["outcome"], "started");
     assert_eq!(again["run"]["thread_id"], thread.as_str());
@@ -3435,7 +3313,6 @@ fn an_automation_runs_by_hand_and_can_continue_one_thread() {
     assert_eq!(shown["automation"]["automation"]["thread_id"], thread.as_str());
     assert_eq!(shown["runs"].as_array().unwrap().len(), 2);
 
-    // Mistakes are refused when the automation is made or changed, not at night.
     let wrong = daemon.qcc(&["automation", "edit", &id, "--schedule", "61 * * * *"]);
     assert!(!wrong.ok);
     assert!(wrong.stderr.contains("out of range"), "{}", wrong.stderr);
@@ -3473,7 +3350,6 @@ fn an_automation_runs_by_hand_and_can_continue_one_thread() {
     assert_eq!(edited["automation"]["automation"]["name"], "Daily");
     assert!(edited["automation"]["automation"]["thread_id"].is_null());
 
-    // Deleting it leaves its threads be.
     assert!(daemon.qcc(&["automation", "remove", "Daily"]).ok);
     let listed = daemon.qcc(&["automation", "list", "--json"]).json();
     assert_eq!(listed["automations"].as_array().unwrap().len(), 0);
@@ -3524,7 +3400,6 @@ fn usage_limits_are_kept_per_provider_and_survive_a_restart() {
     assert!(
         echo["windows"][0]["resets_at"].as_u64().unwrap() > echo["updated_at"].as_u64().unwrap()
     );
-    // A provider that does not report limits cannot be asked.
     let refused = daemon.qcc(&["provider", "limits", "opencode"]);
     assert!(!refused.ok);
     assert!(refused.stderr.contains("does not report usage limits"), "{}", refused.stderr);
@@ -3565,12 +3440,10 @@ fn usage_limits_are_kept_per_provider_and_survive_a_restart() {
 
     daemon.stop();
     let daemon = Daemon::start(dir.path());
-    // Known now, so nothing is asked.
     let kept = daemon.qcc(&["provider", "limits", "--json"]).json();
     assert_eq!(kept["limits"][0]["windows"][0]["used_percent"], 85, "{kept}");
 }
 
-/// Spawn an echo thread under `parent`; returns its id.
 fn spawn_child(daemon: &Daemon, parent: &str, prompt: &str) -> String {
     let args = ["thread", "spawn", "--provider", "echo", "--parent", parent, "--prompt", prompt];
     let output = daemon.qcc(&[&args[..], &["--json"]].concat());
@@ -3611,16 +3484,13 @@ fn archiving_a_thread_takes_every_thread_under_it_and_stops_the_working_ones() {
     for id in [&root, &child, &other, &grandchild] {
         assert_eq!(daemon.thread(id)["archived"], true, "{id}");
     }
-    // The working one was stopped: its turn ended before it was archived.
     let kinds = types(&daemon.events(&grandchild)).join(" ");
     assert!(kinds.ends_with("session/ended thread/archived"), "{kinds}");
     assert!(kinds.contains("turn/completed"), "{kinds}");
 
-    // Nothing new is started under an archived thread.
     let late = daemon.qcc(&["thread", "spawn", "--provider", "echo", "--parent", &root]);
     assert!(!late.ok && late.stderr.contains("is archived"), "{}", late.stderr);
 
-    // In text, one line per archived thread, the one asked for last.
     let root = daemon.spawn("again");
     let child = spawn_child(&daemon, &root, "child");
     assert!(daemon.qcc(&["thread", "wait", &root, &child]).ok);
@@ -3640,7 +3510,7 @@ fn a_thread_alone_is_archived_without_the_threads_under_it_when_asked() {
     let grandchild = spawn_child(&daemon, &child, "grandchild");
     assert!(daemon.qcc(&["thread", "wait", &root, &child, &grandchild]).ok);
 
-    // As before descendants were archived: the protocol's default.
+    // The protocol's default: the one thread alone.
     let alone = daemon.qcc(&["thread", "archive", &child, "--no-descendants", "--json"]);
     assert!(alone.ok, "{}", alone.stderr);
     assert_eq!(alone.json().as_object().unwrap().keys().collect::<Vec<_>>(), ["thread"]);
@@ -3692,12 +3562,10 @@ fn a_refusal_under_a_thread_keeps_it_and_its_ancestors_and_lets_the_rest_go() {
     let report = refused.json();
     assert_eq!(report["refused"][0]["thread_id"], dirty.as_str());
     assert_eq!(ids(&report["archived"]), [clean.as_str()]);
-    // Above the refusal, from the bottom up.
     assert_eq!(ids(&report["kept"]), [middle.as_str(), root.as_str()]);
     assert_eq!(report["thread"].get("archived"), None);
     assert!(worktree.is_dir());
     assert_eq!(daemon.thread(&clean)["archived"], true);
-    // What was kept is let go: it takes messages again.
     assert!(daemon.qcc(&["thread", "send", &middle, "still here"]).ok);
     assert!(daemon.qcc(&["thread", "wait", &middle]).ok);
 
@@ -3708,7 +3576,6 @@ fn a_refusal_under_a_thread_keeps_it_and_its_ancestors_and_lets_the_rest_go() {
     assert_eq!(daemon.thread(&root)["archived"], true);
 }
 
-/// The kind of each thread's step in an archive progress report, by thread.
 fn steps(report: &[qcc_client::protocol::methods::ArchiveProgress]) -> Vec<(String, String)> {
     report
         .iter()
@@ -3762,7 +3629,6 @@ fn an_archive_tells_its_caller_each_step_of_each_thread() {
         assert!(first.iter().all(|(_, kind)| kind == "waiting"), "{first:?}");
         assert!(seen.iter().all(|report| report.len() == 3));
         assert_eq!(seen[0][0].title.as_deref(), daemon.thread(&first[0].0)["title"].as_str());
-        // The working thread is stopped, the worktree is asked to go.
         let stopped = seen.iter().flatten().any(|thread| {
             thread.thread_id.as_str() == working
                 && thread.step == ArchiveStep::StoppingSession { working: true }
@@ -3785,7 +3651,6 @@ fn an_archive_tells_its_caller_each_step_of_each_thread() {
         assert_eq!(result.refused[0].thread_id.as_str(), dirty);
         assert_eq!(result.kept, [ThreadId::new(&root)]);
 
-        // One thread alone reports too.
         let (sender, mut reports) = tokio::sync::mpsc::unbounded_channel();
         let alone = ThreadArchiveParams { descendants: false, ..archive(&dirty, true) };
         let result = client.archive(alone, sender).await.unwrap();
@@ -3826,14 +3691,12 @@ impl Daemon {
         listed["threads"].as_array().unwrap().clone()
     }
 
-    /// The thread's findings, as `qcc reviewers findings --json` lists them.
     fn findings(&self, thread: &str) -> Vec<Value> {
         let listed = self.qcc(&["reviewers", "findings", "--thread", thread, "--json"]);
         assert!(listed.ok, "{}", listed.stderr);
         listed.json().as_array().unwrap().clone()
     }
 
-    /// Every comment of the thread, resolved ones too.
     fn comments_all(&self, thread: &str) -> Vec<Value> {
         let listed =
             self.qcc_env(&["--json", "comment", "list", "--all"], &[("QCC_THREAD_ID", thread)]);
@@ -3847,7 +3710,6 @@ impl Daemon {
         listed.json_lines()[0].as_array().unwrap().clone()
     }
 
-    /// An echo thread working in `dir` that has finished its first turn.
     fn spawn_in_dir(&self, dir: &Path, prompt: &str) -> String {
         let cwd = dir.to_str().unwrap();
         let output = self.qcc(&[
@@ -3867,7 +3729,6 @@ impl Daemon {
         id
     }
 
-    /// Send a message and wait until the turn it starts is over.
     fn turn(&self, thread: &str, text: &str) {
         let before = self.events(thread).iter().filter(|e| e["type"] == "turn/completed").count();
         assert!(self.qcc(&["thread", "send", thread, text]).ok);
@@ -3902,7 +3763,6 @@ fn reviewers_review_a_thread_once_its_agent_is_done_and_leave_comments() {
     ]);
     assert!(configured.ok, "{}", configured.stderr);
     assert!(configured.stdout.contains("reviews on; profiles: finder"), "{}", configured.stdout);
-    // The agent is told how to ask for a review.
     let skills = daemon.thread(&id)["skills_enabled"].clone();
     assert_eq!(skills, serde_json::json!(["qcc-reviewers"]));
 
@@ -3912,10 +3772,8 @@ fn reviewers_review_a_thread_once_its_agent_is_done_and_leave_comments() {
     daemon.turn(&id, "hello");
     daemon.turn(&id, &format!("/slow {}", words(150)));
     assert!(daemon.children(&id).is_empty(), "a review started while the agent worked");
-    // Then it stays idle: one reviewer looks.
     let critic = eventually("started a reviewer", || daemon.children(&id).first().cloned());
     assert_eq!(critic["parent"], id.as_str());
-    // A service thread: not among the thread's children in lists, nor anywhere else.
     assert_eq!(critic["hidden"], true);
     let listed = daemon.qcc(&["thread", "list", "--parent", &id, "--json"]).json();
     assert!(listed["threads"].as_array().unwrap().is_empty(), "{listed}");
@@ -3924,7 +3782,6 @@ fn reviewers_review_a_thread_once_its_agent_is_done_and_leave_comments() {
     let critic = critic["id"].as_str().unwrap().to_owned();
     assert!(daemon.qcc(&["thread", "wait", &critic]).ok);
 
-    // Its finding becomes a comment on the line, marked as the reviewer's.
     let comment = eventually("left a comment", || daemon.comments(&id).first().cloned());
     assert_eq!(comment["path"], "a.txt");
     assert_eq!(comment["line"], 2);
@@ -3948,7 +3805,6 @@ fn reviewers_review_a_thread_once_its_agent_is_done_and_leave_comments() {
         asked.stderr
     );
 
-    // Past the limit no round starts, even when asked.
     let limited = daemon.qcc(&["reviewers", "configure", "--thread", &id, "--max-rounds", "1"]);
     assert!(limited.ok, "{}", limited.stderr);
     write(repo.join("a.txt"), "one\ntwo\nthree\n");
@@ -3994,7 +3850,6 @@ fn reviewers_send_their_findings_to_the_agent_in_one_message() {
         assert!(daemon.qcc(&["thread", "wait", reviewer["id"].as_str().unwrap()]).ok);
     }
 
-    // One message for the round, queued to the agent, which answers it.
     let events = daemon.eventually(&id, "was sent the findings", |events| {
         inputs(events).iter().any(|text| text.starts_with("qcc reviewers finished review round 1"))
     });
@@ -4009,7 +3864,6 @@ fn reviewers_send_their_findings_to_the_agent_in_one_message() {
     let comment =
         daemon.comments(&id).iter().find(|c| c["author"]["name"] == "finder").cloned().unwrap();
     let id_of_comment = comment["id"].as_str().unwrap();
-    // The comment goes along as the user's "send to agent" hands one over.
     assert!(text.contains("One finding on lines of your changes is below"), "{text}");
     assert!(notes.contains(&format!("{id_of_comment} at a.txt:2")), "{notes}");
     assert!(notes.contains("Name this better") && notes.contains("qcc comment resolve"), "{notes}");
@@ -4048,7 +3902,6 @@ fn reviewers_turned_off_leave_nothing_behind() {
 
     let off = daemon.qcc(&["plugin", "disable", "reviewers"]);
     assert!(off.ok, "{}", off.stderr);
-    // No commands, no panel, no skill.
     assert!(!daemon.qcc(&["reviewers", "configure", "--thread", &id]).ok);
     let commands = daemon.qcc(&["command", "list", "--json"]).stdout;
     assert!(!commands.contains("\"reviewers\""), "{commands}");
@@ -4060,13 +3913,11 @@ fn reviewers_turned_off_leave_nothing_behind() {
         client.call_raw("ui.contributions", serde_json::json!({})).await.unwrap()
     });
     assert!(!views.to_string().contains("reviewers"), "{views}");
-    // No trigger: a finished turn with changes starts no reviewer.
     write(repo.join("a.txt"), "one\ntwo\n");
     daemon.turn(&id, "changed it");
     std::thread::sleep(Duration::from_millis(1000));
     assert!(daemon.children(&id).is_empty());
 
-    // On again, the thread's set-up is still there and the next turn is reviewed.
     assert!(daemon.qcc(&["plugin", "enable", "reviewers"]).ok);
     let status = daemon.qcc(&["reviewers", "configure", "--thread", &id]);
     assert!(status.stdout.contains("reviews on; profiles: finder"), "{}", status.stdout);
@@ -4118,7 +3969,6 @@ fn the_reviewers_panel_offers_the_models_of_the_agent_and_is_redrawn_when_they_c
             "{tree}"
         );
     });
-    // Chosen there, the model is the thread's reviewers' model.
     let picked = runtime.block_on(async {
         let client = qcc_client::Client::connect(&daemon.socket).await.unwrap();
         let action = serde_json::json!({
@@ -4159,7 +4009,6 @@ fn reviewers_findings_are_listed_sent_and_dismissed_from_the_cli() {
         let findings = daemon.findings(&id);
         (findings.len() == 2).then_some(findings)
     });
-    // On a line, with its comment; and the general reviewer's loose words as a remark.
     let on_line = findings.iter().find(|f| f["reviewer"] == "finder").unwrap();
     let remark = findings.iter().find(|f| f["reviewer"] == "general").unwrap();
     assert_eq!((on_line["file"].as_str(), on_line["line"].as_u64()), (Some("a.txt"), Some(2)));
@@ -4170,7 +4019,6 @@ fn reviewers_findings_are_listed_sent_and_dismissed_from_the_cli() {
     let listed = daemon.qcc(&["reviewers", "findings", "--thread", &id]).stdout;
     assert!(listed.contains(&format!("{line_id}  open")) && listed.contains("a.txt:2"), "{listed}");
 
-    // Sent by id, as words: one message, the comment along with it.
     let sent = daemon.qcc(&["reviewers", "send", &line_id, "--thread", &id]);
     assert!(sent.ok && sent.stdout.contains("sent 1 finding"), "{}{}", sent.stdout, sent.stderr);
     let events = daemon.eventually(&id, "was sent the finding", |events| {
@@ -4188,7 +4036,6 @@ fn reviewers_findings_are_listed_sent_and_dismissed_from_the_cli() {
     assert_eq!(status(&line_id), "sent");
     assert_eq!(status(&remark_id), "open");
 
-    // Dismissed: closed for the agent too. Restored: back where it was.
     assert!(daemon.qcc(&["reviewers", "dismiss", &line_id, &remark_id, "--thread", &id]).ok);
     assert_eq!(status(&line_id), "dismissed");
     assert_eq!(status(&remark_id), "dismissed");
@@ -4197,7 +4044,6 @@ fn reviewers_findings_are_listed_sent_and_dismissed_from_the_cli() {
     assert!(daemon.qcc(&["reviewers", "restore", &line_id, "--thread", &id]).ok);
     assert_eq!(status(&line_id), "sent");
 
-    // The agent resolves the comment from its session: fixed, with its note.
     let env = [("QCC_THREAD_ID", id.as_str())];
     let comment_id = on_line["comment"].as_str().unwrap();
     assert!(daemon.qcc_env(&["comment", "resolve", comment_id, "--note", "renamed"], &env).ok);
@@ -4227,7 +4073,6 @@ fn a_thread_is_forked_from_a_turn_and_both_go_on_their_own_way() {
     let turns = daemon.qcc(&["thread", "turns", &id, "--json"]).json();
     let first = turns["turns"][0]["turn_id"].as_str().unwrap().to_owned();
 
-    // A fork from the first turn knows only that turn.
     let forked = daemon.qcc(&["thread", "fork", &id, "1", "--prompt", "/history", "--json"]);
     assert!(forked.ok, "{}", forked.stderr);
     let fork = forked.json()["thread"].clone();
@@ -4244,18 +4089,14 @@ fn a_thread_is_forked_from_a_turn_and_both_go_on_their_own_way() {
     let fork_now = daemon.thread(&fork_id);
     assert!(fork_now.get("fork_at").is_none(), "the fork is made: {fork_now}");
     assert_ne!(fork_now["provider_session"], daemon.thread(&id)["provider_session"]);
-    // Its transcript starts with the conversation it was forked from.
     let shown = daemon.qcc(&["thread", "show", &fork_id]).stdout;
     assert!(shown.contains(&format!("forked    from thread {id} at turn {first}")), "{shown}");
 
-    // The thread it came from goes on with everything it had.
     daemon.turn(&id, "/history");
     assert_eq!(messages(&daemon.events(&id)).last().unwrap(), &"1. one\n2. two");
-    // And so does the fork, in its own session.
     daemon.turn(&fork_id, "/history");
     assert_eq!(messages(&daemon.events(&fork_id)).last().unwrap(), &"1. one\n2. /history");
 
-    // Without a turn named, the latest; a turn that is not there is refused.
     let latest = daemon.qcc(&["thread", "fork", &id, "--json"]).json();
     let latest_id = latest["thread"]["id"].as_str().unwrap().to_owned();
     daemon.turn(&latest_id, "/history");
@@ -4286,7 +4127,6 @@ fn a_fork_of_a_thread_in_a_worktree_gets_a_worktree_of_its_own() {
     assert_ne!(fork["cwd"], source_cwd.as_str(), "{fork}");
     assert_eq!(messages(&daemon.events(&fork_id)), ["1. hi"]);
 
-    // Asked to, it stays in the thread's directory.
     let same = daemon.qcc(&["thread", "fork", &id, "--same-dir", "--json"]).json();
     assert_eq!(same["thread"]["cwd"], source_cwd.as_str(), "{same}");
     assert!(same["thread"].get("environment").is_none(), "{same}");

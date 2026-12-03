@@ -1,5 +1,3 @@
-//! `qcc thread`: create, drive and inspect threads.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -82,8 +80,6 @@ pub(crate) struct Placement {
 }
 
 impl Placement {
-    /// The directory, the branch and whether the branch may exist, as the daemon
-    /// takes them.
     fn into_params(self) -> anyhow::Result<(Option<String>, Option<String>, bool)> {
         Ok((self.env_dir.map(plain_path).transpose()?, self.branch, self.reuse_branch))
     }
@@ -1207,8 +1203,6 @@ fn parse_state(text: &str) -> anyhow::Result<ThreadState> {
     })
 }
 
-/// One line of `qcc thread turns`: the number, how the turn ended, what was asked
-/// and answered, and why it cannot be forked from, if it cannot.
 fn render_turn(turn: &qcc_client::protocol::methods::TurnSummary) -> String {
     let status = match turn.status {
         TurnStatus::Completed => "completed",

@@ -1,5 +1,3 @@
-//! `qcc automation`: prompts the daemon sends an agent on a schedule.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -142,7 +140,6 @@ fn permission_mode(
 }
 
 impl Options {
-    /// Fold the options given into an automation's settings.
     fn apply(self, mut spec: AutomationSpec) -> anyhow::Result<AutomationSpec> {
         if let Some(schedule) = self.schedule {
             spec.schedule = schedule;

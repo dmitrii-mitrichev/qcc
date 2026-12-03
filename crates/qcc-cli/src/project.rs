@@ -1,5 +1,3 @@
-//! `qcc project`: projects and their folders.
-
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -174,7 +172,6 @@ fn icon_of(icon: &str, color: Option<IconColor>) -> anyhow::Result<Option<Projec
     Ok(Some(ProjectIcon::Emoji { emoji: icon.to_owned() }))
 }
 
-/// A palette color by the name the protocol gives it.
 fn parse_color(name: &str) -> Result<IconColor, String> {
     serde_json::from_value(serde_json::Value::String(name.to_owned())).map_err(|_| {
         "not a color: brand, red, orange, yellow, green, teal, blue, violet, pink or gray".into()

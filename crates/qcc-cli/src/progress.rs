@@ -16,14 +16,13 @@ use tokio::sync::mpsc;
 
 /// How long an archive runs before its progress is shown.
 const DELAY: Duration = Duration::from_millis(300);
-/// How often the spinner turns.
 const TICK: Duration = Duration::from_millis(100);
 const SPINNER: [char; 10] = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
 /// Trees larger than this show the threads being worked on, not all of them.
 const MAX_LISTED: usize = 8;
 const TITLE_WIDTH: usize = 48;
 
-/// Archive as `params` say. On a terminal, stderr shows how it goes while it does.
+/// On a terminal, stderr shows progress while the archive runs.
 pub async fn archive(
     client: &Client,
     params: ThreadArchiveParams,
@@ -39,7 +38,6 @@ pub async fn archive(
     let mut tick = tokio::time::interval(TICK);
     let mut latest: Vec<ArchiveProgress> = Vec::new();
     let mut frame = 0usize;
-    // Lines on screen now.
     let mut drawn = 0usize;
     let result = loop {
         tokio::select! {
@@ -74,7 +72,6 @@ fn redraw(out: &mut impl Write, drawn: usize, lines: &[String]) -> usize {
     lines.len()
 }
 
-/// The block that shows where an archive is: a headline, then one line per thread.
 pub fn progress_lines(threads: &[ArchiveProgress], spinner: char) -> Vec<String> {
     let total = threads.len();
     let done = threads.iter().filter(|thread| thread.step.is_final()).count();
@@ -122,7 +119,6 @@ fn title(thread: &ArchiveProgress) -> String {
     }
 }
 
-/// What is happening to a thread, in a few words.
 pub fn step(step: &ArchiveStep) -> String {
     match step {
         ArchiveStep::Waiting => "waiting".into(),

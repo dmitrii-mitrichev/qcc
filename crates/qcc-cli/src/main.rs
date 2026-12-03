@@ -325,7 +325,6 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
             }
             let result = client.call::<CommandRun>(params).await?;
             if json {
-                // What the command found, for programs; or the result itself.
                 match &result.data {
                     Some(data) => print_json(data)?,
                     None => print_json(&result)?,

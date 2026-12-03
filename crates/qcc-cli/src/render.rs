@@ -238,8 +238,6 @@ pub fn thread_details(thread: &Thread, now: u64) -> String {
     lines.join("\n")
 }
 
-/// The MCP servers of the thread's session, then those it keeps off that the
-/// session does not report. Empty when there are none.
 /// What the context window holds, one part per line, with its share of the window.
 pub fn context(thread: &Thread) -> String {
     let percent = |tokens: u64, window: Option<u64>| match window {
@@ -282,6 +280,8 @@ pub fn context(thread: &Thread) -> String {
     lines.join("\n")
 }
 
+/// The session's MCP servers, then those the thread keeps off that the session does
+/// not report.
 pub fn mcp_servers(thread: &Thread) -> String {
     let mut lines = Vec::new();
     let mut add = |name: &str, state: &str| {
@@ -449,7 +449,6 @@ fn indent(text: &str) -> String {
     text.lines().map(|line| format!("  {line}")).collect::<Vec<_>>().join("\n")
 }
 
-/// How many entries of a task list are done, out of how many.
 fn todo_count(todos: &[Todo]) -> String {
     let done = todos.iter().filter(|todo| todo.status == TodoStatus::Completed).count();
     format!("{done}/{}", todos.len())
@@ -638,7 +637,6 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
     })
 }
 
-/// What a plugin setting holds, in a few words.
 pub fn setting_kind(kind: &SettingKind) -> String {
     match kind {
         SettingKind::Text => "text".into(),

@@ -1,5 +1,4 @@
-//! `qcc comment`: comments left on lines of a thread's changes. The user leaves them
-//! in the app; the agent reads them here and says when each is dealt with.
+//! The user leaves line comments in the app; the agent reads and resolves them here.
 
 use std::process::ExitCode;
 
