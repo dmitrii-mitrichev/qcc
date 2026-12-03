@@ -8,6 +8,10 @@
 //! `account/rateLimits/read` and come again in `account/rateLimits/updated` after each turn (see
 //! [`crate::limits`]). A `sleep` item (from its sleep tool, on by default) is the agent pausing
 //! within its turn: it is a wait from `item/started` until `item/completed` or the turn's end.
+//! A sub-agent (multi-agent, on by default) is a thread of its own whose `turn/*` and `item/*`
+//! notifications come on the same connection with its `threadId`; a `subAgentActivity` item of
+//! kind `started` in the thread that spawned it names it (`agentThreadId`), and its turn's end
+//! carries its final answer.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -135,6 +139,15 @@ pub struct Bridge {
     /// Empty until `skills/list` answers; until then `/name` goes as written, which Codex's model
     /// still finds, only less surely.
     skills: HashMap<String, String>,
+    /// Sub-agents' threads, by their id.
+    children: HashMap<String, Child>,
+}
+
+struct Child {
+    /// The `subAgentActivity` item that started it, which stands for it in the timeline.
+    spawn: Value,
+    /// For a sub-agent of a sub-agent: the item of the one that started it.
+    parent: Option<String>,
 }
 
 pub fn client_info() -> Value {
@@ -210,6 +223,31 @@ fn plan_steps(plan: &Value) -> Vec<Todo> {
         .collect()
 }
 
+/// Codex names a sub-agent by its path (`/root/read_readme`), after the task it was given.
+fn spawned(item: &Value, output: Option<String>) -> ItemShape {
+    let path = str_field(item, "agentPath");
+    let name = path.rsplit('/').next().unwrap_or(path).replace('_', " ");
+    ItemShape::Tool(ToolItem {
+        name: "Agent".to_owned(),
+        input: json!({"agentPath": path, "model": item.get("model")}).to_string(),
+        output,
+        mcp_server: None,
+        skill: None,
+        subagent: Some(Subagent { description: name, kind: None, prompt: None, wait: None }),
+    })
+}
+
+/// The sub-agent's own answer, as its turn ends with it.
+fn final_answer(turn: &Value) -> Option<String> {
+    turn["items"]
+        .as_array()?
+        .iter()
+        .rev()
+        .find(|item| str_field(item, "type") == "agentMessage")
+        .map(|item| str_field(item, "text").to_owned())
+        .filter(|text| !text.is_empty())
+}
+
 fn text_item(item: &Value) -> Option<(TextChannel, String)> {
     Some(match str_field(item, "type") {
         "agentMessage" => (TextChannel::AgentMessage, str_field(item, "text").to_owned()),
@@ -260,6 +298,7 @@ impl Bridge {
             writable_roots,
             mcp_servers,
             skills: HashMap::new(),
+            children: HashMap::new(),
         };
         let initialize = bridge.peer.request(
             "initialize",
@@ -602,6 +641,14 @@ impl Bridge {
             output.deltas.push(Delta::McpStatus(McpStatus { name, state, error }));
             return;
         }
+        // A sub-agent runs in a thread of its own, and its traffic comes on the same
+        // connection: none of it touches the main thread's turn.
+        if let Some(thread) = params.get("threadId").and_then(Value::as_str)
+            && self.thread.as_deref().is_some_and(|own| own != thread)
+        {
+            self.child_notification(thread, method, params, &mut output.deltas);
+            return;
+        }
         let turn = match params.get("turnId").and_then(Value::as_str) {
             Some(turn) => turn,
             None => str_field(&params["turn"], "id"),
@@ -642,19 +689,19 @@ impl Bridge {
                         every: None,
                     }]));
                     self.sleeping = Some(id);
-                } else if let Some(shape) = tool_shape(item) {
-                    let key = ItemKey::Provider(str_field(item, "id").to_owned());
-                    deltas.push(Delta::ItemOpen(ItemOpen { parent: None, key, shape }));
+                } else {
+                    self.item_started(item, None, deltas);
                 }
             }
-            "item/agentMessage/delta" => text_delta(params, TextChannel::AgentMessage, deltas),
-            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
-                text_delta(params, TextChannel::Reasoning, deltas);
+            "item/agentMessage/delta" => {
+                text_delta(params, TextChannel::AgentMessage, None, deltas);
             }
-            "item/plan/delta" => text_delta(params, TextChannel::Plan, deltas),
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+                text_delta(params, TextChannel::Reasoning, None, deltas);
+            }
+            "item/plan/delta" => text_delta(params, TextChannel::Plan, None, deltas),
             "item/completed" => {
                 let item = &params["item"];
-                let key = ItemKey::Provider(str_field(item, "id").to_owned());
                 if str_field(item, "type") == "sleep" {
                     if self.sleeping.take().is_some() {
                         deltas.push(Delta::Waits(Vec::new()));
@@ -665,23 +712,8 @@ impl Bridge {
                         tokens_before: None,
                         tokens_after: None,
                     }));
-                } else if let Some((channel, text)) = text_item(item) {
-                    // Reasoning is often withheld: the item comes, but empty.
-                    if !text.is_empty() {
-                        deltas.push(Delta::ItemTextClose(TextClose {
-                            parent: None,
-                            key,
-                            channel,
-                            text: Some(text),
-                        }));
-                    }
-                } else if let Some(shape) = tool_shape(item) {
-                    let status = match str_field(item, "status") {
-                        "failed" => ItemStatus::Failed,
-                        "declined" => ItemStatus::Declined,
-                        _ => ItemStatus::Completed,
-                    };
-                    deltas.push(Delta::ItemClose(ItemClose { parent: None, key, shape, status }));
+                } else {
+                    item_completed(item, None, deltas);
                 }
             }
             "thread/tokenUsage/updated" => {
@@ -744,6 +776,67 @@ impl Bridge {
         }
     }
 
+    fn item_started(&mut self, item: &Value, parent: Option<&str>, deltas: &mut Vec<Delta>) {
+        let key = ItemKey::Provider(str_field(item, "id").to_owned());
+        let parent_key = parent.map(|parent| ItemKey::Provider(parent.to_owned()));
+        if str_field(item, "type") == "subAgentActivity" {
+            // Its item settles at once; the sub-agent's thread runs on, and its end
+            // settles the call in the timeline.
+            let thread = str_field(item, "agentThreadId");
+            if str_field(item, "kind") != "started" || thread.is_empty() {
+                return;
+            }
+            let child = Child { spawn: item.clone(), parent: parent.map(str::to_owned) };
+            self.children.insert(thread.to_owned(), child);
+            deltas.push(Delta::ItemOpen(ItemOpen {
+                key,
+                shape: spawned(item, None),
+                parent: parent_key,
+            }));
+        } else if let Some(shape) = tool_shape(item) {
+            deltas.push(Delta::ItemOpen(ItemOpen { key, shape, parent: parent_key }));
+        }
+    }
+
+    /// What a sub-agent's thread says, as steps under the item that started it.
+    fn child_notification(
+        &mut self,
+        thread: &str,
+        method: &str,
+        params: &Value,
+        deltas: &mut Vec<Delta>,
+    ) {
+        let Some(child) = self.children.get(thread) else {
+            return;
+        };
+        let spawn = str_field(&child.spawn, "id").to_owned();
+        match method {
+            "item/started" => self.item_started(&params["item"], Some(&spawn), deltas),
+            "item/agentMessage/delta" => {
+                text_delta(params, TextChannel::AgentMessage, Some(&spawn), deltas);
+            }
+            "item/reasoning/summaryTextDelta" | "item/reasoning/textDelta" => {
+                text_delta(params, TextChannel::Reasoning, Some(&spawn), deltas);
+            }
+            "item/completed" => item_completed(&params["item"], Some(&spawn), deltas),
+            "turn/completed" => {
+                let turn = &params["turn"];
+                let status = match str_field(turn, "status") {
+                    "interrupted" => ItemStatus::Interrupted,
+                    "failed" => ItemStatus::Failed,
+                    _ => ItemStatus::Completed,
+                };
+                deltas.push(Delta::ItemClose(ItemClose {
+                    key: ItemKey::Provider(spawn),
+                    shape: spawned(&child.spawn, final_answer(turn)),
+                    status,
+                    parent: child.parent.clone().map(ItemKey::Provider),
+                }));
+            }
+            _ => {}
+        }
+    }
+
     fn request(&mut self, id: Value, method: &str, params: &Value, output: &mut Output) {
         let (default_title, detail) = match method {
             "item/commandExecution/requestApproval" => {
@@ -781,11 +874,29 @@ impl Bridge {
     }
 }
 
-fn text_delta(params: &Value, channel: TextChannel, deltas: &mut Vec<Delta>) {
+fn item_completed(item: &Value, parent: Option<&str>, deltas: &mut Vec<Delta>) {
+    let key = ItemKey::Provider(str_field(item, "id").to_owned());
+    let parent = parent.map(|parent| ItemKey::Provider(parent.to_owned()));
+    if let Some((channel, text)) = text_item(item) {
+        // Reasoning is often withheld: the item comes, but empty.
+        if !text.is_empty() {
+            deltas.push(Delta::ItemTextClose(TextClose { key, channel, text: Some(text), parent }));
+        }
+    } else if let Some(shape) = tool_shape(item) {
+        let status = match str_field(item, "status") {
+            "failed" => ItemStatus::Failed,
+            "declined" => ItemStatus::Declined,
+            _ => ItemStatus::Completed,
+        };
+        deltas.push(Delta::ItemClose(ItemClose { key, shape, status, parent }));
+    }
+}
+
+fn text_delta(params: &Value, channel: TextChannel, parent: Option<&str>, deltas: &mut Vec<Delta>) {
     let text = str_field(params, "delta");
     if !text.is_empty() {
         deltas.push(Delta::ItemTextDelta(TextDelta {
-            parent: None,
+            parent: parent.map(|parent| ItemKey::Provider(parent.to_owned())),
             key: ItemKey::Provider(str_field(params, "itemId").to_owned()),
             channel,
             text: text.to_owned(),
@@ -892,6 +1003,46 @@ mod tests {
         bridge.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
         assert_eq!(bridge.prompt("go").deltas, [Delta::TurnOpen]);
         bridge
+    }
+
+    #[test]
+    fn another_thread_never_ends_the_turn_and_a_sub_agent_s_steps_go_under_its_item() {
+        let mut bridge = started();
+        bridge.on_line(r#"{"id":3,"result":{}}"#);
+        let own = |turn: &str| json!({"threadId": "th", "turnId": turn});
+        bridge.on_line(&notify("turn/started", json!({"threadId": "th", "turn": {"id": "t"}})));
+        let spawn = json!({"type": "subAgentActivity", "id": "call_1", "kind": "started",
+                           "agentThreadId": "kid", "agentPath": "/root/find_it"});
+        let mut started = own("t");
+        started["item"] = spawn;
+        let opened = bridge.on_line(&notify("item/started", started));
+        assert!(matches!(&opened.deltas[..], [Delta::ItemOpen(ItemOpen { parent: None, .. })]));
+
+        let step = json!({"threadId": "kid", "turnId": "k",
+                          "item": {"type": "agentMessage", "id": "m", "text": "Found"}});
+        let said = bridge.on_line(&notify("item/completed", step));
+        assert!(matches!(
+            &said.deltas[..],
+            [Delta::ItemTextClose(TextClose { parent: Some(ItemKey::Provider(parent)), .. })]
+                if parent == "call_1"
+        ));
+        let done = json!({"threadId": "kid", "turn": {"id": "k", "status": "completed",
+            "items": [{"type": "agentMessage", "id": "m", "text": "Found"}]}});
+        let closed = bridge.on_line(&notify("turn/completed", done));
+        let [Delta::ItemClose(ItemClose { shape: ItemShape::Tool(tool), .. })] = &closed.deltas[..]
+        else {
+            panic!("expected the sub-agent's item to close: {:?}", closed.deltas);
+        };
+        assert_eq!(tool.output.as_deref(), Some("Found"));
+        // A thread nobody started is not ours to show.
+        let stray = json!({"threadId": "other", "turn": {"id": "x", "status": "completed"}});
+        assert!(bridge.on_line(&notify("turn/completed", stray)).deltas.is_empty());
+
+        let ended = json!({"threadId": "th", "turn": {"id": "t", "status": "completed"}});
+        assert!(matches!(
+            &bridge.on_line(&notify("turn/completed", ended)).deltas[..],
+            [Delta::TurnBoundary(_)]
+        ));
     }
 
     #[test]

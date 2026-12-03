@@ -286,3 +286,36 @@ fn a_sleep_is_a_wait_until_the_agent_wakes() {
     assert_eq!(waits, [vec![("Sleeping".to_owned(), Some(1_796_319_672_327))], vec![]]);
     assert_eq!(harness.agent_messages(), ["awake"]);
 }
+
+/// A sub-agent runs in a thread of its own on the same connection: its steps go
+/// under the item that started it, and its turn's end does not end the main turn.
+#[test]
+fn a_sub_agent_steps_under_the_item_that_started_it() {
+    let (mut harness, _) = replay(&["subagent"]);
+    harness.start(Some("Spawn one sub-agent")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "subagent");
+    let items = harness.completed_items();
+    let spawn = items
+        .iter()
+        .find(|item| matches!(&item.shape, ItemShape::Tool { subagent: Some(_), .. }))
+        .expect("the item that started the sub-agent");
+    let ItemShape::Tool { subagent: Some(subagent), output, .. } = &spawn.shape else {
+        unreachable!()
+    };
+    assert_eq!(subagent.description, "read readme");
+    assert_eq!(output.as_deref(), Some("The answer is 42."));
+    let steps: Vec<&str> = items
+        .iter()
+        .filter(|item| item.parent.as_ref() == Some(&spawn.id))
+        .map(|item| match &item.shape {
+            ItemShape::Command { .. } => "command",
+            ItemShape::AgentMessage { .. } => "message",
+            _ => "other",
+        })
+        .collect();
+    assert_eq!(steps, ["command", "message"]);
+    // The main agent's own answer comes after its sub-agent's turn ended, in its turn.
+    assert_eq!(harness.agent_messages().last().map(String::as_str), Some("The answer is 42."));
+    assert_eq!(harness.turn_statuses(), [(TurnStatus::Completed, None)]);
+}
