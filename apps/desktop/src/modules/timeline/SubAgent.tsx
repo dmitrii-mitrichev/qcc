@@ -3,7 +3,7 @@ import { useMemo } from "react";
 
 import type { Item, SubAgent, Thread } from "../../api/protocol.gen";
 import type { Timing } from "../../state/durations";
-import { subAgentState } from "../../state/subagents";
+import { spentLabels, subAgentState } from "../../state/subagents";
 import type { ItemEntry } from "../../state/timeline";
 import { ItemTrace, Markdown, RememberedScope } from "../../ui/kit";
 import { ItemView } from "./ItemView";
@@ -33,7 +33,12 @@ export function SubAgentTrace(props: {
     return { startedAt: props.timing.startedAt, endedAt: state.running ? undefined : (lastStep?.endTs ?? lastStep?.ts) };
   }, [props.timing, state.background, state.running, lastStep]);
   // Some agents do not report a sub-agent's steps: no count beats a count of none.
-  const description = [state.steps > 0 && plural(state.steps, "step"), state.background && (state.running ? "in the background" : "ran in the background")]
+  const spent = spentLabels(subagent);
+  const description = [
+    state.steps > 0 && plural(state.steps, "step"),
+    spent?.short,
+    state.background && (state.running ? "in the background" : "ran in the background"),
+  ]
     .filter(Boolean)
     .join(" · ");
   const report = item.status !== "pending" && !state.background ? item.output : null;
@@ -50,7 +55,7 @@ export function SubAgentTrace(props: {
       hint={subagent.prompt ?? subagent.description}
       status={state.running ? "pending" : item.status}
       timing={timing}
-      description={description}
+      description={spent ? <span title={`By the agent's count: ${spent.full}`}>{description}</span> : description}
     >
       <div className="flex min-w-0 flex-col gap-2">
         {subagent.prompt && (

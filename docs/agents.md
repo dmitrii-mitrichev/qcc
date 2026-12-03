@@ -359,16 +359,29 @@ output is what the sub-agent reported back.
 | opencode    | only the call and its result: ACP does not report the session a task runs in   |
 | echo        | `/subagent <task>` runs one; `/subagent-bg <ms> <task>` one in the background, a step every `<ms>` |
 
+How a sub-agent reports back depends on the agent. A Claude Code sub-agent either ends with its
+report in words, or — in the `auto` permission mode — hands it back with its `SubagentHandback`
+tool, and the result of the `Agent` call only says where the report went. Either way the call's
+output in qcc is the report itself, without the frame and the ids Claude Code puts around it for
+the model, and the hand-back is no step of its own. A report that auto mode's review flagged comes
+with its warning above it; one it withheld is not shown. Claude Code also counts what a sub-agent
+spent — tokens, tool calls, time — and the call's `subagent` has it as `tokens`, `tool_uses` and
+`duration_ms` once the sub-agent is done. Codex's sub-agent's call has its final answer as the
+output.
+
 A step belongs to the turn of the call that runs it, even when it comes later. A sub-agent in the
 background (Claude Code's `Agent` with `run_in_background`) goes on after its call returned and
 after its turn ended: its steps still come, under the call, while the thread is idle or busy with
-another turn, and the thread [waits](#background-waits) on it until it is done. When it is done,
+another turn, and the thread [waits](#background-waits) on it until it is done. Its call returns
+before it reports, so its report — handed back or in words — is its last step under the call, and
+what it spent is not known to the call. When it is done,
 what it left running is settled as interrupted; so is whatever is still open when the session
 ends. A sub-agent's steps do not change the thread's task list, and one in the background does not
 change what the thread was last doing.
 
 `qcc thread show` prints a sub-agent's start, `[agent] Explore: Find the config loader (started)`,
-its steps set off under it with `  | `, and then the call with the sub-agent's report. In
+its steps set off under it with `  | `, and then the call with what it spent
+(`(20666 tokens, 1 tool call, 3.1s)`) and the sub-agent's report. In
 `thread events --json` each step has its `parent`. The app folds a sub-agent into one card; see
 [Thread](desktop.md#thread) in the desktop docs.
 

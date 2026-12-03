@@ -223,7 +223,8 @@ Code's background tasks, wakeups and scheduled prompts; `plugins/provider-echo` 
 
 A provider whose agent starts sub-agents of its own shows each as a tool item with `subagent` (a
 `subagent` record: its short task, kind, prompt and, for one in the background, the id of the
-`agent-wait` that stands for it). Every delta of an item the sub-agent produced carries `parent`:
+`agent-wait` that stands for it; once it is done, what it spent: `tokens`, `tool-uses`,
+`duration-ms`). The call's output is the sub-agent's report. Every delta of an item the sub-agent produced carries `parent`:
 the key of that call. The core gives the item the call's id as its `parent` and puts it in the
 call's turn, so the steps of a sub-agent in the background may still come after that turn ended
 (no turn needs to be open); the end of a turn leaves them open while their call has settled, and

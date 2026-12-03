@@ -127,7 +127,8 @@ dialog lets the archive go on. A quick archive shows nothing extra. If a thread 
 app says which ones stayed and offers to archive them anyway.
 
 A [sub-agent](agents.md#sub-agents) the agent started is one line in the timeline: its kind and
-task, how many steps it took, how long, and whether it still runs — in the background too, after
+task, how many steps it took, how many tokens it spent (the hint has its tool calls and time by
+its agent's count too), how long, and whether it still runs — in the background too, after
 its turn ended, for as long as the thread waits on it. Its steps are not in the timeline itself.
 Unfolding the line shows its log: the prompt it was given, each step drawn the way the timeline
 draws the thread's own (thinking, commands with their output, reads, edits with their diffs), and

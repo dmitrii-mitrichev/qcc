@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { EventPayload, Item, ThreadEvent } from "../api/protocol.gen";
-import { subAgentState } from "./subagents";
+import { spentLabels, subAgentState } from "./subagents";
 import { applyEvents, emptyTimeline } from "./timeline";
 
 function events(...payloads: EventPayload[]): ThreadEvent[] {
@@ -48,5 +48,16 @@ describe("sub-agents", () => {
     expect(subAgentState(call("completed", "w"), [], waits)).toMatchObject({ running: true, background: true });
     expect(subAgentState(call("completed", "w"), [], [])).toMatchObject({ running: false, background: true });
     expect(subAgentState(call("completed"), [], waits).running).toBe(false);
+  });
+});
+
+describe("what a sub-agent spent", () => {
+  it("is short on its line and whole in the hint", () => {
+    expect(spentLabels({ description: "x", tokens: 20666, tool_uses: 1, duration_ms: 3148 })).toEqual({
+      short: "20.7k tokens",
+      full: "20,666 tokens · 1 tool call · 3.1 s",
+    });
+    expect(spentLabels({ description: "x", tool_uses: 2 })).toEqual({ short: "2 tool calls", full: "2 tool calls" });
+    expect(spentLabels({ description: "x" })).toBeNull();
   });
 });
