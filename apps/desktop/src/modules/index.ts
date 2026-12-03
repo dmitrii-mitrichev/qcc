@@ -30,12 +30,14 @@ import { threadControlsModule } from "./thread-controls";
 import { threadMenuModule } from "./thread-menu";
 import { timelineModule } from "./timeline";
 import { todosModule } from "./todos";
+import { waitsModule } from "./waits";
 
 export const builtinModules: UiModule[] = [
   overviewModule,
   liveModule,
   timelineModule,
   todosModule,
+  waitsModule,
   tabsModule,
   changesModule,
   filesModule,
