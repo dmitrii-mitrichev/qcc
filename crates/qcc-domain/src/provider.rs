@@ -9,16 +9,14 @@ use crate::ids::ProviderId;
 /// How much an agent may do without asking the user. A thread without a mode runs
 /// with the agent's own configuration.
 ///
-/// The variants are declared from the strictest to the loosest, and the ordering
-/// follows that: `ReadOnly < Ask < AcceptEdits < Auto < Full`. A thread a thread started may
-/// never run looser than its parent, and this order is what "looser" means.
+/// Variants are ordered from the strictest to the loosest; a spawned thread may never
+/// run looser than its parent.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, specta::Type,
 )]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionMode {
-    /// The agent reads and looks around and changes nothing; nobody is asked. What
-    /// would change something is refused. For reviewers and other lookers.
+    /// Nothing is asked; whatever would change something is refused.
     ReadOnly,
     /// Everything the agent wants approved is asked of the user.
     Ask,
@@ -70,12 +68,10 @@ pub struct ProviderCapabilities {
     pub resume: bool,
     /// Input sent while a turn is running can be fed into that turn.
     pub steer: bool,
-    /// The permission modes the provider can enforce.
     #[serde(default)]
     pub permission_modes: Vec<PermissionMode>,
-    /// The MCP servers set up in qcc can be changed in a running session: added,
-    /// removed, turned on and off. Without it, a change waits for the thread's next
-    /// session.
+    /// qcc's MCP servers can be changed in a running session; without it, a change
+    /// waits for the thread's next session.
     #[serde(default)]
     pub mcp_live: bool,
     /// The session's context can be compacted when the user asks.
@@ -99,19 +95,15 @@ pub struct ProviderCapabilities {
     /// can be asked for them without a session.
     #[serde(default)]
     pub rate_limits: bool,
-    /// From which points of a session the provider can start a new session that
-    /// holds the conversation up to there, leaving the first one as it was.
     #[serde(default, skip_serializing_if = "ForkSupport::is_none")]
     pub fork: ForkSupport,
 }
 
-/// From which points of its sessions a provider forks them: starts a new session
-/// whose conversation is the old one's up to that point. The old session is left
-/// as it was.
+/// From which points a provider can fork a session into a new one holding the
+/// conversation up to there, leaving the old session as it was.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ForkSupport {
-    /// It cannot fork a session.
     #[default]
     None,
     /// Only the whole session, as it is now: from its latest turn.
@@ -448,7 +440,6 @@ pub struct McpServer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum McpTransport {
-    /// A program the agent starts and talks to over its stdin and stdout.
     Stdio {
         command: String,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -478,7 +469,6 @@ pub struct McpServerStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "kebab-case")]
 pub enum McpState {
-    /// The agent is still connecting.
     Starting,
     Ready,
     Failed,

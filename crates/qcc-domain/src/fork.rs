@@ -23,7 +23,6 @@ pub struct TurnRecord {
     pub point: Option<String>,
     /// The provider session it ran in, as far as the thread knew then.
     pub session: Option<String>,
-    /// The agent it ran with.
     pub provider: ProviderId,
     /// No other turn of the same session started after it.
     pub latest: bool,
@@ -33,12 +32,10 @@ pub struct TurnRecord {
 /// latest message in it.
 type Running = (Option<String>, Option<(ItemId, String)>);
 
-/// The ended turns of a thread, oldest first.
 pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
     let mut records: Vec<TurnRecord> = Vec::new();
     let mut provider = ProviderId::new("");
     let mut session: Option<String> = None;
-    // The message that will start the next turn, and what the running turn has.
     let mut waiting: Option<String> = None;
     let mut running: Option<Running> = None;
     // The session each turn started in, to tell which turn was a session's latest.

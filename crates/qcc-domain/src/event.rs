@@ -92,25 +92,22 @@ pub enum EventPayload {
         effort: Option<String>,
     },
 
-    /// The user named the thread.
     #[serde(rename = "thread/title")]
     TitleChanged { title: String },
 
-    /// The thread was put into a project, moved to another or taken out of one.
     #[serde(rename = "thread/project")]
     ProjectChanged {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         project: Option<ProjectId>,
     },
 
-    /// The thread was placed under another thread, or taken out to stand on its own.
     #[serde(rename = "thread/parent")]
     ParentChanged {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         parent: Option<ThreadId>,
     },
 
-    /// The thread was put away. Always its last state change.
+    /// Always the thread's last state change.
     #[serde(rename = "thread/archived")]
     ThreadArchived,
 
@@ -136,14 +133,12 @@ pub enum EventPayload {
     #[serde(rename = "environment/removed")]
     EnvironmentRemoved,
 
-    /// A user message was handed to the provider.
     #[serde(rename = "input/submitted")]
     InputSubmitted {
         text: String,
         /// What qcc told the agent along with the message (see [`UserInput::notes`]).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         notes: Vec<String>,
-        /// Files the user attached to the message.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
         /// Fed into the running turn instead of starting one.
@@ -205,7 +200,6 @@ pub enum EventPayload {
     #[serde(rename = "context/usage")]
     ContextUsageUpdated { context: crate::context::ContextUsage },
 
-    /// The agent summed up the conversation so far to make room in its context.
     #[serde(rename = "session/compacted")]
     ContextCompacted { compaction: crate::delta::Compaction },
 

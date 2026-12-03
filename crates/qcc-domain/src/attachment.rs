@@ -1,5 +1,3 @@
-//! Files the user attaches to a message.
-
 use serde::{Deserialize, Serialize};
 
 /// A file attached to a user message. qcc keeps its own copy, so the message reads

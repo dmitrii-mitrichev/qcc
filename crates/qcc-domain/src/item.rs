@@ -63,7 +63,6 @@ pub enum ItemShape {
 }
 
 impl ItemShape {
-    /// Text of a streamed-text shape, if this is one.
     pub fn text_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::AgentMessage { text } | Self::Reasoning { text } | Self::Plan { text } => {
@@ -88,7 +87,6 @@ pub enum TodoStatus {
     Completed,
 }
 
-/// One entry of the agent's task list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Todo {
     pub text: String,
@@ -100,7 +98,6 @@ pub struct Todo {
 }
 
 impl Todo {
-    /// What the entry says it does while in progress: its active form, or its text.
     pub fn doing(&self) -> &str {
         self.active_form.as_deref().filter(|form| !form.trim().is_empty()).unwrap_or(&self.text)
     }
@@ -124,7 +121,6 @@ impl ItemStatus {
     }
 }
 
-/// A canonical timeline item.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct Item {
     pub id: ItemId,

@@ -13,7 +13,6 @@ use crate::ids::ProviderId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "snake_case")]
 pub enum LimitStatus {
-    /// Within the limit.
     Allowed,
     /// Past a warning threshold, still allowed.
     Warning,
@@ -46,7 +45,6 @@ pub struct LimitWindow {
     pub status: Option<LimitStatus>,
 }
 
-/// What a provider reported about its account's limits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct RateLimits {
     /// The subscription the account is on (`max`, `pro`, `plus`), when known.
@@ -59,7 +57,6 @@ pub struct RateLimits {
     pub complete: bool,
 }
 
-/// The latest known limits of one provider's account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ProviderLimits {
     pub provider: ProviderId,

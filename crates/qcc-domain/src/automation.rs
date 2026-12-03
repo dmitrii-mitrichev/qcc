@@ -32,7 +32,6 @@ pub enum AutomationOverlap {
     Allow,
 }
 
-/// What the user decides about an automation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct AutomationSpec {
     pub name: String,
@@ -40,7 +39,6 @@ pub struct AutomationSpec {
     /// `@hourly`, `@daily`, `@weekly`, `@monthly`, `@yearly`, or an interval
     /// (`every 30m`, `every 1h30m`, `every 2d`). Cron runs in the daemon's local time.
     pub schedule: String,
-    /// The message each run sends the agent.
     pub prompt: String,
     pub provider: ProviderId,
     /// Absolute path of the directory the agent works in, or that its environment
@@ -68,7 +66,6 @@ pub struct AutomationSpec {
     pub enabled: bool,
 }
 
-/// An automation as the daemon keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Automation {
     pub id: AutomationId,
@@ -85,15 +82,12 @@ pub struct Automation {
     pub anchor: u64,
 }
 
-/// Why a run happened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum AutomationTrigger {
-    /// Its scheduled time came.
     Schedule,
     /// Its scheduled time passed while the daemon was not running.
     Missed,
-    /// The user asked for a run now.
     Manual,
 }
 
@@ -110,7 +104,6 @@ pub enum AutomationOutcome {
     Failed,
 }
 
-/// One time an automation came due.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct AutomationRun {
     pub automation_id: AutomationId,

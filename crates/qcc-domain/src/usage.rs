@@ -33,7 +33,6 @@ impl TokenUsage {
             || next.cached_input_tokens.unwrap_or(0) < self.cached_input_tokens.unwrap_or(0)
     }
 
-    /// What `next` counts beyond `self`, component by component.
     fn since(&self, next: &TokenUsage) -> TokenUsage {
         TokenUsage {
             input_tokens: next.input_tokens.saturating_sub(self.input_tokens),
@@ -105,7 +104,6 @@ impl ThreadUsage {
         added
     }
 
-    /// A turn that started at `started_at` ended at `ended_at` with `status`.
     pub fn turn_ended(&mut self, status: TurnStatus, started_at: Option<u64>, ended_at: u64) {
         match status {
             TurnStatus::Completed => self.turns_completed += 1,

@@ -21,7 +21,6 @@ pub struct Project {
     pub icon: Option<ProjectIcon>,
 }
 
-/// The picture of a project: an icon of the app's icon set or an emoji.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 pub enum ProjectIcon {
@@ -55,7 +54,6 @@ pub enum IconColor {
     Gray,
 }
 
-/// The longest icon name the daemon accepts.
 pub const ICON_NAME_MAX: usize = 48;
 /// The most Unicode scalar values an emoji may have: enough for skin tones and
 /// joined sequences (a couple kissing is ten), not for a sentence.

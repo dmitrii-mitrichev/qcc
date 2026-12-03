@@ -53,7 +53,6 @@ pub enum Delta {
     #[serde(rename = "turn.open")]
     TurnOpen,
 
-    /// The turn reached a terminal state.
     #[serde(rename = "turn.boundary")]
     TurnBoundary {
         status: TurnStatus,
@@ -125,7 +124,6 @@ pub enum Delta {
     #[serde(rename = "mcp.status")]
     McpStatus { server: McpServerStatus },
 
-    /// An MCP server left the session: it is no longer listed.
     #[serde(rename = "mcp.removed")]
     McpRemoved { name: String },
 
@@ -134,7 +132,6 @@ pub enum Delta {
     #[serde(rename = "waits")]
     Waits { waits: Vec<WaitReport> },
 
-    /// What the context window holds now, part by part.
     #[serde(rename = "context.usage")]
     ContextUsage { context: crate::context::ContextUsage },
 
@@ -159,7 +156,6 @@ pub enum Delta {
     Unhandled { payload: Value },
 }
 
-/// The agent summed up its conversation so far to make room in its context.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Compaction {
     /// The agent did it on its own, its context being full.

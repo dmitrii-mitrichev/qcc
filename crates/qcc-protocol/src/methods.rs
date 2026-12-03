@@ -1,5 +1,3 @@
-//! Methods and notifications of the daemon API.
-
 use std::collections::BTreeMap;
 
 use qcc_domain::{
@@ -28,7 +26,6 @@ macro_rules! method {
     };
 }
 
-/// Parameters or result of a method that carries none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Empty {}
 
@@ -93,7 +90,6 @@ pub struct ThreadSpawnParams {
     /// agent, or else the agent's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
-    /// The thread that spawned this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ThreadId>,
     /// The project to group it under. Absent: the parent's project, or else the
@@ -243,7 +239,7 @@ pub struct ThreadAttachmentParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadAttachmentResult {
-    /// The file, base64-encoded.
+    /// Base64-encoded.
     pub data: String,
     pub mime: String,
 }
@@ -307,7 +303,6 @@ pub struct ThreadTurnsResult {
     pub turns: Vec<TurnSummary>,
 }
 
-/// One ended turn of a thread.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct TurnSummary {
     pub turn_id: TurnId,
@@ -344,7 +339,6 @@ pub struct ThreadForkParams {
     /// thread's (`git-worktree`). Absent: the fork works in the thread's directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<String>,
-    /// The fork's first message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
 }
@@ -485,8 +479,7 @@ pub struct ThreadArchiveParams {
     pub thread_id: ThreadId,
     #[serde(default)]
     pub force: bool,
-    /// Archive the threads started under this one as well. Off by default, so a
-    /// client that does not know about it archives the one thread, as before.
+    /// Archive the threads started under this one as well.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub descendants: bool,
     /// A client-chosen id. While the call runs, [`THREAD_ARCHIVE_PROGRESS`]
@@ -639,7 +632,6 @@ pub struct ThreadPathsResult {
 pub struct PathMatch {
     /// Relative to the working directory, `/`-separated, without a trailing `/`.
     pub path: String,
-    /// A folder rather than a file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub dir: bool,
     /// The positions of the matched characters in `path`, counted in characters.
@@ -670,7 +662,6 @@ pub struct ThreadReadFileParams {
 pub struct ThreadReadFileResult {
     /// The path asked for, as the working directory has it: `/`-separated, without `./`.
     pub path: String,
-    /// The file's size in bytes.
     pub size: u64,
     pub content: FileContent,
 }
@@ -775,14 +766,14 @@ method!(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadSearchParams {
     pub thread_id: ThreadId,
-    /// The text to find, taken literally; not empty, and within one line.
+    /// Taken literally; not empty, and within one line.
     pub query: String,
     /// Only where the query is not part of a longer identifier: a word character
     /// (a letter, digit or `_`) at either end of the query must not be next to
     /// another one. True when absent.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub whole_word: bool,
-    /// Letters must match in case. True when absent.
+    /// True when absent.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub case_sensitive: bool,
     /// At most this many matches; 500 when absent, never more than 5000.
@@ -804,7 +795,7 @@ pub struct ThreadSearchResult {
     /// by line and column. Every match is its own entry, several on one line too.
     pub matches: Vec<SearchMatch>,
     /// The search stopped early, at the limit or after 10 seconds of walking a
-    /// large directory: there are more matches than these.
+    /// large directory.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
 }
@@ -1034,7 +1025,6 @@ method!(
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct UsageHistoryResult {
-    /// How long each bucket is, in milliseconds.
     pub bucket_ms: u64,
     pub buckets: Vec<UsageBucket>,
 }
@@ -1048,7 +1038,6 @@ method!(
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct UsageToolsResult {
-    /// How long each bucket is, in milliseconds.
     pub bucket_ms: u64,
     pub buckets: Vec<ToolBucket>,
 }
@@ -1069,7 +1058,6 @@ pub const PROJECTS_UPDATED: &str = "projects.updated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ProjectsUpdatedNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
     pub projects: Vec<Project>,
 }
@@ -1085,7 +1073,6 @@ pub struct ProjectCreateParams {
     pub name: String,
     /// Absolute paths of existing directories: repositories or plain folders.
     pub folders: Vec<String>,
-    /// Absent: no icon, the app draws its default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ProjectIcon>,
 }
@@ -1167,7 +1154,6 @@ pub const AUTOMATIONS_UPDATED: &str = "automations.updated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct AutomationsUpdatedNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
     pub automations: Vec<AutomationEntry>,
 }
@@ -1323,7 +1309,6 @@ pub const COMMENTS_UPDATED: &str = "comments.updated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct CommentsUpdatedNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
     pub thread_id: ThreadId,
     pub comments: Vec<LineComment>,
@@ -1360,14 +1345,12 @@ pub struct PluginInfo {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    /// What the plugin is for, from its manifest.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub version: String,
     /// Shipped with the daemon.
     pub bundled: bool,
-    /// Turned on. A plugin turned off is not running: it contributes nothing, and
-    /// what it contributed is listed empty.
+    /// A plugin turned off is not running: what it contributed is listed empty.
     pub enabled: bool,
     /// Turned on but could not be started: why.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1426,7 +1409,6 @@ pub const PLUGINS_UPDATED: &str = "plugins.updated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct PluginsUpdatedNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
     pub plugins: Vec<PluginInfo>,
 }
@@ -1477,7 +1459,6 @@ pub struct SkillListResult {
 pub struct SkillStatus {
     pub name: String,
     pub description: String,
-    /// The plugin that offers it.
     pub plugin: String,
     /// Given only to threads that ask for it, not to every session.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -1599,7 +1580,6 @@ pub const LIMITS_UPDATED: &str = "limits.updated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct LimitsUpdatedNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
     pub limits: ProviderLimits,
 }
@@ -1611,9 +1591,7 @@ pub const NOTIFICATION_SHOW: &str = "notification.show";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct NotificationShowNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
-    /// The plugin that asked.
     pub plugin: String,
     /// One line: what it is about.
     pub title: String,
@@ -1759,7 +1737,6 @@ pub struct CommandRunParams {
     /// Required by a command that acts on a thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<ThreadId>,
-    /// Parameter values by name.
     #[serde(default)]
     pub args: BTreeMap<String, String>,
 }
@@ -1767,7 +1744,6 @@ pub struct CommandRunParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct CommandRunResult {
     pub message: String,
-    /// A thread the command made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<ThreadId>,
     /// What the command found, for programs.
@@ -1818,7 +1794,6 @@ pub const UI_CHANGED: &str = "ui.changed";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct UiChangedNotification {
-    /// The subscription of the `thread.watch` it is sent for.
     pub subscription: u64,
     pub plugin: String,
     pub view: String,
@@ -1885,7 +1860,7 @@ pub struct UiAssetParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct UiAssetResult {
-    /// The file, base64-encoded.
+    /// Base64-encoded.
     pub data: String,
     pub content_type: String,
 }

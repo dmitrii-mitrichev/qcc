@@ -20,21 +20,17 @@ pub enum TurnStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ThreadStatus {
-    /// No turn is running; the thread accepts input.
     Idle,
-    /// A turn is running.
     Active,
     /// The provider session could not be started or died with an error.
     Failed,
 }
 
-/// Where a thread's environment is in its life.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum EnvironmentState {
     /// Not prepared yet, or being prepared.
     Pending,
-    /// The thread works in the directory the environment made.
     Ready,
     /// Preparation failed; the next message tries again.
     Failed,
@@ -45,7 +41,6 @@ pub enum EnvironmentState {
 /// The working directory a thread asked an environment plugin to make for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadEnvironment {
-    /// Id of the contributed environment.
     pub id: String,
     /// The directory the thread was asked to work on. Its own `cwd` points into
     /// the environment once that is ready.
@@ -91,9 +86,7 @@ pub enum ThreadState {
     Working,
     /// The agent waits for the user to answer an approval or a question.
     Waiting,
-    /// Nothing runs; the thread takes input.
     Idle,
-    /// The provider session could not start or died.
     Failed,
     Archived,
 }
@@ -112,14 +105,12 @@ pub enum Role {
     Agent,
 }
 
-/// One message of a conversation: what the user sent or what the agent replied.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct TranscriptEntry {
     pub role: Role,
     pub text: String,
 }
 
-/// An approval or a question the agent is waiting on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct PendingInteraction {
     pub id: InteractionId,
@@ -173,7 +164,6 @@ impl ThreadActivity {
     }
 }
 
-/// The first line with something on it, trimmed and cut to `max` characters.
 fn first_line_within(text: &str, max: usize) -> String {
     let line = text.lines().find(|line| !line.trim().is_empty()).unwrap_or("").trim();
     line.chars().take(max).collect()
@@ -229,7 +219,6 @@ pub struct Thread {
     /// have been deleted since.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automation: Option<AutomationId>,
-    /// The project the thread is grouped under.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<ProjectId>,
     /// Absent: the agent's own configuration decides what it may do unasked.
@@ -252,7 +241,6 @@ pub struct Thread {
     /// Approvals and questions the agent is waiting on, oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pending_interactions: Vec<PendingInteraction>,
-    /// The latest item, in one line.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<ThreadActivity>,
     /// The agent's task list as it last settled it; empty for agents that keep
@@ -275,7 +263,6 @@ pub struct Thread {
     /// client compares with what the user has seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub last_turn_at: Option<u64>,
-    /// Tokens spent, how full the context is, how turns ended.
     #[serde(default, skip_serializing_if = "ThreadUsage::is_empty")]
     pub usage: ThreadUsage,
     /// What the context window holds, part by part, as the agent last said; without
@@ -326,7 +313,6 @@ fn is_zero(count: &u32) -> bool {
 const TITLE_MAX_CHARS: usize = 80;
 
 impl Thread {
-    /// Fold one event into the projection.
     pub fn apply(&mut self, event: &ThreadEvent) {
         // Filing or naming a thread is not something it did, nor is its MCP
         // servers connecting.

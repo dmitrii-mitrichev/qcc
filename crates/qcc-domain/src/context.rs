@@ -1,5 +1,3 @@
-//! What an agent's context window is made of.
-
 use serde::{Deserialize, Serialize};
 
 /// What a part of the context window is, which says how it adds up: only `Used`
@@ -7,9 +5,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum ContextKind {
-    /// Content the context holds.
     Used,
-    /// What is left of the window.
     Free,
     /// Room the agent keeps for compacting; not available to the conversation.
     Buffer,
@@ -17,14 +13,12 @@ pub enum ContextKind {
     Deferred,
 }
 
-/// One part of the context window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ContextCategory {
     /// What the part is. Agents share the well-known ids (`system_prompt`,
     /// `system_tools`, `mcp_tools`, `memory_files`, `skills`, `custom_agents`,
     /// `messages`, `autocompact_buffer`, `free_space`); a bridge may use its own.
     pub id: String,
-    /// How the agent names the part.
     pub name: String,
     pub tokens: u64,
     pub kind: ContextKind,
@@ -33,7 +27,6 @@ pub struct ContextCategory {
 /// One thing within a category: a memory file, an MCP tool, a skill.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ContextEntry {
-    /// The id of the category it belongs to.
     pub category: String,
     pub name: String,
     pub tokens: u64,

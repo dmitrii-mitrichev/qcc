@@ -6,7 +6,6 @@ use serde::{Deserialize, Serialize};
 use crate::ids::ThreadId;
 use crate::item::{Item, ItemShape, ItemStatus};
 
-/// What kind of thing an agent used.
 #[derive(
     Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, specta::Type,
 )]
@@ -18,7 +17,6 @@ pub enum ToolKind {
     Search,
     /// A tool of the agent's own.
     Tool,
-    /// A tool of an MCP server.
     Mcp,
     /// A call that put a skill to use.
     Skill,
@@ -88,7 +86,6 @@ pub struct ToolBucket {
     pub interrupted: u32,
     /// From start to end, over the uses whose start is known.
     pub duration_ms: u64,
-    /// The longest of them.
     pub longest_ms: u64,
 }
 

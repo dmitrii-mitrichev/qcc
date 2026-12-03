@@ -79,12 +79,11 @@ pub mod codes {
     pub const THREAD_NOT_FOUND: i32 = -32001;
     pub const PROVIDER_NOT_FOUND: i32 = -32002;
     pub const INTERACTION_NOT_PENDING: i32 = -32003;
-    // -32004 was the provider error, which nothing returns any more; not reused.
+    // -32004 is retired; do not reuse it.
     /// The thread is in the middle of a turn or of starting its session.
     pub const THREAD_BUSY: i32 = -32005;
     /// The thread's environment could not do what was asked, or the thread has none.
     pub const ENVIRONMENT_ERROR: i32 = -32006;
-    /// The thread is archived.
     pub const THREAD_ARCHIVED: i32 = -32007;
     /// No such plugin, or it does not contribute what was asked for, or it failed.
     pub const PLUGIN_ERROR: i32 = -32008;

@@ -99,7 +99,6 @@ export type Attachment = {
 	size: number,
 };
 
-/**  An automation as the daemon keeps it. */
 export type Automation = {
 	id: AutomationId,
 	/**  Milliseconds since the Unix epoch. */
@@ -166,7 +165,6 @@ export type AutomationResult = {
 	automation: AutomationEntry,
 };
 
-/**  One time an automation came due. */
 export type AutomationRun = {
 	automation_id: AutomationId,
 	/**  When it was dealt with, in milliseconds since the Unix epoch. */
@@ -198,7 +196,6 @@ export type AutomationSetEnabledParams = {
 	enabled: boolean,
 };
 
-/**  What the user decides about an automation. */
 export type AutomationSpec = {
 	name: string,
 	/**
@@ -207,7 +204,6 @@ export type AutomationSpec = {
 	 *  (`every 30m`, `every 1h30m`, `every 2d`). Cron runs in the daemon's local time.
 	 */
 	schedule: string,
-	/**  The message each run sends the agent. */
 	prompt: string,
 	provider: ProviderId,
 	/**
@@ -246,14 +242,9 @@ export type AutomationThreadMode =
  */
 "continue";
 
-/**  Why a run happened. */
-export type AutomationTrigger = 
-/**  Its scheduled time came. */
-"schedule" | 
+export type AutomationTrigger = "schedule" | 
 /**  Its scheduled time passed while the daemon was not running. */
-"missed" | 
-/**  The user asked for a run now. */
-"manual";
+"missed" | "manual";
 
 export type AutomationUpdateParams = {
 	id: AutomationId,
@@ -261,7 +252,6 @@ export type AutomationUpdateParams = {
 };
 
 export type AutomationsUpdatedNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
 	automations: AutomationEntry[],
 };
@@ -326,13 +316,11 @@ export type CommandRunParams = {
 	command: string,
 	/**  Required by a command that acts on a thread. */
 	thread_id?: ThreadId | null,
-	/**  Parameter values by name. */
 	args?: { [key in string]: string },
 };
 
 export type CommandRunResult = {
 	message: string,
-	/**  A thread the command made. */
 	thread_id?: ThreadId | null,
 	/**  What the command found, for programs. */
 	data?: Value | null,
@@ -395,13 +383,11 @@ export type CommentResult = {
 };
 
 export type CommentsUpdatedNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
 	thread_id: ThreadId,
 	comments: LineComment[],
 };
 
-/**  The agent summed up its conversation so far to make room in its context. */
 export type Compaction = {
 	/**  The agent did it on its own, its context being full. */
 	automatic?: boolean,
@@ -410,7 +396,6 @@ export type Compaction = {
 	tokens_after?: number | null,
 };
 
-/**  One part of the context window. */
 export type ContextCategory = {
 	/**
 	 *  What the part is. Agents share the well-known ids (`system_prompt`,
@@ -418,7 +403,6 @@ export type ContextCategory = {
 	 *  `messages`, `autocompact_buffer`, `free_space`); a bridge may use its own.
 	 */
 	id: string,
-	/**  How the agent names the part. */
 	name: string,
 	tokens: number,
 	kind: ContextKind,
@@ -426,7 +410,6 @@ export type ContextCategory = {
 
 /**  One thing within a category: a memory file, an MCP tool, a skill. */
 export type ContextEntry = {
-	/**  The id of the category it belongs to. */
 	category: string,
 	name: string,
 	tokens: number,
@@ -436,11 +419,7 @@ export type ContextEntry = {
  *  What a part of the context window is, which says how it adds up: only `Used`
  *  parts are in the context; the rest of the window is `Free` or held back.
  */
-export type ContextKind = 
-/**  Content the context holds. */
-"used" | 
-/**  What is left of the window. */
-"free" | 
+export type ContextKind = "used" | "free" | 
 /**  Room the agent keeps for compacting; not available to the conversation. */
 "buffer" | 
 /**  Known to the agent but loaded only when needed, so not in the window now. */
@@ -515,7 +494,6 @@ export type DirEntry = {
 	ignored?: boolean,
 };
 
-/**  Parameters or result of a method that carries none. */
 export type Empty = Record<string, never>;
 
 /**  What a thread changed in its environment. */
@@ -543,12 +521,9 @@ export type EnvironmentInfo = {
 	custom_placement?: boolean,
 };
 
-/**  Where a thread's environment is in its life. */
 export type EnvironmentState = 
 /**  Not prepared yet, or being prepared. */
-"pending" | 
-/**  The thread works in the directory the environment made. */
-"ready" | 
+"pending" | "ready" | 
 /**  Preparation failed; the next message tries again. */
 "failed" | 
 /**  The directory was removed. The thread cannot run any more. */
@@ -563,14 +538,8 @@ export type EventPayload =
  *  The thread goes on with another agent, model or effort. A different provider
  *  cannot resume the previous one's session: the next session starts afresh.
  */
-{ type: "thread/agent"; provider: ProviderId; model?: string | null; effort?: string | null } | 
-/**  The user named the thread. */
-{ type: "thread/title"; title: string } | 
-/**  The thread was put into a project, moved to another or taken out of one. */
-{ type: "thread/project"; project?: ProjectId | null } | 
-/**  The thread was placed under another thread, or taken out to stand on its own. */
-{ type: "thread/parent"; parent?: ThreadId | null } | 
-/**  The thread was put away. Always its last state change. */
+{ type: "thread/agent"; provider: ProviderId; model?: string | null; effort?: string | null } | { type: "thread/title"; title: string } | { type: "thread/project"; project?: ProjectId | null } | { type: "thread/parent"; parent?: ThreadId | null } | 
+/**  Always the thread's last state change. */
 { type: "thread/archived" } | 
 /**  A thread that worked without an environment gets one. Preparing it follows. */
 { type: "environment/attached"; environment: ThreadEnvironment } | 
@@ -579,13 +548,9 @@ export type EventPayload =
 /**  The environment plugin was asked (again) to make the working directory. */
 { type: "environment/preparing" } | 
 /**  The working directory exists; the thread works in `cwd` from now on. */
-{ type: "environment/ready"; cwd: string } | { type: "environment/failed"; message: string } | { type: "environment/removed" } | 
-/**  A user message was handed to the provider. */
-{ type: "input/submitted"; text: string; 
+{ type: "environment/ready"; cwd: string } | { type: "environment/failed"; message: string } | { type: "environment/removed" } | { type: "input/submitted"; text: string; 
 /**  What qcc told the agent along with the message (see [`UserInput::notes`]). */
-notes?: string[]; 
-/**  Files the user attached to the message. */
-attachments?: Attachment[]; 
+notes?: string[]; attachments?: Attachment[]; 
 /**  Fed into the running turn instead of starting one. */
 steered?: boolean; 
 /**  The queued input this delivery takes off the queue. */
@@ -611,9 +576,7 @@ point?: string | null } |
  *  What the context window of the session holds, part by part. Replaces the
  *  breakdown before.
  */
-{ type: "context/usage"; context: ContextUsage } | 
-/**  The agent summed up the conversation so far to make room in its context. */
-{ type: "session/compacted"; compaction: Compaction } | 
+{ type: "context/usage"; context: ContextUsage } | { type: "session/compacted"; compaction: Compaction } | 
 /**
  *  The user started the conversation afresh in the same thread. The next session
  *  does not resume the previous one; what came before stays in the journal as
@@ -664,13 +627,10 @@ export type ForkOrigin = {
 };
 
 /**
- *  From which points of its sessions a provider forks them: starts a new session
- *  whose conversation is the old one's up to that point. The old session is left
- *  as it was.
+ *  From which points a provider can fork a session into a new one holding the
+ *  conversation up to there, leaving the old session as it was.
  */
-export type ForkSupport = 
-/**  It cannot fork a session. */
-"none" | 
+export type ForkSupport = "none" | 
 /**  Only the whole session, as it is now: from its latest turn. */
 "latest" | 
 /**  From the end of any turn that reported a point. */
@@ -703,7 +663,6 @@ export type InteractionResolveParams = {
 	resolution: InteractionResolution,
 };
 
-/**  A canonical timeline item. */
 export type Item = {
 	id: ItemId,
 	status: ItemStatus,
@@ -733,9 +692,7 @@ export type ItemStatus = "pending" | "completed" | "failed" |
 "interrupted";
 
 /**  Where a window stands, as the agent's service says. */
-export type LimitStatus = 
-/**  Within the limit. */
-"allowed" | 
+export type LimitStatus = "allowed" | 
 /**  Past a warning threshold, still allowed. */
 "warning" | 
 /**
@@ -768,7 +725,6 @@ export type LimitWindow = {
 };
 
 export type LimitsUpdatedNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
 	limits: ProviderLimits,
 };
@@ -817,18 +773,14 @@ export type McpServerStatus = {
 	error?: string | null,
 };
 
-export type McpState = 
-/**  The agent is still connecting. */
-"starting" | "ready" | "failed" | 
+export type McpState = "starting" | "ready" | "failed" | 
 /**  The server wants the user to sign in, in the agent itself. */
 "needs-auth" | 
 /**  Turned off for this session. */
 "disabled";
 
 /**  How an agent reaches an MCP server. */
-export type McpTransport = 
-/**  A program the agent starts and talks to over its stdin and stdout. */
-{ type: "stdio"; command: string; args?: string[]; env?: { [key in string]: string } } | 
+export type McpTransport = { type: "stdio"; command: string; args?: string[]; env?: { [key in string]: string } } | 
 /**  A server the agent reaches over streamable HTTP. */
 { type: "http"; url: string; headers?: { [key in string]: string } };
 
@@ -875,9 +827,7 @@ export type NewAttachment = {
 };
 
 export type NotificationShowNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
-	/**  The plugin that asked. */
 	plugin: string,
 	/**  One line: what it is about. */
 	title: string,
@@ -894,13 +844,11 @@ export type OptionKind = "allow" | "deny" | "other";
 export type PathMatch = {
 	/**  Relative to the working directory, `/`-separated, without a trailing `/`. */
 	path: string,
-	/**  A folder rather than a file. */
 	dir?: boolean,
 	/**  The positions of the matched characters in `path`, counted in characters. */
 	positions?: number[],
 };
 
-/**  An approval or a question the agent is waiting on. */
 export type PendingInteraction = {
 	id: InteractionId,
 	request: InteractionRequest,
@@ -910,15 +858,11 @@ export type PendingInteraction = {
  *  How much an agent may do without asking the user. A thread without a mode runs
  *  with the agent's own configuration.
  * 
- *  The variants are declared from the strictest to the loosest, and the ordering
- *  follows that: `ReadOnly < Ask < AcceptEdits < Auto < Full`. A thread a thread started may
- *  never run looser than its parent, and this order is what "looser" means.
+ *  Variants are ordered from the strictest to the loosest; a spawned thread may never
+ *  run looser than its parent.
  */
 export type PermissionMode = 
-/**
- *  The agent reads and looks around and changes nothing; nobody is asked. What
- *  would change something is refused. For reviewers and other lookers.
- */
+/**  Nothing is asked; whatever would change something is refused. */
 "read-only" | 
 /**  Everything the agent wants approved is asked of the user. */
 "ask" | 
@@ -941,15 +885,11 @@ export type PluginEnableParams = {
 export type PluginInfo = {
 	id: string,
 	name?: string | null,
-	/**  What the plugin is for, from its manifest. */
 	description?: string | null,
 	version: string,
 	/**  Shipped with the daemon. */
 	bundled: boolean,
-	/**
-	 *  Turned on. A plugin turned off is not running: it contributes nothing, and
-	 *  what it contributed is listed empty.
-	 */
+	/**  A plugin turned off is not running: what it contributed is listed empty. */
 	enabled: boolean,
 	/**  Turned on but could not be started: why. */
 	error?: string | null,
@@ -1000,7 +940,6 @@ export type PluginResult = {
 };
 
 export type PluginsUpdatedNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
 	plugins: PluginInfo[],
 };
@@ -1035,7 +974,6 @@ export type ProjectCreateParams = {
 	name: string,
 	/**  Absolute paths of existing directories: repositories or plain folders. */
 	folders: string[],
-	/**  Absent: no icon, the app draws its default. */
 	icon?: ProjectIcon | null,
 };
 
@@ -1043,7 +981,6 @@ export type ProjectDeleteParams = {
 	id: ProjectId,
 };
 
-/**  The picture of a project: an icon of the app's icon set or an emoji. */
 export type ProjectIcon = 
 /**
  *  An icon of the app's set by its kebab-case name (`"rocket"`, `"gamepad-2"`).
@@ -1077,7 +1014,6 @@ export type ProjectUpdateParams = {
 };
 
 export type ProjectsUpdatedNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
 	projects: Project[],
 };
@@ -1088,12 +1024,10 @@ export type ProviderCapabilities = {
 	resume: boolean,
 	/**  Input sent while a turn is running can be fed into that turn. */
 	steer: boolean,
-	/**  The permission modes the provider can enforce. */
 	permission_modes?: PermissionMode[],
 	/**
-	 *  The MCP servers set up in qcc can be changed in a running session: added,
-	 *  removed, turned on and off. Without it, a change waits for the thread's next
-	 *  session.
+	 *  qcc's MCP servers can be changed in a running session; without it, a change
+	 *  waits for the thread's next session.
 	 */
 	mcp_live?: boolean,
 	/**  The session's context can be compacted when the user asks. */
@@ -1117,10 +1051,6 @@ export type ProviderCapabilities = {
 	 *  can be asked for them without a session.
 	 */
 	rate_limits?: boolean,
-	/**
-	 *  From which points of a session the provider can start a new session that
-	 *  holds the conversation up to there, leaving the first one as it was.
-	 */
 	fork?: ForkSupport,
 };
 
@@ -1150,7 +1080,6 @@ export type ProviderInfo = {
 	icon?: string | null,
 };
 
-/**  The latest known limits of one provider's account. */
 export type ProviderLimits = {
 	provider: ProviderId,
 	plan?: string | null,
@@ -1347,7 +1276,6 @@ export type SkillSettings = {
 export type SkillStatus = {
 	name: string,
 	description: string,
-	/**  The plugin that offers it. */
 	plugin: string,
 	/**  Given only to threads that ask for it, not to every session. */
 	on_request?: boolean,
@@ -1402,7 +1330,6 @@ export type Thread = {
 	 *  have been deleted since.
 	 */
 	automation?: AutomationId | null,
-	/**  The project the thread is grouped under. */
 	project?: ProjectId | null,
 	/**  Absent: the agent's own configuration decides what it may do unasked. */
 	permission_mode?: PermissionMode | null,
@@ -1419,7 +1346,6 @@ export type Thread = {
 	queued_inputs?: number,
 	/**  Approvals and questions the agent is waiting on, oldest first. */
 	pending_interactions?: PendingInteraction[],
-	/**  The latest item, in one line. */
 	activity?: ThreadActivity | null,
 	/**
 	 *  The agent's task list as it last settled it; empty for agents that keep
@@ -1442,7 +1368,6 @@ export type Thread = {
 	 *  client compares with what the user has seen.
 	 */
 	last_turn_at?: number | null,
-	/**  Tokens spent, how full the context is, how turns ended. */
 	usage?: ThreadUsage,
 	/**
 	 *  What the context window holds, part by part, as the agent last said; without
@@ -1506,10 +1431,7 @@ export type ThreadActivity = {
 export type ThreadArchiveParams = {
 	thread_id: ThreadId,
 	force?: boolean,
-	/**
-	 *  Archive the threads started under this one as well. Off by default, so a
-	 *  client that does not know about it archives the one thread, as before.
-	 */
+	/**  Archive the threads started under this one as well. */
 	descendants?: boolean,
 	/**
 	 *  A client-chosen id. While the call runs, [`THREAD_ARCHIVE_PROGRESS`]
@@ -1559,7 +1481,7 @@ export type ThreadAttachmentParams = {
 };
 
 export type ThreadAttachmentResult = {
-	/**  The file, base64-encoded. */
+	/**  Base64-encoded. */
 	data: string,
 	mime: string,
 };
@@ -1614,7 +1536,6 @@ export type ThreadDiffResult = {
 
 /**  The working directory a thread asked an environment plugin to make for it. */
 export type ThreadEnvironment = {
-	/**  Id of the contributed environment. */
 	id: string,
 	/**
 	 *  The directory the thread was asked to work on. Its own `cwd` points into
@@ -1681,7 +1602,6 @@ export type ThreadForkParams = {
 	 *  thread's (`git-worktree`). Absent: the fork works in the thread's directory.
 	 */
 	environment?: string | null,
-	/**  The fork's first message. */
 	prompt?: string | null,
 };
 
@@ -1764,7 +1684,6 @@ export type ThreadReadFileParams = {
 export type ThreadReadFileResult = {
 	/**  The path asked for, as the working directory has it: `/`-separated, without `./`. */
 	path: string,
-	/**  The file's size in bytes. */
 	size: number,
 	content: FileContent,
 };
@@ -1784,7 +1703,7 @@ export type ThreadResult = {
 
 export type ThreadSearchParams = {
 	thread_id: ThreadId,
-	/**  The text to find, taken literally; not empty, and within one line. */
+	/**  Taken literally; not empty, and within one line. */
 	query: string,
 	/**
 	 *  Only where the query is not part of a longer identifier: a word character
@@ -1792,7 +1711,7 @@ export type ThreadSearchParams = {
 	 *  another one. True when absent.
 	 */
 	whole_word?: boolean,
-	/**  Letters must match in case. True when absent. */
+	/**  True when absent. */
 	case_sensitive?: boolean,
 	/**  At most this many matches; 500 when absent, never more than 5000. */
 	limit?: number | null,
@@ -1806,7 +1725,7 @@ export type ThreadSearchResult = {
 	matches: SearchMatch[],
 	/**
 	 *  The search stopped early, at the limit or after 10 seconds of walking a
-	 *  large directory: there are more matches than these.
+	 *  large directory.
 	 */
 	incomplete?: boolean,
 };
@@ -1904,7 +1823,6 @@ export type ThreadSpawnParams = {
 	 *  agent, or else the agent's own.
 	 */
 	effort?: string | null,
-	/**  The thread that spawned this one. */
 	parent?: ThreadId | null,
 	/**
 	 *  The project to group it under. Absent: the parent's project, or else the
@@ -1948,17 +1866,9 @@ export type ThreadState =
 /**  A turn runs, a message waits for one, or the session is starting. */
 "working" | 
 /**  The agent waits for the user to answer an approval or a question. */
-"waiting" | 
-/**  Nothing runs; the thread takes input. */
-"idle" | 
-/**  The provider session could not start or died. */
-"failed" | "archived";
+"waiting" | "idle" | "failed" | "archived";
 
-export type ThreadStatus = 
-/**  No turn is running; the thread accepts input. */
-"idle" | 
-/**  A turn is running. */
-"active" | 
+export type ThreadStatus = "idle" | "active" | 
 /**  The provider session could not be started or died with an error. */
 "failed";
 
@@ -2044,7 +1954,6 @@ export type ThreadWatchParams = {
 	subscription: number,
 };
 
-/**  One entry of the agent's task list. */
 export type Todo = {
 	text: string,
 	status: TodoStatus,
@@ -2087,16 +1996,12 @@ export type ToolBucket = {
 	interrupted: number,
 	/**  From start to end, over the uses whose start is known. */
 	duration_ms: number,
-	/**  The longest of them. */
 	longest_ms: number,
 };
 
-/**  What kind of thing an agent used. */
 export type ToolKind = "command" | "fileChange" | "fileRead" | "search" | 
 /**  A tool of the agent's own. */
-"tool" | 
-/**  A tool of an MCP server. */
-"mcp" | 
+"tool" | "mcp" | 
 /**  A call that put a skill to use. */
 "skill";
 
@@ -2105,7 +2010,6 @@ export type TurnId = string;
 
 export type TurnStatus = "completed" | "failed" | "interrupted";
 
-/**  One ended turn of a thread. */
 export type TurnSummary = {
 	turn_id: TurnId,
 	/**
@@ -2138,13 +2042,12 @@ export type UiAssetParams = {
 };
 
 export type UiAssetResult = {
-	/**  The file, base64-encoded. */
+	/**  Base64-encoded. */
 	data: string,
 	content_type: string,
 };
 
 export type UiChangedNotification = {
-	/**  The subscription of the `thread.watch` it is sent for. */
 	subscription: number,
 	plugin: string,
 	view: string,
@@ -2227,7 +2130,6 @@ export type UsageBucket = {
 };
 
 export type UsageHistoryResult = {
-	/**  How long each bucket is, in milliseconds. */
 	bucket_ms: number,
 	buckets: UsageBucket[],
 };
@@ -2245,7 +2147,6 @@ export type UsageSnapshot = {
 };
 
 export type UsageToolsResult = {
-	/**  How long each bucket is, in milliseconds. */
 	bucket_ms: number,
 	buckets: ToolBucket[],
 };
