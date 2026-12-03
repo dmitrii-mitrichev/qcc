@@ -49,7 +49,6 @@ struct PendingInteraction {
 pub struct DeltaAssembler {
     mint: Box<dyn IdMint>,
     turn: Option<TurnId>,
-    /// Open items in opening order.
     open: Vec<OpenItem>,
     /// Provider-named items that already settled in this provider session: repeated
     /// closes are deduplicated and an explicit reopen reuses the id.
@@ -86,7 +85,6 @@ impl DeltaAssembler {
         self.mint.queued()
     }
 
-    /// Violations collected since the last call.
     pub fn take_violations(&mut self) -> Vec<GrammarViolation> {
         std::mem::take(&mut self.violations)
     }

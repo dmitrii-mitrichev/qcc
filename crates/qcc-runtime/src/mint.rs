@@ -5,7 +5,6 @@ pub trait IdMint: Send {
     fn turn(&mut self) -> TurnId;
     fn item(&mut self) -> ItemId;
     fn interaction(&mut self) -> InteractionId;
-    /// Id of a queued input.
     fn queued(&mut self) -> String;
 }
 

@@ -31,7 +31,6 @@ pub struct NewThread {
     pub skills_disabled: Vec<String>,
     pub started_by: Option<ThreadId>,
     pub hidden: bool,
-    /// The automation whose run this thread is.
     pub automation: Option<AutomationId>,
     /// The turn of another thread this one goes on from.
     pub fork: Option<ForkStart>,
@@ -46,7 +45,6 @@ pub struct ForkStart {
 }
 
 impl NewThread {
-    /// The thread as it is the moment it is created.
     pub fn into_thread(self, now: u64) -> Thread {
         let (forked_from, provider_session, fork_at) = match self.fork {
             Some(fork) => (Some(fork.origin), Some(fork.provider_session), Some(fork.point)),
@@ -94,7 +92,6 @@ impl NewThread {
     }
 }
 
-/// All threads of a daemon. Owns one [`ThreadEngine`] per thread.
 pub struct Supervisor {
     engines: HashMap<ThreadId, ThreadEngine>,
     mint: Box<dyn Fn() -> Box<dyn IdMint> + Send>,
@@ -120,7 +117,6 @@ impl Supervisor {
         Ok(events)
     }
 
-    /// Adopt a persisted thread after a restart; see [`ThreadEngine::recover`].
     pub fn recover<'a>(
         &mut self,
         thread: Thread,
@@ -141,7 +137,6 @@ impl Supervisor {
         self.engines.values().map(ThreadEngine::thread)
     }
 
-    /// The engine of a thread, to read from.
     pub fn engine_ref(&self, id: &ThreadId) -> Option<&ThreadEngine> {
         self.engines.get(id)
     }

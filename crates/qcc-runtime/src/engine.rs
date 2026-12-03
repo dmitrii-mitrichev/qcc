@@ -28,7 +28,7 @@ pub struct ThreadEngine {
 }
 
 impl ThreadEngine {
-    /// Start a new thread. `thread` is the initial projection (`last_seq` 0).
+    /// `thread` is the initial projection (`last_seq` 0).
     pub fn create(mut thread: Thread, mint: Box<dyn IdMint>, now: u64) -> (Self, Vec<ThreadEvent>) {
         thread.status = ThreadStatus::Idle;
         thread.last_seq = 0;
@@ -120,7 +120,6 @@ impl ThreadEngine {
         self.emit(vec![submitted], now)
     }
 
-    /// A user message fed into the running turn.
     pub fn steer_input(&mut self, input: UserInput, now: u64) -> Vec<ThreadEvent> {
         let UserInput { text, notes, attachments } = input;
         let submitted = EventPayload::InputSubmitted {
@@ -133,7 +132,6 @@ impl ThreadEngine {
         self.emit(vec![submitted], now)
     }
 
-    /// A user message that waits for the running turn to end.
     pub fn queue_input(&mut self, input: UserInput, now: u64) -> Vec<ThreadEvent> {
         let queue_id = self.assembler.mint_queue_id();
         let UserInput { text, notes, attachments } = input;
@@ -166,7 +164,6 @@ impl ThreadEngine {
         Some((input, self.emit(vec![submitted], now)))
     }
 
-    /// Discard everything queued: the user stopped the thread.
     pub fn drop_queued(&mut self, now: u64) -> Vec<ThreadEvent> {
         let dropped = self
             .timeline
@@ -333,7 +330,6 @@ impl ThreadEngine {
         self.emit(payloads, now)
     }
 
-    /// Keep these MCP servers off in the thread's sessions from now on.
     pub fn set_mcp_disabled(&mut self, disabled: Vec<String>, now: u64) -> Vec<ThreadEvent> {
         let disabled = sorted(disabled);
         if disabled == self.thread.mcp_disabled {
@@ -381,7 +377,6 @@ impl ThreadEngine {
         self.emit(payloads, now)
     }
 
-    /// The provider session was released without an error.
     pub fn session_released(&mut self, reason: Option<String>, now: u64) -> Vec<ThreadEvent> {
         if !self.session_live {
             return Vec::new();

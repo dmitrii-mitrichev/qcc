@@ -5,7 +5,6 @@ use qcc_domain::{
     TurnStatus, UserInput,
 };
 
-/// A canonical timeline that breaks its own grammar.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum TimelineViolation {
     #[error("turn {0} started while turn {1} is open")]
@@ -43,7 +42,6 @@ pub enum TimelineViolation {
 #[derive(Debug, Default, Clone)]
 pub struct Timeline {
     open_turn: Option<TurnId>,
-    /// Open items in opening order.
     open_items: BTreeMap<u64, Item>,
     next_item_ordinal: u64,
     pending_interactions: Vec<InteractionId>,
@@ -61,7 +59,6 @@ impl Timeline {
         &self.pending_interactions
     }
 
-    /// Inputs waiting for delivery: `(queue id, input)`, oldest first.
     pub fn queued_inputs(&self) -> &[(String, UserInput)] {
         &self.queued
     }
