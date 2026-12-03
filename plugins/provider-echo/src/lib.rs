@@ -33,35 +33,17 @@
 //!
 //! A message steered into a running `/slow` turn is appended to what it streams.
 //!
-//! It forks sessions from any turn (`fork-support::any`). A session's history (the
-//! prompts of its turns) is kept in the plugin's key-value store under its handle,
-//! and the point a turn ends at is how many turns the session has then: a fork from
-//! it starts with that many of the old session's turns, under a handle of its own.
-//!
-//! Each MCP server it is given is reported ready at once, or failed when its
-//! command or URL contains `fail`. It changes the servers of a running session
-//! (`mcp-live`): a new one or one set up anew is reported again, one dropped is
-//! removed.
-//!
-//! Asked for its slash commands, it lists some of the prompts above (`/slow`, `/tool`,
-//! `/ask`, `/fail`, `/notes`, `/skills`) as built-in ones and, in a working
-//! directory, a project's own `/echo-project-command`.
-//!
-//! It offers a skill on request, `echo-demo`, for tests of skill switching, and
-//! compacts a session's context when asked, at once. Asked for its account's usage
-//! limits without a session, it reports a 5-hour window 10% spent and a weekly one
-//! 20% spent.
-//!
-//! It also contributes UI: an "Echo" tab on its own threads and the drawing of its
-//! `/card` items, both built from the fixed set of UI nodes.
+//! It forks from any turn: a session's history (its prompts) is kept in kv under its
+//! handle, and a turn's point is the number of turns so far. An MCP server whose command
+//! or URL contains `fail` is reported failed, any other ready at once; servers can change
+//! in a running session (`mcp-live`). Usage limits asked without a session: 5-hour 10%,
+//! weekly 20%.
 
 use std::collections::{HashMap, VecDeque};
 
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::ui;
 
-/// The task list `/todo` sets: entries split by `;`, marked `[x]` when done and
-/// `[~]` while in progress.
 fn todos(spec: &str) -> Vec<Todo> {
     spec.split(';')
         .map(str::trim)
@@ -79,7 +61,7 @@ fn todos(spec: &str) -> Vec<Todo> {
         .collect()
 }
 
-/// The extension item `/card` makes. A kind is always `<plugin-id>/<name>`.
+/// A kind is always `<plugin-id>/<name>`.
 const CARD_KIND: &str = "provider-echo/card";
 const PLAYGROUND_VIEW: &str = "playground";
 /// A view that is a page of the plugin's web bundle instead of UI nodes.
@@ -90,11 +72,9 @@ const SLOW_TICK_MS: u64 = 10;
 #[derive(Default)]
 struct Echo {
     sessions: HashMap<String, Session>,
-    /// Its own settings, as the daemon last told them.
     settings: Vec<(String, String)>,
 }
 
-/// How `/mcp` lists a server.
 fn mcp_line(server: &McpServer) -> String {
     match &server.transport {
         McpTransport::Stdio(stdio) => {
@@ -104,7 +84,6 @@ fn mcp_line(server: &McpServer) -> String {
     }
 }
 
-/// How a server the session was given is doing.
 fn mcp_status(server: &McpServer) -> McpStatus {
     let target = match &server.transport {
         McpTransport::Stdio(stdio) => &stdio.command,
@@ -125,23 +104,16 @@ struct Session {
     turn: Option<Turn>,
     next_request: u64,
     mode: Option<PermissionMode>,
-    /// What a real bridge would hand its agent: skills and the project's folders.
     skills: Option<String>,
-    /// The model and effort it was started with, in a line.
     agent: String,
-    /// The MCP servers it was given, at the start or since.
     mcp_servers: Vec<McpServer>,
-    /// Its handle, under which its history is kept.
     id: String,
-    /// The prompts of its turns, oldest first.
     history: Vec<String>,
-    /// The prompt of the running turn, which joins the history when the turn ends.
     prompt: Option<String>,
     /// The timer of the wakeup it set (`/wake`), and what it says when it wakes.
     wakeup: Option<(u64, String)>,
 }
 
-/// Where a session's history is kept.
 fn history_key(session: &str) -> String {
     format!("history/{session}")
 }
@@ -153,8 +125,8 @@ fn load_history(session: &str) -> Result<Vec<String>, String> {
     })
 }
 
-/// Keep a session's history. Without the key-value store (a test that granted less)
-/// it is only lost on a restart, which is not worth failing a turn over.
+/// Without the kv permission (a test that granted less) history is only lost on a
+/// restart, which is not worth failing a turn over.
 fn save_history(session: &str, history: &[String]) {
     let saved = serde_json::to_vec(history).unwrap_or_default();
     if let Err(error) = kv::put(&history_key(session), &saved) {
@@ -163,8 +135,7 @@ fn save_history(session: &str, history: &[String]) {
 }
 
 impl Session {
-    /// A turn of `out` ends: its prompt joins the history, and its boundary says how
-    /// many turns the session has now, which is where a fork from it starts.
+    /// A turn boundary's point is the number of turns so far: where a fork from it starts.
     fn mark_points(&mut self, out: &mut [Delta]) {
         for delta in out {
             let Delta::TurnBoundary(boundary) = delta else { continue };
@@ -177,7 +148,6 @@ impl Session {
     }
 }
 
-/// What the running turn is waiting for.
 enum Turn {
     Slow {
         words: VecDeque<String>,
@@ -254,8 +224,6 @@ impl Session {
         Delta::Usage(UsageSnapshot { total, last, model_context_window: None, context_used })
     }
 
-    /// A breakdown of a made-up window: fixed parts, and the session's words as its
-    /// messages.
     fn context(&self) -> ContextUsage {
         const WINDOW: u64 = 10_000;
         let messages = self.input_tokens + self.output_tokens;
@@ -297,7 +265,6 @@ impl Session {
     }
 }
 
-/// One line of `/attachments`: what the file is and whether its bytes came along.
 fn describe_attachment(attachment: &Attachment) -> String {
     let how = match &attachment.data {
         Some(data) => format!("image, {} bytes inline", data.len()),
@@ -310,7 +277,6 @@ fn describe_attachment(attachment: &Attachment) -> String {
 }
 
 impl Echo {
-    /// Run one prompt. Opens a turn and either settles it or leaves it waiting.
     fn run(
         &mut self,
         thread: &str,
@@ -437,7 +403,6 @@ impl Echo {
                 session.turn = Some(Turn::Asking { request_id });
             }
             "/approve" if session.mode == Some(PermissionMode::ReadOnly) => {
-                // Read-only: the command is refused, and nobody is asked.
                 let key = ItemKey::Provider(session.request_id());
                 out.push(Delta::ItemOpen(ItemOpen {
                     key: key.clone(),
@@ -453,7 +418,6 @@ impl Echo {
             "/approve"
                 if matches!(session.mode, Some(PermissionMode::Auto | PermissionMode::Full)) =>
             {
-                // The mode says not to ask: the command just runs.
                 let key = ItemKey::Provider(session.request_id());
                 out.push(Delta::ItemOpen(ItemOpen {
                     key: key.clone(),
@@ -498,7 +462,6 @@ impl Echo {
                 });
                 match spawned {
                     Ok(process) => {
-                        // Nothing more to say on stdin.
                         process::close_stdin(process)?;
                         session.turn = Some(Turn::Exec { process });
                     }
@@ -583,8 +546,7 @@ impl Echo {
                 out.push(text(reply.clone()));
                 out.push(text_close());
                 out.push(session.usage(prompt, &reply));
-                // Only the window the turn spent, as a real agent's rate-limit event
-                // reports it: the others are left as they were.
+                // Only the window the turn spent, as a real agent's rate-limit event does.
                 let window = limit_window("five_hour", "5-hour", 300, used);
                 let limits = RateLimits { plan: None, windows: vec![window], complete: false };
                 out.push(Delta::RateLimits(limits));
@@ -610,7 +572,6 @@ impl Echo {
         deltas::emit(thread, &out)
     }
 
-    /// Stop whatever the running turn waits for and settle it as interrupted.
     fn interrupt_turn(&mut self, thread: &str) -> Result<(), String> {
         let Some(session) = self.sessions.get_mut(thread) else {
             return Ok(());
@@ -619,8 +580,7 @@ impl Echo {
             None => return Ok(()),
             Some(Turn::Slow { timer, .. } | Turn::Spin { timer }) => timers::cancel(timer),
             Some(Turn::Exec { process }) => {
-                // The process may have exited already; its exit event is ignored below
-                // because no turn refers to it any more.
+                // It may have exited already; its exit event then finds no turn.
                 let _ = process::kill(process);
             }
             Some(Turn::Asking { .. } | Turn::Approving { .. }) => {}
@@ -668,8 +628,6 @@ impl Provider for Echo {
     }
 
     fn start(&mut self, start: SessionStart) -> Result<SessionStarted, String> {
-        // A fork starts with as many of the old session's turns as its point says,
-        // under a handle of its own; the old session keeps all of its own.
         let (id, history) = match (&start.resume, &start.fork_at) {
             (Some(resume), Some(point)) => {
                 let kept: usize =
@@ -686,7 +644,6 @@ impl Provider for Echo {
             (None, Some(_)) => return Err("a fork needs the session it forks".into()),
             (Some(resume), None) => (resume.clone(), load_history(resume).unwrap_or_default()),
             (None, None) => {
-                // A new conversation in the same thread starts with no history.
                 let id = format!("echo-{}", start.thread);
                 save_history(&id, &[]);
                 (id, Vec::new())
@@ -706,8 +663,6 @@ impl Provider for Echo {
             ..Session::default()
         };
         self.sessions.insert(start.thread.clone(), session);
-        // Every server it is given connects at once, but one whose command or URL
-        // says `fail` fails: what a test needs to see both.
         let mut reset = vec![Delta::SessionReset];
         reset.extend(start.mcp_servers.iter().map(|server| Delta::McpStatus(mcp_status(server))));
         deltas::emit(&start.thread, &reset)?;
@@ -721,7 +676,6 @@ impl Provider for Echo {
         self.run(&input.thread, &input.text, &input.notes, &input.attachments)
     }
 
-    /// A turn that sums up nothing: the tokens so far go down to none.
     fn compact(&mut self, thread: String) -> Result<(), String> {
         let session = self.sessions.get_mut(&thread).ok_or("the session was not started")?;
         if session.turn.is_some() {
@@ -840,8 +794,6 @@ impl Provider for Echo {
         }))
     }
 
-    /// The prompts of the table at the top as slash commands, and one of the
-    /// project's when asked about a working directory.
     fn commands(&mut self, cwd: Option<String>) -> Result<Reply<Vec<AgentCommand>>, String> {
         let builtin = |name: &str, description: &str, hint: Option<&str>| AgentCommand {
             name: name.into(),
@@ -868,8 +820,6 @@ impl Provider for Echo {
         Ok(Reply::Now(commands))
     }
 
-    /// One skill of its "own", as a real agent finds them in its folders, and,
-    /// asked about a working directory, one of the project's there.
     fn skills(&mut self, cwd: Option<String>) -> Result<Reply<Vec<AgentSkill>>, String> {
         let mut skills = vec![AgentSkill {
             name: "echo-own".into(),
@@ -889,7 +839,6 @@ impl Provider for Echo {
     }
 }
 
-/// A usage window that started now, `used` percent spent.
 fn limit_window(id: &str, label: &str, minutes: u64, used: u32) -> LimitWindow {
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1037,7 +986,7 @@ impl Plugin for Echo {
         vec![self]
     }
 
-    /// Example settings, one of each kind a client draws differently.
+    /// One of each kind a client draws differently.
     fn settings(&self) -> Vec<SettingField> {
         let field = |id: &str, label: &str, kind, default: Option<&str>| SettingField {
             id: id.into(),
