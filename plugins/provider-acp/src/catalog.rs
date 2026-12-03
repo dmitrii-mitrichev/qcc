@@ -1,20 +1,13 @@
-//! The skills and slash commands an ACP agent finds on disk, read the way the agent
-//! reads them. ACP announces them only inside a session (`available_commands_update`),
-//! so to list them without one the plugin reads the agent's folders itself, through
-//! the `files` import: the project's in the thread's working directory, and the
-//! user's in the home folders its `home-files` permission names.
-//!
-//! The reading is written against [`Fs`], so it is tested without a host.
+//! Skills and slash commands an ACP agent finds on disk, read the way the agent reads them. ACP
+//! announces them only inside a session (`available_commands_update`), so to list them without one
+//! the plugin reads the agent's folders itself through the `files` import.
 
 use qcc_plugin_sdk::types::{AgentCommand, AgentSkill};
 use serde_json::Value;
 
-/// Where a folder is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    /// Under the user's home folder.
     Home,
-    /// In the working directory asked about.
     Project,
 }
 
@@ -27,14 +20,12 @@ impl Place {
     }
 }
 
-/// A folder or file the agent reads, relative to its place.
 pub struct Location {
     pub place: Place,
     pub path: &'static str,
 }
 
-/// What an agent keeps on disk, by kind. Each list goes from what wins to what
-/// loses when two have the same name.
+/// Each list goes from what wins to what loses when two have the same name.
 pub struct Catalog {
     /// Folders of skills: each a folder with a `SKILL.md`, or a `.md` file.
     pub skills: &'static [Location],
@@ -47,18 +38,16 @@ pub struct Catalog {
     pub builtin: &'static [(&'static str, &'static str, Option<&'static str>)],
 }
 
-/// How deep folders of commands and skills are looked into.
 const MAX_DEPTH: usize = 4;
 
-/// The reads the catalog needs. Missing folders and files are empty, not errors.
+/// Missing folders and files are empty, not errors.
 pub trait Fs {
-    /// Names in a folder, sorted; empty for a file or nothing.
+    /// Sorted; empty for a file or nothing.
     fn list(&self, place: Place, dir: &str) -> Vec<String>;
     fn read(&self, place: Place, path: &str) -> Option<String>;
 }
 
 impl Catalog {
-    /// The skills, each name once, by name.
     pub fn skills(&self, fs: &dyn Fs, project: bool) -> Vec<AgentSkill> {
         let mut found: Vec<AgentSkill> = Vec::new();
         for location in self.locations(self.skills, project) {
@@ -77,7 +66,7 @@ impl Catalog {
         found
     }
 
-    /// The commands, each name once, by name; the built-in ones last of their name.
+    /// Built-in commands lose to files of the same name.
     pub fn commands(&self, fs: &dyn Fs, project: bool) -> Vec<AgentCommand> {
         let mut found: Vec<AgentCommand> = Vec::new();
         let mut add = |command: AgentCommand| {
@@ -110,7 +99,6 @@ impl Catalog {
         found
     }
 
-    /// The locations to read: the project's only when there is a project.
     fn locations<'a>(
         &self,
         locations: &'a [Location],
@@ -175,8 +163,8 @@ fn commands_in(
     found
 }
 
-/// The commands of a JSON configuration: (name, description). Comments on lines of
-/// their own (JSONC) are skipped; a file that still does not parse has none.
+/// (name, description). Only whole-line JSONC comments are skipped; a file that still does not
+/// parse has none.
 fn config_commands(text: &str) -> Vec<(String, String)> {
     let plain: String = text
         .lines()
@@ -195,9 +183,8 @@ fn config_commands(text: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The fields of a Markdown file's YAML front matter that are plain strings, the
-/// way skills and commands use them. A folded or literal block (`>`, `|`) is read
-/// as its lines joined by spaces.
+/// Only plain string fields, the way skills and commands use them; a folded or literal block
+/// (`>`, `|`) is read as its lines joined by spaces.
 pub fn front_matter(text: &str) -> std::collections::HashMap<String, String> {
     let mut fields = std::collections::HashMap::new();
     let mut lines = text.lines();
@@ -250,7 +237,6 @@ mod tests {
 
     use super::*;
 
-    /// Files by place and path.
     #[derive(Default)]
     struct Memory(BTreeMap<(bool, String), String>);
 

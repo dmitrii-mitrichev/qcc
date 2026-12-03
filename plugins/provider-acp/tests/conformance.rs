@@ -1,7 +1,5 @@
-//! The bridge replayed against traffic recorded from opencode 1.19.4 (`opencode acp`),
-//! through the real wasm host and the real assembler. The recordings are in
-//! `fixtures/`; the `.timeline.jsonl` next to each is the timeline it must assemble
-//! into.
+//! The bridge replayed against traffic recorded from opencode 1.19.4 (`opencode acp`) through the
+//! real wasm host and assembler. Each `fixtures/*.ndjson` has a `.timeline.jsonl` golden beside it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +11,6 @@ fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name)
 }
 
-/// A harness whose agent processes replay the named recordings, one per spawn.
 fn replay(names: &[&str]) -> (Harness, Arc<ScriptedProcesses>) {
     let recordings: Vec<String> = names
         .iter()
@@ -108,8 +105,8 @@ fn permission_allowed() {
     let answer = sent.iter().find(|m| m.get("result").is_some()).expect("a response");
     assert_eq!(answer["id"], 0, "the agent's request id is echoed");
     assert_eq!(answer["result"]["outcome"]["optionId"], "once");
-    // opencode asked us to write the file although we offered no such capability;
-    // it is refused instead of left hanging.
+    // opencode asked to write the file although we offered no such capability; it is refused
+    // rather than left hanging.
     let refusal = sent.iter().find(|m| m.get("error").is_some()).expect("a refusal");
     assert_eq!(refusal["error"]["code"], -32601);
 }

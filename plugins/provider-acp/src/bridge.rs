@@ -1,17 +1,11 @@
 //! The ACP dialect: JSON-RPC lines in, deltas and JSON-RPC lines out.
 //!
-//! Verified against opencode 1.19.4 (`opencode acp`); the recordings in `fixtures/`
-//! are what that version actually sent. What the bridge relies on:
-//!
-//! * `initialize`, then `session/new` (or `session/resume`, or `session/load`, to
-//!   continue one, or `session/fork` to fork one), then one `session/prompt` per
-//!   turn, answered when the turn ends;
-//! * everything in between arrives as `session/update` notifications;
-//! * the agent asks for permission with a `session/request_permission` request —
-//!   whether it asks at all is the agent's own configuration; the bridge answers for
-//!   the user where the thread's permission mode says so;
-//! * `session/cancel` is a notification, and the cancelled prompt still gets its
-//!   response.
+//! Verified against opencode 1.19.4 (the recordings in `fixtures/`). The bridge relies on:
+//! `initialize`, then `session/new` (or `session/resume`, `session/load`, `session/fork`), then one
+//! `session/prompt` per turn, answered when the turn ends; everything in between arrives as
+//! `session/update`; permission is asked with `session/request_permission` (whether at all is the
+//! agent's own configuration); `session/cancel` is a notification and the cancelled prompt still
+//! gets its response.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -23,14 +17,12 @@ use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{add_usage, base64, boundary_at, slash_command};
 use serde_json::{Value, json};
 
-/// What a pending request of ours is for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Call {
     Initialize,
     NewSession,
     /// `session/resume` or `session/load`.
     Continue,
-    /// `session/fork`.
     Fork,
     SetModel,
     Prompt,
@@ -58,8 +50,8 @@ impl Stream {
     }
 }
 
-/// What is known about a tool call so far. ACP sends it piecemeal: a bare
-/// `tool_call`, then updates that add the input, the locations and the result.
+/// ACP sends a tool call piecemeal: a bare `tool_call`, then updates adding the input, the
+/// locations and the result.
 #[derive(Default)]
 struct Tool {
     kind: String,
@@ -72,7 +64,6 @@ struct Tool {
 }
 
 struct Approval {
-    /// The agent's request id, echoed exactly.
     id: Value,
     tool: String,
     /// Option ids that mean "no".
@@ -80,27 +71,21 @@ struct Approval {
     offered: Vec<String>,
 }
 
-/// What a session is started with.
 #[derive(Debug, Default)]
 pub struct Config {
-    /// The agent's name, which names it when its process dies.
+    /// Names the agent in errors when its process dies.
     pub agent: &'static str,
     pub cwd: String,
     pub model: Option<String>,
-    /// The session to continue, if any.
     pub resume: Option<String>,
-    /// Fork `resume` instead of continuing it: a new session with all of its
-    /// conversation.
+    /// Fork `resume` (a new session with all its conversation) instead of continuing it.
     pub fork: bool,
     pub mode: Option<PermissionMode>,
-    /// What qcc tells the agent at the start of a session (see [`Bridge`]'s
-    /// `context`).
     pub context: Option<String>,
-    /// MCP servers to add to those of the agent's own configuration.
+    /// Added to those of the agent's own configuration.
     pub mcp_servers: Vec<McpServer>,
 }
 
-/// A user message as the bridge holds it until the agent can take it.
 #[derive(Debug, Clone, Default)]
 pub struct Prompt {
     pub text: String,
@@ -117,7 +102,6 @@ pub struct Bridge {
     mode: Option<PermissionMode>,
     /// The session being continued, until the agent accepted or refused it.
     resume: Option<String>,
-    /// `resume` is to be forked, not continued.
     fork: bool,
     /// The agent forks sessions: each turn ends at a point to fork from.
     can_fork: bool,
@@ -144,10 +128,9 @@ pub struct Bridge {
     /// How much of the context the agent last said was taken. The usage of a prompt
     /// sums every request it made, so it cannot tell.
     context_used: Option<u64>,
-    /// What the session must know before its first prompt: what qcc tells the agent
-    /// at the start of a session (its skills, the project's other folders).
-    /// ACP has no system prompt, so it goes in front of the first prompt of a fresh
-    /// session; a continued session has it in its history already.
+    /// ACP has no system prompt, so qcc's session context (its skills, the project's other
+    /// folders) goes in front of the first prompt of a fresh session; a continued session has it
+    /// in its history already.
     context: Option<String>,
     /// qcc's MCP servers, added to the agent's own with every session request.
     mcp_servers: Vec<McpServer>,
@@ -191,7 +174,6 @@ impl Tool {
         }
     }
 
-    /// Enough is known to show the call as more than a bare name.
     fn has_details(&self) -> bool {
         !is_empty(&self.input) || self.path.is_some() || self.status != "pending"
     }
@@ -287,15 +269,13 @@ impl Bridge {
         (bridge, Output { writes: vec![initialize], ..Output::default() })
     }
 
-    /// [`Bridge::prompt_with`] with text alone, for tests.
     #[cfg(test)]
     pub fn prompt(&mut self, text: &str) -> Output {
         self.prompt_with(Prompt { text: text.to_owned(), ..Prompt::default() })
     }
 
-    /// The user sent a message, with what qcc tells the agent and the attached
-    /// files. It goes out as soon as the agent can take it. How images go depends on
-    /// the agent, which says so only during the handshake.
+    /// Queued until the agent can take it. How images go depends on the agent, which says so only
+    /// during the handshake.
     pub fn prompt_with(&mut self, prompt: Prompt) -> Output {
         self.waiting.push_back(prompt);
         let mut output = Output::default();
@@ -356,7 +336,6 @@ impl Bridge {
         output
     }
 
-    /// The user answered a permission request.
     pub fn resolve(
         &mut self,
         request_id: &str,
@@ -382,7 +361,6 @@ impl Bridge {
         Ok(Output { writes: vec![response], ..Output::default() })
     }
 
-    /// The session was stopped on request.
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -447,8 +425,8 @@ impl Bridge {
                 self.session_ready(session, output);
             }
             (Call::Continue, Err(error)) => {
-                // The old session is gone on the agent's side. A fresh one loses the
-                // context, which the user has to know.
+                // The old session is gone on the agent's side; the user has to know a fresh one
+                // loses the context.
                 self.replaying = false;
                 self.resume = None;
                 output.deltas.push(Delta::ProviderWarning(format!(
@@ -770,7 +748,6 @@ impl Bridge {
 }
 
 impl LineBridge for Bridge {
-    /// One line of the agent's stdout.
     fn on_line(&mut self, line: &str) -> Output {
         let mut output = Output::default();
         match self.peer.classify(line) {
@@ -800,7 +777,7 @@ impl LineBridge for Bridge {
     }
 }
 
-/// The entries of an ACP plan as a task list; their priority is left out.
+/// The plan entries' priority is left out.
 fn plan_entries(entries: &Value) -> Vec<Todo> {
     entries
         .as_array()

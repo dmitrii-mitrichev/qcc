@@ -1,6 +1,5 @@
-//! Which models an ACP agent offers. The protocol tells only once a session exists,
-//! so an agent that can say it on the command line is asked there: `opencode models`
-//! prints one `provider/model` per line.
+//! The protocol tells an agent's models only once a session exists, so an agent that can say them
+//! on the command line is asked there: `opencode models` prints one `provider/model` per line.
 
 use qcc_plugin_sdk::stdio::{ProbeParser, exit_reason};
 use qcc_plugin_sdk::types::{ModelInfo, Outcome};

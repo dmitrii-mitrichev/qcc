@@ -1,10 +1,6 @@
-//! Agent Client Protocol provider.
-//!
-//! One bridge for every agent that speaks ACP over stdio. Each agent in [`AGENTS`] is
-//! contributed as its own provider; they differ only in what [`Agent`] says of them:
-//! how each is started and asked for its models, whether it can run read-only and
-//! fork, and where it keeps its skills and commands.
-//! The dialect lives in [`bridge`], which is pure.
+//! Agent Client Protocol provider: one bridge for every agent that speaks ACP over stdio. Each
+//! agent in [`AGENTS`] is its own provider; they differ only in what [`Agent`] says of them. The
+//! dialect lives in the pure [`bridge`].
 
 pub mod bridge;
 pub mod catalog;
@@ -16,7 +12,6 @@ use qcc_plugin_sdk::stdio::{Probes, Sessions};
 use bridge::{Bridge, Config, Prompt};
 use catalog::{Catalog, Fs, Location, Place};
 
-/// An agent this plugin can run.
 struct Agent {
     id: &'static str,
     name: &'static str,
@@ -24,23 +19,18 @@ struct Agent {
     args: &'static [&'static str],
     /// The arguments that make it print its models, one id per line.
     models_args: Option<&'static [&'static str]>,
-    /// How the agent is told to run read-only, by its own rules: refusing what
-    /// writes without asking anyone. `None`: it cannot be, and does not offer it.
+    /// Makes the agent refuse writes by its own rules, asking nobody. `None`: no read-only mode.
     read_only_env: Option<ReadOnlyEnv>,
-    /// Whether it forks a session (ACP's `session/fork`, which takes no point in it):
-    /// the whole session as it is now, or not at all.
+    /// ACP's `session/fork` takes no point: it copies the whole session as it is now.
     fork: bool,
-    /// Its mark as an SVG document, with where it comes from noted inside.
     icon: Option<&'static str>,
-    /// Where it keeps its skills and commands on disk, for listing them without a
-    /// session. `None`: it cannot be told.
+    /// For listing skills and commands without a session.
     catalog: Option<&'static Catalog>,
 }
 
-/// opencode's skills and commands, as its documentation (opencode.ai/docs/skills,
-/// /docs/commands) says it finds them, what wins first. opencode also looks in the
-/// folders above the working directory; qcc reads only the directory itself. The
-/// user's folders must be named in `home-files` in `plugin.toml`.
+/// As opencode's docs (opencode.ai/docs/skills, /docs/commands) say it finds them, what wins
+/// first. opencode also looks in parent folders; qcc reads only the working directory. Home
+/// folders must be named in `home-files` in `plugin.toml`.
 const OPENCODE_CATALOG: Catalog = Catalog {
     skills: &[
         Location { place: Place::Project, path: ".opencode/skills" },
@@ -73,7 +63,6 @@ const OPENCODE_CATALOG: Catalog = Catalog {
     ],
 };
 
-/// The host's files: the user's home folders and a thread's working directory.
 struct HostFs {
     cwd: Option<String>,
 }
@@ -102,13 +91,10 @@ impl Fs for HostFs {
     }
 }
 
-/// An environment variable that makes an agent read-only: its name and how to make
-/// its value.
 type ReadOnlyEnv = (&'static str, fn() -> String);
 
-/// opencode's permission rules for a read-only session, as the JSON its
-/// `OPENCODE_PERMISSION` takes: everything refused but the tools that read and the
-/// commands that only look. opencode enforces them itself and asks nobody.
+/// Rules for `OPENCODE_PERMISSION`: everything denied but reading tools and look-only commands.
+/// opencode enforces them itself and asks nobody.
 fn opencode_read_only() -> String {
     let mut bash = serde_json::Map::new();
     bash.insert("*".into(), "deny".into());
@@ -224,9 +210,8 @@ impl Provider for AcpProvider {
             };
             self.sessions.run(&start.thread, |bridge| bridge.prompt_with(prompt))?;
         }
-        // A new session is named by the agent after the handshake; the bridge reports
-        // it with `session-identity`.
-        // A fork is a session of its own, named by the agent too.
+        // A new session or fork is named by the agent after the handshake; the bridge reports it
+        // with `session-identity`.
         Ok(SessionStarted { provider_session: start.resume.filter(|_| start.fork_at.is_none()) })
     }
 
