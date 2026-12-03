@@ -305,6 +305,43 @@ fork goes on from it. When the provider cannot follow a call (an update of a tas
 of, say, from before qcc kept the list) it leaves the list as it was rather than guess; the next
 `TaskList` the agent makes sets the whole list again.
 
+## Background waits
+
+An agent can end its turn with work still pending: a command it left running, a monitor, a
+sub-agent in the background, a timer it set to wake itself. When one of them fires, the agent
+starts a turn on its own. Until then the thread looks idle, so qcc shows what it waits on:
+
+| Agent       | What it waits on                                                              |
+| ----------- | ----------------------------------------------------------------------------- |
+| Claude Code | `Bash` with `run_in_background`, `Monitor`, `Agent` with `run_in_background`, `ScheduleWakeup`, `CronCreate` |
+| Codex       | its sleep tool, while it sleeps within a turn                                 |
+| opencode    | nothing: ACP has no background work                                           |
+| echo        | `/wake <seconds> <text>` sets a wakeup that starts a turn saying `<text>`     |
+
+Each wait has a kind (command, monitor, sub-agent, timer, scheduled prompt), a label in the agent's
+words (the command's description, the prompt a timer brings back) and, when the agent says, when it
+fires: a wakeup's time, a scheduled prompt's next run, the time a monitor gives up at the latest
+(five minutes unless the agent asks for longer; a persistent monitor has no end). A recurring
+prompt also says how often (`every minute`). `qcc thread show` lists them under `waits` with the
+time to go, `qcc thread list` adds `(waits on timer, command)` to the thread's line, and `--json`
+has them as the thread's `waits`.
+
+What ends a wait:
+
+- Claude Code lists its background tasks whole each time one starts or ends (`system` messages of
+  subtype `background_tasks_changed`); a command that finished, a monitor whose stream ended or
+  timed out, a sub-agent that is done and a task stopped with `TaskStop` all leave the list. A
+  wakeup ends when it fires (a `command_lifecycle` message opens the turn it brings) or when the
+  agent calls it off; there is one at a time. A scheduled prompt goes with `CronDelete`, and
+  `CronList` sets the whole list again. When a prompt fires Claude Code does not say which one:
+  qcc takes the one that was due first. A one-off prompt is then done; a recurring one stays, but
+  when it fires next Claude Code does not say, so its time is left out.
+- Codex's sleep ends when its item completes or its turn ends.
+- Every wait belongs to the agent's process: when the session ends (the thread is stopped, the
+  agent exits or fails, the daemon restarts), its waits are gone, and so are they in qcc. A
+  background sub-agent's own steps between turns are not in the timeline; the agent hears how it
+  went and says so in the turn that follows.
+
 ## Forking a thread
 
 ```sh

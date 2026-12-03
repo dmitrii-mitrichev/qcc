@@ -288,6 +288,8 @@ impl ThreadEngine {
         let mut payloads = Vec::new();
         // What the batch has made of the MCP servers so far; reported whole.
         let mut mcp = self.thread.mcp_servers.clone();
+        // And of what the agent waits on.
+        let mut waits = self.thread.waits.clone();
         for delta in deltas {
             match delta {
                 Delta::McpStatus { server } => {
@@ -303,6 +305,14 @@ impl ThreadEngine {
                     mcp.retain(|known| known.name != name);
                     if mcp.len() != before {
                         payloads.push(EventPayload::McpServersChanged { servers: mcp.clone() });
+                    }
+                }
+                Delta::Waits { waits: reported } => {
+                    let reported: Vec<_> =
+                        reported.into_iter().map(|report| report.resolve(&waits, now)).collect();
+                    if reported != waits {
+                        waits.clone_from(&reported);
+                        payloads.push(EventPayload::WaitsChanged { waits: reported });
                     }
                 }
                 Delta::SessionReset => {

@@ -138,7 +138,11 @@ and not one it finished in a turn that is over: `showsTodos`): `Tasks
 composer, its summary is the count. The same module puts the count on the thread's card and
 sidebar row (`ui.threadBadge`, drawn by `ThreadBadges` from `ui/badges.tsx`) and draws the
 `todos` timeline items, one per change of the list, folded to their count. The counting is
-in `state/todos.ts`.
+in `state/todos.ts`. Under it `modules/waits` puts **Waiting on** (block `waits.list`), shown
+only while the agent waits on something in the background (`Thread.waits`): a row per wait with
+its kind, label and countdown. The module also puts an hourglass with the soonest countdown, or
+the count, on the thread's card and sidebar row. The wording and how often the clock ticks
+(`tickMs`: every second in the last two minutes, else every 15 s) are in `state/waits.ts`.
 
 The `sidebar` slot is for what is worth having always in view whatever is open. By
 default `modules/limits` puts **Usage limits** there (block `limits.glance`): the

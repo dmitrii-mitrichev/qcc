@@ -14,6 +14,9 @@
 //!   `item/fileChange/requestApproval`) answered with a `decision`;
 //! * the account's usage limits answer `account/rateLimits/read` and come again in
 //!   `account/rateLimits/updated` after each turn (see [`crate::limits`]).
+//! * a `sleep` item (`{id, durationMs, startedAtMs}`, from its sleep tool, on by
+//!   default) is the agent pausing within its turn: it is reported as a wait from
+//!   `item/started` until `item/completed` or the end of the turn.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -125,6 +128,8 @@ pub struct Config {
 
 pub struct Bridge {
     peer: Peer<Call>,
+    /// The `sleep` item the agent is in, if any: what it waits on.
+    sleeping: Option<String>,
     cwd: String,
     model: Option<String>,
     mode: Option<PermissionMode>,
@@ -273,6 +278,7 @@ impl Bridge {
             thread: None,
             waiting: VecDeque::new(),
             compacting: false,
+            sleeping: None,
             in_flight: false,
             turn_open: false,
             turn_id: None,
@@ -596,6 +602,10 @@ impl Bridge {
         deltas: &mut Vec<Delta>,
     ) {
         self.compacting = false;
+        // A sleep never outlasts its turn.
+        if self.sleeping.take().is_some() {
+            deltas.push(Delta::Waits(Vec::new()));
+        }
         self.approvals.clear();
         self.steers_pending.clear();
         self.turn_id = None;
@@ -659,7 +669,22 @@ impl Bridge {
             }
             "item/started" => {
                 let item = &params["item"];
-                if let Some(shape) = tool_shape(item) {
+                if str_field(item, "type") == "sleep" {
+                    let id = str_field(item, "id").to_owned();
+                    deltas.push(Delta::Waits(vec![AgentWait {
+                        id: id.clone(),
+                        kind: WaitKind::Timer,
+                        label: "Sleeping".to_owned(),
+                        // Exact when the item says when it started.
+                        at: item["startedAtMs"]
+                            .as_u64()
+                            .zip(item["durationMs"].as_u64())
+                            .map(|(start, duration)| start + duration),
+                        after_ms: item["durationMs"].as_u64(),
+                        every: None,
+                    }]));
+                    self.sleeping = Some(id);
+                } else if let Some(shape) = tool_shape(item) {
                     let key = ItemKey::Provider(str_field(item, "id").to_owned());
                     deltas.push(Delta::ItemOpen(ItemOpen { key, shape }));
                 }
@@ -672,7 +697,11 @@ impl Bridge {
             "item/completed" => {
                 let item = &params["item"];
                 let key = ItemKey::Provider(str_field(item, "id").to_owned());
-                if str_field(item, "type") == "contextCompaction" {
+                if str_field(item, "type") == "sleep" {
+                    if self.sleeping.take().is_some() {
+                        deltas.push(Delta::Waits(Vec::new()));
+                    }
+                } else if str_field(item, "type") == "contextCompaction" {
                     deltas.push(Delta::ContextCompacted(Compaction {
                         automatic: !self.compacting,
                         tokens_before: None,
@@ -908,6 +937,36 @@ mod tests {
         bridge.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
         assert_eq!(bridge.prompt("go").deltas, [Delta::TurnOpen]);
         bridge
+    }
+
+    #[test]
+    fn a_sleep_is_waited_on_until_it_ends_or_its_turn_does() {
+        let mut bridge = started();
+        bridge.on_line(r#"{"id":3,"result":{}}"#);
+        bridge.on_line(&notify("turn/started", json!({"turn": {"id": "t"}})));
+        let sleep = json!({"type": "sleep", "id": "s1", "durationMs": 240000, "startedAtMs": 1000});
+        let started =
+            bridge.on_line(&notify("item/started", json!({"turnId": "t", "item": sleep})));
+        assert_eq!(
+            started.deltas,
+            [Delta::Waits(vec![AgentWait {
+                id: "s1".into(),
+                kind: WaitKind::Timer,
+                label: "Sleeping".into(),
+                at: Some(241000),
+                after_ms: Some(240000),
+                every: None,
+            }])]
+        );
+        let woke = bridge.on_line(&notify("item/completed", json!({"turnId": "t", "item": sleep})));
+        assert_eq!(woke.deltas, [Delta::Waits(Vec::new())]);
+
+        // Cut short with its turn.
+        bridge.on_line(&notify("item/started", json!({"turnId": "t", "item": sleep})));
+        let done = notify("turn/completed", json!({"turn": {"id": "t", "status": "interrupted"}}));
+        let deltas = bridge.on_line(&done).deltas;
+        assert_eq!(deltas[0], Delta::Waits(Vec::new()));
+        assert!(matches!(deltas[1], Delta::TurnBoundary(_)));
     }
 
     #[test]

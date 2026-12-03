@@ -1,0 +1,15 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"codex","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Sleep for 5 seconds, then say awake"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"01a23cfe-cfc0-7892-bc9c-c18078beaa48"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"thread/waits","waits":[{"id":"call_4c5183b0f29c442c813c502991f4d0a3","kind":"timer","label":"Sleeping","at":1796319672327}]}
+{"type":"thread/waits","waits":[]}
+{"type":"usage/updated","usage":{"total":{"input_tokens":18028,"output_tokens":19,"cached_input_tokens":0},"last":{"input_tokens":18028,"output_tokens":19,"cached_input_tokens":0},"model_context_window":475000,"context_used":18047}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"awake"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"awake"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":36098,"output_tokens":24,"cached_input_tokens":17920},"last":{"input_tokens":18070,"output_tokens":5,"cached_input_tokens":17920},"model_context_window":475000,"context_used":18075}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"01a23cfe-d826-7ab3-a712-193d5e8d3496"}
+{"type":"thread/status","status":"idle"}

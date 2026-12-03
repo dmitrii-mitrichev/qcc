@@ -206,6 +206,19 @@ later), never with `resume`'s name; a fork the agent refuses fails the session r
 starting an empty one. A turn without a point cannot be forked from. `plugins/provider-echo`
 forks from any turn; `qcc_plugin_testkit::Harness::fork` and `points` test a bridge's forks.
 
+## What the agent waits on
+
+A provider whose agent can leave work pending past its turn (a background command, a timer that
+wakes it) reports it with `Delta::Waits`: the whole list each time it changes, each `AgentWait`
+with the agent's own id, a `WaitKind`, a label and, when known, the time it fires (`at`, in
+milliseconds since the epoch). An agent that says only how long from now gives `after_ms`
+instead; qcc counts it from when it first hears of the wait, and keeps that time when the list is
+reported again. `every` says how often a recurring one fires. Report an empty list when the last
+wait ends. The waits go with the session: qcc forgets them when it ends or a new one starts, so a
+bridge need not clear them on exit. `plugins/provider-claude-code/src/waits.rs` follows Claude
+Code's background tasks, wakeups and scheduled prompts; `plugins/provider-echo` sets one with
+`/wake`.
+
 ## Installing and permissions
 
 An installed plugin lives in `<data>/plugins/<id>/`. A third-party plugin is granted permissions by

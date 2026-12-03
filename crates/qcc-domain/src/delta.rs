@@ -12,6 +12,7 @@ use crate::item::{ItemShape, ItemStatus};
 use crate::provider::McpServerStatus;
 use crate::thread::TurnStatus;
 use crate::usage::UsageSnapshot;
+use crate::wait::WaitReport;
 
 /// Provider-side identity of an item within a session.
 #[derive(
@@ -127,6 +128,11 @@ pub enum Delta {
     /// An MCP server left the session: it is no longer listed.
     #[serde(rename = "mcp.removed")]
     McpRemoved { name: String },
+
+    /// What the agent waits on in the background now, whole: each report replaces
+    /// the one before. A session that ends takes its waits with it.
+    #[serde(rename = "waits")]
+    Waits { waits: Vec<WaitReport> },
 
     /// What the context window holds now, part by part.
     #[serde(rename = "context.usage")]

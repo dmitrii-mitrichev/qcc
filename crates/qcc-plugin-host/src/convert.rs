@@ -15,7 +15,7 @@ use qcc_domain::{
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 use qcc_domain::{LimitStatus, LimitWindow, RateLimits};
-use qcc_domain::{Todo, TodoStatus};
+use qcc_domain::{Todo, TodoStatus, WaitKind, WaitReport};
 
 use crate::api::{
     Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
@@ -205,6 +205,7 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
             },
         },
         wit::Delta::McpRemoved(name) => Delta::McpRemoved { name },
+        wit::Delta::Waits(waits) => Delta::Waits { waits: waits.into_iter().map(wait).collect() },
         wit::Delta::ContextUsage(c) => Delta::ContextUsage { context: context_usage(c) },
         wit::Delta::ContextCompacted(c) => Delta::ContextCompacted {
             compaction: Compaction {
@@ -935,5 +936,23 @@ fn change_scope(scope: ChangeScope) -> wit::ChangeScope {
         ChangeScope::Revisions { from, to } => {
             wit::ChangeScope::Revisions(wit::RevisionRange { from, to })
         }
+    }
+}
+
+fn wait(wait: wit::AgentWait) -> WaitReport {
+    WaitReport {
+        id: wait.id,
+        kind: match wait.kind {
+            wit::WaitKind::Command => WaitKind::Command,
+            wit::WaitKind::Monitor => WaitKind::Monitor,
+            wit::WaitKind::Agent => WaitKind::Agent,
+            wit::WaitKind::Timer => WaitKind::Timer,
+            wit::WaitKind::Schedule => WaitKind::Schedule,
+            wit::WaitKind::Other => WaitKind::Other,
+        },
+        label: wait.label,
+        at: wait.at,
+        after_ms: wait.after_ms,
+        every: wait.every,
     }
 }

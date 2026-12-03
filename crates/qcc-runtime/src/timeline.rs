@@ -203,6 +203,7 @@ impl Timeline {
             | EventPayload::InputSubmitted { .. }
             | EventPayload::UsageUpdated { .. }
             | EventPayload::McpServersChanged { .. }
+            | EventPayload::WaitsChanged { .. }
             | EventPayload::McpDisabledChanged { .. }
             | EventPayload::SkillsChanged { .. }
             | EventPayload::ContextCompacted { .. }

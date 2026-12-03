@@ -1,0 +1,29 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Start sleep 300 and stop it"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"b8ec737d-53fc-475e-8e57-f2aa71b4a7d5"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":17,"cached_input_tokens":24934},"context_used":24936}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"command","command":"sleep 300"}}
+{"type":"thread/waits","waits":[{"id":"bklifaouo","kind":"command","label":"Sleep 300 seconds in background"}]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"command","command":"sleep 300","output":"Command running in background with ID: bklifaouo. Output is being written to: /tmp/claude/-work/b8ec737d-53fc-475e-8e57-f2aa71b4a7d5/tasks/bklifaouo.output. You will be notified when it completes. To check interim output, use Read on that file path."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:TaskStop"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:TaskStop"},"output":""}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":28879},"context_used":28881}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"tool","name":"TaskStop","input":{"task_id":"bklifaouo"}}}
+{"type":"thread/waits","waits":[]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"tool","name":"TaskStop","input":{"task_id":"bklifaouo"},"output":"{\"message\":\"Successfully stopped task: bklifaouo (sleep 300)\",\"task_id\":\"bklifaouo\",\"task_type\":\"local_bash\",\"command\":\"sleep 300\"}"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_4","text":"I started"}
+{"type":"item/text/delta","item_id":"item_4","text":" the "}
+{"type":"item/text/delta","item_id":"item_4","text":"300-second background sleep,"}
+{"type":"item/text/delta","item_id":"item_4","text":" loaded TaskStop"}
+{"type":"item/text/delta","item_id":"item_4","text":", and stopped it (task"}
+{"type":"item/text/delta","item_id":"item_4","text":" b"}
+{"type":"item/text/delta","item_id":"item_4","text":"klifaouo)."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":2,"cached_input_tokens":29151},"context_used":29153}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"I started the 300-second background sleep, loaded TaskStop, and stopped it (task bklifaouo)."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":381,"cached_input_tokens":82964},"last":{"input_tokens":2,"output_tokens":37,"cached_input_tokens":29151},"model_context_window":1000000,"context_used":29153}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"831fa11b-5de8-48eb-bde8-3e11e59f5c0a"}
+{"type":"thread/status","status":"idle"}

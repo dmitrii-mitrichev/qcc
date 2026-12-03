@@ -7,6 +7,7 @@ use crate::interaction::InteractionRequest;
 use crate::item::{Item, ItemShape, ItemStatus, Todo, TodoStatus};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::usage::ThreadUsage;
+use crate::wait::AgentWait;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -258,6 +259,12 @@ pub struct Thread {
     /// none and after the conversation started afresh.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<Todo>,
+    /// What the agent waits on in the background, as it last said: commands and
+    /// sub-agents it left running, monitors, timers it set to wake itself. Any of
+    /// them may bring it back to work on its own. Empty for agents that do not say,
+    /// and whenever no session runs: the waits go with the session.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<AgentWait>,
     /// When the running turn started, in milliseconds since the Unix epoch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub turn_started_at: Option<u64>,
@@ -329,6 +336,7 @@ impl Thread {
                 | EventPayload::TitleChanged { .. }
                 | EventPayload::ParentChanged { .. }
                 | EventPayload::McpServersChanged { .. }
+                | EventPayload::WaitsChanged { .. }
         ) {
             self.updated_at = event.ts;
         }
@@ -344,13 +352,22 @@ impl Thread {
             }
         }
         match &event.payload {
-            EventPayload::ThreadStatusChanged { status } => self.status = *status,
+            EventPayload::ThreadStatusChanged { status } => {
+                self.status = *status;
+                // The session died: nothing it waited on will come back.
+                if *status == ThreadStatus::Failed {
+                    self.waits.clear();
+                }
+            }
             EventPayload::SessionStarted { provider_session, .. } => {
                 if let Some(session) = provider_session {
                     self.name_session(session);
                 }
                 self.handover = false;
+                // A new process: whatever the old one waited on went with it.
+                self.waits.clear();
             }
+            EventPayload::SessionEnded { .. } => self.waits.clear(),
             EventPayload::ProjectChanged { project } => self.project.clone_from(project),
             EventPayload::ParentChanged { parent } => self.parent.clone_from(parent),
             EventPayload::TitleChanged { title } => self.title = Some(title.clone()),
@@ -423,6 +440,7 @@ impl Thread {
             }
             EventPayload::EnvironmentRemoved => self.set_environment(EnvironmentState::Removed),
             EventPayload::McpServersChanged { servers } => self.mcp_servers.clone_from(servers),
+            EventPayload::WaitsChanged { waits } => self.waits.clone_from(waits),
             EventPayload::McpDisabledChanged { disabled } => self.mcp_disabled.clone_from(disabled),
             EventPayload::SkillsChanged { enabled, disabled } => {
                 self.skills_enabled.clone_from(enabled);
@@ -510,6 +528,7 @@ mod tests {
             conversations: 0,
             activity: None,
             todos: Vec::new(),
+            waits: Vec::new(),
             turn_started_at: None,
             last_turn_status: None,
             last_turn_at: None,

@@ -1,0 +1,35 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"claude-code","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Wake up in a minute"}
+{"type":"session/started","resumed":false}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"session/identified","provider_session":"2db43fd8-bd75-4c4d-96b7-edef0bc5690d"}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":24943},"context_used":24945}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:ScheduleWakeup"}}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:ScheduleWakeup"},"output":""}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":28440},"context_used":28442}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"ScheduleWakeup","input":{"delaySeconds":60,"noop":false,"prompt":"say woke","reason":"test"}}}
+{"type":"thread/waits","waits":[{"id":"wakeup","kind":"timer","label":"test","at":1796318940000}]}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"ScheduleWakeup","input":{"delaySeconds":60,"noop":false,"prompt":"say woke","reason":"test"},"output":"Next wakeup scheduled for 20:29:00 (in 75s). If you owe the user a status update this tick, write it now as ordinary response text; then end the turn — the harness re-invokes you when the wakeup fires or a task-notification arrives."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":3,"cached_input_tokens":31096},"context_used":31098}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"The"}
+{"type":"item/text/delta","item_id":"item_3","text":" wakeup is schedu"}
+{"type":"item/text/delta","item_id":"item_3","text":"led for 20:29:00"}
+{"type":"item/text/delta","item_id":"item_3","text":","}
+{"type":"item/text/delta","item_id":"item_3","text":" about 75 seconds from"}
+{"type":"item/text/delta","item_id":"item_3","text":" now."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"The wakeup is scheduled for 20:29:00, about 75 seconds from now."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":511,"cached_input_tokens":84479},"last":{"input_tokens":2,"output_tokens":103,"cached_input_tokens":31096},"model_context_window":1000000,"context_used":31098}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"b0a59281-3a1b-42f3-9861-dd9ddd0a2a85"}
+{"type":"thread/status","status":"idle"}
+{"type":"thread/waits","waits":[]}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_2","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_4","text":"Woke."}
+{"type":"usage/updated","usage":{"total":{"input_tokens":6,"output_tokens":511,"cached_input_tokens":84479},"last":{"input_tokens":4,"output_tokens":6,"cached_input_tokens":31204},"model_context_window":1000000,"context_used":31208}}
+{"type":"item/completed","turn_id":"turn_2","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"Woke."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":10,"output_tokens":517,"cached_input_tokens":115683},"last":{"input_tokens":4,"output_tokens":6,"cached_input_tokens":31204},"model_context_window":1000000,"context_used":31208}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"4634e89f-ac6a-4da9-bed4-4891704bf025"}
+{"type":"thread/status","status":"idle"}

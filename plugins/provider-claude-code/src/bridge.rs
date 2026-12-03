@@ -24,6 +24,10 @@
 //!   (for the models that have them, see [`crate::tasks`]), one task at a time
 //!   through `TaskCreate` and `TaskUpdate`. A sub-agent's list
 //!   is its own: its calls are shown as plain tool calls.
+//! * what the agent waits on in the background (commands, monitors, sub-agents,
+//!   wakeups, scheduled prompts) comes in `system` messages, tool results and
+//!   `command_lifecycle` messages (see [`crate::waits`]); when one fires, the agent
+//!   starts a turn on its own, which begins with `init` like any other.
 
 use std::collections::{HashMap, HashSet};
 
@@ -31,6 +35,7 @@ use qcc_plugin_sdk::json::str_field;
 pub use qcc_plugin_sdk::stdio::Output;
 
 use crate::tasks::{Tasks, is_task_tool};
+use crate::waits::Waits;
 use qcc_plugin_sdk::stdio::{self, LineBridge};
 use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{
@@ -150,6 +155,8 @@ pub struct Bridge {
     tasks: Tasks,
     /// The task list changed since it was last handed out to be saved.
     tasks_changed: bool,
+    /// What the agent waits on in the background.
+    waits: Waits,
     approvals: HashMap<String, Approval>,
     /// Tool calls the user refused: they settle as declined, not failed.
     denied: HashSet<String>,
@@ -334,6 +341,7 @@ impl Bridge {
             sub_tools: HashSet::new(),
             tasks: Tasks::default(),
             tasks_changed: false,
+            waits: Waits::default(),
             approvals: HashMap::new(),
             denied: HashSet::new(),
             read_only: false,
@@ -620,6 +628,13 @@ impl Bridge {
         };
         let output = text_of(&block["content"]);
         let sub_agent = self.sub_tools.remove(id);
+        // A sub-agent's timers and jobs end with it; only the main agent's are waited on.
+        if !sub_agent
+            && status == ItemStatus::Completed
+            && self.waits.on_tool(&name, &input, details)
+        {
+            deltas.push(Delta::Waits(self.waits.report()));
+        }
         let mut shape = if sub_agent && (name == "TodoWrite" || is_task_tool(&name)) {
             generic_tool(&name, &input, Some(output))
         } else if is_task_tool(&name) {
@@ -981,6 +996,9 @@ impl LineBridge for Bridge {
                     tokens_after: metadata["post_tokens"].as_u64(),
                 }));
             }
+            if self.waits.on_system(&message, &self.tools) {
+                output.deltas.push(Delta::Waits(self.waits.report()));
+            }
             if str_field(&message, "subtype") == "init" {
                 let id = str_field(&message, "session_id");
                 if !id.is_empty() && self.session.as_deref() != Some(id) {
@@ -999,6 +1017,13 @@ impl LineBridge for Bridge {
         // Answers to our own requests come whatever the turn is doing.
         if kind == "control_response" {
             self.control_response(&message["response"], &mut output);
+            return output;
+        }
+        // A wakeup or a scheduled job fired; the turn it starts opens with `init`.
+        if kind == "command_lifecycle" {
+            if self.waits.on_lifecycle(&message) {
+                output.deltas.push(Delta::Waits(self.waits.report()));
+            }
             return output;
         }
         // The account's limits, whatever the turn is doing.
@@ -1026,6 +1051,11 @@ impl LineBridge for Bridge {
         }
 
         let parent = message.get("parent_tool_use_id").and_then(Value::as_str);
+        // A sub-agent sent to the background goes on after its turn is over. What it
+        // does then is in no turn; the agent hears how it went when it is done.
+        if parent.is_some() && !self.turn_open {
+            return output;
+        }
         match kind {
             "stream_event" => self.stream_event(&message["event"], parent, &mut output.deltas),
             "assistant" => {
