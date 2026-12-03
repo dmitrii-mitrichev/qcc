@@ -1,5 +1,3 @@
-//! Async client of the qccd API.
-
 use std::collections::{HashMap, VecDeque};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -29,7 +27,6 @@ pub enum ClientError {
     Disconnected,
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
-    /// The daemon answered with an error.
     #[error(transparent)]
     Rpc(#[from] RpcError),
     #[error("unexpected message from qccd: {0}")]
@@ -40,17 +37,15 @@ pub enum ClientError {
 /// made after that fails at once instead of waiting for an answer that cannot come.
 type Pending = Arc<Mutex<Option<HashMap<u64, oneshot::Sender<Result<Value, RpcError>>>>>>;
 type Subscriptions = Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<ThreadEvent>>>>;
-/// Archives that report how they go, by their `progress` id.
 type Progress = Arc<Mutex<HashMap<u64, mpsc::UnboundedSender<Vec<ArchiveProgress>>>>>;
 
-/// A notification as the daemon sent it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notification {
     pub method: String,
     pub params: Value,
 }
 
-/// One connection to the daemon. Requests may be issued concurrently.
+/// One connection to the daemon; requests may be issued concurrently.
 pub struct Client {
     writer: tokio::sync::Mutex<OwnedWriteHalf>,
     pending: Pending,
@@ -154,13 +149,11 @@ impl Client {
         Ok(client)
     }
 
-    /// Call a method and wait for its result.
     pub async fn call<M: Method>(&self, params: M::Params) -> Result<M::Result, ClientError> {
         let result = self.call_raw(M::NAME, serde_json::to_value(params)?).await?;
         Ok(serde_json::from_value(result)?)
     }
 
-    /// Call a method by name, passing parameters and result through as JSON.
     pub async fn call_raw(&self, method: &str, params: Value) -> Result<Value, ClientError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply, receiver) = oneshot::channel();
@@ -182,9 +175,8 @@ impl Client {
         Ok(receiver.await.map_err(|_| ClientError::Disconnected)??)
     }
 
-    /// Archive a thread, sending every report of how far it got to `progress` as it
-    /// comes, the last one before this returns. The `progress` id of `params` is
-    /// chosen here.
+    /// Every progress report is sent to `progress` before this returns; the `progress`
+    /// id of `params` is chosen here.
     pub async fn archive(
         &self,
         mut params: ThreadArchiveParams,
