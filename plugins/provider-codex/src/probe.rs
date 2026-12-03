@@ -1,5 +1,4 @@
-//! Questions asked of a short-lived `codex app-server`: the handshake, then one
-//! request, whose response is the answer.
+//! One-shot questions to a short-lived `codex app-server`: the handshake, then one request.
 
 use qcc_plugin_sdk::stdio::{ProbeParser, exit_reason};
 use qcc_plugin_sdk::types::Outcome;
@@ -7,15 +6,12 @@ use serde_json::{Value, json};
 
 use crate::bridge::client_info;
 
-/// The id of the list request.
 pub const LIST_ID: u64 = 2;
 
-/// The handshake and the question, one line each.
 pub fn requests(method: &str) -> Vec<String> {
     requests_with(method, json!({}))
 }
 
-/// The handshake and the question with its parameters, one line each.
 pub fn requests_with(method: &str, params: Value) -> Vec<String> {
     vec![
         json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": client_info()}})
@@ -25,11 +21,8 @@ pub fn requests_with(method: &str, params: Value) -> Vec<String> {
     ]
 }
 
-/// Waits for the response to the list request and reads it with `parse`.
 pub struct ListProbe {
-    /// What is being listed, for the error message.
     pub what: &'static str,
-    /// Reads the outcome out of the response's `result`.
     pub parse: fn(&Value) -> Outcome,
 }
 

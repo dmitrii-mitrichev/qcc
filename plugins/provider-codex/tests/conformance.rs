@@ -1,7 +1,5 @@
-//! The bridge replayed against traffic recorded from codex-cli 0.166.0
-//! (`codex app-server`), through the real wasm host and the real assembler. The
-//! recordings are in `fixtures/`; the `.timeline.jsonl` next to each is the timeline
-//! it must assemble into.
+//! The bridge replayed against traffic recorded from codex-cli 0.166.0 through the real wasm host
+//! and assembler. Each `fixtures/*.ndjson` has a `.timeline.jsonl` golden next to it.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -13,7 +11,6 @@ fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name)
 }
 
-/// A harness whose `codex` processes replay the named recordings, one per spawn.
 fn replay(names: &[&str]) -> (Harness, Arc<ScriptedProcesses>) {
     let recordings: Vec<String> = names
         .iter()
@@ -57,7 +54,6 @@ fn basic_turn() {
     harness.wait_turns(1);
     golden(&harness, "basic");
     assert_eq!(harness.agent_messages(), ["pong"]);
-    // The thread id codex returned is the resume handle.
     assert_eq!(
         harness.thread().provider_session.as_deref(),
         Some("01a1de76-7974-79d2-83bc-e0f6ca5b0025")
@@ -111,7 +107,6 @@ fn command_approved() {
     let (command_line, exit_code, status) = command(&harness);
     assert!(command_line.ends_with("'touch made.txt'"));
     assert_eq!((exit_code, status), (Some(0), ItemStatus::Completed));
-    // The request pointed at the command item that then ran.
     let ran = harness
         .completed_items()
         .into_iter()
@@ -219,8 +214,6 @@ fn a_message_sent_mid_turn_is_steered_into_it() {
     assert_eq!(sent.iter().filter(|m| m["method"] == "turn/start").count(), 1);
 }
 
-/// A session reads the account's limits after the handshake, and each turn brings
-/// them again.
 #[test]
 fn usage_limits() {
     let (mut harness, processes) = replay(&["limits"]);
@@ -246,7 +239,6 @@ fn usage_limits() {
     assert!(sent_methods(&processes).iter().any(|m| m == "account/rateLimits/read"));
 }
 
-/// Asked without a session, a short-lived `codex app-server` reads them.
 #[test]
 fn usage_limits_are_read_without_a_session() {
     let recording = std::fs::read_to_string(fixture("limits.ndjson")).unwrap();

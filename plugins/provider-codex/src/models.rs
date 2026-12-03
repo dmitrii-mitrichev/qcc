@@ -1,11 +1,8 @@
-//! Which models Codex offers, asked of `codex app-server` with `model/list`.
-
 use qcc_plugin_sdk::types::{ModelInfo, Outcome};
 use serde_json::Value;
 
 use crate::probe::{self, ListProbe};
 
-/// The handshake and the question, one line each.
 pub fn requests() -> Vec<String> {
     probe::requests("model/list")
 }
@@ -34,7 +31,6 @@ fn parse(models: &Value) -> Vec<ModelInfo> {
         .collect()
 }
 
-/// The levels, each listed as `{"reasoningEffort": "low", "description": …}`.
 fn efforts(list: &Value) -> Vec<String> {
     let items = list.as_array().map(Vec::as_slice).unwrap_or_default();
     items.iter().filter_map(|item| item["reasoningEffort"].as_str().map(str::to_owned)).collect()

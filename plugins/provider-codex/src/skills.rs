@@ -1,13 +1,9 @@
-//! Which skills Codex finds by itself, asked of `codex app-server` with
-//! `skills/list`. Skills the user turned off in Codex are left out.
-
 use qcc_plugin_sdk::types::{AgentSkill, Outcome};
 use serde_json::{Value, json};
 
 use crate::probe::{self, ListProbe};
 
-/// The handshake and the question, one line each: about `cwd` when given (the
-/// project's skills are found there), else about where the server runs.
+/// With `cwd`, the project's skills there are listed too.
 pub fn requests(cwd: Option<&str>) -> Vec<String> {
     match cwd {
         Some(cwd) => probe::requests_with("skills/list", json!({ "cwds": [cwd] })),
@@ -19,7 +15,6 @@ pub fn probe() -> ListProbe {
     ListProbe { what: "skills", parse: |result| Outcome::Skills(parse(&result["data"])) }
 }
 
-/// One entry per working directory asked about, each with its skills.
 fn parse(entries: &Value) -> Vec<AgentSkill> {
     let mut skills: Vec<AgentSkill> = Vec::new();
     let entries = entries.as_array().map(Vec::as_slice).unwrap_or_default();

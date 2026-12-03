@@ -1,29 +1,21 @@
-//! The usage limits of the ChatGPT plan Codex is signed in with.
+//! Usage limits of the ChatGPT plan Codex is signed in with.
 //!
-//! `account/rateLimits/read` answers with them at any time, without a turn:
-//! `rateLimitsByLimitId` has a snapshot per metered bucket (`codex`, and buckets of
-//! single models), `rateLimits` the main one alone. A snapshot has up to two
-//! windows, `primary` and `secondary`, each with `usedPercent`, `windowDurationMins`
-//! and `resetsAt` in Unix seconds; which is the 5-hour one and which the weekly one
-//! depends on the plan, so a window is named by its length. During a session
-//! `account/rateLimits/updated` brings a snapshot after each turn; it is sparse: a
-//! window or a plan it does not carry is unknown, not gone.
+//! Which of `primary`/`secondary` is the 5-hour window and which the weekly one depends on the
+//! plan, so a window is named by its length. `account/rateLimits/updated` is sparse: a window or
+//! plan it does not carry is unknown, not gone.
 
 use qcc_plugin_sdk::types::{LimitStatus, LimitWindow, Outcome, RateLimits};
 use serde_json::Value;
 
 use crate::probe::{self, ListProbe};
 
-/// The bucket every Codex request counts against.
 const MAIN_BUCKET: &str = "codex";
 
-/// The request id a session reads its limits with: a string, apart from the
-/// numbered requests of the session, so asking shifts none of them.
+/// A string, unlike the session's numbered requests, so reading limits shifts none of them.
 pub const READ_ID: &str = "qcc-rate-limits";
 
 pub const READ: &str = "account/rateLimits/read";
 
-/// The handshake and the question, one line each.
 pub fn requests() -> Vec<String> {
     probe::requests(READ)
 }
@@ -32,7 +24,6 @@ pub fn probe() -> ListProbe {
     ListProbe { what: "usage limits", parse: |result| Outcome::RateLimits(from_read(result)) }
 }
 
-/// How a window of so many minutes is called.
 fn label(minutes: Option<u64>) -> String {
     match minutes {
         Some(10_080) => "Weekly".to_owned(),
@@ -44,7 +35,6 @@ fn label(minutes: Option<u64>) -> String {
     }
 }
 
-/// The windows of one bucket's snapshot.
 fn windows(snapshot: &Value, out: &mut Vec<LimitWindow>) {
     let bucket = snapshot["limitId"].as_str().unwrap_or(MAIN_BUCKET);
     let scope = (bucket != MAIN_BUCKET)
@@ -71,7 +61,6 @@ fn plan(snapshot: &Value) -> Option<String> {
     snapshot["planType"].as_str().filter(|plan| *plan != "unknown").map(str::to_owned)
 }
 
-/// The answer to `account/rateLimits/read`: every bucket, the main one first.
 pub fn from_read(result: &Value) -> RateLimits {
     let mut out = Vec::new();
     let main = &result["rateLimits"];
@@ -91,7 +80,6 @@ pub fn from_read(result: &Value) -> RateLimits {
     RateLimits { plan: plan(main), windows: out, complete: true }
 }
 
-/// The snapshot of `account/rateLimits/updated`: the windows it carries.
 pub fn from_update(params: &Value) -> Option<RateLimits> {
     let snapshot = &params["rateLimits"];
     let mut out = Vec::new();

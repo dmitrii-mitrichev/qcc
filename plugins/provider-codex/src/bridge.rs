@@ -1,22 +1,13 @@
 //! The Codex dialect: `codex app-server` JSON-RPC lines in, deltas and lines out.
 //!
-//! Verified against codex-cli 0.166.0; the recordings in `fixtures/` are what that
-//! version actually sent, and the shapes match its own `generate-ts` output. What the
-//! bridge relies on:
-//!
-//! * `initialize`, the `initialized` notification, then `thread/start`,
-//!   `thread/resume`, or `thread/fork` for a fork, then one `turn/start` per turn;
-//! * everything a turn does arrives as notifications that name its `turnId`, ending
-//!   with `turn/completed`;
-//! * items have their own ids and lifecycle (`item/started`, deltas,
-//!   `item/completed` with the full item);
-//! * approvals are requests (`item/commandExecution/requestApproval`,
-//!   `item/fileChange/requestApproval`) answered with a `decision`;
-//! * the account's usage limits answer `account/rateLimits/read` and come again in
-//!   `account/rateLimits/updated` after each turn (see [`crate::limits`]).
-//! * a `sleep` item (`{id, durationMs, startedAtMs}`, from its sleep tool, on by
-//!   default) is the agent pausing within its turn: it is reported as a wait from
-//!   `item/started` until `item/completed` or the end of the turn.
+//! Verified against codex-cli 0.166.0 (the recordings in `fixtures/`; shapes match its own
+//! `generate-ts`). The bridge relies on: `initialize`/`initialized`, then `thread/start`,
+//! `thread/resume` or `thread/fork`, then one `turn/start` per turn; turn notifications name their
+//! `turnId` and end with `turn/completed`; items have ids and a started/delta/completed lifecycle;
+//! approvals are requests answered with a `decision`; usage limits answer
+//! `account/rateLimits/read` and come again in `account/rateLimits/updated` after each turn (see
+//! [`crate::limits`]). A `sleep` item (from its sleep tool, on by default) is the agent pausing
+//! within its turn: it is a wait from `item/started` until `item/completed` or the turn's end.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -28,28 +19,22 @@ use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{Message, boundary_at, option, slash_command};
 use serde_json::{Value, json};
 
-/// What a pending request of ours is for.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Call {
     Initialize,
-    /// `thread/start` or `thread/resume`.
     Thread,
     TurnStart,
-    /// `thread/compact/start`: the turn it runs is reported like any other.
     Compact,
     Steer,
     Interrupt,
 }
 
-/// The id of our `skills/list`, outside the peer's numbering (like the limits'
-/// read), so the requests of a session keep their numbers.
+/// A string id outside the peer's numbering, so the session's requests keep their numbers.
 const SKILLS_ID: &str = "qcc-skills";
 
-/// A user message as the bridge keeps it until it goes out: its `input` depends on
-/// the skills Codex has, which may not be known yet.
+/// Kept unrendered until sent: its `input` depends on Codex's skills, which may not be known yet.
 struct Prompt {
     text: String,
-    /// Paths of the images Codex is to look at.
     images: Vec<String>,
 }
 
@@ -60,11 +45,8 @@ impl Prompt {
     }
 }
 
-/// The `input` of a turn: the images, which Codex reads from their files, then the
-/// text. A message that starts with `/name` of one of Codex's skills is how qcc
-/// writes using a skill, which Codex spells `$name`: the text says `$name` and a
-/// `skill` item names the skill's file, as Codex's own UI sends it. Any other
-/// `/name` goes as written.
+/// Images go first (Codex reads them from their files), then the text. qcc's `/name` for one of
+/// Codex's skills becomes `$name` plus a `skill` item with its file, as Codex's own UI sends it.
 fn input(prompt: &Prompt, skills: &HashMap<String, String>) -> Value {
     let mut input: Vec<Value> =
         prompt.images.iter().map(|image| json!({"type": "localImage", "path": image})).collect();
@@ -79,8 +61,6 @@ fn input(prompt: &Prompt, skills: &HashMap<String, String>) -> Value {
     Value::Array(input)
 }
 
-/// The skills of a `skills/list` answer that are on, by name: where each one's
-/// `SKILL.md` is.
 fn skill_paths(result: &Value) -> HashMap<String, String> {
     let entries = result["data"].as_array().into_iter().flatten();
     entries
@@ -98,31 +78,24 @@ enum Waiting {
 }
 
 struct Approval {
-    /// The agent's request id, echoed exactly.
     id: Value,
 }
 
-/// What a session is started with.
 #[derive(Debug, Default)]
 pub struct Config {
     pub cwd: String,
     pub model: Option<String>,
-    /// The thread to resume, if any.
     pub resume: Option<String>,
     /// Fork `resume` through this turn of it (`thread/fork`) instead of resuming it.
     pub fork_at: Option<String>,
     pub mode: Option<PermissionMode>,
-    /// Developer instructions for the thread: what qcc tells the agent at the start
-    /// of a session. Sent with `thread/start` and `thread/resume`.
+    /// Sent with `thread/start` and `thread/resume`.
     pub instructions: Option<String>,
-    /// How hard the model reasons. Sent as a config override with `thread/start` and
-    /// `thread/resume`, so it holds for every turn of the session.
+    /// A config override at thread start/resume, so it holds for every turn of the session.
     pub effort: Option<String>,
-    /// More directories the sandbox lets the agent write to: the other folders of
-    /// the thread's project. Sent as a config override.
+    /// The other folders of the thread's project, writable in the sandbox.
     pub writable_roots: Vec<String>,
-    /// MCP servers to add to those of the user's Codex configuration. Sent as a
-    /// config override.
+    /// Merged into the user's Codex MCP configuration via a config override.
     pub mcp_servers: Vec<McpServer>,
 }
 
@@ -147,7 +120,6 @@ pub struct Bridge {
     /// A turn exists on the agent's side, from `turn/start` to `turn/completed`.
     in_flight: bool,
     turn_open: bool,
-    /// Codex's id of the running turn, once it told us.
     turn_id: Option<String>,
     /// An interrupt was asked for before the turn had an id to interrupt.
     interrupt_pending: bool,
@@ -160,13 +132,11 @@ pub struct Bridge {
     effort: Option<String>,
     writable_roots: Vec<String>,
     mcp_servers: Vec<McpServer>,
-    /// Codex's skills by name, with the path of each one's file, once it answered
-    /// `skills/list`. A prompt sent before goes as written; Codex's model still
-    /// finds a skill named `/name`, only less surely.
+    /// Empty until `skills/list` answers; until then `/name` goes as written, which Codex's model
+    /// still finds, only less surely.
     skills: HashMap<String, String>,
 }
 
-/// How qcc introduces itself in `initialize`.
 pub fn client_info() -> Value {
     json!({"name": "qcc", "title": "qcc", "version": env!("CARGO_PKG_VERSION")})
 }
@@ -175,7 +145,6 @@ fn join(values: &Value) -> String {
     values.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")
 }
 
-/// The item a thread item is shown as, if it is one of the non-text kinds.
 fn tool_shape(item: &Value) -> Option<ItemShape> {
     Some(match str_field(item, "type") {
         "commandExecution" => ItemShape::Command(CommandItem {
@@ -222,8 +191,7 @@ fn tool_shape(item: &Value) -> Option<ItemShape> {
     })
 }
 
-/// The steps of the plan Codex keeps with `update_plan`, as a task list. The
-/// app-server spells the status in camel case; older builds in snake case.
+/// The app-server spells the status in camel case; older builds in snake case.
 fn plan_steps(plan: &Value) -> Vec<Todo> {
     plan.as_array()
         .into_iter()
@@ -240,7 +208,6 @@ fn plan_steps(plan: &Value) -> Vec<Todo> {
         .collect()
 }
 
-/// Channel and final text of a text-kind item.
 fn text_item(item: &Value) -> Option<(TextChannel, String)> {
     Some(match str_field(item, "type") {
         "agentMessage" => (TextChannel::AgentMessage, str_field(item, "text").to_owned()),
@@ -300,14 +267,12 @@ impl Bridge {
         (bridge, Output { writes: vec![initialize], ..Output::default() })
     }
 
-    /// [`Bridge::prompt_message`] with text alone, for tests.
     #[cfg(test)]
     pub fn prompt(&mut self, text: &str) -> Output {
         self.prompt_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// The user sent a message, maybe with images to look at. It goes out as soon as
-    /// the agent can take it.
+    /// Queued until the agent can take it.
     pub fn prompt_message(&mut self, message: &Message) -> Output {
         self.waiting.push_back(Waiting::Prompt(Prompt::of(message)));
         let mut output = Output::default();
@@ -315,8 +280,7 @@ impl Bridge {
         output
     }
 
-    /// Compact the thread's context, as soon as the agent can take it. Codex runs
-    /// it as a turn with a `contextCompaction` item.
+    /// Queued like a prompt; Codex runs it as a turn with a `contextCompaction` item.
     pub fn compact(&mut self) -> Output {
         self.waiting.push_back(Waiting::Compact);
         let mut output = Output::default();
@@ -355,13 +319,11 @@ impl Bridge {
         output.deltas.push(Delta::TurnOpen);
     }
 
-    /// [`Bridge::steer_message`] with text alone, for tests.
     #[cfg(test)]
     pub fn steer(&mut self, text: &str) -> Output {
         self.steer_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// The user sent a message for the running turn, maybe with images to look at.
     pub fn steer_message(&mut self, message: &Message) -> Output {
         if !self.turn_open {
             // The turn ended while the message was on its way: it starts the next one.
@@ -419,7 +381,6 @@ impl Bridge {
         self.interrupted.insert(turn);
     }
 
-    /// The user answered an approval request.
     pub fn resolve(
         &mut self,
         request_id: &str,
@@ -443,7 +404,6 @@ impl Bridge {
         Ok(Output { writes: vec![response], ..Output::default() })
     }
 
-    /// The session was stopped on request.
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -454,13 +414,13 @@ impl Bridge {
                 output.writes.push(self.peer.notify("initialized", Value::Null));
                 let request = self.thread_request();
                 output.writes.push(request);
-                // The account's limits, before the first turn brings them.
+                // Read the limits now rather than wait for the first turn to bring them.
                 output.writes.push(
                     json!({"jsonrpc": "2.0", "id": crate::limits::READ_ID,
                            "method": crate::limits::READ, "params": {}})
                     .to_string(),
                 );
-                // Which `/name` is one of Codex's skills.
+                // To know which `/name` is one of Codex's skills.
                 output.writes.push(self.skills_request());
             }
             (Call::Thread, Ok(result)) => {
@@ -473,8 +433,8 @@ impl Bridge {
             }
             // A fork that failed must not quietly become a conversation of its own.
             (Call::Thread, Err(error)) if self.resume.is_some() && self.fork_at.is_none() => {
-                // The old thread is gone on the agent's side. A fresh one loses the
-                // context, which the user has to know.
+                // The old thread is gone on the agent's side; the user has to know a fresh one
+                // loses the context.
                 self.resume = None;
                 output.deltas.push(Delta::ProviderWarning(format!(
                     "could not resume the previous thread ({}); starting a new one",
@@ -500,8 +460,7 @@ impl Bridge {
             }
             (Call::Steer, Ok(_)) => {}
             (Call::Steer, Err(error)) => {
-                // Most likely the turn ended first. The user has to know the message
-                // did not reach the agent.
+                // Most likely the turn ended first; the user has to know the message was lost.
                 output.deltas.push(Delta::ProviderError(format!(
                     "the message could not be added to the running turn: {}",
                     error.message
@@ -532,13 +491,11 @@ impl Bridge {
         if let Some(instructions) = &self.instructions {
             params["developerInstructions"] = json!(instructions);
         }
-        // Without a mode nothing is sent and the user's own Codex configuration
-        // decides, as it would in the Codex CLI. A mode sets all three knobs: the
-        // sandbox, when to ask, and who is asked.
+        // Without a mode nothing is sent and the user's own Codex configuration decides, as in
+        // the Codex CLI. A mode sets all three knobs: sandbox, when to ask, and who is asked.
         let policy = match self.mode {
             None => None,
-            // Nothing is written, by the sandbox, and nobody is asked: a command the
-            // sandbox stops fails, and the agent hears so.
+            // A command the sandbox stops fails, and the agent hears so.
             Some(PermissionMode::ReadOnly) => Some(("never", "read-only", None)),
             // Ask about everything that is not known to be harmless.
             Some(PermissionMode::Ask) => Some(("untrusted", "workspace-write", Some("user"))),
@@ -546,7 +503,7 @@ impl Bridge {
             Some(PermissionMode::AcceptEdits) => {
                 Some(("on-request", "workspace-write", Some("user")))
             }
-            // The same sandbox, but Codex's automatic reviewer answers.
+            // Codex's automatic reviewer answers.
             Some(PermissionMode::Auto) => {
                 Some(("on-request", "workspace-write", Some("auto_review")))
             }
@@ -592,8 +549,7 @@ impl Bridge {
         }
     }
 
-    /// Close the running turn. `turn` is Codex's id of it, if it has one: where a
-    /// fork from it goes through (`thread/fork` with `lastTurnId`).
+    /// `turn` is Codex's id of the turn: where a fork from it goes through (`lastTurnId`).
     fn settle(
         &mut self,
         status: TurnStatus,
@@ -615,7 +571,7 @@ impl Bridge {
     }
 
     fn notification(&mut self, method: &str, params: &Value, output: &mut Output) {
-        // The account's, whatever the turn is doing.
+        // Not tied to any turn.
         if method == "account/rateLimits/updated" {
             output.deltas.extend(crate::limits::from_update(params).map(Delta::RateLimits));
             return;
@@ -734,9 +690,8 @@ impl Bridge {
                 };
                 // Codex keeps exact cumulative totals; both go through as reported.
                 let last = breakdown(&usage["last"]);
-                // Its cached input is part of its input, and what the last request
-                // read and wrote is what the next one carries: Codex itself counts
-                // the context as the last request's total.
+                // Codex itself counts the context as the last request's total (cached input is
+                // part of the input).
                 let context_used = usage["last"]
                     .get("totalTokens")
                     .and_then(Value::as_u64)
@@ -780,9 +735,7 @@ impl Bridge {
                     Delta::ProviderError(message)
                 });
             }
-            // MCP startup, rate limits and skill changes were taken care of above;
-            // the rest the app-server narrates, like hooks, login state and thread
-            // status, the timeline has no use for.
+            // Hooks, login state, thread status and other narration have no use in the timeline.
             _ => {}
         }
     }
@@ -836,10 +789,9 @@ fn text_delta(params: &Value, channel: TextChannel, deltas: &mut Vec<Delta>) {
 }
 
 impl LineBridge for Bridge {
-    /// One line of the agent's stdout.
     fn on_line(&mut self, line: &str) -> Output {
         let mut output = Output::default();
-        // The answer to our own read of the limits, which the peer does not number.
+        // Our own limits read, whose id the peer does not track.
         if line.contains(crate::limits::READ_ID)
             && let Ok(message) = serde_json::from_str::<Value>(line)
             && message["id"] == crate::limits::READ_ID
@@ -881,8 +833,7 @@ impl LineBridge for Bridge {
     }
 }
 
-/// The `mcp_servers` table of Codex's configuration for qcc's servers. Codex
-/// merges it into the user's own.
+/// Codex merges this `mcp_servers` table into the user's own.
 fn mcp_servers(servers: &[McpServer]) -> Value {
     let pairs = |pairs: &[(String, String)]| -> serde_json::Map<String, Value> {
         pairs.iter().map(|(name, value)| (name.clone(), json!(value))).collect()
@@ -912,8 +863,7 @@ mod tests {
         Config { cwd: "/work".into(), ..Config::default() }
     }
 
-    /// The methods written, but for the read of the account's limits that follows
-    /// every handshake (`handshake_then_prompt` checks it).
+    /// The methods written, minus the limits read and `skills/list` that follow every handshake.
     fn methods(output: &Output) -> Vec<String> {
         output
             .writes
@@ -1245,10 +1195,8 @@ mod tests {
         assert_eq!(knobs(PermissionMode::ReadOnly), "never read-only -");
         assert_eq!(knobs(PermissionMode::Ask), "untrusted workspace-write user");
         assert_eq!(knobs(PermissionMode::AcceptEdits), "on-request workspace-write user");
-        // `auto` is the provider's own reviewer, not ours.
         assert_eq!(knobs(PermissionMode::Auto), "on-request workspace-write auto_review");
         assert_eq!(knobs(PermissionMode::Full), "never danger-full-access -");
-        // No mode: the user's Codex configuration is left alone.
         assert_eq!(thread_start(None), json!({"cwd": "/work"}));
     }
 

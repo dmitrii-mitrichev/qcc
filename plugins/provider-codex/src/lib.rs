@@ -1,8 +1,5 @@
-//! Codex provider.
-//!
-//! One `codex app-server` process per thread, speaking JSON-RPC over stdio. The
-//! dialect lives in [`bridge`], which is pure; this file only moves bytes between the
-//! process and the bridge.
+//! Codex provider: one `codex app-server` per thread, JSON-RPC over stdio. The dialect lives in
+//! the pure [`bridge`]; this file only moves bytes between the process and the bridge.
 
 pub mod bridge;
 pub mod limits;
@@ -28,7 +25,6 @@ impl Provider for Codex {
         ProviderInfo {
             id: "codex".into(),
             name: "Codex".into(),
-            // The Codex mark; where it comes from is noted inside the file.
             icon: Some(include_str!("../icon.svg").into()),
             capabilities: ProviderCapabilities {
                 resume: true,
@@ -40,18 +36,15 @@ impl Provider for Codex {
                     PermissionMode::Auto,
                     PermissionMode::Full,
                 ],
-                // Codex reads its MCP servers when a thread starts: qcc's servers a
-                // thread keeps off are left out of the new session.
+                // Codex reads its MCP servers only when a thread starts.
                 mcp_live: false,
                 compact: true,
                 list_skills: true,
                 list_commands: false,
                 context_usage: false,
-                // Codex reads images from their files (`localImage`); the bytes it
-                // is given go unused.
+                // Codex reads images from their files (`localImage`), not from the bytes.
                 images: true,
                 rate_limits: true,
-                // `thread/fork` goes through any turn that is over.
                 fork: ForkSupport::Any,
             },
         }
@@ -85,9 +78,8 @@ impl Provider for Codex {
             let prompt = message(prompt, &start.prompt_notes, &start.prompt_attachments, true);
             self.sessions.run(&start.thread, |bridge| bridge.prompt_message(&prompt))?;
         }
-        // A new thread is named by the agent after the handshake; the bridge reports
-        // it with `session-identity`.
-        // A fork is a new thread, named by the agent too.
+        // A new thread or fork is named by the agent after the handshake; the bridge reports it
+        // with `session-identity`.
         Ok(SessionStarted { provider_session: start.resume.filter(|_| start.fork_at.is_none()) })
     }
 
@@ -139,7 +131,6 @@ impl Provider for Codex {
 }
 
 impl Codex {
-    /// Ask a short-lived `codex app-server` one question.
     fn probe<T>(
         &mut self,
         stdin: Vec<String>,
@@ -148,7 +139,6 @@ impl Codex {
         self.probe_in(None, stdin, parser)
     }
 
-    /// Ask the question of a server started in `cwd`, when given.
     fn probe_in<T>(
         &mut self,
         cwd: Option<String>,
