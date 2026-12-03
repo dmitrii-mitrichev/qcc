@@ -30,7 +30,6 @@ fn file_name(name: Option<&str>, fallback: &str) -> String {
     }
 }
 
-/// What a pasted file is called when its client did not name it.
 fn pasted_name(mime: Option<&str>) -> String {
     let extension = match mime {
         Some("image/png") => "png",
@@ -43,7 +42,6 @@ fn pasted_name(mime: Option<&str>) -> String {
     format!("pasted.{extension}")
 }
 
-/// Where the files attached to a thread's messages are kept.
 fn thread_dir(root: &Path, thread: &ThreadId) -> PathBuf {
     root.join(thread.as_str())
 }
@@ -128,7 +126,6 @@ fn store_failed(path: &Path, error: std::io::Error) -> RpcError {
 }
 
 impl Core {
-    /// Copy the files of a message where the thread keeps them.
     pub(super) fn store_attachments(
         &self,
         thread: &ThreadId,

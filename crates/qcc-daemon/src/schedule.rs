@@ -25,7 +25,6 @@ pub(crate) enum Schedule {
     Cron(Cron),
 }
 
-/// The times a cron expression matches, field by field, as bit sets.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Cron {
     minutes: u64,
@@ -179,7 +178,6 @@ impl Cron {
     }
 }
 
-/// The set bits of a field, lowest first.
 fn bits(set: u64) -> impl Iterator<Item = u32> {
     (0..64).filter(move |bit| set & (1 << bit) != 0)
 }

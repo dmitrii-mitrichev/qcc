@@ -1,6 +1,3 @@
-//! Comments the user leaves on lines of a thread's changes, and how its agent
-//! learns of them.
-
 use qcc_domain::{CommentAuthor, CommentId, LineComment, ThreadId};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
@@ -64,7 +61,6 @@ impl Core {
         Ok(comment)
     }
 
-    /// The thread's comments, oldest first, for a plugin.
     pub(super) fn comments_of(
         &self,
         thread: &ThreadId,
@@ -118,7 +114,6 @@ impl Core {
         })
     }
 
-    /// Note that comments were handed to the agent with a message.
     pub(super) fn comments_sent(&mut self, ids: &[CommentId]) {
         let now = now_ms();
         let mut threads: Vec<ThreadId> = Vec::new();
@@ -159,8 +154,6 @@ impl Core {
             .map(|_| ())
     }
 
-    /// Tell every connection that watches threads what the comments on `thread` are
-    /// now, and the plugins that read comments that they changed.
     fn comments_changed(&mut self, thread: &ThreadId) {
         for plugin in self.host.plugins().iter().filter(|p| p.permissions().comments) {
             let _ = plugin.post(PluginRequest::CommentsChanged(thread.clone()));

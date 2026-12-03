@@ -13,9 +13,7 @@ use qcc_protocol::methods::{NOTIFICATION_SHOW, NotificationShowNotification};
 
 use super::{Core, notify};
 
-/// The longest notification title passed on, in characters.
 const TITLE_MAX_CHARS: usize = 200;
-/// The longest notification body passed on, in characters.
 const BODY_MAX_CHARS: usize = 1_000;
 
 /// What plugins following threads were last told, by thread. Absent while no
@@ -27,13 +25,11 @@ pub(super) type SeenThreads = Option<HashMap<ThreadId, Seen>>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Seen {
     state: ThreadState,
-    /// When the latest turn ended.
     turn_at: Option<u64>,
     /// The oldest request the agent waits on.
     request: Option<InteractionId>,
 }
 
-/// What changed between two looks at a thread, if anything worth telling did.
 fn compare(before: Option<&Seen>, now: &Seen) -> Option<(Option<ThreadState>, bool)> {
     if before == Some(now) {
         return None;

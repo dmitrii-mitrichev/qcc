@@ -1,8 +1,6 @@
-//! Files where a thread works: the app's viewer and file tree read them
-//! (`thread.read_file`, `thread.list_dir`, `thread.stat`) and search them for a
-//! word (`thread.search`), and so does the
-//! `files` import, by which plugins read text files there and in their own data
-//! folder. Nothing outside those folders is read, whatever a path says.
+//! Files where a thread works, read by the app (`thread.read_file`, `thread.list_dir`,
+//! `thread.stat`, `thread.search`) and by plugins through the `files` import, which also
+//! reaches their own data folder. Nothing outside those folders is read, whatever a path says.
 
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
@@ -36,13 +34,10 @@ const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
 /// How much of a file is looked at to tell text from binary.
 const SNIFF_BYTES: usize = 8 * 1024;
 
-/// The most paths one `thread.stat` asks about.
 const MAX_STAT_PATHS: usize = 1000;
 
-/// The matches `thread.search` returns unless asked for fewer or more.
 const DEFAULT_SEARCH_MATCHES: usize = 500;
 
-/// The most matches `thread.search` returns.
 const MAX_SEARCH_MATCHES: usize = 5000;
 
 /// Larger files are not searched: they are rarely code, and the viewer would not
@@ -84,7 +79,6 @@ impl Core {
         });
     }
 
-    /// The working directory of a thread, for the app's reads of its files.
     fn thread_root(&self, thread_id: &qcc_domain::ThreadId) -> Result<PathBuf, RpcError> {
         self.supervisor
             .thread(thread_id)
@@ -92,7 +86,6 @@ impl Core {
             .ok_or_else(|| thread_not_found(thread_id))
     }
 
-    /// `thread.read_file`, off the core task.
     pub(super) fn thread_read_file(&self, p: ThreadReadFileParams, responder: Responder) {
         let root = match self.thread_root(&p.thread_id) {
             Ok(root) => root,
@@ -102,7 +95,6 @@ impl Core {
         tokio::task::spawn_blocking(move || responder.reply(read_file(&root, &p.path, limit)));
     }
 
-    /// `thread.list_dir`, off the core task.
     pub(super) fn thread_list_dir(&self, p: ThreadListDirParams, responder: Responder) {
         let root = match self.thread_root(&p.thread_id) {
             Ok(root) => root,
@@ -113,7 +105,6 @@ impl Core {
         });
     }
 
-    /// `thread.stat`, off the core task.
     pub(super) fn thread_stat(&self, p: ThreadStatParams, responder: Responder) {
         let root = match self.thread_root(&p.thread_id) {
             Ok(root) => root,
@@ -129,7 +120,7 @@ impl Core {
         });
     }
 
-    /// `thread.search`, off the core task: it reads every file of the directory.
+    /// Off the core task: it reads every file of the directory.
     pub(super) fn thread_search(&self, p: ThreadSearchParams, responder: Responder) {
         let root = match self.thread_root(&p.thread_id) {
             Ok(root) => root,
@@ -148,7 +139,6 @@ impl Core {
         });
     }
 
-    /// The folder a plugin's `files` call counts from.
     fn file_root(&self, plugin: &str, root: &FileRoot) -> Result<PathBuf, String> {
         match root {
             FileRoot::Own => Ok(self.config.plugin_data_dir(plugin)),
@@ -282,7 +272,6 @@ fn read_file(root: &Path, relative: &str, limit: u64) -> Result<ThreadReadFileRe
     Ok(result(content))
 }
 
-/// Fill `buffer` as far as the file goes.
 fn read_up_to(file: &mut std::fs::File, buffer: &mut [u8]) -> std::io::Result<usize> {
     let mut filled = 0;
     while filled < buffer.len() {
@@ -294,7 +283,6 @@ fn read_up_to(file: &mut std::fs::File, buffer: &mut [u8]) -> std::io::Result<us
     Ok(filled)
 }
 
-/// The entries of a folder under `root`.
 fn read_dir(
     root: &Path,
     relative: &str,
@@ -405,7 +393,6 @@ fn searchable(path: &Path) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_SEARCH_FILE_BYTES && !bytes.contains(&0)).then_some(bytes)
 }
 
-/// Gathers each match on the lines the searcher reports, up to `wanted` in all.
 struct Collect<'a> {
     matcher: &'a RegexMatcher,
     path: String,

@@ -1,5 +1,3 @@
-//! Checks on what a client asks a project to be.
-
 use std::path::Path;
 
 use qcc_domain::ProjectIcon;
@@ -30,7 +28,6 @@ pub(crate) fn check(name: &str, folders: &[String]) -> Result<(String, Vec<Strin
     Ok((name.to_owned(), kept))
 }
 
-/// An icon is optional; one that is given must be well formed.
 pub(crate) fn check_icon(icon: Option<ProjectIcon>) -> Result<Option<ProjectIcon>, String> {
     icon.map(ProjectIcon::checked).transpose()
 }

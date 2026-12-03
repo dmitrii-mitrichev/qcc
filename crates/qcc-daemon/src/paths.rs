@@ -54,7 +54,6 @@ const SKIPPED_DIRS: &[&str] = &[
 pub const DEFAULT_LIMIT: usize = 50;
 pub const MAX_LIMIT: usize = 500;
 
-/// One file or folder found by a scan.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Entry {
     /// Relative to the root, `/`-separated.
@@ -62,12 +61,9 @@ struct Entry {
     dir: bool,
 }
 
-/// What one walk of a folder found.
 #[derive(Debug)]
 struct Scan {
-    /// When the walk ended.
     at: Instant,
-    /// How long it took.
     took: Duration,
     /// Sorted for an empty query: shallow first, then by path.
     entries: Vec<Entry>,
@@ -144,7 +140,6 @@ impl PathIndex {
     }
 }
 
-/// A walk of `root` as git sees it, without the folders in [`SKIPPED_DIRS`].
 pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
     let mut builder = ignore::WalkBuilder::new(root);
     builder
@@ -160,7 +155,6 @@ pub(crate) fn walker(root: &Path) -> ignore::WalkBuilder {
     builder
 }
 
-/// A folder lists at most this many entries.
 pub const MAX_DIR_ENTRIES: usize = 5_000;
 
 /// The entries of `dir`, a folder inside `root` (both canonical), as a scan sees
@@ -231,7 +225,6 @@ pub fn list_dir(
     (entries, incomplete)
 }
 
-/// The names in `dir` a scan sees, and whether each is a link.
 fn visible(dir: &Path) -> HashMap<String, bool> {
     walker(dir)
         .max_depth(Some(1))
@@ -264,7 +257,6 @@ pub(crate) fn slashed(relative: &str) -> String {
     }
 }
 
-/// Walk `root` as git sees it, without the folders in [`SKIPPED_DIRS`].
 fn walk(root: &Path) -> Scan {
     let started = Instant::now();
     let mut entries = Vec::new();
@@ -426,7 +418,6 @@ fn lower(c: char) -> char {
     if c.is_ascii() { c.to_ascii_lowercase() } else { c.to_lowercase().next().unwrap_or(c) }
 }
 
-/// The bonus for a match at `current`, by the character before it.
 fn boundary(previous: Option<char>, current: char) -> i32 {
     match previous {
         None | Some('/') => BONUS_SEGMENT,

@@ -1,5 +1,3 @@
-//! Dispatching JSON-RPC requests to the handlers.
-
 use base64::Engine as _;
 use qcc_domain::{Thread, ThreadState};
 use qcc_plugin_host::UiRequest;

@@ -102,21 +102,18 @@ impl Responder {
     }
 }
 
-/// What a finished plugin call was for.
 pub(crate) enum Action {
     Input,
     Steer,
     Resolve,
     Interrupt,
     Release,
-    /// Change the qcc MCP servers of the running session.
     UpdateMcp,
     /// Compact the session's context, in a turn of the provider's own.
     Compact,
     /// Release, then start the conversation afresh: the old session's end belongs
     /// to the old conversation.
     Reset,
-    /// Release, as the first step of archiving the thread.
     Archive {
         force: bool,
     },
@@ -135,7 +132,6 @@ const PROVIDER_QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 /// against an orchestrator that keeps delegating.
 pub(crate) const MAX_SPAWN_DEPTH: usize = 4;
 
-/// Ask an environment plugin, and stop waiting if it never answers.
 async fn call_environment(
     plugin: PluginHandle,
     environment: String,
@@ -171,7 +167,6 @@ pub(crate) enum Command {
     Disconnected {
         connection: u64,
     },
-    /// A plugin emitted deltas.
     Deltas {
         plugin: String,
         thread: ThreadId,
@@ -192,14 +187,12 @@ pub(crate) enum Command {
         result: Result<Outcome, PluginError>,
         responder: Option<Responder>,
     },
-    /// The environment plugin answered `prepare`. `prompt` is the message that is
-    /// waiting for the working directory.
+    /// `prompt` is the message that is waiting for the working directory.
     EnvironmentPrepared {
         thread: ThreadId,
         prompt: Option<UserInput>,
         result: Result<Outcome, PluginError>,
     },
-    /// The environment plugin answered `remove` for a thread being archived.
     EnvironmentRemoved {
         thread: ThreadId,
         result: Result<Outcome, PluginError>,
@@ -214,25 +207,21 @@ pub(crate) enum Command {
         deadline: Instant,
         reply: std::sync::mpsc::Sender<Result<ThreadsAnswer, String>>,
     },
-    /// A provider answered `list-models`.
     ModelsListed {
         provider: ProviderId,
         result: Result<Vec<ModelInfo>, String>,
         responder: Responder,
     },
-    /// A provider answered `list-commands`, about a working directory or none.
     CommandsListed {
         key: (ProviderId, Option<String>),
         result: Result<Vec<AgentCommand>, String>,
         responder: Responder,
     },
-    /// A provider answered `list-skills`, about a working directory or none.
     SkillsListed {
         key: (ProviderId, Option<String>),
         result: Result<Vec<AgentSkill>, String>,
         responder: Responder,
     },
-    /// The providers asked by `provider.limits` answered (or gave up).
     LimitsRead {
         only: Option<ProviderId>,
         results: Vec<(ProviderId, Result<RateLimits, String>)>,
@@ -258,28 +247,24 @@ pub(crate) enum Command {
     /// Every thread of a tree was archived, or refused, or kept for a refusal under it.
     TreeArchived {
         root: ThreadId,
-        /// Every thread the walk held.
         members: Vec<ThreadId>,
         report: archive::TreeReport,
         responder: Responder,
     },
-    /// A plugin asked to show the user a notification.
     Notify {
         plugin: String,
         notification: Notification,
     },
-    /// A `thread.wait` ran out of time.
     WaitTimedOut {
         waiter: u64,
     },
-    /// The automations' timer went off. Only the latest timer set counts.
+    /// Only the latest timer set counts.
     AutomationTick {
         generation: u64,
     },
     Shutdown,
 }
 
-/// A `thread.wait` that has not been answered yet.
 struct Waiter {
     id: u64,
     connection: u64,
@@ -288,7 +273,6 @@ struct Waiter {
     responder: Responder,
 }
 
-/// A plugin asked to hear when a thread settles.
 struct Watch {
     plugin: String,
     thread: ThreadId,
@@ -297,7 +281,6 @@ struct Watch {
 /// Per-thread state that does not outlive the daemon process.
 #[derive(Default)]
 struct Session {
-    /// The provider was asked to start and has not answered yet.
     starting: bool,
     /// The provider was asked to interrupt the turn or release the session and has
     /// not answered yet. Input meanwhile waits in the queue: delivered now, it could
@@ -337,23 +320,18 @@ pub(crate) struct Core {
     store: Store,
     supervisor: Supervisor,
     host: PluginHost,
-    /// Every plugin in the plugin directory, running or not.
     installed: Vec<plugins::Installed>,
-    /// Why plugins that should run could not be started, by id.
     load_errors: HashMap<String, String>,
     sessions: HashMap<ThreadId, Session>,
-    /// Threads with input waiting for their running turn to end.
     queued: HashSet<ThreadId>,
     /// Threads moving into an environment: if preparing it fails they stay where
     /// they were instead of failing.
     isolating: HashSet<ThreadId>,
     /// Threads on their way to the archive. They take no input meanwhile.
     archiving: HashSet<ThreadId>,
-    /// Archives that tell their caller how they go, by a number of their own.
     archive_runs: HashMap<u64, archive::ArchiveRun>,
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
-    /// Connections following the list of threads.
     watchers: Vec<Subscriber>,
     waiters: Vec<Waiter>,
     next_waiter: u64,
@@ -361,7 +339,6 @@ pub(crate) struct Core {
     /// Turns that ended since plugins were last told, oldest first.
     turn_ends: Vec<(ThreadId, TurnStatus)>,
     thread_events: thread_events::SeenThreads,
-    /// Skills plugins offer, written out where agents can read them.
     skills: Vec<plugins::OfferedSkill>,
     /// Oldest first.
     projects: Vec<Project>,
@@ -370,7 +347,6 @@ pub(crate) struct Core {
     /// Counts the timers set for automations; a tick of an earlier one is ignored.
     automation_timer: u64,
     settings: Settings,
-    /// Where the programs plugins run live, as `settings.programs` says.
     programs: ProgramPaths,
     /// What each provider said it offers, until asked to look again.
     models: HashMap<ProviderId, Vec<ModelInfo>>,
@@ -380,9 +356,7 @@ pub(crate) struct Core {
     /// The slash commands each provider's agent runs, by working directory, like
     /// `agent_skills`.
     agent_commands: HashMap<(ProviderId, Option<String>), Vec<AgentCommand>>,
-    /// Recent scans of threads' working directories, for `thread.paths`.
     paths: crate::paths::PathIndex,
-    /// The latest usage limits each provider reported, saved in the store.
     limits: BTreeMap<ProviderId, ProviderLimits>,
     /// Where the `qcc` CLI lives, put first on agents' `PATH` so they can use it.
     cli_dir: Option<PathBuf>,
@@ -416,7 +390,6 @@ fn thread_not_found(id: &ThreadId) -> RpcError {
 }
 
 impl Core {
-    /// The plugin that provides `provider`, and what it says about it.
     fn provider_of(
         &self,
         provider: &ProviderId,
@@ -424,13 +397,11 @@ impl Core {
         self.host.provider(provider).ok_or_else(|| self.provider_missing(provider))
     }
 
-    /// The thread as it is now, as most thread methods answer.
     fn thread_result(&self, id: &ThreadId) -> Result<ThreadResult, RpcError> {
         let thread = self.supervisor.thread(id).cloned();
         thread.map(|thread| ThreadResult { thread }).ok_or_else(|| thread_not_found(id))
     }
 
-    /// Open the journal, load the plugins and adopt the persisted threads.
     pub(crate) fn start(
         config: &Config,
         commands: UnboundedSender<Command>,

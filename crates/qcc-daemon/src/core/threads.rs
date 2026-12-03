@@ -1,5 +1,3 @@
-//! Requests that create threads and change their input, mode or agent.
-
 use qcc_domain::{
     AutomationId, EnvironmentState, EventPayload, PermissionMode, ProviderId, Thread,
     ThreadEnvironment, ThreadEvent, ThreadId, ThreadState, UserInput,
@@ -18,7 +16,6 @@ use qcc_runtime::{ForkStart, NewThread};
 
 /// Why a thread is made, beyond what its parameters say.
 pub(super) enum SpawnOrigin {
-    /// A client asked for it.
     Client,
     /// A run of this automation, which the thread is named after.
     Automation(AutomationId, String),
@@ -36,8 +33,6 @@ impl Core {
         self.spawn_thread(p, SpawnOrigin::Client)
     }
 
-    /// Create a thread for a client, for a run of an automation, or as a fork of
-    /// another thread's turn.
     pub(super) fn spawn_thread(
         &mut self,
         mut p: ThreadSpawnParams,
@@ -227,7 +222,6 @@ impl Core {
         Ok(ThreadResult { thread })
     }
 
-    /// How many ancestors a thread has.
     fn depth(&self, id: &ThreadId) -> usize {
         let mut depth = 0;
         let mut current = self.supervisor.thread(id).and_then(|thread| thread.parent.clone());
@@ -242,7 +236,6 @@ impl Core {
         depth
     }
 
-    /// The provider must exist and must be able to enforce the mode.
     pub(super) fn check_mode(
         &self,
         provider: &ProviderId,
@@ -267,12 +260,10 @@ impl Core {
         }
     }
 
-    /// The modes a provider can enforce.
     fn permission_modes(&self, provider: &ProviderId) -> Result<Vec<PermissionMode>, RpcError> {
         self.provider_of(provider).map(|(_, info)| info.capabilities.permission_modes.clone())
     }
 
-    /// The thread that started `thread`, if it is still known.
     fn parent_of(&self, thread: &ThreadId) -> Option<Thread> {
         let parent = self.supervisor.thread(thread)?.parent.clone()?;
         self.supervisor.thread(&parent).cloned()
@@ -584,7 +575,6 @@ impl Core {
         input
     }
 
-    /// Something to tell the thread's agent with its next message.
     pub(super) fn add_note(&mut self, id: &ThreadId, note: String) {
         self.sessions.entry(id.clone()).or_default().notes.push(note);
     }

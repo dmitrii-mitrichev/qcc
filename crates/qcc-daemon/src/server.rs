@@ -1,5 +1,3 @@
-//! The unix socket: accepts connections and turns lines into core commands.
-
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};

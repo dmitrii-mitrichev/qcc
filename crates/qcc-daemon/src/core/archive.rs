@@ -25,7 +25,6 @@ use tokio::sync::oneshot;
 
 use super::{Action, Command, Core, Responder, notify, now_ms, thread_not_found};
 
-/// A `thread.archive` whose caller asked to hear how it goes.
 pub(crate) struct ArchiveRun {
     out: UnboundedSender<String>,
     progress: u64,
@@ -69,14 +68,12 @@ impl ArchiveRun {
     }
 }
 
-/// What one step of a tree archive came to.
 pub(crate) struct StepOutcome {
     /// The thread was in a turn, which archiving stopped.
     pub(crate) working: bool,
     pub(crate) result: Result<Value, RpcError>,
 }
 
-/// What a tree archive did, gathered by the task that walks the tree.
 #[derive(Default)]
 pub(crate) struct TreeReport {
     archived: Vec<ThreadId>,
@@ -156,7 +153,6 @@ impl Core {
         tracked
     }
 
-    /// `id` got to `step` in whichever archive is following it.
     pub(super) fn archive_moved(&mut self, id: &ThreadId, step: ArchiveStep) {
         self.archive_runs.retain(|_, run| !run.set(id, step.clone()) || run.report());
     }
@@ -361,7 +357,6 @@ impl Core {
         });
     }
 
-    /// One thread of a tree archive.
     pub(super) fn archive_step(
         &mut self,
         id: ThreadId,
@@ -383,7 +378,6 @@ impl Core {
         });
     }
 
-    /// The walk of a tree is over: let go of what stays, and answer.
     pub(super) fn tree_archived(
         &mut self,
         root: ThreadId,

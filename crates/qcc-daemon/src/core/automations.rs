@@ -51,7 +51,6 @@ fn zone() -> TimeZone {
     TimeZone::system()
 }
 
-/// The next scheduled time of an automation that is switched on.
 fn next_run(automation: &Automation) -> Option<u64> {
     if !automation.spec.enabled {
         return None;
@@ -212,8 +211,6 @@ impl Core {
         Ok(())
     }
 
-    /// Tell every connection that watches threads what the automations are now,
-    /// and set the timer for the next one due.
     fn automations_changed(&mut self) {
         self.arm_automations();
         if self.watchers.is_empty() {
@@ -244,7 +241,6 @@ impl Core {
         });
     }
 
-    /// The timer went off: run what is due, then set it again.
     pub(super) fn automation_tick(&mut self, generation: u64) {
         if generation != self.automation_timer {
             return;
@@ -311,7 +307,6 @@ impl Core {
         }
     }
 
-    /// The thread of the automation's previous run, if it is still open.
     fn previous_run(&self, automation: &Automation) -> Option<ThreadId> {
         if let Some(thread) = &automation.thread_id {
             return Some(thread.clone());
@@ -324,7 +319,6 @@ impl Core {
             .map(|thread| thread.id.clone())
     }
 
-    /// Send the automation's prompt, and record how that went.
     fn run_automation(
         &mut self,
         id: &AutomationId,

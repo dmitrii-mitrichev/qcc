@@ -1,5 +1,3 @@
-//! The user's settings: read at start, checked and written on every change.
-
 use std::path::Path;
 
 use qcc_domain::McpTransport;
@@ -40,7 +38,6 @@ pub(crate) fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
     std::fs::rename(&partial, path)
 }
 
-/// Settings that could not work are refused rather than saved.
 pub(crate) fn check(settings: &Settings) -> Result<(), String> {
     for (name, path) in &settings.programs {
         if name.is_empty() || name.contains('/') {

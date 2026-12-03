@@ -41,7 +41,6 @@ impl Core {
         PluginListResult { plugins: self.plugin_infos() }
     }
 
-    /// Every installed plugin, in the order they load.
     fn plugin_infos(&self) -> Vec<PluginInfo> {
         self.installed.iter().map(|installed| self.plugin_info(&installed.manifest.id)).collect()
     }
@@ -236,7 +235,6 @@ impl Core {
         }
     }
 
-    /// Save new settings and take them as the daemon's.
     fn save_settings(&mut self, next: Settings) -> Result<(), RpcError> {
         settings::save(&self.config.settings(), &next).map_err(|error| {
             RpcError::new(codes::INTERNAL_ERROR, format!("cannot save the settings: {error}"))
@@ -245,8 +243,6 @@ impl Core {
         Ok(())
     }
 
-    /// After a plugin started or stopped: offer the skills of the plugins running
-    /// now, and tell the connections that watch threads.
     fn plugins_changed(&mut self) {
         self.skills = plugins::write_skills(&self.config, &self.host);
         let plugins = self.plugin_infos();
@@ -314,7 +310,6 @@ impl Core {
     }
 }
 
-/// What a running plugin says about itself.
 fn running_info(plugin: &PluginHandle) -> PluginInfo {
     let permissions = plugin.permissions();
     let manifest = plugin.manifest();

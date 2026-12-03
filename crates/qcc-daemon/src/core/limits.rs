@@ -90,8 +90,6 @@ impl Core {
         responder.reply(Ok(self.limits_result(only.as_ref(), errors)));
     }
 
-    /// A provider told how much of its account's limits is spent: keep it, save it
-    /// and tell the watchers.
     pub(super) fn limits_reported(&mut self, provider: ProviderId, report: RateLimits) {
         let now = now_ms();
         let limits = match self.limits.get_mut(&provider) {

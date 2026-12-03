@@ -1,5 +1,3 @@
-//! Projects and daemon settings.
-
 use qcc_domain::{McpServer, Project, ProjectId, SettingField, ThreadId};
 use qcc_plugin_host::{Contribution, PluginHandle, PluginRequest};
 use qcc_protocol::jsonrpc::{RpcError, codes};
@@ -228,7 +226,6 @@ impl Core {
         Ok(())
     }
 
-    /// Tell every connection that watches threads what the projects are now.
     fn projects_changed(&mut self) {
         let projects = self.projects.clone();
         self.watchers.retain(|watcher| {
@@ -239,7 +236,6 @@ impl Core {
     }
 }
 
-/// The settings a plugin declared.
 fn setting_fields(plugin: &PluginHandle) -> Vec<SettingField> {
     plugin
         .contributions()

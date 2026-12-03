@@ -1,5 +1,3 @@
-//! What plugins offer besides sessions: models, the `threads` import, commands and UI.
-
 use qcc_domain::{AgentCommand, AgentSkill, ChangeScope, ModelInfo, ProviderId, ThreadId};
 use qcc_plugin_host::{
     Contribution, NewComment, Outcome, PluginRequest, ProviderRequest, ThreadsAnswer, ThreadsCall,
@@ -107,7 +105,6 @@ impl Core {
         );
     }
 
-    /// The working directory of the thread a question is about, if it is about one.
     fn cwd_of(&self, thread: Option<ThreadId>) -> Result<Option<String>, RpcError> {
         match thread {
             Some(id) => match self.supervisor.thread(&id) {
@@ -333,8 +330,6 @@ impl Core {
         Ok(())
     }
 
-    /// The files a thread changed, for a plugin, posted to it when the environment
-    /// answers.
     fn plugin_changes(
         &mut self,
         plugin: &str,
@@ -357,8 +352,6 @@ impl Core {
         Ok(())
     }
 
-    /// List a provider's models for a plugin and post them to it when they come,
-    /// from the cache or from the agent.
     fn plugin_models(
         &mut self,
         plugin: &str,
@@ -561,7 +554,6 @@ impl Core {
         result
     }
 
-    /// Pass a drawing request to the plugin that contributes the view or item kind.
     pub(super) fn ui_call(
         &mut self,
         plugin_id: &str,
@@ -605,7 +597,6 @@ impl Core {
     }
 }
 
-/// Cache what a provider listed, or turn its failure into an RPC error.
 fn listed<K: std::hash::Hash + Eq, T: Clone>(
     cache: &mut std::collections::HashMap<K, Vec<T>>,
     key: K,

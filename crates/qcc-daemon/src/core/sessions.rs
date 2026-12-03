@@ -1,5 +1,3 @@
-//! Provider sessions: starting them, calling providers and taking their deltas.
-
 use std::collections::BTreeMap;
 
 use qcc_domain::{
@@ -97,7 +95,6 @@ impl Core {
         });
     }
 
-    /// The qcc MCP servers the thread's session should have now.
     pub(super) fn thread_mcp(&self, id: &ThreadId) -> Vec<McpServer> {
         self.supervisor
             .thread(id)
@@ -151,7 +148,6 @@ impl Core {
         });
     }
 
-    /// Send a change of the MCP servers the session could not take earlier.
     fn push_stale_mcp(&mut self, id: &ThreadId) {
         if self.sessions.get(id).is_some_and(|session| session.mcp_stale) {
             self.push_mcp(id);
@@ -184,7 +180,6 @@ impl Core {
             .collect()
     }
 
-    /// The first message for an agent that takes over from another one.
     fn handover_prompt(&self, id: &ThreadId, message: String) -> String {
         let events = self.store.events(id, 0).unwrap_or_default();
         // The agent that had the thread before the latest change.
@@ -264,9 +259,7 @@ impl Core {
                     self.commit(events);
                 }
                 self.apply_deltas(&id, session.buffered);
-                // A change of the MCP servers that came while it started.
                 self.push_stale_mcp(&id);
-                // The session was started to be compacted.
                 if session.compact_after_start {
                     self.call_provider(&id, Action::Compact, None, |thread| {
                         ProviderRequest::Compact { thread }

@@ -16,7 +16,6 @@ use super::{Core, thread_not_found};
 const LINE_MAX_CHARS: usize = 120;
 
 impl Core {
-    /// The ended turns of a thread, as its journal tells them.
     fn turn_records(&self, id: &ThreadId) -> Result<(Thread, Vec<TurnRecord>), RpcError> {
         let thread = self.supervisor.thread(id).cloned().ok_or_else(|| thread_not_found(id))?;
         let events = self

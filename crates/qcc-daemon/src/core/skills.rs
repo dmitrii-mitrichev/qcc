@@ -1,6 +1,3 @@
-//! Skills: which of those plugins offer each session gets, and switching them in
-//! one thread.
-
 use qcc_domain::SkillRef;
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{SkillListResult, SkillStatus, ThreadResult, ThreadSetSkillParams};
@@ -9,19 +6,16 @@ use super::{Core, now_ms, thread_not_found};
 use crate::plugins::OfferedSkill;
 
 impl Core {
-    /// Whether the user switched the skill off for every thread.
     fn skill_switched_off(&self, name: &str) -> bool {
         self.settings.skills.get(name).is_some_and(|settings| settings.disabled)
     }
 
-    /// Whether a session of a thread with these choices gets the skill.
     fn takes(&self, skill: &OfferedSkill, enabled: &[String], disabled: &[String]) -> bool {
         let name = &skill.reference.name;
         !self.skill_switched_off(name)
             && if skill.on_request { enabled.contains(name) } else { !disabled.contains(name) }
     }
 
-    /// The skills a session of a thread with these choices gets.
     pub(super) fn session_skills(&self, enabled: &[String], disabled: &[String]) -> Vec<SkillRef> {
         self.skills
             .iter()
@@ -30,7 +24,6 @@ impl Core {
             .collect()
     }
 
-    /// Every name must be a skill some plugin offers.
     pub(super) fn check_skills<'a>(
         &self,
         names: impl IntoIterator<Item = &'a String>,

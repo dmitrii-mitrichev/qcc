@@ -19,12 +19,10 @@ use std::path::PathBuf;
 
 use anyhow::Context;
 
-/// Where a daemon instance lives.
 #[derive(Debug, Clone)]
 pub struct Config {
     /// Journal, installed plugins and plugin data.
     pub data_dir: PathBuf,
-    /// The unix socket clients connect to.
     pub socket: PathBuf,
     /// Compiled plugins and other things that can be thrown away.
     pub cache_dir: PathBuf,

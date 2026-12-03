@@ -50,7 +50,6 @@ fn grant_for(config: &Config, id: &str) -> Grant {
     Grant::Only(granted)
 }
 
-/// A plugin in the plugin directory, whether it runs or not.
 #[derive(Debug, Clone)]
 pub(crate) struct Installed {
     pub dir: PathBuf,
@@ -66,7 +65,6 @@ pub(crate) fn install(config: &Config) -> anyhow::Result<Vec<Installed>> {
     installed(config)
 }
 
-/// The plugins in the plugin directory, as [`install`] lists them.
 pub(crate) fn installed(config: &Config) -> anyhow::Result<Vec<Installed>> {
     let mut dirs: Vec<_> = std::fs::read_dir(config.plugins_dir())?
         .filter_map(|entry| Some(entry.ok()?.path()))
@@ -183,7 +181,6 @@ pub(crate) fn load(
     loaded
 }
 
-/// The agents and environments a plugin contributed when it last ran.
 #[derive(Debug, Default, Serialize, Deserialize)]
 pub(crate) struct Owned {
     pub providers: Vec<ProviderId>,
@@ -222,7 +219,6 @@ fn remember_owned(config: &Config, plugin: &PluginHandle) {
     }
 }
 
-/// What a plugin contributed when it last ran, if that is known.
 pub(crate) fn owned(config: &Config, plugin: &str) -> Option<Owned> {
     let text = std::fs::read_to_string(owned_path(config, plugin)).ok()?;
     serde_json::from_str(&text).ok()
@@ -233,7 +229,6 @@ const THREADS_TIMEOUT: Duration = Duration::from_secs(5);
 /// How much longer a plugin waits than the core may take to start its call.
 const THREADS_GRACE: Duration = Duration::from_secs(1);
 
-/// A skill a plugin offers, written out where agents read it.
 #[derive(Debug, Clone)]
 pub(crate) struct OfferedSkill {
     pub reference: SkillRef,
@@ -319,7 +314,6 @@ fn manifest(dir: &Path) -> Option<Manifest> {
     }
 }
 
-/// The largest file of a web bundle the daemon will serve.
 const MAX_ASSET_BYTES: u64 = 16 * 1024 * 1024;
 
 fn content_type(path: &Path) -> &'static str {

@@ -8,16 +8,12 @@ const MESSAGE_MAX_CHARS: usize = 6_000;
 /// Older messages are left out first.
 const CONVERSATION_MAX_CHARS: usize = 60_000;
 
-/// Why a thread's new session cannot continue the old one.
 pub(crate) enum Reason {
-    /// Another agent took over; its name.
     OtherAgent(String),
-    /// The thread moved into a directory of its own, with the work so far.
     Moved { cwd: String },
 }
 
-/// The first message of the new session. `history` is the conversation before
-/// `message`, oldest first.
+/// `history` is the conversation before `message`, oldest first.
 pub(crate) fn prompt(reason: &Reason, history: &[TranscriptEntry], message: &str) -> String {
     if history.is_empty() {
         return message.to_owned();

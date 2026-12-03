@@ -1,5 +1,3 @@
-//! Thread environments: preparing, querying and removing them.
-
 use qcc_domain::{
     ChangeScope, EnvironmentState, EventPayload, ThreadEnvironment, ThreadId, UserInput,
 };
@@ -174,7 +172,6 @@ impl Core {
         self.session_failed(id, format!("cannot prepare the working directory: {message}"));
     }
 
-    /// The environment of a thread that has one ready, and the plugin behind it.
     pub(super) fn ready_environment(
         &self,
         id: &ThreadId,

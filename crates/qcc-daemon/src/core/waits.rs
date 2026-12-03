@@ -1,5 +1,3 @@
-//! `thread.wait`: answering clients that wait for threads to settle.
-
 use std::time::Duration;
 
 use qcc_domain::{ThreadId, ThreadState, ThreadStatus};
@@ -10,7 +8,6 @@ use qcc_protocol::methods::{Empty, ThreadWaitParams, ThreadWaitResult, WaitedThr
 use super::{Command, Core, Responder, Waiter, thread_not_found};
 
 impl Core {
-    /// Where a thread is, for someone waiting on it.
     pub(super) fn thread_state(&self, id: &ThreadId) -> Option<ThreadState> {
         let held = self.in_transition(id);
         let archiving = self.archiving.contains(id);
@@ -88,7 +85,6 @@ impl Core {
         waiter.responder.reply(Ok(ThreadWaitResult { threads, timed_out }));
     }
 
-    /// Answer the waits and fire the watches whose threads settled.
     pub(super) fn settle_waits(&mut self) {
         if self.waiters.is_empty() && self.watches.is_empty() {
             return;
