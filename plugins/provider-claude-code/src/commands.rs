@@ -1,14 +1,6 @@
-//! Which slash commands Claude Code runs from a message, asked of the CLI: the
-//! `initialize` control request answers with the session's commands (built-in
-//! ones, the user's and the project's `.claude/commands`, skills and plugins').
-//! Nothing is sent to the model; the process is killed once it answered.
-//!
-//! A message that starts with `/name` is run as that command in stream-json mode,
-//! as long as the message is a plain string (see `Bridge::prompt_message`). A few
-//! built-in commands are left out: the ones qcc does itself, where running them
-//! behind its back would leave it showing something else (`/model`, `/effort`,
-//! `/clear`, `/rename`), and the ones that do nothing useful outside Claude Code's
-//! own terminal UI.
+//! Slash commands Claude Code runs from a message, as listed by the `initialize`
+//! control request. A message starting with `/name` runs that command in stream-json
+//! mode only if the message is a plain string (see `Bridge::prompt_message`).
 
 use qcc_plugin_sdk::types::{AgentCommand, Outcome};
 use serde_json::Value;
@@ -17,9 +9,9 @@ use crate::probe::{self, ControlProbe};
 
 const REQUEST_ID: &str = "qcc-commands";
 
-/// Built-in commands not offered in qcc, and why.
 const LEFT_OUT: &[&str] = &[
-    // qcc sets the model, the effort and the session itself.
+    // qcc sets these itself; running them behind its back would leave it showing
+    // something else.
     "model",
     "effort",
     "fast",
@@ -42,7 +34,6 @@ const LEFT_OUT: &[&str] = &[
     "workflow-launch-exec",
 ];
 
-/// The handshake, which is the question.
 pub fn requests() -> Vec<String> {
     vec![probe::request(REQUEST_ID, "initialize")]
 }
@@ -66,8 +57,8 @@ fn parse(commands: &Value) -> Vec<AgentCommand> {
                 return None;
             }
             let text = entry["description"].as_str().unwrap_or("").trim();
-            // Like skills, the user's and the project's say where they are from at
-            // the end of the description: `… (project)`.
+            // Non-built-in commands say where they are from at the end of the
+            // description: `… (project)`.
             let (description, source) =
                 match text.strip_suffix(')').and_then(|t| t.rsplit_once(" (")) {
                     Some((description, source)) if !builtin => {

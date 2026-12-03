@@ -1,8 +1,5 @@
-//! Which models Claude Code offers, asked of the CLI itself.
-//!
-//! The answer to the stream-json `initialize` control request lists the models the
-//! account can use, the same list `/model` shows. Asking costs nothing: no prompt is
-//! sent, and the process is killed once it answered.
+//! Models the account can use: the answer to the `initialize` control request lists
+//! the same models `/model` shows.
 
 use qcc_plugin_sdk::types::{ModelInfo, Outcome};
 use serde_json::Value;
@@ -11,7 +8,6 @@ use crate::probe::{self, ControlProbe};
 
 const REQUEST_ID: &str = "qcc-models";
 
-/// The line that asks.
 pub fn request() -> String {
     probe::request(REQUEST_ID, "initialize")
 }

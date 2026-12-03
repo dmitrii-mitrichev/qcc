@@ -1,6 +1,5 @@
-//! Which skills Claude Code finds by itself, asked of the CLI: `reload_skills`
-//! answers with the skills of the session, the same list `/skills` shows. Nothing
-//! is sent to the model; the process is killed once it answered.
+//! Skills Claude Code finds by itself: `reload_skills` answers with the same list
+//! `/skills` shows.
 
 use qcc_plugin_sdk::types::{AgentSkill, Outcome};
 use serde_json::Value;
@@ -9,7 +8,7 @@ use crate::probe::{self, ControlProbe};
 
 const REQUEST_ID: &str = "qcc-skills";
 
-/// The lines that ask: the handshake, then the question.
+/// `initialize` must come first.
 pub fn requests() -> Vec<String> {
     vec![
         probe::request("qcc-initialize", "initialize"),

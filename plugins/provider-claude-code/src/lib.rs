@@ -1,8 +1,5 @@
-//! Claude Code provider.
-//!
-//! One `claude -p` process per thread, speaking stream-json in both directions. The
-//! dialect lives in [`bridge`], which is pure; this file only moves bytes between the
-//! process and the bridge.
+//! Claude Code provider: one `claude -p` process per thread, speaking stream-json both
+//! ways. The dialect lives in the pure [`bridge`]; this file only moves bytes.
 
 pub mod bridge;
 pub mod commands;
@@ -21,10 +18,8 @@ use tasks::Tasks;
 
 const PROGRAM: &str = "claude";
 
-/// How a read-only session is started. `dontAsk` refuses whatever is not allowed
-/// here without asking; only the tools that read are there at all, and Bash only
-/// for the commands that look. `--restricted` keeps the user's settings files out,
-/// so allow rules of their own cannot loosen it.
+/// `dontAsk` refuses whatever is not allowed here without asking. `--restricted` keeps
+/// the user's settings files out, so their allow rules cannot loosen read-only mode.
 fn read_only_args() -> Vec<String> {
     let mut args: Vec<String> =
         ["--permission-mode", "dontAsk", "--restricted", "--tools", "Read,Grep,Glob,Bash"]
@@ -41,7 +36,6 @@ fn read_only_args() -> Vec<String> {
 struct ClaudeCode {
     sessions: Sessions<Bridge>,
     probes: Probes,
-    /// The user asked for Claude Code's task tools (the `todo-tools` setting).
     todo_tools: bool,
 }
 
@@ -50,7 +44,6 @@ impl Provider for ClaudeCode {
         ProviderInfo {
             id: "claude-code".into(),
             name: "Claude Code".into(),
-            // The Claude mark; where it comes from is noted inside the file.
             icon: Some(include_str!("../icon.svg").into()),
             capabilities: ProviderCapabilities {
                 resume: true,
@@ -98,7 +91,6 @@ impl Provider for ClaudeCode {
         if start.permission_mode == Some(PermissionMode::ReadOnly) {
             args.extend(read_only_args());
         } else if let Some(mode) = start.permission_mode {
-            // Without the flag the user's own Claude Code settings decide.
             let mode = match mode {
                 PermissionMode::ReadOnly => unreachable!("handled above"),
                 PermissionMode::Ask => "manual",
@@ -111,8 +103,6 @@ impl Provider for ClaudeCode {
         if let Some(session) = &start.resume {
             args.extend(["--resume".to_owned(), session.clone()]);
         }
-        // A fork keeps the transcript up to and including the turn's last message, in
-        // a session of its own; the one it comes from is not touched.
         if let Some(point) = &start.fork_at {
             args.extend([
                 "--resume-session-at".to_owned(),
@@ -120,12 +110,10 @@ impl Provider for ClaudeCode {
                 "--fork-session".to_owned(),
             ]);
         }
-        // The project's other folders are working directories too.
         for dir in &start.extra_dirs {
             args.extend(["--add-dir".to_owned(), dir.clone()]);
         }
-        // Added to the servers of the user's Claude Code configuration. The flag takes
-        // several values, so the config goes in the same argument.
+        // The flag takes several values, so the config must go in the same argument.
         if let Some(config) = bridge::mcp_config(&start.mcp_servers) {
             args.push(format!("--mcp-config={config}"));
         }
@@ -133,9 +121,8 @@ impl Provider for ClaudeCode {
             args.extend(["--append-system-prompt".to_owned(), skills]);
         }
         let mut env = start.env;
-        // Claude Code gives its task tools only to older models; for the Claude 5
-        // family they are off on purpose, so they are turned on only when the user
-        // asks (see `tasks`). A variable the user set in the environment stands.
+        // Claude Code withholds its task tools from Claude 5 models; turn them on only
+        // when the user asks, and never override a variable the user set.
         if self.todo_tools && !env.iter().any(|(name, _)| name == TODO_TOOLS) {
             env.push((TODO_TOOLS.to_owned(), "1".to_owned()));
         }
@@ -149,8 +136,8 @@ impl Provider for ClaudeCode {
         // A fork's session is new, and named by the agent once it answers.
         let resumed = start.resume.clone().filter(|_| start.fork_at.is_none());
         let mut bridge = Bridge::new(resumed.clone());
-        // The conversation goes on, and so does its task list: Claude Code still has
-        // it, the new bridge has to be told. A fork starts from its source's list.
+        // Claude Code keeps the task list across a resume, but the new bridge has to be
+        // told. A fork starts from its source's list.
         if let Some(source) = &start.resume {
             bridge = bridge.with_tasks(load_tasks(source));
         }
@@ -165,20 +152,17 @@ impl Provider for ClaudeCode {
                 bridge.prompt_message(&prompt)
             })?;
         }
-        // After the prompt, which must not wait on it; the agent answers either way.
-        // Only a status: an agent already gone is reported by its exit, not here.
+        // After the prompt, which must not wait on these queries. A failure is only
+        // logged: an agent already gone is reported by its exit.
         if let Ok(bridge) = self.sessions.bridge(&start.thread) {
             let mut query = bridge.query_mcp();
-            // What the context holds before a word is said: prompts, tools, memory.
             query.writes.extend(bridge.query_context().writes);
-            // The account's limits, before the first turn reports them.
             query.writes.extend(bridge.query_limits().writes);
             if let Err(error) = self.sessions.apply(&start.thread, query) {
                 log::debug(format!("thread {}: cannot ask for MCP status: {error}", start.thread));
             }
         }
-        // A new session is named by the agent's first message; the bridge reports it
-        // with `session-identity` when it arrives.
+        // A new session's id arrives later as `session-identity` from the bridge.
         Ok(SessionStarted { provider_session: resumed })
     }
 
@@ -245,7 +229,6 @@ impl Provider for ClaudeCode {
 }
 
 impl ClaudeCode {
-    /// Ask a short-lived `claude` process one question.
     fn probe<T>(
         &mut self,
         stdin: &[String],
@@ -254,8 +237,8 @@ impl ClaudeCode {
         self.probe_in(None, stdin, parser)
     }
 
-    /// Ask the question of a process started in `cwd`, when given: Claude Code
-    /// finds a project's own skills (`.claude/skills`) where it runs.
+    /// Runs in `cwd` because Claude Code finds a project's own skills
+    /// (`.claude/skills`) where it runs.
     fn probe_in<T>(
         &mut self,
         cwd: Option<String>,
@@ -272,10 +255,8 @@ impl ClaudeCode {
     }
 }
 
-/// Asks Claude Code for its task tools.
 const TODO_TOOLS: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
 
-/// The setting that turns the task tools on for models that go without them.
 const TODO_TOOLS_SETTING: &str = "todo-tools";
 
 fn todo_tools_field() -> SettingField {
@@ -298,7 +279,6 @@ fn tasks_key(session: &str) -> String {
     format!("tasks/{session}")
 }
 
-/// The task list saved for a session; an empty one when there is none.
 fn load_tasks(session: &str) -> Tasks {
     match kv::get(&tasks_key(session)) {
         Ok(Some(saved)) => Tasks::from_json(&String::from_utf8_lossy(&saved)),
@@ -311,7 +291,6 @@ fn load_tasks(session: &str) -> Tasks {
 }
 
 impl ClaudeCode {
-    /// Keep the task lists that changed, so a session that resumes goes on with them.
     fn save_tasks(&mut self) {
         for (thread, bridge) in self.sessions.bridges_mut() {
             if let Some((session, tasks)) = bridge.tasks_to_save()

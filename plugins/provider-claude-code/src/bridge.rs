@@ -1,33 +1,30 @@
 //! The Claude Code dialect: stream-json lines in, deltas and stream-json lines out.
 //!
-//! Verified against Claude Code 2.1.325; the recordings in `fixtures/` are what that
-//! version actually sent. What the bridge relies on:
+//! Verified against Claude Code 2.1.325 (recordings in `fixtures/`). What the bridge
+//! relies on:
 //!
 //! * a user message written while no turn runs starts one, which ends with exactly
-//!   one `result`; a message written during a turn is taken into that turn at the
-//!   next step and gets no `result` of its own;
-//! * every turn starts with a `system` message of subtype `init`;
-//! * text streams as `stream_event` deltas, and each finished content block arrives
-//!   again, complete, in an `assistant` message;
-//! * a tool call is a `tool_use` block, its outcome a `tool_result` block in a `user`
-//!   message;
+//!   one `result`; a message written during a turn joins it at the next step and
+//!   gets no `result` of its own;
+//! * every turn starts with a `system`/`init` message;
+//! * text streams as `stream_event` deltas, and each finished block arrives again,
+//!   complete, in an `assistant` message;
 //! * with `--permission-prompt-tool stdio` a permission prompt is a `control_request`
-//!   of subtype `can_use_tool`, answered by a `control_response`;
-//! * `AskUserQuestion` comes the same way, and the user's choices go back in its
-//!   input as `answers`, keyed by the text of each question; allowing it without
-//!   them tells the agent nobody answered;
-//! * a `control_request` of subtype `get_context_usage` is answered with what
-//!   `/context` shows, at any time and without a request to the model;
-//! * the account's usage limits come in `rate_limit_event`s and in the answer to
-//!   `get_usage` (see [`crate::limits`]).
-//! * the agent's task list is a whole list in each `TodoWrite` call, or, in 2.1.332
-//!   (for the models that have them, see [`crate::tasks`]), one task at a time
-//!   through `TaskCreate` and `TaskUpdate`. A sub-agent's list
-//!   is its own: its calls are shown as plain tool calls.
-//! * what the agent waits on in the background (commands, monitors, sub-agents,
-//!   wakeups, scheduled prompts) comes in `system` messages, tool results and
-//!   `command_lifecycle` messages (see [`crate::waits`]); when one fires, the agent
-//!   starts a turn on its own, which begins with `init` like any other.
+//!   `can_use_tool`, answered by a `control_response`;
+//! * `AskUserQuestion` comes the same way; the choices go back in its input as
+//!   `answers`, keyed by question text; allowing it without them tells the agent
+//!   nobody answered;
+//! * `get_context_usage` is answered with what `/context` shows, without a request
+//!   to the model;
+//! * usage limits come in `rate_limit_event`s and in the answer to `get_usage`
+//!   (see [`crate::limits`]);
+//! * the task list is whole in each `TodoWrite`, or, in 2.1.332, one task at a time
+//!   via `TaskCreate`/`TaskUpdate` (see [`crate::tasks`]). A sub-agent's list is its
+//!   own: its calls are shown as plain tool calls;
+//! * background waits (commands, monitors, sub-agents, wakeups, scheduled prompts)
+//!   come in `system` messages, tool results and `command_lifecycle` messages (see
+//!   [`crate::waits`]); when one fires, the agent starts a turn on its own, which
+//!   begins with `init` like any other.
 
 use std::collections::{HashMap, HashSet};
 
@@ -43,25 +40,20 @@ use qcc_plugin_sdk::{
 };
 use serde_json::{Value, json};
 
-/// The prefix of our MCP status requests' ids.
+/// Prefixes of the ids of our own control requests.
 const MCP_QUERY: &str = "qcc-mcp-";
-/// The prefix of the ids of our requests that replace qcc's servers of the session.
 const MCP_SET: &str = "qcc-set-mcp-";
-/// The prefix of the ids of our context breakdown requests.
 const CONTEXT_QUERY: &str = "qcc-context-";
-/// Request ids of our `get_usage` requests: the account's usage limits.
 const USAGE_QUERY: &str = "qcc-usage-";
-/// Entries kept per part of the context: the largest, which are the ones worth
-/// knowing about.
+/// Entries kept per part of the context, largest first.
 const CONTEXT_ENTRIES: usize = 20;
 /// How often, and for how long, servers still connecting are asked after.
 const MCP_POLL_MS: u64 = 1000;
 const MCP_POLLS: u32 = 30;
 
-/// The tool whose permission prompt is really a set of questions for the user.
+/// Its permission prompt is really a set of questions for the user.
 const ASK_TOOL: &str = "AskUserQuestion";
-/// Joins a permission request's id and the index of one of its questions into the id
-/// of the interaction that asks it.
+/// Joins a permission request's id and a question's index into an interaction id.
 const QUESTION_SEPARATOR: char = '#';
 
 struct Approval {
@@ -71,14 +63,12 @@ struct Approval {
     asking: Option<Asking>,
 }
 
-/// The questions of one `AskUserQuestion` call and the answers so far.
 struct Asking {
     questions: Vec<Value>,
     answers: serde_json::Map<String, Value>,
 }
 
 impl Asking {
-    /// The questions of a call, if it has any to ask.
     fn of(input: &Value) -> Option<Self> {
         let questions: Vec<Value> = input["questions"]
             .as_array()?
@@ -89,13 +79,12 @@ impl Asking {
         (!questions.is_empty()).then(|| Asking { questions, answers: serde_json::Map::new() })
     }
 
-    /// The interaction that asks the next unanswered question, if any is left.
     fn next(&self, request_id: &str, tool_use_id: &str) -> Option<Delta> {
         let index = self.answers.len();
         let question = self.questions.get(index)?;
         let mut text = str_field(question, "question").to_owned();
-        // A question takes one option or one line of text, so several choices are
-        // typed: the agent reads the answer as written.
+        // An interaction takes one option or a line of text, so several choices are
+        // typed; the agent reads the answer as written.
         if question["multiSelect"].as_bool() == Some(true) {
             text.push_str(" (several may apply: type them separated by commas)");
         }
@@ -120,7 +109,7 @@ impl Asking {
         }))
     }
 
-    /// Take the answer to the current question; `None` if it says nothing.
+    /// `None` if the resolution says nothing.
     fn answer(&mut self, resolution: &InteractionResolution) -> Option<()> {
         let question = self.questions.get(self.answers.len())?;
         let answer = match resolution {
@@ -147,41 +136,36 @@ pub struct Bridge {
     /// Turns we settled ourselves on interrupt whose `result` is still to come;
     /// everything the agent says until then belongs to a turn that is over.
     draining: u32,
-    /// Open tool items by tool-use id, kept to close them with the same shape.
+    /// Kept to close tool items with the same shape.
     tools: HashMap<String, (String, Value)>,
     /// Open tool calls of sub-agents: their task lists are not the thread's.
     sub_tools: HashSet<String>,
-    /// The main agent's task list, followed through its task tools.
     tasks: Tasks,
-    /// The task list changed since it was last handed out to be saved.
+    /// Changed since it was last handed out to be saved.
     tasks_changed: bool,
     /// What the agent waits on in the background.
     waits: Waits,
     approvals: HashMap<String, Approval>,
     /// Tool calls the user refused: they settle as declined, not failed.
     denied: HashSet<String>,
-    /// A read-only session: nobody is asked, whatever would be asked is refused.
+    /// Nobody is asked; whatever would be asked is refused.
     read_only: bool,
     total: TokenUsage,
     /// The main agent's latest request of the running turn. Its input is what the
     /// context holds; the turn's `result` sums every request and says nothing of that.
     last_request: Option<TokenUsage>,
-    /// The model's context window as the last `result` said; only a result tells it.
+    /// Only a `result` tells the context window.
     context_window: Option<u64>,
-    /// The context size last reported, so that the several messages Claude sends for
-    /// one request report it once.
+    /// So that the several messages Claude sends for one request report it once.
     reported_context: Option<u64>,
     interrupts: u32,
-    /// MCP status requests sent, which names them.
     mcp_queries: u32,
-    /// How many times in a row the agent said a server was still connecting.
+    /// Times in a row the agent said a server was still connecting.
     mcp_polls: u32,
-    /// Context breakdown requests sent, which names them.
     context_queries: u32,
     usage_queries: u32,
-    /// The uuid of the main agent's latest message in the running turn: the entry of
-    /// the session's transcript a fork from the turn keeps up to
-    /// (`--resume-session-at`).
+    /// The uuid of the main agent's latest message in the running turn: where a fork
+    /// from the turn cuts the transcript (`--resume-session-at`).
     last_message: Option<String>,
     /// What qcc had to say along with a slash command, held for the next message
     /// that is not one (see [`Bridge::compose`]).
@@ -196,8 +180,7 @@ fn stream(channel: &str, parent: Option<&str>) -> ItemKey {
     }
 }
 
-/// Claude's usage block in the one dialect: what was read from the cache and what was
-/// written to it both count as cached input.
+/// Both cache reads and cache writes count as cached input.
 fn usage_of(usage: &Value) -> TokenUsage {
     let tokens = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
     TokenUsage {
@@ -209,7 +192,6 @@ fn usage_of(usage: &Value) -> TokenUsage {
     }
 }
 
-/// Tokens the context holds after a request: everything it sent, from the cache or not.
 fn context_of(request: &TokenUsage) -> u64 {
     request.input_tokens + request.cached_input_tokens.unwrap_or(0)
 }
@@ -226,7 +208,7 @@ fn text_of(value: &Value) -> String {
     }
 }
 
-/// The item a tool call is shown as. `output` is absent while the call is running.
+/// `output` is absent while the call is running.
 fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     match name {
         "Bash" => ItemShape::Command(CommandItem {
@@ -251,7 +233,6 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     }
 }
 
-/// A tool call shown as just that: its name, input and output.
 fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     ItemShape::Tool(ToolItem {
         name: name.to_owned(),
@@ -264,8 +245,6 @@ fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape 
     })
 }
 
-/// The task list `TodoWrite` sets: always the whole list, each entry with its
-/// `content` and a `pending`, `in_progress` or `completed` status.
 fn todos(input: &Value) -> Vec<Todo> {
     input["todos"]
         .as_array()
@@ -284,7 +263,7 @@ fn todos(input: &Value) -> Vec<Todo> {
         .collect()
 }
 
-/// The server of an MCP tool, which Claude Code names `mcp__<server>__<tool>`.
+/// Claude Code names MCP tools `mcp__<server>__<tool>`.
 fn mcp_server(name: &str) -> Option<&str> {
     let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
     (!server.is_empty() && !tool.is_empty()).then_some(server)
@@ -294,8 +273,8 @@ fn prefixed(prefix: char, text: &str) -> impl Iterator<Item = String> + '_ {
     text.lines().map(move |line| format!("{prefix}{line}"))
 }
 
-/// What a file tool is about to do, from its input alone: the lines it removes and
-/// the lines it adds. This is all there is to show while the call waits for approval.
+/// What a file tool is about to do, from its input alone: all there is to show while
+/// the call waits for approval.
 fn proposed_diff(name: &str, input: &Value) -> Option<String> {
     let mut lines: Vec<String> = Vec::new();
     let mut edit = |edit: &Value| {
@@ -311,8 +290,7 @@ fn proposed_diff(name: &str, input: &Value) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
-/// The patch a file tool actually applied, as Claude Code reports it next to the tool
-/// result: real hunks with line numbers and context.
+/// The patch Claude Code reports next to the tool result, with line numbers and context.
 fn applied_diff(tool_use_result: &Value) -> Option<String> {
     let hunks = tool_use_result.get("structuredPatch")?.as_array()?;
     let mut lines = Vec::new();
@@ -359,16 +337,13 @@ impl Bridge {
         }
     }
 
-    /// Go on with the task list a session of the same conversation left (see
-    /// [`crate::tasks`]).
     #[must_use]
     pub fn with_tasks(mut self, tasks: Tasks) -> Self {
         self.tasks = tasks;
         self
     }
 
-    /// The task list to save, under the session it belongs to, if it changed since
-    /// the last time. Nothing until the agent has named its session.
+    /// The changed task list and its session; nothing until the agent has named it.
     pub fn tasks_to_save(&mut self) -> Option<(String, String)> {
         if !self.tasks_changed {
             return None;
@@ -378,9 +353,6 @@ impl Bridge {
         Some((session, self.tasks.to_json()))
     }
 
-    /// How a tool call is shown while it runs. The main agent's task tools show the
-    /// list as it will be; a sub-agent's list is its own business, so its calls are
-    /// plain tool calls.
     fn running_shape(&self, name: &str, input: &Value, sub_agent: bool) -> ItemShape {
         if sub_agent && (name == "TodoWrite" || is_task_tool(name)) {
             return generic_tool(name, input, None);
@@ -394,12 +366,9 @@ impl Bridge {
         tool_shape(name, input, None)
     }
 
-    /// The message Claude Code gets for what the user sent. One that starts with a
-    /// slash command goes as exactly the text the user wrote: Claude Code runs a
-    /// command only from a message that is a plain string starting with it, and
-    /// takes the rest of the string as the command's arguments, so qcc's notes (and
-    /// attachments, which a command cannot take, as notes saying where they are) wait
-    /// for the next message.
+    /// A slash command goes as exactly the text the user wrote: Claude Code runs a
+    /// command only from a plain-string message and takes the rest as its arguments,
+    /// so qcc's notes and attachments (as notes) wait for the next message.
     pub fn compose<'a>(
         &mut self,
         text: &str,
@@ -416,19 +385,17 @@ impl Bridge {
         message(text, &all, attachments, true)
     }
 
-    /// A read-only session. Claude's own `dontAsk` mode refuses what is not allowed
-    /// up front; should it ask anyway, the bridge refuses instead of the user.
+    /// `dontAsk` mode refuses what is not allowed up front; should Claude ask anyway,
+    /// the bridge refuses instead of the user.
     pub fn read_only(mut self) -> Self {
         self.read_only = true;
         self
     }
 
-    /// The user sent a message that starts a turn.
     pub fn prompt(&mut self, text: &str) -> Output {
         self.prompt_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// [`Bridge::prompt`] with images to look at.
     pub fn prompt_message(&mut self, message: &Message) -> Output {
         let mut output = self.steer_message(message);
         if !self.turn_open {
@@ -439,29 +406,27 @@ impl Bridge {
         output
     }
 
-    /// Compact the session's context. Claude Code takes `/compact` as a message and
-    /// runs it as a turn ending in a `result`, reporting a `compact_boundary`.
+    /// Claude Code runs `/compact` as a turn ending in a `result`, reporting a
+    /// `compact_boundary`.
     pub fn compact(&mut self) -> Output {
         self.prompt("/compact")
     }
 
-    /// [`Bridge::steer_message`] with text alone, for tests.
     #[cfg(test)]
     pub fn steer(&mut self, text: &str) -> Output {
         self.steer_message(&Message { text: text.to_owned(), images: Vec::new() })
     }
 
-    /// The user sent a message for the running turn, maybe with images to look at.
-    /// On the wire it is the same message as a prompt: the agent takes it into the
-    /// turn at its next step.
+    /// On the wire the same as a prompt: the agent takes it into the running turn at
+    /// its next step.
     pub fn steer_message(&mut self, message: &Message) -> Output {
         let message =
             json!({"type": "user", "message": {"role": "user", "content": content(message)}});
         Output { writes: vec![message.to_string()], ..Output::default() }
     }
 
-    /// Interrupt the running turn. The turn is settled right here: whatever the agent
-    /// still says about it, up to and including its `result`, is ignored.
+    /// The turn is settled right here: whatever the agent still says about it, up to
+    /// and including its `result`, is ignored.
     pub fn interrupt(&mut self) -> Output {
         let mut output = Output::default();
         if !self.turn_open {
@@ -474,8 +439,8 @@ impl Bridge {
             "request": {"subtype": "interrupt"},
         });
         output.writes.push(request.to_string());
-        // The turn's permission prompts go with it; the agent hears no to each, not
-        // silence. Sorted so the agent hears them in a fixed order.
+        // Pending prompts are denied explicitly, not left in silence; sorted for a
+        // fixed order.
         let mut pending: Vec<&String> = self.approvals.keys().collect();
         pending.sort();
         for request_id in pending {
@@ -486,7 +451,6 @@ impl Bridge {
         output
     }
 
-    /// The user answered a permission prompt, or one question of `AskUserQuestion`.
     pub fn resolve(
         &mut self,
         request_id: &str,
@@ -518,9 +482,7 @@ impl Bridge {
         Ok(Output { writes: vec![line.to_string()], ..Output::default() })
     }
 
-    /// One question of `AskUserQuestion` was answered: ask the next one, or, with all
-    /// of them answered, let the tool run with the answers. A question left without
-    /// an answer refuses the whole call.
+    /// A question left without an answer refuses the whole call.
     fn answer_question(&mut self, request_id: &str, resolution: &InteractionResolution) -> Output {
         let mut output = Output::default();
         let Some(approval) = self.approvals.get_mut(request_id) else {
@@ -551,7 +513,6 @@ impl Bridge {
         output
     }
 
-    /// The session was stopped on request.
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -582,7 +543,6 @@ impl Bridge {
         }
     }
 
-    /// A finished content block.
     fn assistant_block(&mut self, block: &Value, parent: Option<&str>, deltas: &mut Vec<Delta>) {
         let (channel, key, text) = match str_field(block, "type") {
             "text" => (TextChannel::AgentMessage, "assistant", str_field(block, "text")),
@@ -604,8 +564,8 @@ impl Bridge {
             _ => return,
         };
         if !text.is_empty() {
-            // The complete text settles the stream, or makes the item when nothing
-            // was streamed (sub-agent messages are not).
+            // Settles the stream, or makes the item when nothing was streamed
+            // (sub-agent messages are not).
             deltas.push(Delta::ItemTextClose(TextClose {
                 key: stream(key, parent),
                 channel,
@@ -616,7 +576,6 @@ impl Bridge {
 
     fn tool_result(&mut self, block: &Value, details: &Value, deltas: &mut Vec<Delta>) {
         let id = str_field(block, "tool_use_id");
-        // A result for a call we never saw opened carries no shape to close with.
         let Some((name, input)) = self.tools.remove(id) else {
             return;
         };
@@ -638,8 +597,6 @@ impl Bridge {
         let mut shape = if sub_agent && (name == "TodoWrite" || is_task_tool(&name)) {
             generic_tool(&name, &input, Some(output))
         } else if is_task_tool(&name) {
-            // Only a call that went through changes the list; one that did not, or
-            // that the bridge cannot follow, is shown as the call it was.
             let changed = (status == ItemStatus::Completed)
                 .then(|| self.tasks.settle(&name, &input, details, &output))
                 .flatten();
@@ -655,7 +612,6 @@ impl Bridge {
         };
         if let (ItemShape::FileChange(change), Some(applied)) = (&mut shape, applied_diff(details))
         {
-            // The patch that was applied beats the one that was proposed.
             change.diff = Some(applied);
         }
         deltas.push(Delta::ItemClose(ItemClose {
@@ -697,7 +653,6 @@ impl Bridge {
             self.approvals.insert(request_id, approval);
             return;
         }
-        // The most telling line about what is being asked.
         let detail = ["command", "file_path", "url", "pattern"]
             .iter()
             .find_map(|field| input.get(*field).and_then(Value::as_str))
@@ -718,8 +673,7 @@ impl Bridge {
         self.approvals.insert(request_id, Approval { tool_use_id, input, asking: None });
     }
 
-    /// Ask the agent how its MCP servers are doing. It answers before any turn, so
-    /// the status is known from the start without spending one.
+    /// Answered before any turn, so the status is known without spending one.
     pub fn query_mcp(&mut self) -> Output {
         Output { writes: vec![self.mcp_status_request()], ..Output::default() }
     }
@@ -732,11 +686,8 @@ impl Bridge {
         .to_string()
     }
 
-    /// Replace qcc's MCP servers of the session (those `--mcp-config` gave it, which
-    /// Claude Code manages as its dynamic ones) with `servers`, then ask how the
-    /// servers are. Claude Code connects the new ones, drops the missing ones and
-    /// connects one with another configuration again; the servers of the user's own
-    /// configuration stay. It takes the request mid-turn as well.
+    /// Replaces only qcc's servers (from `--mcp-config`, Claude Code's dynamic ones);
+    /// the user's own stay. Claude Code takes this mid-turn as well.
     pub fn set_mcp_servers(&mut self, servers: &[McpServer]) -> Output {
         self.mcp_queries += 1;
         let request_id = format!("{MCP_SET}{}", self.mcp_queries);
@@ -746,8 +697,7 @@ impl Bridge {
         Output { writes: vec![set.to_string(), self.mcp_status_request()], ..Output::default() }
     }
 
-    /// Ask the agent what its context window holds. `summary` answers from the
-    /// last request's usage and local counts, without asking the model anything.
+    /// `summary` answers from local counts, without asking the model anything.
     pub fn query_context(&mut self) -> Output {
         Output { writes: vec![self.context_request()], ..Output::default() }
     }
@@ -760,8 +710,6 @@ impl Bridge {
         .to_string()
     }
 
-    /// Ask how much of the account's usage limits is spent. Answered from the
-    /// usage endpoint, without a turn; `rate_limit_event`s keep it current after.
     pub fn query_limits(&mut self) -> Output {
         self.usage_queries += 1;
         let request = crate::limits::request(&format!("{USAGE_QUERY}{}", self.usage_queries));
@@ -778,7 +726,6 @@ impl Bridge {
             return;
         }
         if str_field(response, "request_id").starts_with(CONTEXT_QUERY) {
-            // An agent too old to tell answers with an error, which is ignored.
             if str_field(response, "subtype") == "success"
                 && let Some(context) = context_usage(&response["response"])
             {
@@ -790,7 +737,6 @@ impl Bridge {
             self.mcp_servers_set(response, output);
             return;
         }
-        // An agent too old to tell answers with an error, which is ignored.
         if !str_field(response, "request_id").starts_with(MCP_QUERY)
             || str_field(response, "subtype") != "success"
         {
@@ -822,9 +768,7 @@ impl Bridge {
         }
     }
 
-    /// Claude Code's answer to `mcp_set_servers`: the servers it dropped leave the
-    /// list. Those it could not connect are reported failed by the status query
-    /// sent along.
+    /// Servers it could not connect are reported by the status query sent along.
     fn mcp_servers_set(&mut self, response: &Value, output: &mut Output) {
         if str_field(response, "subtype") != "success" {
             let reason = str_field(response, "error");
@@ -839,9 +783,8 @@ impl Bridge {
         );
     }
 
-    /// Remember the usage of one of the main agent's requests and report how full the
-    /// context is now, without waiting for the turn to end. A sub-agent's requests
-    /// carry a context of their own, so they say nothing of how full this one is.
+    /// Reports how full the context is without waiting for the turn to end. A
+    /// sub-agent's requests carry a context of their own and are skipped.
     fn note_request(&mut self, usage: &Value, parent: Option<&str>, deltas: &mut Vec<Delta>) {
         if parent.is_some() || !usage.is_object() {
             return;
@@ -862,14 +805,11 @@ impl Bridge {
         }));
     }
 
-    /// The end of a turn.
     fn result(&mut self, message: &Value, deltas: &mut Vec<Delta>) {
-        // Claude reports per turn, summed over every request of it; the session total
-        // is ours to keep.
+        // Claude reports per turn, summed over its requests; the session total is ours.
         let turn = usage_of(&message["usage"]);
         add_usage(&mut self.total, &turn);
-        // Without a request seen (a turn that failed before one), the turn is the best
-        // there is.
+        // A turn that failed before any request has only its own usage.
         let last = self.last_request.take().unwrap_or(turn);
         let model_context_window = message["modelUsage"]
             .as_object()
@@ -907,15 +847,13 @@ impl Bridge {
         }
     }
 
-    /// Close the running turn.
     fn settle(&mut self, status: TurnStatus, error: Option<String>, deltas: &mut Vec<Delta>) {
         self.tools.clear();
         self.sub_tools.clear();
         self.approvals.clear();
-        // Where a fork from this turn starts: the main agent's last message in it.
         let point = self.last_message.take();
         if !self.turn_open {
-            // A result nobody asked for: let the assembler decide whether input was
+            // A result nobody asked for: the assembler decides whether input was
             // waiting for it.
             deltas.push(Delta::TurnBoundary(TurnBoundary {
                 status,
@@ -930,7 +868,6 @@ impl Bridge {
     }
 }
 
-/// The answer to a control request of the agent.
 fn success(request_id: &str, response: &Value) -> Value {
     json!({
         "type": "control_response",
@@ -938,8 +875,6 @@ fn success(request_id: &str, response: &Value) -> Value {
     })
 }
 
-/// The content of a user message: plain text, or image blocks followed by the text
-/// when there are images to look at.
 fn content(message: &Message) -> Value {
     if message.images.is_empty() {
         return Value::String(message.text.clone());
@@ -959,12 +894,10 @@ fn content(message: &Message) -> Value {
     Value::Array(blocks)
 }
 
-/// No to a permission prompt.
 fn denial(request_id: &str, message: &str) -> Value {
     success(request_id, &json!({"behavior": "deny", "message": message}))
 }
 
-/// The answer to a control request qcc does not handle.
 fn request_error(request_id: &str) -> Value {
     json!({
         "type": "control_response",
@@ -977,7 +910,6 @@ fn request_error(request_id: &str) -> Value {
 }
 
 impl LineBridge for Bridge {
-    /// One line of the agent's stdout.
     fn on_line(&mut self, line: &str) -> Output {
         let mut output = Output::default();
         let Ok(message) = serde_json::from_str::<Value>(line) else {
@@ -986,8 +918,6 @@ impl LineBridge for Bridge {
         let kind = str_field(&message, "type");
 
         if kind == "system" {
-            // The agent summed up the conversation: when asked (`/compact`) or on
-            // its own, its context being full.
             if str_field(&message, "subtype") == "compact_boundary" {
                 let metadata = &message["compact_metadata"];
                 output.deltas.push(Delta::ContextCompacted(Compaction {
@@ -1014,7 +944,7 @@ impl LineBridge for Bridge {
             }
             return output;
         }
-        // Answers to our own requests come whatever the turn is doing.
+        // Answers to our own requests and limits come whatever the turn is doing.
         if kind == "control_response" {
             self.control_response(&message["response"], &mut output);
             return output;
@@ -1026,7 +956,6 @@ impl LineBridge for Bridge {
             }
             return output;
         }
-        // The account's limits, whatever the turn is doing.
         if kind == "rate_limit_event" {
             if let Some(limits) = crate::limits::from_event(&message["rate_limit_info"]) {
                 output.deltas.push(Delta::RateLimits(limits));
@@ -1083,10 +1012,8 @@ impl LineBridge for Bridge {
                 // A turn may have started, lost or signed in to a server.
                 self.mcp_polls = 0;
                 output.writes.push(self.mcp_status_request());
-                // The turn filled the context; `/compact` emptied it.
                 output.writes.push(self.context_request());
             }
-            // Bookkeeping the timeline has no use for.
             "keep_alive" => {}
             _ => output.deltas.push(Delta::Unhandled(message.to_string())),
         }
@@ -1103,7 +1030,6 @@ impl LineBridge for Bridge {
     }
 }
 
-/// The answer to `get_context_usage` in the one dialect, or nothing if it is not one.
 fn context_usage(response: &Value) -> Option<ContextUsage> {
     let categories: Vec<ContextCategory> = response["categories"]
         .as_array()?
@@ -1165,7 +1091,6 @@ fn context_usage(response: &Value) -> Option<ContextUsage> {
         .partition(|tool| tool["isLoaded"] != false);
     let mcp_tool = |tool: &Value| {
         let name = tool["name"].as_str()?;
-        // `mcp__server__tool`: the server is said apart.
         let short = name.rsplit("__").next().unwrap_or(name);
         Some(match tool["serverName"].as_str() {
             Some(server) => format!("{server}: {short}"),
@@ -1195,8 +1120,6 @@ fn context_usage(response: &Value) -> Option<ContextUsage> {
     })
 }
 
-/// The value of `--mcp-config` that adds qcc's MCP servers to the user's own, or
-/// nothing when there are none.
 pub fn mcp_config(servers: &[McpServer]) -> Option<String> {
     if servers.is_empty() {
         return None;
@@ -1204,7 +1127,6 @@ pub fn mcp_config(servers: &[McpServer]) -> Option<String> {
     Some(json!({ "mcpServers": mcp_servers_json(servers) }).to_string())
 }
 
-/// qcc's MCP servers as Claude Code configures them: an object by name.
 fn mcp_servers_json(servers: &[McpServer]) -> Value {
     let servers: serde_json::Map<String, Value> = servers
         .iter()
@@ -1291,7 +1213,6 @@ mod tests {
             ["usage", "boundary.completed"]
         );
 
-        // On its own, mid-turn, the agent says so too.
         bridge.prompt("go on");
         let auto = json!({"type": "system", "subtype": "compact_boundary",
             "compact_metadata": {"trigger": "auto"}});
@@ -1313,7 +1234,6 @@ mod tests {
         };
         bridge.on_line(&assistant("a1", Value::Null));
         bridge.on_line(&assistant("a2", Value::Null));
-        // A sub-agent's message is not in the main transcript.
         bridge.on_line(&assistant("sub", json!("toolu_1")));
         let point = |deltas: &[Delta]| {
             deltas.iter().find_map(|delta| match delta {
@@ -1322,7 +1242,6 @@ mod tests {
             })
         };
         assert_eq!(point(&bridge.on_line(&result(json!({}))).deltas), Some(Some("a2".into())));
-        // A turn in which the agent said nothing has no point.
         bridge.prompt("two");
         assert_eq!(point(&bridge.on_line(&result(json!({}))).deltas), Some(None));
     }
@@ -1331,17 +1250,14 @@ mod tests {
     fn a_steered_message_joins_the_running_turn() {
         let mut bridge = Bridge::new(None);
         assert_eq!(kinds(&bridge.prompt("one").deltas), ["turn.open"]);
-        // Same wire message as a prompt, but no turn of its own.
         let steered = bridge.steer("also this");
         assert!(steered.writes[0].contains("also this"));
         assert_eq!(kinds(&steered.deltas), Vec::<&str>::new());
-        // One result ends the turn both messages belong to.
         assert_eq!(
             kinds(&bridge.on_line(&result(json!({}))).deltas),
             ["usage", "boundary.completed"]
         );
 
-        // Usage is summed across turns.
         bridge.prompt("two");
         let Delta::Usage(usage) = &bridge.on_line(&result(json!({}))).deltas[0] else {
             panic!("expected usage");
@@ -1367,7 +1283,6 @@ mod tests {
         bridge.on_line(&request(200, Value::Null));
         // A sub-agent's request has a context of its own.
         bridge.on_line(&request(9, json!("toolu_1")));
-        // The result sums all requests: 100 + 200 + 9 cached, and more.
         let Delta::Usage(usage) = &bridge.on_line(&result(json!({}))).deltas[0] else {
             panic!("expected usage");
         };
@@ -1418,7 +1333,6 @@ mod tests {
         assert_eq!(first[0].context_used, Some(104));
         assert_eq!(first[0].total, nothing, "nothing is spent before a result");
         assert_eq!(first[0].model_context_window, None, "no result has told it yet");
-        // More messages of the same request, and its closing count, say nothing new.
         assert!(snapshots(&mut bridge, &assistant(100, Value::Null)).is_empty());
         assert!(snapshots(&mut bridge, &closing(100)).is_empty());
         // A sub-agent's request has a context of its own.
@@ -1435,7 +1349,6 @@ mod tests {
         assert_eq!(end[0].total.cached_input_tokens, Some(15));
         assert_eq!(end[0].model_context_window, Some(1000));
 
-        // The next turn's requests carry the session total and the window learned so far.
         bridge.prompt("again");
         let next = snapshots(&mut bridge, &assistant(300, Value::Null));
         assert_eq!(next.len(), 1, "{next:?}");
@@ -1489,7 +1402,6 @@ mod tests {
         assert_eq!(kinds(&interrupt.deltas), ["boundary.interrupted"]);
         assert_eq!(bridge.interrupt(), Output::default(), "nothing is running any more");
 
-        // The next prompt opens a turn even though the old result is still to come.
         assert_eq!(kinds(&bridge.prompt("again").deltas), ["turn.open"]);
         let stale =
             r#"{"type":"assistant","message":{"content":[{"type":"text","text":"1 2 3"}]}}"#;
@@ -1571,7 +1483,6 @@ mod tests {
         assert_eq!(labels, ["English", "Russian"]);
         assert!(first.allow_text);
 
-        // The first answer asks the second question and tells the agent nothing yet.
         let next = bridge.resolve(&id, &InteractionResolution::Selected("1".into())).unwrap();
         assert_eq!(next.writes, Vec::<String>::new());
         let (id, second) = question(&next.deltas);
@@ -1750,7 +1661,6 @@ mod tests {
 
         let ready = bridge.on_line(&answer(&id, json!([{"name": "docs", "status": "connected"}])));
         assert_eq!(ready.wake_after_ms, None);
-        // Not ours, or an agent that cannot tell: nothing to report.
         assert_eq!(
             bridge.on_line(&answer("r9", json!([{"name": "x", "status": "connected"}]))),
             Output::default()
@@ -1758,7 +1668,6 @@ mod tests {
         let refused = r#"{"type":"control_response","response":{"subtype":"error","request_id":"qcc-mcp-3","error":"unknown"}}"#;
         assert_eq!(bridge.on_line(refused), Output::default());
 
-        // After every turn it is asked again.
         bridge.prompt("x");
         let done = bridge.on_line(&result(json!({})));
         assert!(done.writes.iter().any(|line| line.contains("mcp_status")));
@@ -1785,7 +1694,6 @@ mod tests {
         );
         assert_eq!(requests[1]["request"]["subtype"], "mcp_status");
 
-        // What Claude Code dropped leaves the list.
         let id = requests[0]["request_id"].as_str().unwrap();
         let done = json!({"type": "control_response", "response": {"subtype": "success",
             "request_id": id, "response": {"added": ["docs"], "removed": ["web"], "errors": {}}}});
@@ -1874,7 +1782,6 @@ mod tests {
             ]
         );
 
-        // An agent that cannot tell says nothing.
         let refused = json!({"type": "control_response", "response": {"subtype": "error",
             "request_id": "qcc-context-9", "error": "unknown subtype"}});
         assert!(bridge.on_line(&refused.to_string()).deltas.is_empty());
@@ -2005,7 +1912,6 @@ mod tests {
         )));
         assert!(matches!(shape, ItemShape::Tool(_)), "{shape:?}");
 
-        // A bridge for the resumed session goes on from the saved list.
         let mut resumed = Bridge::new(Some("s".into())).with_tasks(Tasks::from_json(&saved));
         resumed.prompt_message(&qcc_plugin_sdk::message("go on", &[], &[], true));
         resumed.on_line(&call("t5", "TaskUpdate", update, Value::Null));
@@ -2065,7 +1971,6 @@ mod tests {
         assert!(next.text.contains("looking at src/a.rs"), "{}", next.text);
         assert!(next.text.contains("/data/attachments/shot.png"), "{}", next.text);
         assert!(next.text.ends_with("go on"), "{}", next.text);
-        // Said once.
         assert_eq!(bridge.compose("again", &[], &[]).text, "again");
     }
 }

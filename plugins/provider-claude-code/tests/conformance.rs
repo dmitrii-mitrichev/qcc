@@ -1,7 +1,5 @@
-//! The bridge replayed against traffic recorded from Claude Code 2.1.325 (the task tools:
-//! 2.1.332, `tasks` and `tasks-resume`; background work: 2.1.332, `waits-*`), through
-//! the real wasm host and the real assembler. The recordings are in `fixtures/`; the `.timeline.jsonl` next to each is
-//! the timeline it must assemble into.
+//! The bridge replayed against traffic recorded from Claude Code 2.1.325 (task tools:
+//! 2.1.332; background work: 2.1.332, `waits-*`) through the real wasm host and assembler.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +19,6 @@ fn recording(name: &str) -> String {
     std::fs::read_to_string(fixture(&format!("{name}.ndjson"))).unwrap()
 }
 
-/// A harness whose `claude` processes replay the named recordings, one per spawn.
 fn replay(names: &[&str]) -> (Harness, Arc<ScriptedProcesses>) {
     let recordings: Vec<String> = names.iter().map(|name| recording(name)).collect();
     let processes = ScriptedProcesses::from_recordings(recordings.iter().map(String::as_str));
@@ -41,7 +38,6 @@ fn basic_turn() {
     harness.wait_turns(1);
     golden(&harness, "basic");
     assert_eq!(harness.agent_messages(), ["pong"]);
-    // The agent named its session in its first message; that is the resume handle.
     assert_eq!(
         harness.thread().provider_session.as_deref(),
         Some("9fbcae9c-fb05-4333-b6a0-9c4a46977ea7")
@@ -55,14 +51,11 @@ fn basic_turn() {
     }
     assert!(!spawn.args.iter().any(|arg| arg == "--resume"));
     assert!(spawn.env.iter().any(|(name, value)| name == "QCC_THREAD_ID" && value == "thread-1"));
-    // Off by default: Claude Code decides by the model whether it has task tools.
     assert!(!spawn.env.iter().any(|(name, _)| name == "CLAUDE_CODE_ENABLE_TODO_TOOLS"));
     let sent = processes.stdin_messages();
     assert_eq!(sent[0]["message"]["content"], "Reply with exactly: pong");
 }
 
-/// An agent that exits right after a last line with no newline: that line is still
-/// read, and it is the one that completes the turn.
 #[test]
 fn the_last_line_counts_without_a_newline() {
     let mut script = script_from_recording(&recording("basic"));
@@ -121,7 +114,6 @@ fn permission_allowed() {
     harness.wait_turns(1);
     golden(&harness, "permission-allow");
 
-    // The prompt pointed at the file change that then went through.
     let change = harness
         .completed_items()
         .into_iter()
@@ -137,7 +129,6 @@ fn permission_allowed() {
         .find(|message| message["type"] == "control_response")
         .unwrap();
     assert_eq!(response["response"]["response"]["behavior"], "allow");
-    // The input goes back unchanged: allowing is not editing.
     assert_eq!(response["response"]["response"]["updatedInput"]["content"], "ok");
 }
 
@@ -174,8 +165,7 @@ fn interrupt_then_continue_then_resume() {
     });
 
     harness.interrupt().unwrap();
-    // The bridge settles the turn itself; the agent's late output is not replayed
-    // into the timeline.
+    // The bridge settles the turn itself; the agent's late output is not replayed.
     assert_eq!(harness.turn_statuses(), [(TurnStatus::Interrupted, None)]);
     let streamed = harness.agent_messages().remove(0);
     assert!(streamed.starts_with("1\n2\n3\n"), "{streamed:?}");
@@ -186,7 +176,6 @@ fn interrupt_then_continue_then_resume() {
     assert_eq!(harness.agent_messages().last().unwrap(), "still here");
     let session = harness.thread().provider_session.clone().unwrap();
 
-    // Release the session and come back: the same provider session is resumed.
     harness.stop().unwrap();
     assert_eq!(processes.kills(), 1);
     harness.resume(Some("What exact phrase did I ask you to reply with last time?")).unwrap();
@@ -198,7 +187,6 @@ fn interrupt_then_continue_then_resume() {
     assert_eq!(resumed.args[flag + 1], session);
     assert_eq!(harness.thread().provider_session, Some(session));
     assert_eq!(harness.agent_messages().last().unwrap(), "still here");
-    // Resuming a known session announces nothing new.
     assert_eq!(harness.count(|p| matches!(p, EventPayload::SessionIdentified { .. })), 1);
 }
 
@@ -217,13 +205,11 @@ fn a_dying_agent_fails_the_turn_with_its_last_words() {
     let reason = "claude exited with code 1: No conversation found with session ID: gone";
     assert_eq!(harness.turn_statuses(), [(TurnStatus::Failed, Some(reason.into()))]);
     assert_eq!(harness.count(|p| matches!(p, EventPayload::SessionEnded { .. })), 1);
-    // The session is gone on both sides.
     assert!(harness.input("anyone?").is_err());
 }
 
 #[test]
 fn a_missing_executable_fails_the_start() {
-    // No script: the scripted backend refuses the spawn like a missing binary would.
     let processes = ScriptedProcesses::new([]);
     let mut harness = Harness::bundled("provider-claude-code").processes(processes).build();
     assert!(harness.start(Some("hello")).is_err());
@@ -238,7 +224,6 @@ fn a_message_sent_mid_turn_is_steered_into_it() {
     harness.wait_turns(1);
     golden(&harness, "steer");
 
-    // Two user messages went to the agent; it answered them in one turn.
     let sent = processes.stdin_messages();
     assert_eq!(sent.iter().filter(|message| message["type"] == "user").count(), 2);
     assert_eq!(harness.count(|p| matches!(p, EventPayload::TurnStarted { .. })), 1);
@@ -270,7 +255,6 @@ fn accept_edits_mode_applies_an_edit_without_asking_and_reports_the_patch() {
         })
         .expect("a file change");
     assert_eq!(path, "/work/list.txt");
-    // The patch the agent applied, with line numbers and context.
     assert_eq!(diff.as_deref(), Some("@@ -1,3 +1,4 @@\n alpha\n-beta\n+BETA\n+delta\n gamma"));
 }
 
@@ -289,7 +273,6 @@ fn each_permission_mode_maps_to_a_claude_flag() {
     assert_eq!(flag_for(Some(PermissionMode::AcceptEdits)).as_deref(), Some("acceptEdits"));
     assert_eq!(flag_for(Some(PermissionMode::Auto)).as_deref(), Some("auto"));
     assert_eq!(flag_for(Some(PermissionMode::Full)).as_deref(), Some("bypassPermissions"));
-    // No mode: the user's own Claude Code settings decide.
     assert_eq!(flag_for(None), None);
 }
 
@@ -297,8 +280,6 @@ fn limit_rows(limits: &qcc_domain::RateLimits) -> Vec<(&str, Option<&str>, u32)>
     limits.windows.iter().map(|w| (w.id.as_str(), w.scope.as_deref(), w.used_percent)).collect()
 }
 
-/// A session asks for the account's limits before its first turn, and every
-/// `rate_limit_event` brings the windows it tells of.
 #[test]
 fn usage_limits() {
     let (mut harness, processes) = replay(&["limits"]);
@@ -321,7 +302,6 @@ fn usage_limits() {
     assert!(asked.iter().any(|m| m["request"]["subtype"] == "get_usage"));
 }
 
-/// Asked without a session, a short-lived `claude` answers `get_usage`.
 #[test]
 fn usage_limits_are_read_without_a_session() {
     let answer = recording("limits")
@@ -346,17 +326,12 @@ fn usage_limits_are_read_without_a_session() {
     assert_eq!(processes.spawns()[0].program, "claude");
 }
 
-/// Claude Code 2.1.332 keeps its task list with `TaskCreate` and `TaskUpdate`, one task
-/// at a time; the bridge reports the whole list after each change, and a resumed
-/// session goes on with the list the last one left.
 #[test]
 fn the_task_list_is_followed_through_the_task_tools_and_across_a_resume() {
     use qcc_domain::{Todo, TodoStatus};
 
     let (mut harness, processes) = replay(&["tasks", "tasks-resume"]);
-    // The models of the Claude 5 family get the task tools only when asked.
     harness.settings(&[("todo-tools", "true")]).unwrap();
-    // Each turn runs one command, which the user allows.
     let allow = |harness: &mut Harness| {
         harness.wait_until("the permission prompt", |h| h.pending_interaction().is_some());
         harness.resolve(InteractionResolution::Selected { option_id: "allow".into() }).unwrap();
@@ -388,8 +363,7 @@ fn the_task_list_is_followed_through_the_task_tools_and_across_a_resume() {
         harness.thread().todos,
         [todo("Write a.txt", TodoStatus::Completed), todo("Write b.txt", TodoStatus::Completed)]
     );
-    // Every change is an item with the whole list; a list that only repeats what
-    // was known is not.
+    // A list that only repeats what was known is not a new item.
     let lists = harness.count(|payload| {
         matches!(payload, EventPayload::ItemCompleted { item, .. }
             if matches!(item.shape, ItemShape::Todos { .. }))

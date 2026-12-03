@@ -1,18 +1,11 @@
-//! The usage limits of the Claude subscription the CLI is signed in with.
+//! Usage limits of the Claude subscription. Two sources, with different units:
 //!
-//! Two sources say how much of them is spent:
-//!
-//! * a `rate_limit_event` after each API response whose limits moved: its
-//!   `rate_limit_info` carries the limiting window (`rateLimitType`, `utilization`
-//!   as a fraction, `resetsAt` in Unix seconds) and, in `unifiedWindows`, every
-//!   window the response's headers told of. Only those windows are known from it.
-//! * the `get_usage` control request (the data `/usage` shows), answered from the
-//!   claude.ai usage endpoint without a turn: `subscription_type` and
-//!   `rate_limits` with `five_hour`, `seven_day`, the per-model weekly windows
-//!   (`seven_day_opus`, `seven_day_sonnet`, `model_scoped`, or the scoped rows of
-//!   `limits`), each with `utilization` in percent and `resets_at` in ISO 8601.
-//!   `rate_limits_available` is false for an API key or a cloud provider, which
-//!   have no such limits.
+//! * `rate_limit_event` after an API response whose limits moved: `utilization` is a
+//!   fraction, `resetsAt` is Unix seconds, and only the windows the response told of
+//!   (`unifiedWindows`) are known.
+//! * the `get_usage` control request (what `/usage` shows), answered without a turn:
+//!   `utilization` in percent, `resets_at` in ISO 8601. `rate_limits_available` is
+//!   false for an API key or a cloud provider, which have no such limits.
 
 use qcc_plugin_sdk::json::str_field;
 use qcc_plugin_sdk::types::{LimitStatus, LimitWindow, Outcome, RateLimits};
@@ -25,8 +18,7 @@ const PROBE_ID: &str = "qcc-limits";
 const FIVE_HOURS: u64 = 5 * 60;
 const WEEK: u64 = 7 * 24 * 60;
 
-/// The `get_usage` request. Without the scan of local transcripts that `/usage`
-/// also shows, which only slows the answer down.
+/// `skip_behaviors` skips the scan of local transcripts, which only slows the answer.
 pub fn request(request_id: &str) -> String {
     json!({"type": "control_request", "request_id": request_id,
            "request": {"subtype": "get_usage", "skip_behaviors": true}})
@@ -45,7 +37,6 @@ pub fn probe() -> ControlProbe {
     }
 }
 
-/// What a window of the dialect is called, how long it is and whom it is for.
 fn known(kind: &str) -> Option<(&'static str, u64, Option<&'static str>)> {
     Some(match kind {
         "five_hour" => ("5-hour", FIVE_HOURS, None),
@@ -86,14 +77,12 @@ fn window(
     }
 }
 
-/// A `rate_limit_event`'s `rate_limit_info`: the windows it tells of, leaving the
-/// others as they were. Nothing when it tells only whether requests are allowed.
+/// Only the windows the event tells of; the others stay as they were.
 pub fn from_event(info: &Value) -> Option<RateLimits> {
     let mut windows = Vec::new();
     if let Some(unified) = info["unifiedWindows"].as_object() {
         for (kind, entry) in unified {
-            // The overage-included window is a bucket of extra usage, not a limit
-            // of the plan.
+            // Skips the overage-included window: extra usage, not a plan limit.
             if known(kind).is_none() {
                 continue;
             }
@@ -114,7 +103,6 @@ pub fn from_event(info: &Value) -> Option<RateLimits> {
         let status = status_of(str_field(info, "status"));
         let utilization = match info["utilization"].as_f64() {
             Some(utilization) => utilization,
-            // Refused at the limit, which is all it says.
             None if status == Some(LimitStatus::Exceeded) => 1.0,
             None => return None,
         };
@@ -124,7 +112,6 @@ pub fn from_event(info: &Value) -> Option<RateLimits> {
     (!windows.is_empty()).then_some(RateLimits { plan: None, windows, complete: false })
 }
 
-/// The answer to `get_usage`: every window the plan has.
 pub fn from_usage(response: &Value) -> RateLimits {
     let plan = response["subscription_type"].as_str().map(str::to_owned);
     let limits = &response["rate_limits"];
@@ -171,13 +158,12 @@ pub fn from_usage(response: &Value) -> RateLimits {
     RateLimits { plan, windows, complete: true }
 }
 
-/// The usage answer has no status of its own; a spent window is plain to see.
+/// The usage answer has no status of its own.
 fn exceeded(used: f64) -> Option<LimitStatus> {
     (used >= 100.0).then_some(LimitStatus::Exceeded)
 }
 
-/// An ISO 8601 time (`2026-11-18T21:20:00.620751+00:00`) in milliseconds since the
-/// Unix epoch.
+/// `2026-11-18T21:20:00.620751+00:00` → Unix milliseconds.
 fn parse_time(text: &str) -> Option<u64> {
     let number = |range: std::ops::Range<usize>| text.get(range)?.parse::<i64>().ok();
     let (year, month, day) = (number(0..4)?, number(5..7)?, number(8..10)?);
