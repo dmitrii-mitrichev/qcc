@@ -6,7 +6,6 @@ import remarkGfm from "remark-gfm";
 import { FileLink, useFileRef } from "./FileLinks";
 import { MermaidDiagram } from "./MermaidDiagram";
 
-/** Code inside a block (```), as opposed to inline code. */
 const InBlock = createContext(false);
 
 /** Inside a link already: code there is not made a link of its own. */
@@ -14,11 +13,7 @@ const InLink = createContext(false);
 
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
 
-/**
- * A link to a path, `src/a.rs#L12` or `/abs/path.md`: one into the thread's
- * directory opens the file viewer; any other stays inert, since the app is no
- * file browser.
- */
+/** One into the thread's directory opens the file viewer; any other stays inert: the app is no file browser. */
 function LocalLink({ href, children }: { href: string; children: ReactNode }) {
   const target = useFileRef(href, false);
   if (target) {
@@ -35,7 +30,7 @@ function LocalLink({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** Inline code that names a file of the thread, `src/a.rs:12`, is a link to it; once known to be there. */
+/** Inline code that names a file of the thread (`src/a.rs:12`) links to it, once known to be there. */
 function InlineCode({ className, text, children }: { className?: string; text: string | null; children: ReactNode }) {
   const linked = useContext(InLink);
   const target = useFileRef(linked ? "" : (text ?? ""), text !== null && !linked);

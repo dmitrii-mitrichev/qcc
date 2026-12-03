@@ -5,10 +5,7 @@ import { effortOptions } from "../../state/models";
 import { store, useApp } from "../../state/store";
 import { Choice } from "./Choice";
 
-/**
- * How hard the chosen model thinks, out of the levels its provider lists for it.
- * `null` leaves the choice to the agent. Disabled when the model takes no levels.
- */
+/** `null` leaves the choice to the agent. Disabled when the model takes no levels. */
 export function EffortPicker(props: {
   provider: ProviderId | undefined;
   model: string | null;

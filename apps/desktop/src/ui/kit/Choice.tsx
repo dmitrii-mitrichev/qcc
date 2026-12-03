@@ -2,13 +2,9 @@ import type { ReactNode } from "react";
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-/** `icon` is drawn before the label, in the list and in the closed select. */
 export type ChoiceOption = { value: string | null; label: string; icon?: ReactNode };
 
-/**
- * One of a few values, on shadcn's Select. `null` is a value like any other: the
- * "agent default" every list of options here starts with.
- */
+/** `null` is a value like any other: the "agent default" every list of options starts with. */
 export function Choice(props: {
   value: string | null;
   options: readonly ChoiceOption[];

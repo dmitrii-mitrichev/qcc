@@ -1,7 +1,6 @@
-// Drawing code with the source decorators' marks over it, the same in every view of
-// code (the file viewer, the diffs), and handing those decorators the user's clicks
-// and keys. A view marks each line it draws with `data-source-doc` (the document's
-// id) and `data-source-line` (its line, from 1), and the code's own text, without
+// Draws code with the source decorators' marks the same in every view of code, and hands
+// them the user's clicks and keys. A view marks each line it draws with `data-source-doc`
+// (the document's id) and `data-source-line` (from 1), and the code's own text, without
 // gutter or diff sign, with `data-source-code`.
 
 import { type CSSProperties, type KeyboardEvent, type MouseEvent, memo } from "react";
@@ -13,14 +12,12 @@ import { Button } from "@/components/ui/button";
 import { TOKEN_CLASS } from "@/lib/highlighter";
 import { cn } from "@/lib/utils";
 
-/** How each kind of decoration looks, from the theme's colors. */
 export const DECORATION_CLASSES: Record<SourceDecorationKind, string> = {
   occurrence: "rounded-[2px] bg-(--blue)/20",
   "occurrence-current": "rounded-[2px] bg-(--blue)/40 ring-1 ring-(--blue)",
   link: "cursor-pointer underline decoration-(--blue) underline-offset-2",
 };
 
-/** A colored piece of a line, as the highlighter or the diff worker gives it. */
 export type CodeToken = { content: string; style?: CSSProperties };
 
 function marksOf(decorations: readonly SourceDecoration[]): Mark[] {
@@ -31,10 +28,7 @@ function marksOf(decorations: readonly SourceDecoration[]): Mark[] {
   }));
 }
 
-/**
- * One line's code: its tokens as they are (or its text, not highlighted), cut where
- * its decorations start and end when it has any.
- */
+/** Tokens are cut where the line's decorations start and end. */
 export const CodeText = memo(function CodeText({
   text,
   tokens,
@@ -64,10 +58,7 @@ type CaretDocument = Document & {
   caretRangeFromPoint?: (x: number, y: number) => Range | null;
 };
 
-/**
- * The column of a line's text a click at (x, y) puts the caret at, or null when the
- * click is past the end of the text (on the blank after it) or not over it.
- */
+/** Null when the click is past the end of the text or not over it. */
 function caretColumn(code: HTMLElement, x: number, y: number): number | null {
   const doc = code.ownerDocument as CaretDocument;
   let node: Node | null = null;
@@ -90,9 +81,8 @@ function caretColumn(code: HTMLElement, x: number, y: number): number | null {
 }
 
 /**
- * Hand a click in a view of code to the sessions of the document clicked. A click
- * outside every line (on a header, a comment, a button) is not theirs; one that ends
- * a selection is left alone, so text can be selected and copied.
+ * A click outside every line (a header, a comment, a button) is not theirs; one that ends a
+ * selection is left alone, so text can be selected and copied.
  */
 export function clickSource(event: MouseEvent<HTMLElement>, sessions: SourceSessions): void {
   if (event.button !== 0) return;
@@ -116,10 +106,7 @@ export function clickSource(event: MouseEvent<HTMLElement>, sessions: SourceSess
   });
 }
 
-/**
- * Hand the place under the mouse to the sessions while Ctrl (Cmd) is held, so a
- * word can show it is a link; let go of, or off the text, they hear null.
- */
+/** While Ctrl (Cmd) is held, so a word can show it is a link; released, or off the text, they hear null. */
 export function hoverSource(event: MouseEvent<HTMLElement>, sessions: SourceSessions): void {
   const held = event.ctrlKey || event.metaKey;
   if (!held || event.buttons !== 0) {
@@ -145,15 +132,11 @@ export function hoverSource(event: MouseEvent<HTMLElement>, sessions: SourceSess
   });
 }
 
-/** The mouse left a view of code: no word under it is a link any more. */
 export function leaveSource(sessions: SourceSessions): void {
   if (sessions.hovering) sessions.hover(null, null);
 }
 
-/**
- * Hand a key pressed in a view of code to the sessions of the document clicked last.
- * Only keys pressed on the view itself: a field or a button inside it keeps its own.
- */
+/** Only keys pressed on the view itself: a field or a button inside it keeps its own. */
 export function keySource(event: KeyboardEvent<HTMLElement>, sessions: SourceSessions): void {
   if (event.target !== event.currentTarget) return;
   if (sessions.key(event.nativeEvent)) {
@@ -163,9 +146,8 @@ export function keySource(event: KeyboardEvent<HTMLElement>, sessions: SourceSes
 }
 
 /**
- * What the decorators' sessions say about a document, for its header: words as they
- * are, buttons as small ghost buttons. Drawn as spans, as a diff's file header is a
- * button itself; a press does not reach it (it would fold the file).
+ * Drawn as spans because a diff's file header is a button itself; a press must not reach it
+ * (it would fold the file).
  */
 export function SourceStatusList({ status, className }: { status: readonly SourceStatus[]; className?: string }) {
   return status.map((said, index) =>

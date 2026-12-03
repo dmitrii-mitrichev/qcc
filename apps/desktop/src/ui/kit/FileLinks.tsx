@@ -1,8 +1,6 @@
-// Paths in what a thread shows (an agent's markdown, a tool's input) as links to
-// the file viewer. The kit knows neither who draws files nor which thread it is
-// in: the thread's view says that with `ThreadFiles`, and a link opens a tab of the
-// `file` kind through the registry, whoever draws it. Outside a thread, or with no
-// module drawing files, paths stay plain text.
+// The kit knows neither who draws files nor which thread it is in: the thread's view says
+// that with `ThreadFiles`, and a link opens a `file` tab through the registry, whoever draws
+// it. Outside a thread, or with no module drawing files, paths stay plain text.
 
 import { FileTextIcon } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useMemo, useSyncExternalStore } from "react";
@@ -14,24 +12,20 @@ import { store } from "../../state/store";
 import { ui, useUi } from "../registry";
 import { Button } from "@/components/ui/button";
 
-/** The kind of tab a file opens in. */
 export const FILE_TAB = "file";
 
 type Scope = { threadId: string; roots: FileRoots };
 
 const FileScope = createContext<Scope | null>(null);
 
-/** One cache for the window: what each thread's directory holds, asked in batches. */
+/** One cache for the window, asked in batches. */
 const existence = new FileExistence((threadId, paths) =>
   store()
     .api.call("thread.stat", { thread_id: threadId, paths: [...paths] })
     .then((result) => result.found),
 );
 
-/**
- * Paths drawn under this lead to `thread`'s files. What was missing is looked for
- * again when the agent ends a turn: it may have made the file.
- */
+/** What was missing is looked for again when the agent ends a turn: it may have made the file. */
 export function ThreadFiles({ thread, children }: { thread: Thread; children: ReactNode }) {
   const source = thread.environment?.source_dir ?? null;
   const scope = useMemo<Scope>(
@@ -46,7 +40,7 @@ export function ThreadFiles({ thread, children }: { thread: Thread; children: Re
   return <FileScope.Provider value={scope}>{children}</FileScope.Provider>;
 }
 
-/** Relative paths drawn under this count from `dir`, a folder of the thread: a markdown file's links. */
+/** Relative paths drawn under this count from `dir`, a folder of the thread (a markdown file's links). */
 export function FileBase({ dir, children }: { dir: string; children: ReactNode }) {
   const outer = useContext(FileScope);
   const scope = useMemo<Scope | null>(
@@ -56,12 +50,11 @@ export function FileBase({ dir, children }: { dir: string; children: ReactNode }
   return <FileScope.Provider value={scope}>{children}</FileScope.Provider>;
 }
 
-/** Whether a module draws files now. */
 function useFilesDrawn(): boolean {
   return useUi((snapshot) => snapshot.tabKinds.has(FILE_TAB));
 }
 
-/** Open a thread's file in the viewer, at a line (and column). Says whether anyone draws files. */
+/** Says whether anyone draws files. */
 export function openFile(threadId: string, ref: FileRef): boolean {
   const params: { path: string; line?: number; column?: number } = { path: ref.path };
   if (ref.line !== undefined) params.line = ref.line;
@@ -69,7 +62,6 @@ export function openFile(threadId: string, ref: FileRef): boolean {
   return ui.openTab(threadId, { kind: FILE_TAB, params });
 }
 
-/** What is known of a path of the thread, asking for it if nothing is yet. */
 function useExistence(threadId: string | undefined, path: string | undefined): Existence {
   useSyncExternalStore(existence.subscribe, existence.getVersion);
   useEffect(() => {
@@ -79,8 +71,7 @@ function useExistence(threadId: string | undefined, path: string | undefined): E
 }
 
 /**
- * Where `text` (as written: `src/a.rs:12`, an absolute path) leads in the thread
- * drawn around it: the file and the line, or null outside a thread, outside its
+ * `text` as written (`src/a.rs:12`, an absolute path). Null outside a thread, outside its
  * directory, or when the text is no path. `exists`: only a file known to be there.
  */
 export function useFileRef(text: string, exists: boolean): FileRef | null {
@@ -93,7 +84,6 @@ export function useFileRef(text: string, exists: boolean): FileRef | null {
   return ref;
 }
 
-/** A link that opens a file of the thread drawn around it. */
 export function FileLink({ target, children, className }: { target: FileRef; children: ReactNode; className?: string }) {
   const scope = useContext(FileScope);
   const where = target.line ? `${target.path}:${target.line}` : target.path;
@@ -113,11 +103,7 @@ export function FileLink({ target, children, className }: { target: FileRef; chi
   );
 }
 
-/**
- * A button that opens the file at `path` (absolute or relative to the thread's
- * directory), for a step of the timeline that works on one. Nothing when the path
- * is outside the thread's directory or no module draws files.
- */
+/** Nothing when the path is outside the thread's directory or no module draws files. */
 export function OpenFileButton({ path, line }: { path: string; line?: number }) {
   const scope = useContext(FileScope);
   const drawn = useFilesDrawn();

@@ -1,6 +1,5 @@
-// The patterns of shadcn AI Elements (Terminal, Tool, Reasoning, …), fed by timeline
-// items instead of AI SDK message parts. Each is one line of a trace that unfolds into
-// what the agent saw or thought.
+// The patterns of shadcn AI Elements (Terminal, Tool, Reasoning, …), fed by timeline items
+// instead of AI SDK message parts.
 import { BracesIcon, BrainIcon, TerminalIcon } from "lucide-react";
 import { type MouseEvent, type ReactNode, useMemo, useRef } from "react";
 
@@ -33,7 +32,6 @@ function lineStatus(status: ItemStatus, failed = false): LineStatus {
   return undefined;
 }
 
-/** Says how an item ended when the title alone does not. */
 function outcome(status: ItemStatus): string | null {
   return status === "declined" || status === "interrupted" ? status : null;
 }
@@ -43,27 +41,21 @@ function hasContent(children: ReactNode): boolean {
 }
 
 /**
- * One item of the trace: an icon, a title and how it went, unfolding into `children`.
  * Until the user opens or closes it, it is open exactly while `open` holds, so a running
  * command shows its output and finished thinking folds away.
  */
 export function ItemTrace(props: {
   icon: ReactNode;
   title: ReactNode;
-  /** Shown on hover, typically the full path, command or query. */
   hint?: string;
   status: ItemStatus;
   /** Marks the item failed even when its status does not, as a non-zero exit does. */
   failed?: boolean;
-  /** Small text after the title, such as a diff stat. */
   description?: ReactNode;
-  /** When the item started and ended: its duration follows the description, if worth saying. */
   timing?: Timing;
-  /** Whether it is open while the user has not chosen. */
   open?: boolean;
-  /** Classes of the title, for a command's monospace. */
   titleClassName?: string;
-  /** Small buttons after the line, outside what folds it: open the file it is about. */
+  /** Outside what folds the line. */
   actions?: ReactNode;
   children?: ReactNode;
 }) {
@@ -121,10 +113,8 @@ function DurationSlot(props: { title: string; children: ReactNode }) {
 }
 
 /**
- * How much of an output is shown before the reader asks for all of it: about as tall
- * as the box it replaces. The output has no scrolling of its own: a box that
- * scrolls inside the timeline took the wheel from it, so the timeline stopped under
- * the pointer.
+ * About as tall as the box it replaces. The output has no scrolling of its own: a box that
+ * scrolls inside the timeline took the wheel from it, so the timeline stopped under the pointer.
  */
 const PREVIEW = { lines: 12, chars: 1600 };
 
@@ -158,7 +148,6 @@ function Code(props: { text: string; language: string; failed?: boolean; name: s
   );
 }
 
-/** A shell command and its output: the Terminal pattern. */
 export function CommandTrace(props: {
   command: string;
   output?: string | null;
@@ -184,7 +173,6 @@ export function CommandTrace(props: {
   );
 }
 
-/** Any other tool call, from its input to its output: the Tool pattern. */
 export function ToolTrace(props: {
   icon: ReactNode;
   title: ReactNode;
@@ -219,7 +207,6 @@ export function ToolTrace(props: {
   );
 }
 
-/** The agent's thinking: open while it streams, folded once it is done. The Reasoning pattern. */
 export function ReasoningTrace(props: { text: string; status: ItemStatus; timing?: Timing }) {
   const thinking = props.status === "pending";
   // Once done, how long it took is part of the title; while it streams, a live count follows.
@@ -238,7 +225,6 @@ export function ReasoningTrace(props: { text: string; status: ItemStatus; timing
   );
 }
 
-/** Something with no drawing of its own, shown as the data it is. */
 export function DataTrace(props: {
   title: string;
   status: ItemStatus;

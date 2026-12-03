@@ -1,5 +1,4 @@
-// The changes of a thread as views read them: the Changes tab and panel, the diff
-// of one file, the file tree's marks. One reader per thread, shared by all of them.
+// One reader per thread, shared by every view of its changes.
 
 import { useEffect, useMemo, useSyncExternalStore } from "react";
 
@@ -30,7 +29,6 @@ const readers = new ChangesReaders(
     ),
 );
 
-/** The reader of a thread's changes, shared with every other view of it while held. */
 function useReader(threadId: string): ThreadChangesReader {
   const reader = readers.get(threadId);
   useEffect(() => readers.hold(threadId)[1], [threadId]);
@@ -38,9 +36,9 @@ function useReader(threadId: string): ThreadChangesReader {
 }
 
 /**
- * What the agent changed in its working directory: the list of files, read again
- * when the agent settles an edit or a command, when a turn ends, and on `reload`;
- * the diff of each file is read when a view shows it (`reader.want`).
+ * The list of files is read again when the agent settles an edit or a command, when a turn
+ * ends, and on `reload`; each file's diff is read when a view shows it (`reader.want`).
+ */
  */
 export function useChanges(thread: Thread) {
   const reader = useReader(thread.id);

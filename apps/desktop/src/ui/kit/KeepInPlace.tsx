@@ -4,25 +4,21 @@
 
 import { type ReactNode, createContext, useCallback, useContext, useLayoutEffect, useRef } from "react";
 
-/** What a scrolled list offers to what is drawn in it. */
 export type Place = {
-  /** The element that scrolls. */
   viewport: () => HTMLElement | null;
-  /** The reader changed something: keep the view still, instead of following the end, until they scroll. */
+  /** Keep the view still, instead of following the end, until the reader scrolls. */
   pin: () => void;
 };
 
 const PlaceContext = createContext<Place | null>(null);
 
-/** Lets what is drawn inside keep itself in place in `place`. */
 export function KeepInPlace(props: { place: Place; children: ReactNode }) {
   return <PlaceContext value={props.place}>{props.children}</PlaceContext>;
 }
 
 /**
- * Gives `keep(element)`: called right before a change this component draws, it
- * keeps `element` where it is on the screen once the change is drawn, in the same
- * frame. Outside a `KeepInPlace` it does nothing.
+ * `keep(element)`, called right before a change this component draws, keeps `element` where
+ * it is on screen once the change is drawn, in the same frame. A no-op outside `KeepInPlace`.
  */
 export function useKeepInPlace(): (element: Element | null) => void {
   const place = useContext(PlaceContext);

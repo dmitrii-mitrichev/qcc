@@ -16,10 +16,7 @@ import {
 
 const DEFAULT = "\u0000default";
 
-/**
- * A model of one provider: what the agent says it offers, or any id typed in.
- * `null` leaves the choice to the agent.
- */
+/** Any id may be typed in; `null` leaves the choice to the agent. */
 export function ModelPicker(props: {
   provider: ProviderId | undefined;
   value: string | null;

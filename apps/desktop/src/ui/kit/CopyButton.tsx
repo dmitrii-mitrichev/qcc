@@ -7,13 +7,9 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-/** How long the check mark stays after a copy. */
 const CONFIRM_MS = 1500;
 
-/**
- * A small button that copies `text`: its icon turns into a check for a moment once the
- * clipboard took it, and a refusal is told as a notice.
- */
+/** A refusal of the clipboard is told as a notice. */
 export function CopyButton(props: { text: string; label?: string; className?: string }) {
   const { text, label = "Copy", className } = props;
   const [copied, setCopied] = useState(false);

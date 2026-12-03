@@ -4,15 +4,13 @@ import { type Timing, durationLabel, timingHint, untilShown } from "../../state/
 import { useNow } from "../../util/useNow";
 
 /**
- * How long an action took, or has been going: nothing for a quick one. A running
- * action waits without a clock until it is worth counting, and only then ticks, so
- * the clock redraws this text and not the timeline around it.
+ * Nothing for a quick action. A running one ticks only once it is worth counting, so the
+ * clock redraws this text and not the timeline around it.
  */
 export function Duration(props: {
   timing: Timing | undefined;
   running: boolean;
   className?: string;
-  /** Drawn before the duration when there is one, as a separator. */
   prefix?: ReactNode;
   /** Wraps what is drawn, so a slot that adds spacing is left out with it. */
   as?: (props: { title: string; children: ReactNode }) => ReactNode;

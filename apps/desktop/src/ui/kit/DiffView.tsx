@@ -19,23 +19,17 @@ const FOLD_ABOVE = 400;
 /** Past this many lines a file is shown plain: highlighting it would stall the window. */
 const HIGHLIGHT_UP_TO = 3000;
 
-/**
- * What a view adds to a diff of its own: comments under lines and a way to start
- * one. The diff itself knows nothing about comments.
- */
+/** What a view adds to a diff of its own, such as comments; the diff itself knows nothing about them. */
 export type DiffAddon = {
-  /** Drawn above the file's lines. */
   head?(file: DiffFile): ReactNode;
-  /** Drawn under the line at `index` of `file.lines`. */
   below?(file: DiffFile, index: number): ReactNode;
-  /** Offered on the lines `canPick` allows: the user picked the line at `index`. */
+  /** Offered on the lines `canPick` allows. */
   pick?(file: DiffFile, index: number): void;
   canPick?(file: DiffFile, index: number): boolean;
 };
 
 const statusLabel = { added: "new", deleted: "deleted", modified: "" } as const;
 
-/** Lines added and removed, as a diff counts them. */
 export function DiffStat({ additions, deletions }: { additions: number; deletions: number }) {
   return (
     <span className="diff-stat">
@@ -46,21 +40,19 @@ export function DiffStat({ additions, deletions }: { additions: number; deletion
 
 type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
 
-/** The id of the `index`th file of a diff view, as a source document. */
 export function diffDocumentId(file: DiffFile, index: number): string {
   return `${index}:${file.path}`;
 }
 
-/** A file's diff as the source decorators see it: the lines drawn, in order. */
 export function diffDocument(thread: Thread, file: DiffFile, id: string): SourceDocument {
   const language = languageOfPath(file.path);
   return { id, view: "diff", thread, path: file.path, language, ...diffLines(file), wordChars: wordChars(language) };
 }
 
 /**
- * The lines of `file` highlighted in the language its name suggests, by index in
- * `file.lines`; null until the highlighter is loaded, and for a file in a language
- * it does not know. Only an open file is highlighted, so folded ones cost nothing.
+ * Null until the highlighter is loaded, and for a language it does not know. Only an open
+ * file is highlighted, so folded ones cost nothing.
+ */
  */
 function useHighlightedLines(file: DiffFile, open: boolean): (CodeToken[] | undefined)[] | null {
   const language = file.binary || file.lines.length > HIGHLIGHT_UP_TO ? null : languageOfPath(file.path);
@@ -94,7 +86,7 @@ function useHighlightedLines(file: DiffFile, open: boolean): (CodeToken[] | unde
   }, [file, highlighter]);
 }
 
-/** A row across the whole diff that stays in view when the code scrolls sideways. */
+/** Stays in view when the code scrolls sideways. */
 function HeadRow({ children }: { children: ReactNode }) {
   return children ? <AddonRow>{children}</AddonRow> : null;
 }
@@ -119,7 +111,6 @@ const DiffFileView = memo(function DiffFileView({
   surface,
 }: {
   file: DiffFile;
-  /** Its id as a source document. */
   id: string;
   bare: boolean;
   open: boolean;
@@ -205,11 +196,9 @@ const DiffFileView = memo(function DiffFileView({
 const NO_DOCUMENTS: readonly SourceDocument[] = [];
 
 /**
- * `bare` drops the per-file headers: for the diff of one file shown under its name.
- * The open files are source documents (`diffDocument`): a click on a word and the
- * keys pressed in the diff go to the source decorators. A view that shows their
- * status itself (a diff tab's header) passes its own `surface` over the same
- * documents.
+ * `bare` drops the per-file headers. Clicks and keys in the open files go to the source
+ * decorators; a view that shows their status itself (a diff tab's header) passes its own
+ * `surface` over the same documents.
  */
 export function DiffView({
   files,

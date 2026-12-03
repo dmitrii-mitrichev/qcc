@@ -1,5 +1,4 @@
-// The Confirmation pattern of AI Elements: a request the agent waits on is an Item with
-// its answers as buttons; once answered it becomes one line of the trace.
+// The Confirmation pattern of AI Elements: once answered, a request becomes one line of the trace.
 import { CircleCheckIcon, CircleSlashIcon, CircleXIcon, MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
 import { useState } from "react";
 
@@ -24,7 +23,6 @@ function requestTitle(request: InteractionRequest): string {
   return request.type === "approval" ? request.title : request.question;
 }
 
-/** An approval or a question the agent waits on, with the controls to answer it. */
 export function InteractionPrompt(props: { threadId: ThreadId; id: InteractionId; request: InteractionRequest }) {
   const { threadId, id, request } = props;
   const [text, setText] = useState("");
@@ -94,7 +92,6 @@ export function InteractionPrompt(props: { threadId: ThreadId; id: InteractionId
   );
 }
 
-/** A request that was answered, or settled without an answer, as a line of the trace. */
 export function InteractionOutcome(props: { request: InteractionRequest; resolution: InteractionResolution }) {
   const { request, resolution } = props;
   const option =

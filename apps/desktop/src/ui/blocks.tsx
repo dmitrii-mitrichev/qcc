@@ -1,6 +1,3 @@
-// Blocks as the shell sees them: which ones a slot shows under the user's layout,
-// how one is drawn with the context it needs, and how the user moves one.
-
 import { LayoutGridIcon } from "lucide-react";
 import { type ReactElement, type ReactNode, useMemo } from "react";
 
@@ -17,39 +14,33 @@ import {
 } from "@/components/ui/context-menu";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 
-/** The blocks a slot shows, in order. A thread's slot still has to ask each `blockApplies`. */
+/** A thread's slot still has to ask each `blockApplies`. */
 export function useSlot(slot: SlotId): Block[] {
   const blocks = useUi((snapshot) => snapshot.blocks);
   const layout = useApp((state) => state.blockLayout);
   return useMemo(() => blocksIn(blocks, layout, slot), [blocks, layout, slot]);
 }
 
-/** Every slot's blocks and the hidden ones. */
 export function useArrangement() {
   const blocks = useUi((snapshot) => snapshot.blocks);
   const layout = useApp((state) => state.blockLayout);
   return useMemo(() => arrange(blocks, layout), [blocks, layout]);
 }
 
-/** Put a block into a slot at a position among the others there, or hide it (`null`). */
+/** `slot: null` hides the block. */
 export function placeBlock(id: string, slot: SlotId | null, index?: number): void {
   const { blockLayout } = store().getState();
   store().setBlockLayout(moveBlock(ui.getSnapshot().blocks, blockLayout, id, slot, index));
 }
 
-/** A block drawn with what it needs: a thread's block gets the thread, an app's block nothing. */
 export function BlockContent({ block, context }: { block: Block; context?: ThreadContext }) {
   if (block.scope === "app") return <block.render />;
   return context ? <block.render {...context} /> : null;
 }
 
-/** The command that opens the layout settings, if a module offers it. */
 const ARRANGE_COMMAND = "layout.edit";
 
-/**
- * A block's right-click menu around `render`, the element that names it (a tab):
- * move it to another slot that fits it, hide it, or open the whole layout.
- */
+/** A block's right-click menu around `render`, the element that names it (a tab). */
 export function BlockMenu(props: { block: Block; render: ReactElement; children: ReactNode }) {
   const { block } = props;
   const layout = useApp((state) => state.blockLayout);
@@ -77,7 +68,7 @@ export function BlockMenu(props: { block: Block; render: ReactElement; children:
   );
 }
 
-/** The slot a block stands in under the user's layout, or null while it is hidden or unknown. */
+/** Null while the block is hidden or unknown. */
 export function useBlockSlot(id: string): SlotId | null {
   const block = useUi((snapshot) => snapshot.blocks.find((candidate) => candidate.id === id));
   const layout = useApp((state) => state.blockLayout);
@@ -85,9 +76,8 @@ export function useBlockSlot(id: string): SlotId | null {
 }
 
 /**
- * Bring a block of the selected thread into view where the layout put it: its tab
- * of the thread view or of the side panel. Says whether it could: a block that is
- * hidden or stands elsewhere is not opened behind the user's back.
+ * Says whether it could: a block that is hidden or stands elsewhere is not opened behind the
+ * user's back.
  */
 export function showThreadBlock(id: string): boolean {
   const block = ui.getSnapshot().blocks.find((candidate) => candidate.id === id);
@@ -99,11 +89,7 @@ export function showThreadBlock(id: string): boolean {
   return true;
 }
 
-/**
- * A slot whose blocks stand one above another in full, such as the panels pinned
- * over the composer. Each draws its own frame; a right click on one offers to move
- * or hide it. A block with nothing to show for the thread takes no room.
- */
+/** Each block draws its own frame; one with nothing to show for the thread takes no room. */
 export function BlockStack({ slot, context }: { slot: SlotId; context: ThreadContext }) {
   const blocks = useSlot(slot).filter((block) => blockApplies(block, context));
   if (blocks.length === 0) return null;
@@ -119,9 +105,8 @@ export function BlockStack({ slot, context }: { slot: SlotId; context: ThreadCon
 }
 
 /**
- * A slot whose blocks stand as chips in a bar, such as the composer's: each shows its
- * `summary` (or its icon and title) and opens its content in a popover. A block with
- * nothing to show for the thread takes no room.
+ * Each chip shows its block's `summary` (or icon and title) and opens its content in a
+ * popover. A block with nothing to show for the thread takes no room.
  */
 export function BlockChips({ slot, context }: { slot: SlotId; context: ThreadContext }) {
   const blocks = useSlot(slot).filter((block) => blockApplies(block, context));
@@ -148,8 +133,6 @@ function BlockChip({ block, context }: { block: Block; context: ThreadContext })
   );
   return (
     <Popover>
-      {/* A right click offers to move or hide the chip, like a tab's. A summary that
-          marks something with `data-attention` tints the chip: it wants the user. */}
       <BlockMenu block={block} render={<span className="contents" />}>
         <PopoverTrigger
           render={

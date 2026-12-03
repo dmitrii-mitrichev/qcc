@@ -1,6 +1,3 @@
-// The icon of a project: one of a curated set of lucide icons, optionally in a color
-// of the palette, or an emoji. Every place that names a project draws it with this.
-
 import {
   BlocksIcon,
   BookIcon,
@@ -72,13 +69,12 @@ import type { CSSProperties } from "react";
 import type { IconColor, ProjectIcon } from "../../api/protocol.gen";
 import { cn } from "@/lib/utils";
 
-/** The icon of a project without one, and of one whose icon this app does not know. */
+/** Also stands in for an icon this app does not know. */
 export const DEFAULT_PROJECT_ICON = "folder-kanban";
 
 /**
- * The icons a project can take, by lucide's kebab-case name, in the order the
- * picker shows them: work first, then the rest of life. The daemon keeps any
- * well-formed name, so a name dropped from here falls back to the default.
+ * By lucide's kebab-case name, in the picker's order. The daemon keeps any well-formed name,
+ * so a name dropped from here falls back to the default.
  */
 export const PROJECT_ICONS: Readonly<Record<string, LucideIcon>> = {
   "folder-kanban": FolderKanbanIcon,
@@ -146,7 +142,7 @@ export const PROJECT_ICONS: Readonly<Record<string, LucideIcon>> = {
   car: CarIcon,
 };
 
-/** The palette, in the order the picker shows it. The shades follow the theme. */
+/** In the picker's order. */
 export const ICON_COLORS: readonly { value: IconColor; label: string }[] = [
   { value: "brand", label: "Amber" },
   { value: "red", label: "Red" },
@@ -160,17 +156,14 @@ export const ICON_COLORS: readonly { value: IconColor; label: string }[] = [
   { value: "gray", label: "Gray" },
 ];
 
-/** The CSS color of a palette color: a variable of `styles.css`, so it follows the theme. */
 export function iconColorValue(color: IconColor): string {
   return color === "gray" ? "var(--text-muted)" : `var(--${color})`;
 }
 
-/** The lucide icon a name stands for; the default for a name this app does not know. */
 export function lucideIconOf(name: string): LucideIcon {
   return (Object.hasOwn(PROJECT_ICONS, name) ? PROJECT_ICONS[name] : undefined) ?? FolderKanbanIcon;
 }
 
-/** What a project's icon is, in words, for titles and screen readers. */
 export function projectIconLabel(icon: ProjectIcon | null | undefined): string {
   if (!icon) return "Default icon";
   if (icon.kind === "emoji") return icon.emoji;
@@ -178,10 +171,7 @@ export function projectIconLabel(icon: ProjectIcon | null | undefined): string {
   return color ? `${icon.name}, ${color.toLowerCase()}` : icon.name;
 }
 
-/**
- * A project's icon, `size` pixels square. Without an icon it is the default one in
- * the color of the text around it; `className` sets that color.
- */
+/** Without an icon it is the default one in the text's color; `className` sets that color. */
 export function ProjectIconView({
   icon,
   size = 14,

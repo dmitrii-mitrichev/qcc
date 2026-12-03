@@ -29,7 +29,6 @@ function mermaid() {
   return loading;
 }
 
-/** A ```mermaid block of an agent's message, drawn as the diagram it describes. */
 export function MermaidDiagram({ source }: { source: string }) {
   const id = `mermaid-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
   const [rendered, setRendered] = useState<Rendered>(null);

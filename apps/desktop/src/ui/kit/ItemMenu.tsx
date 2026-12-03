@@ -13,11 +13,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 
-/**
- * The "…" menu under an item of the timeline. Its entries are contributed
- * (`ui.itemMenuItem`); nothing is drawn under an item no entry is offered for. An
- * entry that cannot run now is shown disabled, saying why.
- */
+/** Entries are contributed (`ui.itemMenuItem`); one that cannot run now is disabled, saying why. */
 export function ItemMenu(props: { item: Item; thread: Thread; className?: string }) {
   const { item, thread } = props;
   const all = useUi((snapshot) => snapshot.itemMenu);

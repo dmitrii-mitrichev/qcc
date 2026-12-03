@@ -1,7 +1,3 @@
-// Files attached to a user message: a thumbnail for a picture, a chip for anything
-// else. The composer shows the ones waiting to be sent; the timeline shows those a
-// message carried, read from the daemon's copies.
-
 import { FileIcon, ImageOffIcon, XIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
@@ -17,18 +13,14 @@ export type AttachmentTileProps = {
   name: string;
   mime: string;
   size: number | null;
-  /** Where the file is, shown on hover. */
   path?: string;
-  /** A picture to show: absent for a file shown as a chip, empty while it is read,
-   *  null if it cannot be. */
+  /** Absent for a file shown as a chip, empty while it is read, null if it cannot be. */
   url?: string | null;
-  /** Why it cannot be sent. */
   problem?: string | null;
   onOpen?: () => void;
   onRemove?: () => void;
 };
 
-/** One attachment: a thumbnail for a picture that has a URL, a chip otherwise. */
 export function AttachmentTile(props: AttachmentTileProps) {
   const { name, mime, size, path, url, problem, onOpen, onRemove } = props;
   const label = name || (isPicture(mime) ? "Pasted image" : "Pasted file");
@@ -87,7 +79,6 @@ export function AttachmentTile(props: AttachmentTileProps) {
   );
 }
 
-/** A picture at full size, over the app. */
 export function PictureDialog(props: { name: string; url: string | null; onClose: () => void }) {
   return (
     <Dialog open={props.url !== null} onOpenChange={(open) => !open && props.onClose()}>
@@ -99,7 +90,7 @@ export function PictureDialog(props: { name: string; url: string | null; onClose
   );
 }
 
-/** A data URL of a thread's attachment: undefined while it is read, null if it cannot be. */
+/** Undefined while it is read, null if it cannot be. */
 function useAttachmentUrl(threadId: ThreadId, attachment: Attachment): string | null | undefined {
   const picture = isPicture(attachment.mime);
   const [url, setUrl] = useState<string | null | undefined>(undefined);
@@ -131,7 +122,6 @@ function StoredAttachment(props: { threadId: ThreadId; attachment: Attachment; o
   );
 }
 
-/** The files a message carried, as the timeline shows them under it. */
 export function MessageAttachments(props: {
   threadId: ThreadId;
   attachments: readonly Attachment[];

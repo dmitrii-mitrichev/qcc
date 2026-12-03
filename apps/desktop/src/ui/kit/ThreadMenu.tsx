@@ -10,10 +10,7 @@ import {
   ContextMenuTrigger,
 } from "@/components/ui/context-menu";
 
-/**
- * A thread's right-click menu around `render`, the element that shows the thread.
- * Its entries are contributed (`ui.threadMenuItem`); the shell only draws them.
- */
+/** Entries are contributed (`ui.threadMenuItem`); the shell only draws them. */
 export function ThreadMenu(props: { thread: Thread; render: ReactElement; children: ReactNode }) {
   const { thread } = props;
   const all = useUi((snapshot) => snapshot.menu);

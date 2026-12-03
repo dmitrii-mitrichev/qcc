@@ -5,20 +5,14 @@ import type { EnvRow } from "../../state/settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-/**
- * Name and value pairs: environment variables, HTTP headers. Values are hidden as
- * they often are keys. A row without a name is kept while it is typed but is not
- * passed on.
- */
+/** Values are hidden as they often are keys. A row without a name is kept while typed but not passed on. */
 export function EnvEditor(props: {
   rows: EnvRow[];
   change: (rows: EnvRow[]) => void;
-  /** What the add button says, and what a row is for. */
   addLabel?: string;
   title?: string;
   namePlaceholder?: string;
 }) {
-  // Rows being typed are kept here: a row without a name yet is not a setting.
   const [extra, setExtra] = useState<EnvRow[]>([]);
   const rows = [...props.rows, ...extra];
   const set = (index: number, row: EnvRow | null) => {
@@ -34,7 +28,6 @@ export function EnvEditor(props: {
         <div key={index} className="flex gap-1.5">
           <Input
             aria-label="Name"
-            // A row just added is there to be typed into.
             autoFocus={index >= props.rows.length && !row.name}
             value={row.name}
             placeholder={props.namePlaceholder ?? "NAME"}

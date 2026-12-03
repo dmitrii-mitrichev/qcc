@@ -9,7 +9,6 @@ function documentOf(id: string, lines: string[]): SourceDocument {
   return { id, view: "diff", path: id, language: null, wordChars: wordChars(null), ...fileLines(lines) } as SourceDocument;
 }
 
-/** A decorator that records what its sessions are told. */
 function recorder() {
   const log: string[] = [];
   const views = new Map<string, SourceView>();

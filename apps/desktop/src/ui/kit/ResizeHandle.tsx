@@ -3,7 +3,6 @@ import { type KeyboardEvent, type PointerEvent, useRef } from "react";
 import { type Bounds, clampWidth, draggedWidth } from "../../state/layout";
 import { cn } from "@/lib/utils";
 
-/** How far one press of an arrow key moves the edge. */
 const KEY_STEP = 16;
 
 /** While dragging, the pointer leaves the thin handle: keep its cursor and select no text. */
@@ -15,14 +14,10 @@ function holdCursor(on: boolean) {
 type Drag = { pointer: number; startX: number; start: number; bounds: Bounds; last: number };
 
 /**
- * The draggable edge of a side of the window. It sits on the `edge` of its parent,
- * which must be positioned. `resize` is called while the pointer moves with
- * `done = false` and once more with `done = true` when it is let go, so the caller
- * can remember the width once rather than on every move. A double click puts the
- * initial width back.
- *
- * `room` caps the width by what the window has to spare right now, so the side
- * cannot push the thread out of sight.
+ * Sits on the `edge` of its parent, which must be positioned. `resize` gets `done = false`
+ * while dragging and `done = true` once on release, so the caller can remember the width
+ * once. A double click restores the initial width. `room` caps the width by what the window
+ * can spare now, so the side cannot push the thread out of sight.
  */
 export function ResizeHandle({
   edge,

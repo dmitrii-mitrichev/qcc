@@ -1,5 +1,4 @@
-// The shared building blocks. Modules draw with these, so everything in the window
-// looks like one app.
+// Modules draw with these shared pieces, so everything in the window looks like one app.
 export { type DiffAddon, DiffStat, DiffView, diffDocument, diffDocumentId } from "./DiffView";
 export { Markdown } from "./Markdown";
 export { FILE_TAB, FileBase, FileLink, OpenFileButton, ThreadFiles, openFile, useFileRef } from "./FileLinks";

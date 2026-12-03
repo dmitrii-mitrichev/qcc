@@ -22,7 +22,6 @@ const MAX_DEPTH = 12;
 const str = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 const tone = (value: unknown): string => (typeof value === "string" && TONES.has(value) ? ` tone-${value}` : "");
 
-/** Go to a link's place: a file of the thread's changes, if a module opens them, or else the thread. */
 function openLink(thread: string, path: string | undefined, line: number | null) {
   const openChanges = ui.getSnapshot().changesOpener;
   if (path && openChanges) openChanges(thread, path, line);

@@ -1,7 +1,5 @@
-// Completion over a text field: a list that opens while a word starting with a
-// trigger (`/`, `@`) is typed, filled by the sources modules register
-// (`UiRegistry.composerCompletion`). The keys stay in the field: ↑/↓ move, Enter or
-// Tab take an entry, Escape closes the list for the word.
+// Completion over a text field. The keys stay in the field: ↑/↓ move, Enter or Tab take an
+// entry, Escape closes the list for the word.
 
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
@@ -23,7 +21,6 @@ export type Completion = {
   onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => boolean;
   /** Call when the caret may have moved: on change, select and focus. */
   onCaret: () => void;
-  /** Call when the field loses focus. */
   onBlur: () => void;
 };
 
@@ -32,7 +29,6 @@ export function entryValue(source: ComposerCompletion, item: CompletionItem): st
   return `${source.id}\u0000${item.key}`;
 }
 
-/** Wires completion to a controlled textarea. */
 export function useCompletion(options: {
   text: string;
   setText: (text: string) => void;
@@ -198,7 +194,6 @@ export function useCompletion(options: {
   return { open, sections, active, setActive, choose, onKeyDown, onCaret, onBlur: () => setCaret(null) };
 }
 
-/** The open list, meant to sit over the field it completes. */
 export function CompletionList({ completion, id, className }: { completion: Completion; id: string; className?: string }) {
   const list = useRef<HTMLDivElement>(null);
   // Only the list scrolls to the chosen entry: `scrollIntoView` would move the
@@ -265,7 +260,6 @@ export function CompletionList({ completion, id, className }: { completion: Comp
   );
 }
 
-/** `text` with the characters at `positions` stressed. */
 function Highlighted({ text, positions }: { text: string; positions?: readonly number[] }) {
   if (!positions || positions.length === 0) return <>{text}</>;
   const marked = new Set(positions);
