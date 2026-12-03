@@ -33,7 +33,6 @@ pub struct SessionStart {
     pub prompt: Option<UserInput>,
     /// Absent: the agent's own configuration decides.
     pub permission_mode: Option<PermissionMode>,
-    /// Variables the agent process must see.
     pub env: Vec<(String, String)>,
     pub skills: Vec<SkillRef>,
     /// Other folders of the thread's project.
@@ -102,7 +101,6 @@ pub enum EnvironmentRequest {
         carry_changes: bool,
         /// Where the user asked the directory to be, instead of inside `root`.
         dir: Option<String>,
-        /// What the user asked the branch to be called.
         branch: Option<String>,
         /// `branch` may exist already.
         reuse_branch: bool,
@@ -197,7 +195,7 @@ pub enum PluginRequest {
         thread: ThreadId,
         answer: Result<(String, bool), String>,
     },
-    /// The comments on a thread's changed; for plugins with the `comments`
+    /// The comments on a thread's changes; for plugins with the `comments`
     /// permission. Posted like [`PluginRequest::ThreadSettled`].
     CommentsChanged(ThreadId),
     /// The answer to a [`ThreadsCall::Changes`]. Posted like
@@ -253,7 +251,6 @@ pub struct Notification {
     pub quiet_when_shown: bool,
 }
 
-/// What a plugin may ask of threads through the `threads` import.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ThreadsCall {
     Spawn(SpawnThread),
@@ -276,7 +273,6 @@ pub enum ThreadsCall {
         thread: ThreadId,
         request: u64,
     },
-    /// Turn one of the plugin's own skills on or off in a thread.
     SetSkill {
         thread: ThreadId,
         skill: String,
@@ -327,12 +323,9 @@ pub enum ThreadsCall {
     },
 }
 
-/// Where a plugin's `files` call reads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FileRoot {
-    /// The thread's working directory.
     Thread(ThreadId),
-    /// The plugin's own data folder.
     Own,
     /// A folder some thread works in, by its path; any other is refused.
     WorkingDir(String),

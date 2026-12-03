@@ -27,7 +27,6 @@ pub type ThreadsBackend =
 /// Shows the user what a plugin asks to: `(plugin id, notification)`.
 pub type NotificationSink = Arc<dyn Fn(&str, Notification) + Send + Sync>;
 
-/// What one plugin instance is wired to.
 pub struct Services {
     pub deltas: DeltaSink,
     pub kv: Box<dyn KvStore>,
@@ -52,15 +51,12 @@ impl Services {
     }
 }
 
-// ----- key-value store ------------------------------------------------------------
-
 pub const KV_MAX_KEY_BYTES: usize = 120;
 pub const KV_MAX_VALUE_BYTES: usize = 1024 * 1024;
 /// What one plugin may keep in its store altogether.
 pub const KV_MAX_TOTAL_BYTES: usize = 64 * 1024 * 1024;
 pub const KV_MAX_KEYS: usize = 10_000;
 
-/// A plugin's private store.
 pub trait KvStore: Send {
     fn get(&mut self, key: &str) -> Result<Option<Vec<u8>>, String>;
     fn put(&mut self, key: &str, value: &[u8]) -> Result<(), String>;
@@ -78,7 +74,6 @@ fn check_kv(key: &str, value_len: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// How much of its quota a store uses.
 #[derive(Debug, Clone, Copy, Default)]
 struct Usage {
     keys: usize,
@@ -180,7 +175,6 @@ impl DirKv {
         std::fs::rename(&tmp, &path).map_err(|e| e.to_string())
     }
 
-    /// The size of the value stored under `key`, if there is one.
     fn stored(&self, key: &str) -> Option<usize> {
         let len = std::fs::metadata(self.path(key)).ok()?.len();
         Some(usize::try_from(len).unwrap_or(usize::MAX))
@@ -252,8 +246,6 @@ impl KvStore for DirKv {
         Ok(keys)
     }
 }
-
-// ----- processes ------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnOptions {
@@ -327,7 +319,6 @@ impl ProgramPaths {
     }
 }
 
-/// Real operating-system processes.
 #[derive(Debug, Clone, Default)]
 pub struct OsProcesses {
     paths: ProgramPaths,

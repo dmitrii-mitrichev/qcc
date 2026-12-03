@@ -8,7 +8,6 @@ use crate::permissions::Permissions;
 /// built against; before 1.0 the versions must match exactly.
 pub const API_VERSION: &str = "0.4";
 
-/// File name of the manifest inside a plugin directory.
 pub const MANIFEST_FILE: &str = "plugin.toml";
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -23,7 +22,6 @@ pub enum ManifestError {
     PathEscapes(PathBuf),
 }
 
-/// `plugin.toml`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -34,14 +32,12 @@ pub struct Manifest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
     pub version: String,
-    /// Plugin API version the component was built against.
     pub api: String,
     /// The component, relative to the plugin directory.
     pub wasm: PathBuf,
     /// Optional web bundle, relative to the plugin directory.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<PathBuf>,
-    /// Permissions the plugin requests.
     #[serde(default)]
     pub permissions: Permissions,
     /// A plugin that shows how plugins are written or tests the daemon, rather than

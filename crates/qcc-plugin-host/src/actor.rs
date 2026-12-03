@@ -115,7 +115,6 @@ impl PluginHandle {
         })
     }
 
-    /// Queue a request and wait for the plugin's answer.
     pub async fn call(&self, request: PluginRequest) -> Result<Outcome, PluginError> {
         self.send(request)?.await.map_err(|_| PluginError::Gone)?.map(convert::outcome)
     }
@@ -246,7 +245,6 @@ struct State {
     services: Services,
     /// The actor's own queue, for events the host produces.
     tx: Sender<Message>,
-    /// Pending timers ordered by deadline.
     timers: BTreeSet<(Instant, u64)>,
     next_timer: u64,
     processes: HashMap<u64, Box<dyn ProcessHandle>>,
@@ -532,8 +530,6 @@ impl Actor {
 fn budget_ticks() -> u64 {
     (HANDLE_BUDGET.as_millis() / EPOCH_TICK.as_millis()) as u64
 }
-
-// ----- host imports -----------------------------------------------------------------
 
 impl wit::Host for State {}
 

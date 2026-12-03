@@ -82,7 +82,6 @@ impl PluginHost {
         Ok(Self { engine, plugins: Vec::new(), ticker_stop })
     }
 
-    /// Load a plugin from its manifest and component bytes, and run its `init`.
     pub fn load(
         &mut self,
         manifest: Manifest,
@@ -152,7 +151,6 @@ impl PluginHost {
         self.plugins.iter().find(|plugin| plugin.id() == id)
     }
 
-    /// The plugin that contributes a provider.
     pub fn provider(&self, id: &ProviderId) -> Option<(&PluginHandle, &ProviderInfo)> {
         self.plugins.iter().find_map(|plugin| {
             plugin.contributions().iter().find_map(|contribution| match contribution {
