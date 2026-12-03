@@ -293,13 +293,10 @@ interface types {
     entries: list<context-entry>,
   }
 
-  /// What sort of thing an agent waits on in the background.
   enum wait-kind {
-    /// A shell command left running.
     command,
     /// A watch on a command's output or a condition; the agent hears of each event.
     monitor,
-    /// A sub-agent working on its own.
     agent,
     /// The agent wakes itself up at a set time.
     timer,
@@ -315,8 +312,7 @@ interface types {
     /// Stable within the session: the agent's own id of the task or job.
     id: string,
     kind: wait-kind,
-    /// What it is, in the agent's words: the command's description, the prompt a
-    /// timer brings back.
+    /// In the agent's words: the command's description, the prompt a timer brings back.
     label: string,
     /// When it fires (a timer, a schedule's next run) or gives up at the latest (a
     /// monitor), in milliseconds since the Unix epoch.

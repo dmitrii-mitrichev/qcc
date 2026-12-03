@@ -285,7 +285,6 @@ impl ThreadEngine {
         let mut payloads = Vec::new();
         // What the batch has made of the MCP servers so far; reported whole.
         let mut mcp = self.thread.mcp_servers.clone();
-        // And of what the agent waits on.
         let mut waits = self.thread.waits.clone();
         for delta in deltas {
             match delta {

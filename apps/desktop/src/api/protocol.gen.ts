@@ -27,15 +27,11 @@ export type AgentSkill = {
 	path?: string | null,
 };
 
-/**  One thing the agent waits on. */
 export type AgentWait = {
 	/**  Stable within the session: the agent's own id of the task or job. */
 	id: string,
 	kind: WaitKind,
-	/**
-	 *  What it is, in the agent's words: the command's description, the prompt a
-	 *  timer brings back.
-	 */
+	/**  In the agent's words: the command's description, the prompt a timer brings back. */
 	label: string,
 	/**
 	 *  When it fires (a timer, the next run of a schedule) or gives up at the latest
@@ -588,10 +584,7 @@ point?: string | null } |
  *  replaces the one before. Empty when a new session starts.
  */
 { type: "mcp/servers"; servers: McpServerStatus[] } | 
-/**
- *  What the agent waits on in the background: the whole list, which replaces
- *  the one before.
- */
+/**  The whole list, which replaces the one before. */
 { type: "thread/waits"; waits: AgentWait[] } | 
 /**  The MCP servers the thread keeps off: the whole list, sorted. */
 { type: "thread/mcp-disabled"; disabled: string[] } | 
@@ -1353,10 +1346,8 @@ export type Thread = {
 	 */
 	todos?: Todo[],
 	/**
-	 *  What the agent waits on in the background, as it last said: commands and
-	 *  sub-agents it left running, monitors, timers it set to wake itself. Any of
-	 *  them may bring it back to work on its own. Empty for agents that do not say,
-	 *  and whenever no session runs: the waits go with the session.
+	 *  As the agent last said. Empty for agents that do not say, and whenever no
+	 *  session runs: the waits go with the session.
 	 */
 	waits?: AgentWait[],
 	/**  When the running turn started, in milliseconds since the Unix epoch. */
@@ -2153,14 +2144,9 @@ export type UsageToolsResult = {
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
-/**  What sort of thing the agent waits on. */
-export type WaitKind = 
-/**  A shell command left running in the background. */
-"command" | 
+export type WaitKind = "command" | 
 /**  A watch on a command's output or a condition; the agent hears of each event. */
-"monitor" | 
-/**  A sub-agent working in the background. */
-"agent" | 
+"monitor" | "agent" | 
 /**  The agent wakes itself up at a set time. */
 "timer" | 
 /**  A prompt the agent scheduled to run on its own, once or over and over. */

@@ -22,7 +22,6 @@ const ICONS: Record<WaitKind, typeof HourglassIcon> = {
   other: CogIcon,
 };
 
-/** The time, ticking as often as the soonest countdown of the waits needs. */
 function useWaitClock(waits: readonly AgentWait[]): number {
   return useNow(tickMs(waits, Date.now()));
 }
@@ -42,10 +41,6 @@ function WaitRow({ wait, now }: { wait: AgentWait; now: number }) {
   );
 }
 
-/**
- * What the agent waits on, over the composer: an idle thread with something here is
- * not done, its agent comes back when one of them fires.
- */
 export function WaitsPanel({ thread }: ThreadContext) {
   const waits = waitsOf(thread);
   const now = useWaitClock(waits);
@@ -67,7 +62,6 @@ export function WaitsPanel({ thread }: ThreadContext) {
   );
 }
 
-/** The waits' face as a chip beside the composer, if the user moves them there. */
 export function WaitsSummary({ thread }: ThreadContext) {
   const waits = waitsOf(thread);
   const now = useWaitClock(waits);
@@ -78,7 +72,6 @@ export function WaitsSummary({ thread }: ThreadContext) {
   );
 }
 
-/** That the agent waits on something, and how soon it fires, where the thread is listed. */
 export function WaitsBadge({ thread }: { thread: Thread }) {
   const waits = waitsOf(thread);
   const now = useWaitClock(waits);

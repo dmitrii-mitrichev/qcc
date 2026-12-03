@@ -45,7 +45,6 @@ fn wait_kind(kind: WaitKind) -> &'static str {
     }
 }
 
-/// What the agent waits on, a line each, with when it fires or gives up.
 fn waits(thread: &Thread, now: u64) -> Vec<String> {
     thread
         .waits

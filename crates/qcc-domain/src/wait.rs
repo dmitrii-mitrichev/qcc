@@ -1,19 +1,14 @@
-//! What an agent waits on in the background: a command or a sub-agent it left
-//! running, a monitor, a timer it set to wake itself. While one is pending the agent
-//! may have nothing to do now and still come back on its own, so a thread that looks
-//! idle is not necessarily done.
+//! What an agent waits on in the background. While one is pending, a thread that
+//! looks idle is not necessarily done: the agent may come back on its own.
 
 use serde::{Deserialize, Serialize};
 
-/// What sort of thing the agent waits on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub enum WaitKind {
-    /// A shell command left running in the background.
     Command,
     /// A watch on a command's output or a condition; the agent hears of each event.
     Monitor,
-    /// A sub-agent working in the background.
     Agent,
     /// The agent wakes itself up at a set time.
     Timer,
@@ -23,14 +18,12 @@ pub enum WaitKind {
     Other,
 }
 
-/// One thing the agent waits on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct AgentWait {
     /// Stable within the session: the agent's own id of the task or job.
     pub id: String,
     pub kind: WaitKind,
-    /// What it is, in the agent's words: the command's description, the prompt a
-    /// timer brings back.
+    /// In the agent's words: the command's description, the prompt a timer brings back.
     pub label: String,
     /// When it fires (a timer, the next run of a schedule) or gives up at the latest
     /// (a monitor), in milliseconds since the Unix epoch. Absent: no set time.

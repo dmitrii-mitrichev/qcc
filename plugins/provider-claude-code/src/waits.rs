@@ -33,9 +33,7 @@ use qcc_plugin_sdk::json::str_field;
 use qcc_plugin_sdk::types::{AgentWait, WaitKind};
 use serde_json::Value;
 
-/// The tool that sets the session's wakeup.
 const WAKEUP_TOOL: &str = "ScheduleWakeup";
-/// The id the one wakeup goes by.
 const WAKEUP_ID: &str = "wakeup";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,7 +63,6 @@ struct Job {
 pub struct Waits {
     /// The background tasks, as the agent last listed them.
     tasks: Vec<Task>,
-    /// The tasks that are monitors, by task id.
     monitors: HashMap<String, Monitor>,
     /// When the wakeup fires, and why the agent set it.
     wakeup: Option<(u64, String)>,
@@ -97,7 +94,7 @@ impl Job {
 }
 
 impl Waits {
-    /// A `system` message. Returns whether the waits changed.
+    /// Returns whether the waits changed, as do the other `on_*`.
     pub fn on_system(&mut self, message: &Value, tools: &HashMap<String, (String, Value)>) -> bool {
         match str_field(message, "subtype") {
             "background_tasks_changed" => {
@@ -135,8 +132,7 @@ impl Waits {
         }
     }
 
-    /// The result of one of the main agent's tool calls that went through. Returns
-    /// whether the waits changed.
+    /// The result of one of the main agent's tool calls that went through.
     pub fn on_tool(&mut self, name: &str, input: &Value, details: &Value) -> bool {
         match name {
             "Monitor" => {
@@ -197,8 +193,7 @@ impl Waits {
         }
     }
 
-    /// A `command_lifecycle` message: a turn the agent starts on its own, when a
-    /// wakeup or a scheduled job fires. Returns whether the waits changed.
+    /// A `command_lifecycle` message: a wakeup or a scheduled job fired.
     pub fn on_lifecycle(&mut self, message: &Value) -> bool {
         if str_field(message, "state") != "started" {
             return false;
@@ -229,7 +224,6 @@ impl Waits {
         }
     }
 
-    /// Everything the agent waits on now.
     pub fn report(&self) -> Vec<AgentWait> {
         let tasks = self.tasks.iter().map(|task| {
             let monitor = self.monitors.get(&task.id);
@@ -283,7 +277,6 @@ mod tests {
         system("background_tasks_changed", json!({"tasks": tasks}))
     }
 
-    /// A wait in short: id, kind, label, when and how long after.
     type Summary = (String, WaitKind, String, Option<u64>, Option<u64>);
 
     fn summary(waits: &Waits) -> Vec<Summary> {
@@ -379,7 +372,6 @@ mod tests {
         assert_eq!(waits.report()[0].at, None);
         assert!(!waits.on_lifecycle(&json!({"state": "completed"})));
 
-        // The list the agent gives is the list.
         let jobs = json!({"jobs": [{"id": "c1", "prompt": "say tick", "recurring": true,
                                     "humanSchedule": "Every minute", "nextFireAt": 9000}]});
         assert!(waits.on_tool("CronList", &json!({}), &jobs));

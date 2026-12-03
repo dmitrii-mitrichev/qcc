@@ -143,7 +143,6 @@ pub struct Bridge {
     tasks: Tasks,
     /// Changed since it was last handed out to be saved.
     tasks_changed: bool,
-    /// What the agent waits on in the background.
     waits: Waits,
     approvals: HashMap<String, Approval>,
     /// Tool calls the user refused: they settle as declined, not failed.

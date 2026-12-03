@@ -247,10 +247,8 @@ pub struct Thread {
     /// none and after the conversation started afresh.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub todos: Vec<Todo>,
-    /// What the agent waits on in the background, as it last said: commands and
-    /// sub-agents it left running, monitors, timers it set to wake itself. Any of
-    /// them may bring it back to work on its own. Empty for agents that do not say,
-    /// and whenever no session runs: the waits go with the session.
+    /// As the agent last said. Empty for agents that do not say, and whenever no
+    /// session runs: the waits go with the session.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub waits: Vec<AgentWait>,
     /// When the running turn started, in milliseconds since the Unix epoch.

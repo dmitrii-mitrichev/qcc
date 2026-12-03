@@ -1,7 +1,5 @@
-// What the agent waits on in the background (Claude Code's background commands,
-// monitors, sub-agents, wakeups and scheduled prompts; Codex's sleep): pinned over
-// the composer while there is any, and marked wherever the thread is listed, so an
-// idle thread that will come back on its own does not pass for a finished one.
+// Marked wherever the thread is listed so an idle thread that will come back on its
+// own does not pass for a finished one.
 
 import { HourglassIcon } from "lucide-react";
 

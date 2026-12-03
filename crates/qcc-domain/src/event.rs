@@ -214,8 +214,7 @@ pub enum EventPayload {
     #[serde(rename = "mcp/servers")]
     McpServersChanged { servers: Vec<McpServerStatus> },
 
-    /// What the agent waits on in the background: the whole list, which replaces
-    /// the one before.
+    /// The whole list, which replaces the one before.
     #[serde(rename = "thread/waits")]
     WaitsChanged { waits: Vec<AgentWait> },
 
