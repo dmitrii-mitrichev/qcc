@@ -97,7 +97,6 @@ const MIGRATIONS: &[&str] = &[
 ",
 ];
 
-/// How many runs of each automation the history keeps; older ones are dropped.
 pub const AUTOMATION_RUNS_KEPT: usize = 100;
 
 /// The version of what [`Thread::apply`] folds into a projection. Raise it when the
@@ -153,10 +152,8 @@ impl Store {
         Ok(Self { conn: Mutex::new(conn) })
     }
 
-    /// What every thread spent and how its turns went, hour by hour, oldest first;
-    /// hours with nothing in them are left out. Folded from the journal with the
-    /// same [`ThreadUsage`] fold as the projection, so the hours of a thread add up
-    /// to its projection's numbers.
+    /// Oldest first; empty hours are left out. Folded with the same [`ThreadUsage`] fold
+    /// as the projection, so a thread's hours add up to its projection's numbers.
     pub fn usage_history(&self) -> Result<Vec<UsageBucket>> {
         let conn = self.lock();
         let mut statement = conn.prepare(
@@ -205,8 +202,7 @@ impl Store {
         Ok(buckets)
     }
 
-    /// What every thread used — commands, tools, MCP tools, skills — hour by hour
-    /// of when each use ended, oldest first. A use still running is not counted.
+    /// Bucketed by the hour each use ended; a use still running is not counted.
     pub fn tool_history(&self) -> Result<Vec<ToolBucket>> {
         let conn = self.lock();
         let mut statement = conn.prepare(
@@ -220,7 +216,6 @@ impl Store {
             Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?, row.get::<_, String>(2)?))
         })?;
         let mut buckets: HashMap<(String, u64, ToolUse), ToolBucket> = HashMap::new();
-        // When each item of the thread being read started.
         let mut started: HashMap<String, u64> = HashMap::new();
         let mut thread = String::new();
         for row in rows {
@@ -262,8 +257,7 @@ impl Store {
         Ok(buckets)
     }
 
-    /// Append events and update the projections atomically: either the whole batch
-    /// is stored or none of it.
+    /// Either the whole batch is stored or none of it.
     pub fn append(&self, events: &[ThreadEvent]) -> Result<()> {
         if events.is_empty() {
             return Ok(());
@@ -325,7 +319,6 @@ impl Store {
         load_thread(&tx, id)
     }
 
-    /// All threads, oldest first.
     pub fn threads(&self) -> Result<Vec<Thread>> {
         let conn = self.lock();
         let mut statement = conn.prepare("SELECT data FROM threads ORDER BY created_at, id")?;
@@ -440,8 +433,7 @@ impl Store {
         Ok(conversation)
     }
 
-    /// Every project, oldest first. Projects are settings, not history: a row is
-    /// replaced when the project changes.
+    /// Projects are settings, not history: a row is replaced when the project changes.
     pub fn projects(&self) -> Result<Vec<Project>> {
         let conn = self.lock();
         let mut statement = conn.prepare("SELECT data FROM projects ORDER BY created_at, id")?;
@@ -467,8 +459,7 @@ impl Store {
         Ok(())
     }
 
-    /// The comments left on a thread's changes, oldest first. Like projects they are
-    /// not history: a row is replaced when the comment is resolved.
+    /// Not history: a row is replaced when the comment is resolved.
     pub fn comments(&self, thread: &ThreadId) -> Result<Vec<LineComment>> {
         let conn = self.lock();
         let mut statement =
@@ -508,8 +499,7 @@ impl Store {
         Ok(())
     }
 
-    /// The latest usage limits each provider reported, by provider id. Not history:
-    /// a provider's row is replaced by its next report.
+    /// Not history: a provider's row is replaced by its next report.
     pub fn provider_limits(&self) -> Result<Vec<ProviderLimits>> {
         let conn = self.lock();
         let mut statement = conn.prepare("SELECT data FROM provider_limits ORDER BY provider")?;
@@ -530,8 +520,7 @@ impl Store {
         Ok(())
     }
 
-    /// Every automation, oldest first. Like projects they are settings, not
-    /// history: a row is replaced when the automation changes.
+    /// Settings, not history: a row is replaced when the automation changes.
     pub fn automations(&self) -> Result<Vec<Automation>> {
         let conn = self.lock();
         let mut statement = conn.prepare("SELECT data FROM automations ORDER BY created_at, id")?;
@@ -556,14 +545,12 @@ impl Store {
         Ok(())
     }
 
-    /// Delete an automation and its runs.
     pub fn delete_automation(&self, id: &AutomationId) -> Result<()> {
         self.lock().execute("DELETE FROM automations WHERE id = ?1", [id.as_str()])?;
         Ok(())
     }
 
-    /// Record a run, and forget the oldest of the automation's runs past
-    /// [`AUTOMATION_RUNS_KEPT`].
+    /// Also forgets the automation's oldest runs past [`AUTOMATION_RUNS_KEPT`].
     pub fn add_automation_run(&self, run: &AutomationRun) -> Result<()> {
         let mut conn = self.lock();
         let tx = conn.transaction()?;
@@ -610,7 +597,6 @@ fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).map_err(StoreError::Corrupt)
 }
 
-/// Fold every thread's projection again from its journal.
 fn rebuild_projections(tx: &Transaction<'_>) -> Result<()> {
     let ids: Vec<String> = {
         let mut statement = tx.prepare("SELECT id FROM threads")?;
@@ -680,7 +666,6 @@ fn save_thread(tx: &Transaction<'_>, thread: &Thread) -> Result<()> {
 const REPLY: &str = "json_extract(payload, '$.type') = 'item/completed' \
                      AND json_extract(payload, '$.item.type') = 'agentMessage'";
 
-/// A message of a transcript, if the event is one.
 fn transcript_entry(payload: EventPayload) -> Option<TranscriptEntry> {
     match payload {
         EventPayload::InputSubmitted { text, .. } => {
@@ -861,7 +846,6 @@ mod tests {
         }
     }
 
-    /// Drive two threads through the runtime, interleaved, and return their journal.
     fn scenario(supervisor: &mut Supervisor) -> Vec<ThreadEvent> {
         let mut journal = supervisor.create(new_thread("a"), 1).unwrap();
         journal.extend(supervisor.create(new_thread("b"), 2).unwrap());
@@ -993,7 +977,6 @@ mod tests {
         let mut gap = a.clone();
         gap.remove(2);
         assert!(matches!(store.append(&gap), Err(StoreError::OutOfOrder { last: 2, got: 4, .. })));
-        // Nothing of the rejected batch was kept.
         assert_eq!(store.threads().unwrap(), vec![]);
 
         store.append(&a).unwrap();
@@ -1013,11 +996,9 @@ mod tests {
         assert_eq!(store.threads().unwrap().len(), 2);
         assert_eq!(store.thread(&"b".into()).unwrap().as_ref(), supervisor.thread(&"b".into()));
         assert_eq!(store.events(&"b".into(), 0).unwrap().len(), 7);
-        // Nothing follows a position past the end, however far past.
         assert_eq!(store.events(&"b".into(), u64::MAX).unwrap().len(), 0);
     }
 
-    /// A turn of `a` that spends tokens, an hour after the scenario.
     fn spending(supervisor: &mut Supervisor, ts: u64) -> Vec<ThreadEvent> {
         let engine = supervisor.engine(&"a".into()).unwrap();
         let total = qcc_domain::TokenUsage {
