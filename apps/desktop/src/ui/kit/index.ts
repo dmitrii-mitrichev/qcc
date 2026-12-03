@@ -13,7 +13,7 @@ export { ModelPicker } from "./ModelPicker";
 export { ThreadMenu } from "./ThreadMenu";
 export { EnvEditor } from "./EnvEditor";
 export { ResizeHandle } from "./ResizeHandle";
-export { Remembered, useRemembered } from "./Remembered";
+export { Remembered, RememberedScope, useRemembered } from "./Remembered";
 export { AttachmentTile, MessageAttachments, PictureDialog } from "./Attachments";
 export { KeepInPlace, type Place, useKeepInPlace } from "./KeepInPlace";
 export { ProjectIconView, projectIconLabel } from "./ProjectIcon";

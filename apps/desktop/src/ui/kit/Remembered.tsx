@@ -13,6 +13,13 @@ export function Remembered(props: { memory: Map<string, unknown>; entryKey: stri
   return <RememberedContext value={slot}>{props.children}</RememberedContext>;
 }
 
+/** The states of a part of the entry (one step of a sub-agent), kept apart from the entry's own. */
+export function RememberedScope(props: { name: string; children: ReactNode }) {
+  const outer = useContext(RememberedContext);
+  const slot = useMemo(() => outer && { memory: outer.memory, key: `${outer.key}/${props.name}` }, [outer, props.name]);
+  return <RememberedContext value={slot}>{props.children}</RememberedContext>;
+}
+
 /** `name` tells apart the states of one entry. Outside a `Remembered` it is plain `useState`. */
 export function useRemembered<T>(name: string, initial: T): [T, (value: T) => void] {
   const slot = useContext(RememberedContext);

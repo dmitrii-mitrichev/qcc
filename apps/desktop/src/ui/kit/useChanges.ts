@@ -44,7 +44,12 @@ export function useChanges(thread: Thread) {
   const state = useSyncExternalStore(reader.subscribe, reader.getState);
   const active = thread.status === "active";
   const entries = useApp((app) => app.timelines[thread.id]?.entries);
-  const edits = useMemo(() => settledEdits(entries ?? []), [entries]);
+  const steps = useApp((app) => app.timelines[thread.id]?.steps);
+  // A sub-agent's edits change the files too.
+  const edits = useMemo(
+    () => settledEdits(entries ?? []) + settledEdits(Object.values(steps ?? {}).flat()),
+    [entries, steps],
+  );
 
   // A view opening reads the list afresh, unless another view just did.
   useEffect(() => reader.refresh(FRESH_MS), [reader]);

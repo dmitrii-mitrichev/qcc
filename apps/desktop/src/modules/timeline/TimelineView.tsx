@@ -2,13 +2,12 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon, GitForkIcon } from "lucide-react";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import type { Item, Thread } from "../../api/protocol.gen";
+import type { Thread } from "../../api/protocol.gen";
 import { type Timing, turnTimings } from "../../state/durations";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import { type Entry, type Timeline, conversationStart, earlierConversations, forkedEntries } from "../../state/timeline";
 import {
-  DataTrace,
   InteractionOutcome,
   InteractionPrompt,
   KeepInPlace,
@@ -16,7 +15,7 @@ import {
   type Place,
   Remembered,
 } from "../../ui/kit";
-import { itemKey, useUi } from "../../ui/registry";
+import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
 import { listenReveal } from "./notes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
@@ -25,28 +24,6 @@ import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
 import { cn } from "@/lib/utils";
-
-function UnknownItem({ item, timing }: { item: Item; timing: Timing }) {
-  return (
-    <DataTrace
-      title={item.type === "extension" ? item.kind : item.type}
-      status={item.status}
-      value={item}
-      timing={timing}
-    />
-  );
-}
-
-function ItemView({ entry, thread, turn }: { entry: Extract<Entry, { kind: "item" }>; thread: Thread; turn?: Timing }) {
-  const { item } = entry;
-  const Renderer = useUi((snapshot) => snapshot.items.get(itemKey(item)));
-  const timing = useMemo(() => ({ startedAt: entry.ts, endedAt: entry.endTs }), [entry.ts, entry.endTs]);
-  return Renderer ? (
-    <Renderer item={item} thread={thread} timing={timing} turn={turn} />
-  ) : (
-    <UnknownItem item={item} timing={timing} />
-  );
-}
 
 function InteractionView({ thread, entry }: { thread: Thread; entry: Extract<Entry, { kind: "interaction" }> }) {
   const { request, resolution } = entry;
@@ -385,8 +362,16 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     return () => clearTimeout(timer);
   }, [flash]);
 
+  // Item ids are unique across threads, so a fork's origin can lend its sub-agents' steps.
+  const originSteps = origin?.timeline.steps;
+  const steps = useMemo(
+    () => (originSteps ? { ...originSteps, ...timeline.steps } : timeline.steps),
+    [originSteps, timeline.steps],
+  );
+
   const items = virtualizer.getVirtualItems();
   return (
+    <StepsContext value={steps}>
     <div ref={frameRef} className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
       <div
         ref={viewportRef}
@@ -482,5 +467,6 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       </Button>
       <QuoteSelection threadId={thread.id} viewport={viewportRef} frame={frameRef} />
     </div>
+    </StepsContext>
   );
 }

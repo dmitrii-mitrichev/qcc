@@ -11,7 +11,7 @@ import type { OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
 import type { Timing } from "../state/durations";
 import type { ThreadGroup } from "../state/selectors";
-import type { Timeline } from "../state/timeline";
+import type { ItemEntry, Timeline } from "../state/timeline";
 
 export type ThreadContext = {
   thread: Thread;
@@ -232,6 +232,8 @@ export type ItemRendererProps = {
   timing?: Timing;
   /** For the last reply of an ended turn: the whole turn's timing. */
   turn?: Timing;
+  /** For a call that runs a sub-agent: the sub-agent's steps so far. */
+  steps?: readonly ItemEntry[];
 };
 
 export type ItemContext = { item: Item; thread: Thread; timeline: Timeline | undefined };

@@ -19,6 +19,7 @@ import {
 import type { ItemRendererProps } from "../../ui/registry";
 import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
+import { SubAgentTrace } from "./SubAgent";
 
 export const CORE_ITEM_TYPES = [
   "agentMessage",
@@ -38,7 +39,7 @@ function summarize(value: unknown): string {
 }
 
 /** Registered per type, so any one can be replaced. */
-export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
+export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProps) {
   switch (item.type) {
     case "agentMessage":
       return (
@@ -141,6 +142,9 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
     case "search":
       return <ToolTrace icon={<SearchIcon />} title={`Search ${item.query}`} hint={item.query} status={item.status} timing={timing} />;
     case "tool": {
+      if (item.subagent) {
+        return <SubAgentTrace item={item} subagent={item.subagent} thread={thread} timing={timing} steps={steps} />;
+      }
       // Whatever the agent calls the tool, a key of its input names the file.
       const file = toolFileRef(item.input);
       return (

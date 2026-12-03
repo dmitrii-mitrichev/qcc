@@ -41,6 +41,8 @@ export type Entry =
   /** The user started the conversation afresh; what is above it is an earlier one. */
   | { kind: "conversation"; key: string; ts: number };
 
+export type ItemEntry = Extract<Entry, { kind: "item" }>;
+
 export type Timeline = {
   lastSeq: number;
   entries: readonly Entry[];
@@ -49,6 +51,10 @@ export type Timeline = {
   stats: ThreadStats;
   /** Where each ended turn's session stood, for forking the thread from it. */
   turns: Turns;
+  /** Sub-agents' steps, kept out of `entries`, in order under the id of the call that runs each. */
+  steps: Readonly<Record<string, readonly ItemEntry[]>>;
+  /** The call each step is under. */
+  stepOf: Readonly<Record<string, string>>;
 };
 
 export const emptyTimeline: Timeline = {
@@ -57,6 +63,8 @@ export const emptyTimeline: Timeline = {
   turnOpen: false,
   stats: emptyStats,
   turns: emptyTurns,
+  steps: {},
+  stepOf: {},
 };
 
 function replaceLast(
@@ -85,7 +93,17 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
   if (event.seq <= timeline.lastSeq) return timeline;
   const key = String(event.seq);
   const { ts } = event;
-  let { entries, turnOpen, usage } = timeline;
+  let { entries, turnOpen, usage, steps, stepOf } = timeline;
+  /** `missing`: what to add when the step is not there. */
+  const updateStep = (parent: string, id: string, update: (entry: ItemEntry) => ItemEntry, missing?: ItemEntry) => {
+    const list = steps[parent] ?? [];
+    const index = list.findLastIndex((entry) => entry.item.id === id);
+    if (index < 0 && !missing) return;
+    const next = list.slice();
+    if (index >= 0) next[index] = update(list[index]!);
+    else next.push(missing!);
+    steps = { ...steps, [parent]: next };
+  };
   const push = (entry: Entry) => {
     entries = [...entries, entry];
   };
@@ -131,11 +149,23 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
       if (event.status === "failed") notice("error", event.error ?? "The turn failed");
       else if (event.status === "interrupted") notice("info", "Interrupted");
       break;
-    case "item/started":
-      push({ kind: "item", key: event.item.id, ts, item: event.item });
+    case "item/started": {
+      const { item } = event;
+      if (item.parent) {
+        stepOf = { ...stepOf, [item.id]: item.parent };
+        steps = { ...steps, [item.parent]: [...(steps[item.parent] ?? []), { kind: "item", key: item.id, ts, item }] };
+      } else push({ kind: "item", key: item.id, ts, item });
       break;
+    }
     case "item/text/delta": {
       const { text } = event;
+      const parent = stepOf[event.item_id];
+      if (parent) {
+        updateStep(parent, event.item_id, (entry) =>
+          "text" in entry.item ? { ...entry, item: { ...entry.item, text: entry.item.text + text } } : entry,
+        );
+        break;
+      }
       entries =
         replaceLast(entries, isItem(event.item_id), (entry) => {
           if (entry.kind !== "item" || !("text" in entry.item)) return entry;
@@ -145,6 +175,17 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     }
     case "item/completed": {
       const { item } = event;
+      if (item.parent) {
+        if (!stepOf[item.id]) stepOf = { ...stepOf, [item.id]: item.parent };
+        updateStep(item.parent, item.id, (entry) => ({ ...entry, item, endTs: ts }), {
+          kind: "item",
+          key: item.id,
+          ts,
+          endTs: ts,
+          item,
+        });
+        break;
+      }
       const replaced = replaceLast(entries, isItem(item.id), (entry) => ({ ...entry, item, endTs: ts }) as Entry);
       if (replaced) entries = replaced;
       else push({ kind: "item", key: item.id, ts, endTs: ts, item });
@@ -227,6 +268,8 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     usage,
     stats: applyStats(timeline.stats, event),
     turns: applyTurns(timeline.turns, event),
+    steps,
+    stepOf,
   };
 }
 
