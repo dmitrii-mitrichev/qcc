@@ -47,8 +47,9 @@ agents start other agents, and is extended with WebAssembly plugins.
     </td>
     <td width="33%" valign="top">
       <h3>🛰️ Many agents at once</h3>
-      An overview of who needs you, who is working and who is done. A Live wall of running agents.
-      Metrics of tokens, turns and tools over time.
+      An overview of who needs you, who is working and who is done, and which idle agents still
+      wait on a background job or a timer. A Live wall of running agents. Metrics of tokens, turns
+      and tools over time.
     </td>
     <td width="33%" valign="top">
       <h3>✋ Answer from anywhere</h3>

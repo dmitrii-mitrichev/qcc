@@ -57,6 +57,11 @@ agent.
 A thread whose agent keeps a [task list](agents.md#task-list) shows how far it got (a checklist icon and `3/7`) on its
 card and at the end of its sidebar row; hover it for what the agent works on. A list the agent has
 finished is no longer shown once its turn is over.
+A thread whose agent [waits on something in the background](agents.md#background-waits) — a
+command it left running, a monitor, a sub-agent, a timer — shows an hourglass on its card and
+sidebar row, with how soon the next one fires (`⌛ 4m`) or, when none has a time, how many there
+are; hover it for the list. An idle thread with an hourglass is not done: its agent comes back on
+its own.
 
 ### Live
 
@@ -214,6 +219,11 @@ away until the agent starts a list again. Each change of the list is
 also a "Updated the task list 3/7" line in the timeline that unfolds into the list as it was then.
 Like any block it can be moved (right-click it): to the chips under the input field, say, where it
 shows only `3/7`.
+
+Under it, while the agent waits on something in the background, stands **Waiting on**: a line per
+wait with its kind (Command, Monitor, Sub-agent, Timer, Scheduled prompt), what it is, and when it
+fires ("fires in 4m", "gives up in 5m" for a monitor, "every minute, next in 30s"), counting down.
+It goes away when nothing is left. Moved to the chips, it shows the countdown or the count.
 
 ### Mermaid
 
