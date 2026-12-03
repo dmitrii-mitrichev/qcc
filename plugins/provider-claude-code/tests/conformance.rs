@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use qcc_domain::{
-    EventPayload, InteractionResolution, ItemShape, ItemStatus, PermissionMode, TurnStatus,
-    WaitKind,
+    EventPayload, InteractionResolution, ItemShape, ItemStatus, PermissionMode, SubAgent,
+    TurnStatus, WaitKind,
 };
 use qcc_plugin_testkit::{Harness, ScriptStep, ScriptedProcesses, script_from_recording};
 use serde_json::Value;
@@ -488,4 +488,77 @@ fn a_scheduled_prompt_is_waited_on_until_it_is_deleted() {
         .unwrap();
     assert_eq!(first.every.as_deref(), Some("Every minute"));
     assert_eq!(turns_of_its_own(&harness), 1);
+}
+
+/// Each completed item as `(kind, parent's tool name)`: what ran under which sub-agent.
+fn steps(harness: &Harness) -> Vec<(String, Option<String>)> {
+    let items = harness.completed_items();
+    let name_of = |id: &qcc_domain::ItemId| {
+        items.iter().find(|item| &item.id == id).map(|item| match &item.shape {
+            ItemShape::Tool { name, .. } => name.clone(),
+            other => format!("{other:?}"),
+        })
+    };
+    items
+        .iter()
+        .map(|item| {
+            let kind = match &item.shape {
+                ItemShape::Tool { name, .. } => name.clone(),
+                ItemShape::FileRead { path } => format!("read {path}"),
+                ItemShape::Command { command, .. } => format!("run {command}"),
+                ItemShape::AgentMessage { text } => format!("say {text}"),
+                ItemShape::Reasoning { .. } => "think".to_owned(),
+                other => format!("{other:?}"),
+            };
+            (kind, item.parent.as_ref().and_then(name_of))
+        })
+        .collect()
+}
+
+fn subagent_of(harness: &Harness) -> SubAgent {
+    harness
+        .completed_items()
+        .into_iter()
+        .find_map(|item| match item.shape {
+            ItemShape::Tool { subagent, .. } => subagent,
+            _ => None,
+        })
+        .expect("a call that runs a sub-agent")
+}
+
+#[test]
+fn a_sub_agent_steps_under_its_call() {
+    let (mut harness, _) = replay(&["subagent"]);
+    harness.start(Some("Use the Agent tool")).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "subagent");
+    let agent = Some("Agent".to_owned());
+    let steps = steps(&harness);
+    assert_eq!(
+        steps
+            .iter()
+            .filter(|(_, parent)| parent == &agent)
+            .map(|(kind, _)| kind.as_str())
+            .collect::<Vec<_>>(),
+        ["read /work/README.md", "read /work/main.rs"]
+    );
+    assert!(steps.iter().all(|(_, parent)| parent.is_none() || parent == &agent));
+    let subagent = subagent_of(&harness);
+    assert_eq!(subagent.kind.as_deref(), Some("Explore"));
+    assert_eq!(subagent.wait, None);
+}
+
+#[test]
+fn a_sub_agent_in_the_background_steps_under_its_call_after_the_turn() {
+    let (mut harness, _) = replay(&["waits-agent"]);
+    harness.start(Some("Start a sub-agent in the background")).unwrap();
+    harness.wait_turns(2);
+    let agent = Some("Agent".to_owned());
+    let under: Vec<String> = steps(&harness)
+        .into_iter()
+        .filter(|(_, parent)| parent == &agent)
+        .map(|(kind, _)| kind)
+        .collect();
+    assert_eq!(under, ["run sleep 10", "say DONE"]);
+    assert_eq!(subagent_of(&harness).wait.as_deref(), Some("a8f0502018cd88fa8"));
 }

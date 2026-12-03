@@ -24,7 +24,12 @@
 //! * background waits (commands, monitors, sub-agents, wakeups, scheduled prompts)
 //!   come in `system` messages, tool results and `command_lifecycle` messages (see
 //!   [`crate::waits`]); when one fires, the agent starts a turn on its own, which
-//!   begins with `init` like any other.
+//!   begins with `init` like any other;
+//! * a sub-agent (the `Agent` tool, `Task` in older versions) is not streamed: its
+//!   messages come whole, with `parent_tool_use_id` naming the call that runs it.
+//!   One sent to the background goes on after its call returned and after the
+//!   turn ended; `task_started` ties its task id to the call, and
+//!   `task_notification` says it is done.
 
 use std::collections::{HashMap, HashSet};
 
@@ -138,8 +143,10 @@ pub struct Bridge {
     draining: u32,
     /// Kept to close tool items with the same shape.
     tools: HashMap<String, (String, Value)>,
-    /// Open tool calls of sub-agents: their task lists are not the thread's.
-    sub_tools: HashSet<String>,
+    /// Open tool calls of sub-agents, each with the call that runs its sub-agent.
+    sub_tools: HashMap<String, String>,
+    /// Sub-agents running in the background: their call's id and their task id.
+    background: HashMap<String, String>,
     tasks: Tasks,
     /// Changed since it was last handed out to be saved.
     tasks_changed: bool,
@@ -169,6 +176,14 @@ pub struct Bridge {
     /// What qcc had to say along with a slash command, held for the next message
     /// that is not one (see [`Bridge::compose`]).
     held_notes: Vec<String>,
+}
+
+fn parent_key(parent: Option<&str>) -> Option<ItemKey> {
+    parent.map(|parent| ItemKey::Provider(parent.to_owned()))
+}
+
+fn is_agent_tool(name: &str) -> bool {
+    matches!(name, "Agent" | "Task")
 }
 
 fn stream(channel: &str, parent: Option<&str>) -> ItemKey {
@@ -232,9 +247,18 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     }
 }
 
+/// A sub-agent's call as it stood when it was cut short.
+fn cut_short(name: &str, input: &Value) -> ItemShape {
+    if name == "TodoWrite" || is_task_tool(name) {
+        generic_tool(name, input, None)
+    } else {
+        tool_shape(name, input, None)
+    }
+}
+
 fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     ItemShape::Tool(ToolItem {
-        subagent: None,
+        subagent: is_agent_tool(name).then(|| subagent(input, None)),
         name: name.to_owned(),
         input: input.to_string(),
         output,
@@ -243,6 +267,16 @@ fn generic_tool(name: &str, input: &Value, output: Option<String>) -> ItemShape 
             .then(|| str_field(input, "skill").to_owned())
             .filter(|skill| !skill.is_empty()),
     })
+}
+
+fn subagent(input: &Value, wait: Option<String>) -> Subagent {
+    let text = |name: &str| Some(str_field(input, name).to_owned()).filter(|text| !text.is_empty());
+    Subagent {
+        description: str_field(input, "description").to_owned(),
+        kind: text("subagent_type"),
+        prompt: text("prompt"),
+        wait,
+    }
 }
 
 fn todos(input: &Value) -> Vec<Todo> {
@@ -316,7 +350,8 @@ impl Bridge {
             turn_open: false,
             draining: 0,
             tools: HashMap::new(),
-            sub_tools: HashSet::new(),
+            sub_tools: HashMap::new(),
+            background: HashMap::new(),
             tasks: Tasks::default(),
             tasks_changed: false,
             waits: Waits::default(),
@@ -536,7 +571,7 @@ impl Bridge {
         // Thinking is often withheld: the deltas come, but empty.
         if !text.is_empty() {
             deltas.push(Delta::ItemTextDelta(TextDelta {
-                parent: None,
+                parent: parent_key(parent),
                 key: stream(key, parent),
                 channel,
                 text: text.to_owned(),
@@ -553,12 +588,12 @@ impl Bridge {
                 let name = str_field(block, "name").to_owned();
                 let input = block.get("input").cloned().unwrap_or(Value::Null);
                 deltas.push(Delta::ItemOpen(ItemOpen {
-                    parent: None,
+                    parent: parent_key(parent),
                     key: ItemKey::Provider(id.clone()),
                     shape: self.running_shape(&name, &input, parent.is_some()),
                 }));
-                if parent.is_some() {
-                    self.sub_tools.insert(id.clone());
+                if let Some(parent) = parent {
+                    self.sub_tools.insert(id.clone(), parent.to_owned());
                 }
                 self.tools.insert(id, (name, input));
                 return;
@@ -569,7 +604,7 @@ impl Bridge {
             // Settles the stream, or makes the item when nothing was streamed
             // (sub-agent messages are not).
             deltas.push(Delta::ItemTextClose(TextClose {
-                parent: None,
+                parent: parent_key(parent),
                 key: stream(key, parent),
                 channel,
                 text: Some(text.to_owned()),
@@ -589,7 +624,8 @@ impl Bridge {
             (false, false) => ItemStatus::Completed,
         };
         let output = text_of(&block["content"]);
-        let sub_agent = self.sub_tools.remove(id);
+        let parent = self.sub_tools.remove(id);
+        let sub_agent = parent.is_some();
         // A sub-agent's timers and jobs end with it; only the main agent's are waited on.
         if !sub_agent
             && status == ItemStatus::Completed
@@ -610,6 +646,12 @@ impl Bridge {
                 }
                 None => generic_tool(&name, &input, Some(output)),
             }
+        } else if is_agent_tool(&name) {
+            let mut shape = generic_tool(&name, &input, Some(output));
+            if let ItemShape::Tool(tool) = &mut shape {
+                tool.subagent = Some(subagent(&input, self.background.get(id).cloned()));
+            }
+            shape
         } else {
             tool_shape(&name, &input, Some(output))
         };
@@ -618,7 +660,7 @@ impl Bridge {
             change.diff = Some(applied);
         }
         deltas.push(Delta::ItemClose(ItemClose {
-            parent: None,
+            parent: parent.map(ItemKey::Provider),
             key: ItemKey::Provider(id.to_owned()),
             shape,
             status,
@@ -851,9 +893,45 @@ impl Bridge {
         }
     }
 
+    /// Keeps track of the sub-agents sent to the background, by their calls.
+    fn on_task(&mut self, message: &Value, deltas: &mut Vec<Delta>) {
+        let call = str_field(message, "tool_use_id");
+        match str_field(message, "subtype") {
+            "task_started" if message["is_backgrounded"] == true => {
+                let is_agent = self.tools.get(call).is_some_and(|(name, _)| is_agent_tool(name));
+                let task = str_field(message, "task_id");
+                if is_agent && !task.is_empty() {
+                    self.background.insert(call.to_owned(), task.to_owned());
+                }
+            }
+            "task_notification" if self.background.remove(call).is_some() => {
+                // Done: what it left running will not finish.
+                let left: Vec<String> = self
+                    .sub_tools
+                    .iter()
+                    .filter(|(_, parent)| *parent == call)
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                for id in left {
+                    self.sub_tools.remove(&id);
+                    let Some((name, input)) = self.tools.remove(&id) else { continue };
+                    deltas.push(Delta::ItemClose(ItemClose {
+                        key: ItemKey::Provider(id),
+                        shape: cut_short(&name, &input),
+                        status: ItemStatus::Interrupted,
+                        parent: Some(ItemKey::Provider(call.to_owned())),
+                    }));
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn settle(&mut self, status: TurnStatus, error: Option<String>, deltas: &mut Vec<Delta>) {
-        self.tools.clear();
-        self.sub_tools.clear();
+        // The calls of sub-agents in the background go on past the turn.
+        self.sub_tools.retain(|_, parent| self.background.contains_key(parent));
+        let (tools, sub_tools) = (&mut self.tools, &self.sub_tools);
+        tools.retain(|id, _| sub_tools.contains_key(id));
         self.approvals.clear();
         let point = self.last_message.take();
         if !self.turn_open {
@@ -933,6 +1011,7 @@ impl LineBridge for Bridge {
             if self.waits.on_system(&message, &self.tools) {
                 output.deltas.push(Delta::Waits(self.waits.report()));
             }
+            self.on_task(&message, &mut output.deltas);
             if str_field(&message, "subtype") == "init" {
                 let id = str_field(&message, "session_id");
                 if !id.is_empty() && self.session.as_deref() != Some(id) {
@@ -984,9 +1063,8 @@ impl LineBridge for Bridge {
         }
 
         let parent = message.get("parent_tool_use_id").and_then(Value::as_str);
-        // A sub-agent sent to the background goes on after its turn is over. What it
-        // does then is in no turn; the agent hears how it went when it is done.
-        if parent.is_some() && !self.turn_open {
+        // Only a sub-agent in the background goes on after its turn is over.
+        if parent.is_some_and(|parent| !self.turn_open && !self.background.contains_key(parent)) {
             return output;
         }
         match kind {
@@ -1844,6 +1922,64 @@ mod tests {
             (&ItemShape::Todos(expected), ItemStatus::Completed)
         );
     }
+
+    #[test]
+    fn a_background_sub_agent_goes_on_after_the_turn_and_its_end_settles_what_it_left() {
+        let mut bridge = Bridge::new(Some("s".into()));
+        bridge.prompt_message(&qcc_plugin_sdk::message("go", &[], &[], true));
+        let call = |id: &str, name: &str, input: Value, parent: Value| {
+            json!({"type": "assistant", "parent_tool_use_id": parent, "message": {"content": [
+                {"type": "tool_use", "id": id, "name": name, "input": input}]}})
+            .to_string()
+        };
+        let result = |id: &str, parent: Value| {
+            json!({"type": "user", "parent_tool_use_id": parent, "message": {"content": [
+                {"type": "tool_result", "tool_use_id": id, "content": "ok"}]}})
+            .to_string()
+        };
+        let agent = json!({"description": "Wait", "subagent_type": "general-purpose",
+                           "prompt": "sleep", "run_in_background": true});
+        bridge.on_line(&call("a1", "Agent", agent, Value::Null));
+        bridge.on_line(
+            &json!({"type": "system", "subtype": "task_started", "task_id": "t9",
+                    "tool_use_id": "a1", "is_backgrounded": true})
+            .to_string(),
+        );
+        let launched = bridge.on_line(&result("a1", Value::Null));
+        let [Delta::ItemClose(ItemClose { shape: ItemShape::Tool(tool), .. })] =
+            &launched.deltas[..]
+        else {
+            panic!("expected the call to close: {:?}", launched.deltas);
+        };
+        let subagent = tool.subagent.as_ref().expect("the call runs a sub-agent");
+        assert_eq!(subagent.kind.as_deref(), Some("general-purpose"));
+        assert_eq!(subagent.wait.as_deref(), Some("t9"));
+        bridge.on_line(&super::tests::result(json!({})));
+
+        // Its turn is over, and its steps still come, under its call.
+        let step = bridge.on_line(&call("b1", "Bash", json!({"command": "sleep 9"}), json!("a1")));
+        assert!(matches!(
+            &step.deltas[..],
+            [Delta::ItemOpen(ItemOpen { parent: Some(ItemKey::Provider(parent)), .. })] if parent == "a1"
+        ));
+        // A step of a sub-agent that is not in the background is not.
+        let stray = bridge.on_line(&call("x1", "Bash", json!({"command": "ls"}), json!("zz")));
+        assert!(stray.deltas.is_empty());
+
+        let done = bridge.on_line(
+            &json!({"type": "system", "subtype": "task_notification", "task_id": "t9",
+                    "tool_use_id": "a1", "status": "killed"})
+            .to_string(),
+        );
+        assert!(matches!(
+            &done.deltas[..],
+            [Delta::ItemClose(ItemClose { status: ItemStatus::Interrupted, key: ItemKey::Provider(id), .. })]
+                if id == "b1"
+        ));
+        let late = bridge.on_line(&call("b2", "Bash", json!({"command": "ls"}), json!("a1")));
+        assert!(late.deltas.is_empty());
+    }
+
 
     #[test]
     fn task_tools_keep_the_list_and_sub_agents_keep_theirs_to_themselves() {
