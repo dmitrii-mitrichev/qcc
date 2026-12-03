@@ -32,7 +32,8 @@ export function SubAgentTrace(props: {
     if (!props.timing || !state.background) return props.timing;
     return { startedAt: props.timing.startedAt, endedAt: state.running ? undefined : (lastStep?.endTs ?? lastStep?.ts) };
   }, [props.timing, state.background, state.running, lastStep]);
-  const description = [plural(state.steps, "step"), state.background && (state.running ? "in the background" : "ran in the background")]
+  // An agent that does not report its sub-agents' steps (opencode) shows none.
+  const description = [state.steps > 0 && plural(state.steps, "step"), state.background && (state.running ? "in the background" : "ran in the background")]
     .filter(Boolean)
     .join(" · ");
   const report = item.status !== "pending" && !state.background ? item.output : null;

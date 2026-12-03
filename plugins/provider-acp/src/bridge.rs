@@ -5,7 +5,8 @@
 //! `session/prompt` per turn, answered when the turn ends; everything in between arrives as
 //! `session/update`; permission is asked with `session/request_permission` (whether at all is the
 //! agent's own configuration); `session/cancel` is a notification and the cancelled prompt still
-//! gets its response.
+//! gets its response. A sub-agent (opencode's `task` tool, whose input names a `subagent_type`)
+//! works in a session of its own that ACP does not report: only its call and its result are seen.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -203,7 +204,14 @@ impl Tool {
                 first_str(&self.input, &["pattern", "query"]).unwrap_or(&self.title).to_owned(),
             ),
             _ => ItemShape::Tool(ToolItem {
-                subagent: None,
+                subagent: first_str(&self.input, &["subagent_type"]).map(|kind| Subagent {
+                    description: first_str(&self.input, &["description"])
+                        .unwrap_or(&self.title)
+                        .to_owned(),
+                    kind: Some(kind.to_owned()),
+                    prompt: first_str(&self.input, &["prompt"]).map(str::to_owned),
+                    wait: None,
+                }),
                 name: self.title.clone(),
                 input: self.input.to_string(),
                 output: self.output.clone(),
@@ -809,6 +817,20 @@ fn plan_entries(entries: &Value) -> Vec<Todo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_for_a_sub_agent_is_a_sub_agent_s_call() {
+        let mut tool = Tool::default();
+        tool.merge(&json!({"kind": "think", "title": "Explore the repo", "status": "pending",
+            "rawInput": {"description": "Explore the repo", "prompt": "Find X",
+                         "subagent_type": "explore"}}));
+        let ItemShape::Tool(ToolItem { subagent: Some(subagent), .. }) = tool.shape() else {
+            panic!("expected a sub-agent's call");
+        };
+        assert_eq!(subagent.kind.as_deref(), Some("explore"));
+        assert_eq!(subagent.prompt.as_deref(), Some("Find X"));
+        assert_eq!(subagent.description, "Explore the repo");
+    }
 
     fn config() -> Config {
         Config { agent: "agent", cwd: "/work".into(), ..Config::default() }
