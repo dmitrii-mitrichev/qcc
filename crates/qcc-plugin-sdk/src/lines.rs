@@ -1,5 +1,3 @@
-//! Splitting a byte stream into lines.
-
 /// Reassembles lines from the arbitrary chunks a process's stdout arrives in.
 #[derive(Debug, Default)]
 pub struct LineBuffer {
@@ -65,7 +63,6 @@ impl Tail {
         }
     }
 
-    /// All of the tail that is kept.
     pub fn as_str(&self) -> &str {
         &self.text
     }

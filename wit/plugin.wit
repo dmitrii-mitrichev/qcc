@@ -82,7 +82,6 @@ interface types {
   /// statuses onto these.
   enum todo-status { pending, in-progress, completed }
 
-  /// One entry of the agent's task list.
   record todo {
     text: string,
     status: todo-status,
@@ -190,7 +189,6 @@ interface types {
   }
 
   enum mcp-state {
-    /// The agent is still connecting.
     starting,
     ready,
     failed,
@@ -265,7 +263,6 @@ interface types {
     deferred,
   }
 
-  /// One part of the context window.
   record context-category {
     /// Well-known ids: `system_prompt`, `system_tools`, `mcp_tools`, `memory_files`,
     /// `skills`, `custom_agents`, `messages`, `autocompact_buffer`, `free_space`.
@@ -394,7 +391,6 @@ interface types {
   /// From which points of its sessions a provider forks them: starts a new session
   /// whose conversation is an old one's up to there, leaving the old one as it was.
   enum fork-support {
-    /// It cannot.
     none,
     /// Only a whole session as it is now: from its latest turn.
     latest,
@@ -441,12 +437,10 @@ interface types {
     id: string,
     name: string,
     capabilities: provider-capabilities,
-    /// The agent's mark, as an SVG document (`<svg xmlns=... viewBox=...>...</svg>`),
-    /// that the app draws next to the agent's name at 12 to 16 pixels. Only its
-    /// shape counts: the app paints it in the color of the text around it, so a
-    /// mark of one color with a transparent background fits best. A mark larger
-    /// than 16 KiB or not an SVG is left out. Absent: the app shows the name's
-    /// initials.
+    /// The agent's mark as an SVG document, drawn at 12 to 16 pixels in the color of
+    /// the text around it: only its shape counts, so one color on a transparent
+    /// background fits best. Larger than 16 KiB or not an SVG: left out. Absent:
+    /// the app shows the name's initials.
     icon: option<string>,
   }
 
@@ -532,11 +526,9 @@ interface types {
 
   /// What a setting holds, which also says how the app asks for it.
   variant setting-kind {
-    /// Any text.
     text,
     /// `true` or `false`.
     flag,
-    /// One of these values.
     choice(list<string>),
     /// The id of an agent provider.
     provider,
@@ -583,9 +575,7 @@ interface types {
     working,
     /// The agent waits for the user to answer an approval or a question.
     waiting,
-    /// Nothing runs; the thread takes input.
     idle,
-    /// The provider session could not start or died.
     failed,
     archived,
   }
@@ -620,7 +610,6 @@ interface types {
   /// `turn-ended`: it also tells of a thread that starts waiting for the user or
   /// whose session fails without a turn.
   record thread-change {
-    /// The thread as it is now.
     thread: thread-info,
     /// Its state when the plugin last heard of it. Absent for a thread that is new
     /// since then.
@@ -723,7 +712,6 @@ interface types {
 
   record session-start {
     thread: thread-id,
-    /// Working directory of the thread.
     cwd: string,
     model: option<string>,
     /// How hard the model thinks: one of the levels its `model-info` lists.
@@ -785,7 +773,6 @@ interface types {
     /// started). The bridge hands them over the way its agent takes them;
     /// `qcc_plugin_sdk::with_notes` puts them in front of the text.
     notes: list<string>,
-    /// Files the user attached to the message.
     attachments: list<attachment>,
   }
 
@@ -816,11 +803,9 @@ interface types {
     /// project's own (such as `.claude/skills` or `.agents/skills` in it).
     list-skills(option<string>),
     /// The slash commands the agent runs when a message sent through qcc starts
-    /// with `/name`: its built-in ones and the user's and the project's, in the
-    /// working directory when one is given. Only commands that work in a qcc
-    /// session; a provider leaves out the ones that only make sense in the agent's
-    /// own terminal UI or that qcc does itself. Answered with `commands`, usually
-    /// `deferred`.
+    /// with `/name`, in the working directory when one is given. Leave out those
+    /// that only make sense in the agent's own terminal UI or that qcc does itself.
+    /// Answered with `commands`, usually `deferred`.
     list-commands(option<string>),
     /// Change the qcc MCP servers of the running session, even mid-turn. Sent only
     /// to a provider that declared `mcp-live`.
@@ -838,7 +823,6 @@ interface types {
   }
 
   record provider-call {
-    /// Id of the contributed provider the call is for.
     provider: string,
     request: provider-request,
   }
@@ -999,7 +983,6 @@ interface types {
 
   record ui-item {
     kind: string,
-    /// The item's payload, as JSON.
     payload: string,
   }
 
@@ -1336,7 +1319,6 @@ interface files {
   use types.{thread-id};
 
   variant root {
-    /// The working directory of the thread.
     thread(thread-id),
     /// The plugin's own folder in qcc's data: `<data>/plugin-data/<plugin-id>`.
     %own,

@@ -166,7 +166,6 @@ impl Fixture {
         });
     }
 
-    /// Wait for the next diff the plugin asks for and give it `diff`.
     /// Start a round: give the plugin `diff`, then the files it touches.
     fn start_round(&self, diff: &str) {
         self.answer_diff(diff);
@@ -228,7 +227,6 @@ impl Fixture {
         });
     }
 
-    /// The reviewer finished with `reply`.
     fn critic_answers(&self, critic: &str, reply: &str) {
         self.set_state(critic, ThreadState::Idle);
         let settled = SettledThread {

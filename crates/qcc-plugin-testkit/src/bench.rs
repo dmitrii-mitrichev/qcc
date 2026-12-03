@@ -16,7 +16,6 @@ pub use qcc_plugin_host::Outcome;
 /// What the test answers for the daemon: the plugin's `threads` and `comments` calls.
 pub type Daemon = Arc<dyn Fn(&ThreadsCall) -> Result<ThreadsAnswer, String> + Send + Sync>;
 
-/// Configures a [`Bench`].
 pub struct BenchBuilder {
     manifest: Manifest,
     wasm: Vec<u8>,
@@ -120,7 +119,6 @@ impl Bench {
         self.plugin.flush_blocking();
     }
 
-    /// Every call the plugin made so far, oldest first.
     pub fn calls(&self) -> Vec<ThreadsCall> {
         self.calls.lock().unwrap().clone()
     }
@@ -150,12 +148,10 @@ impl Bench {
         }
     }
 
-    /// Every notification the plugin asked to show so far, oldest first.
     pub fn notifications(&self) -> Vec<Notification> {
         self.notifications.lock().unwrap().clone()
     }
 
-    /// Why the plugin crashed, if it did.
     pub fn crash(&self) -> Option<String> {
         self.crash.lock().unwrap().clone()
     }

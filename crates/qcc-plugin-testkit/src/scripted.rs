@@ -6,7 +6,6 @@ use qcc_plugin_host::services::{
 };
 use serde_json::Value;
 
-/// One step of a recorded process.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ScriptStep {
     Stdout(Vec<u8>),
@@ -99,17 +98,14 @@ impl ScriptedProcesses {
         Self::new(recordings.into_iter().map(script_from_recording))
     }
 
-    /// Every spawn the plugin asked for, in order.
     pub fn spawns(&self) -> Vec<SpawnOptions> {
         self.recording.lock().unwrap().spawns.clone()
     }
 
-    /// Everything the plugin wrote to stdin of any process.
     pub fn stdin(&self) -> String {
         String::from_utf8_lossy(&self.recording.lock().unwrap().stdin).into_owned()
     }
 
-    /// The JSON messages the plugin wrote to stdin, in order.
     pub fn stdin_messages(&self) -> Vec<Value> {
         self.stdin().lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
     }

@@ -37,7 +37,6 @@ pub use scripted::{ScriptStep, ScriptedProcesses, message_key, script_from_recor
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Configures a [`Harness`].
 pub struct HarnessBuilder {
     manifest: Manifest,
     wasm: Vec<u8>,
@@ -187,27 +186,22 @@ impl Harness {
         &self.thread_id
     }
 
-    /// The assembled timeline so far.
     pub fn events(&self) -> &[ThreadEvent] {
         &self.events
     }
 
-    /// Why the plugin crashed, if it did.
     pub fn crash(&self) -> Option<String> {
         self.crash.lock().unwrap().clone()
     }
 
-    /// The model the next session start asks for.
     pub fn set_model(&mut self, model: Option<&str>) {
         self.model = model.map(str::to_owned);
     }
 
-    /// The effort the next session start asks for.
     pub fn set_effort(&mut self, effort: Option<&str>) {
         self.effort = effort.map(str::to_owned);
     }
 
-    /// The permission mode the next session start asks for.
     pub fn set_permission_mode(&mut self, mode: Option<PermissionMode>) {
         self.permission_mode = mode;
     }
@@ -363,7 +357,6 @@ impl Harness {
         timeline.pending_interactions().first().cloned()
     }
 
-    /// Send any provider request to the plugin.
     pub fn call(&mut self, request: ProviderRequest) -> Result<Outcome, PluginError> {
         self.plugin
             .call_blocking(PluginRequest::Provider { provider: self.provider.clone(), request })
@@ -414,7 +407,6 @@ impl Harness {
         });
     }
 
-    /// Text of every settled agent message, in order.
     pub fn agent_messages(&self) -> Vec<String> {
         self.completed_items()
             .into_iter()
@@ -425,7 +417,6 @@ impl Harness {
             .collect()
     }
 
-    /// Every settled item, in order.
     pub fn completed_items(&self) -> Vec<Item> {
         self.events
             .iter()
@@ -436,7 +427,6 @@ impl Harness {
             .collect()
     }
 
-    /// How each settled turn ended, in order.
     pub fn turn_statuses(&self) -> Vec<(TurnStatus, Option<String>)> {
         self.events
             .iter()
@@ -447,7 +437,6 @@ impl Harness {
             .collect()
     }
 
-    /// The usage-limit reports the bridge made, in order.
     pub fn rate_limits(&self) -> &[RateLimits] {
         &self.rate_limits
     }

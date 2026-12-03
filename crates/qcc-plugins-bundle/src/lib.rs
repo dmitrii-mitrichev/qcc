@@ -8,14 +8,12 @@ use std::path::Path;
 
 pub struct BundledPlugin {
     pub id: &'static str,
-    /// Contents of the plugin's `plugin.toml`.
     pub manifest: &'static str,
     pub wasm: &'static [u8],
     /// Other files of the plugin (its web bundle), by path inside its directory.
     pub files: &'static [(&'static str, &'static [u8])],
 }
 
-/// File name of the manifest in an installed plugin directory.
 pub const MANIFEST_FILE: &str = "plugin.toml";
 /// File name bundled manifests use for the component.
 pub const WASM_FILE: &str = "plugin.wasm";

@@ -289,7 +289,6 @@ pub enum ProcessEvent {
 }
 
 impl ProcessEvent {
-    /// The process the event is about.
     pub fn process(&self) -> u64 {
         match self {
             Self::Stdout { process, .. }
@@ -389,12 +388,10 @@ pub fn slash_command(text: &str) -> Option<(&str, &str)> {
     valid.then(|| (name, rest[end..].trim_start()))
 }
 
-/// A user message with what qcc tells the agent along with it (`thread-input.notes`)
-/// put in front, marked as qcc's so the agent does not take it for the user's words.
-/// A message that starts with a slash command ([`slash_command`]) keeps it in front,
-/// so the agent still sees the command, and gets the notes after it. The text alone
-/// when there are no notes. For bridges whose agent has no other place for such
-/// facts.
+/// A user message with qcc's notes (`thread-input.notes`) put in front, marked as
+/// qcc's so the agent does not take them for the user's words. A leading slash
+/// command ([`slash_command`]) stays first so the agent still sees it. For bridges
+/// whose agent has no other place for such facts.
 pub fn with_notes(notes: &[String], text: &str) -> String {
     if notes.is_empty() {
         return text.to_owned();

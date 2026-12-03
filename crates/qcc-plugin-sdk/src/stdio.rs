@@ -124,7 +124,6 @@ impl<B: LineBridge> Sessions<B> {
         }
     }
 
-    /// Whether `process` is the agent of one of these sessions.
     pub fn owns(&self, process: u64) -> bool {
         self.sessions.values().any(|session| session.process == process)
     }
@@ -141,7 +140,6 @@ impl<B: LineBridge> Sessions<B> {
             .ok_or_else(|| "the session is not running".to_owned())
     }
 
-    /// The bridge of every running session, by thread.
     pub fn bridges_mut(&mut self) -> impl Iterator<Item = (&str, &mut B)> {
         self.sessions.iter_mut().map(|(thread, session)| (thread.as_str(), &mut session.bridge))
     }

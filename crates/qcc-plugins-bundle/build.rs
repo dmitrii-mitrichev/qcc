@@ -10,7 +10,6 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 const TARGET: &str = "wasm32-wasip2";
-/// The manifest that makes a directory under `plugins/` a plugin.
 const MANIFEST_FILE: &str = "plugin.toml";
 /// Where a bundled plugin keeps its web bundle; its manifest says `web = "web"`.
 const WEB_DIR: &str = "web";

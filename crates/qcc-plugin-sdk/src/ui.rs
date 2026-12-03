@@ -16,7 +16,6 @@
 
 use serde_json::{Map, Value, json};
 
-/// One node of a view.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Node(Map<String, Value>);
 
