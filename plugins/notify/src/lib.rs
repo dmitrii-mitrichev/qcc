@@ -1,34 +1,23 @@
-//! Notifications: tells the user when an agent is done with its turn, failed, or
-//! waits for an answer.
-//!
-//! Nothing here is part of the core. The plugin hears of every thread's changes
-//! (the `thread-events` permission) and asks the daemon to show a notification (the
-//! `notifications` permission), which the desktop app shows the way its system shows
-//! notifications. What deserves one is decided by [`notification_for`], a pure
-//! function of the change and the user's settings.
+//! Nothing here is part of the core: the plugin hears every thread's changes
+//! (`thread-events`) and asks the daemon to show a notification (`notifications`).
+//! What deserves one is decided by [`notification_for`], a pure function of the
+//! change and the user's settings.
 
 use qcc_plugin_sdk::notifications::{self, Notification};
 use qcc_plugin_sdk::prelude::*;
 
-/// How much of the agent's latest message a notification shows.
 const PREVIEW_MAX_CHARS: usize = 140;
-/// How much of a thread's title is the notification's title.
 const TITLE_MAX_CHARS: usize = 80;
 
-/// What happened that the user may want to hear about.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
-    /// A turn ended as it should.
     Finished,
-    /// A turn failed, or the agent's session could not start or died.
     Failed,
-    /// The agent asks the user to approve something or answer a question.
     Waiting,
 }
 
-/// Which changes of threads started by other agents are worth a notification. The
-/// agent that started them usually waits for them itself, but it cannot answer
-/// what they ask the user.
+/// Threads started by other agents: their parent usually waits for them itself, but
+/// it cannot answer what they ask the user.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Children {
     Never,
@@ -73,7 +62,6 @@ const CHILDREN: &str = "children";
 const QUIET_WHEN_SHOWN: &str = "quiet-when-shown";
 
 impl Settings {
-    /// The values the daemon sent; one that cannot be read keeps its default.
     fn parse(values: &[(String, String)]) -> Self {
         let mut settings = Self::default();
         for (id, value) in values {
@@ -146,11 +134,9 @@ impl Settings {
     }
 }
 
-/// What the change is, if it is one of those the user may hear about.
 fn kind_of(change: &ThreadChange) -> Option<Kind> {
     match change.thread.state {
-        // Each report of a waiting thread is a new request: it started waiting, or
-        // it waits on another one.
+        // Each report of a waiting thread is a new request.
         ThreadState::Waiting => change.request.is_some().then_some(Kind::Waiting),
         ThreadState::Failed => {
             (change.previous != Some(ThreadState::Failed)).then_some(Kind::Failed)
@@ -158,14 +144,13 @@ fn kind_of(change: &ThreadChange) -> Option<Kind> {
         ThreadState::Idle if change.turn_ended => match change.thread.last_turn {
             Some(TurnStatus::Completed) | None => Some(Kind::Finished),
             Some(TurnStatus::Failed) => Some(Kind::Failed),
-            // The user stopped it, or the daemon did on its way down.
+            // The user stopped it (they know), or the daemon did on its way down.
             Some(TurnStatus::Interrupted) => None,
         },
         ThreadState::Idle | ThreadState::Working | ThreadState::Archived => None,
     }
 }
 
-/// At most `max` characters of `text` on one line, marked when cut.
 fn one_line(text: &str, max: usize) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if line.chars().count() <= max {
@@ -195,7 +180,6 @@ fn body(kind: Kind, change: &ThreadChange) -> String {
     }
 }
 
-/// The notification a change deserves under `settings`, if any.
 fn notification_for(change: &ThreadChange, settings: &Settings) -> Option<Notification> {
     let thread = &change.thread;
     // A plugin's thread for its own use is none of the user's business.
@@ -327,7 +311,6 @@ mod tests {
     #[test]
     fn what_is_not_the_end_of_a_turn_is_not_told() {
         let settings = Settings::default();
-        // Interrupted by the user, who knows.
         assert_eq!(
             shown(&change(ThreadState::Idle, Some(TurnStatus::Interrupted)), &settings),
             None
@@ -340,7 +323,6 @@ mod tests {
         assert_eq!(shown(&released, &settings), None);
         assert_eq!(shown(&change(ThreadState::Working, None), &settings), None);
         assert_eq!(shown(&change(ThreadState::Archived, None), &settings), None);
-        // Still failed: told once.
         let still = ThreadChange {
             previous: Some(ThreadState::Failed),
             ..change(ThreadState::Failed, None)
@@ -369,12 +351,10 @@ mod tests {
         let asks = child(waiting());
         let children = |value: &str| Settings::parse(&[(CHILDREN.to_owned(), value.to_owned())]);
 
-        // By default only what the lead agent cannot do for the user.
         assert_eq!(shown(&finished, &Settings::default()), None);
         assert!(shown(&asks, &Settings::default()).is_some());
         assert_eq!(shown(&asks, &children("never")), None);
         assert!(shown(&finished, &children("always")).is_some());
-        // Waiting stays off when the user turned it off for every thread.
         let mut quiet = children("always");
         quiet.waiting = false;
         assert_eq!(shown(&asks, &quiet), None);

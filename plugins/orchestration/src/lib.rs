@@ -1,17 +1,6 @@
-//! Orchestration: agents that delegate to agents.
-//!
-//! Nothing here is part of the core. The plugin uses the same public API any plugin
-//! could ask for:
-//!
-//! * a **skill** — instructions every agent session gets, describing the `qcc`
-//!   commands an agent uses to start, wait for and read child threads;
-//! * **`handoff`** — continue a thread's task with another agent (or a fresh one of
-//!   the same kind), which gets the conversation so far;
-//! * **`review`** — start a reviewer on what a thread did; when the reviewer is done,
-//!   its findings are sent back to the thread as a message.
-//!
-//! Both commands are built on the `threads` import, and `review` follows its
-//! reviewer with `threads.watch`.
+//! Agents that delegate to agents, built only on public plugin API: a skill that
+//! teaches agents the `qcc` CLI, and the `handoff` and `review` commands on the
+//! `threads` import (`review` follows its reviewer with `threads.watch`).
 
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::threads::{Message, Role, SpawnOptions};
@@ -22,20 +11,16 @@ const SKILL_BODY: &str = include_str!("../SKILL.md");
 /// Reviews in flight: `review/<reviewer thread>` holds the reviewed thread.
 const REVIEW_PREFIX: &str = "review/";
 
-/// How much of a conversation a handoff carries over.
 const HANDOFF_MAX_CHARS: usize = 40_000;
-/// The longest single message a handoff keeps whole.
 const MESSAGE_MAX_CHARS: usize = 8_000;
 const TASK_MAX_CHARS: usize = 2_000;
 
 #[derive(Default)]
 struct Orchestration {
-    /// The reviews of the last daemon run are watched again: the instance lives
-    /// exactly as long as the daemon, so once is enough.
+    /// The instance lives exactly as long as the daemon, so rewatching once is enough.
     rewatched: bool,
 }
 
-/// A thread started from `source`, in its directory.
 fn child_of(source: &ThreadInfo, provider: String, prompt: String) -> SpawnOptions {
     SpawnOptions {
         provider,
@@ -71,7 +56,6 @@ fn arg<'a>(call: &'a CommandCall, name: &str) -> Option<&'a str> {
         .filter(|value| !value.is_empty())
 }
 
-/// At most `max` characters of `text`, marked when cut.
 fn clip(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
@@ -80,7 +64,6 @@ fn clip(text: &str, max: usize) -> String {
     format!("{kept}\n[… cut short]")
 }
 
-/// The conversation as a handoff carries it: the latest messages that fit.
 fn conversation(messages: &[Message]) -> String {
     let mut parts: Vec<String> = Vec::new();
     let mut size = 0;
@@ -159,7 +142,6 @@ fn findings_message(reviewer: &str, findings: &str) -> String {
     )
 }
 
-/// A thread that is still at work cannot be handed on or reviewed yet.
 fn settled(thread: &ThreadInfo) -> Result<(), String> {
     match thread.state {
         ThreadState::Working | ThreadState::Waiting => {
@@ -217,8 +199,8 @@ impl Orchestration {
         })
     }
 
-    /// Watches end with the daemon; the reviews they were for are kept. Watch them
-    /// again: a reviewer that finished meanwhile is reported at once.
+    /// Watches end with the daemon but the reviews in kv survive; a reviewer that
+    /// finished meanwhile is reported at once on rewatch.
     fn rewatch_reviews(&mut self) {
         if std::mem::replace(&mut self.rewatched, true) {
             return;
@@ -308,7 +290,6 @@ impl Plugin for Orchestration {
                     log::warn(format!("cannot send the review of {source} back: {error}"));
                 }
             }
-            // Stopped, failed or silent: nothing worth sending.
             _ => log::info(format!("review {} of {source} ended without findings", reviewer.id)),
         }
     }
