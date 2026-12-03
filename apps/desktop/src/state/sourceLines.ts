@@ -1,6 +1,3 @@
-// The lines a view of code hands to source decorators: a file's own, or those of one
-// file's diff as drawn, each with where it stands in the file's versions.
-
 import type { DiffFile } from "./diff";
 
 /** Where a line drawn stands in the file (see `SourceLine` in `ui/registry.ts`). */
@@ -12,14 +9,13 @@ export type SourceLines = {
   origin(line: number): LineOrigin | null;
 };
 
-/** Split text into the lines a viewer numbers: a final line end does not start another. */
+/** A final line end does not start another line. */
 export function splitLines(text: string): string[] {
   const all = text.split("\n");
   if (all.length > 1 && all.at(-1) === "") all.pop();
   return all;
 }
 
-/** A file's own lines: line `n` is line `n` of the file as it is now. */
 export function fileLines(lines: readonly string[]): SourceLines {
   return {
     lines,
@@ -30,10 +26,8 @@ export function fileLines(lines: readonly string[]): SourceLines {
 const ofDiff = new WeakMap<DiffFile, SourceLines>();
 
 /**
- * A file's diff as lines, one for each line drawn (`file.lines`, in order), so line
- * `n` is `file.lines[n - 1]`. Hunk headers and notes are empty lines without an
- * origin: they are not code, and a word in a hunk header's context is not a use.
- * Kept per parsed file, so a diff read again unchanged keeps its lines.
+ * Hunk headers and notes are lines without an origin: a word in a hunk header's context is not a
+ * use. Kept per parsed file, so a diff read again unchanged keeps its lines.
  */
 export function diffLines(file: DiffFile): SourceLines {
   let source = ofDiff.get(file);

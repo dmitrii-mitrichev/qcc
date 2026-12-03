@@ -1,12 +1,10 @@
-// Fuzzy matching in the manner of fzf: the query's characters must appear in the
-// text in order; an alignment scores higher where they run together, start a
-// word or a path segment, or fall in the last segment (a file's own name). The
-// daemon matches paths the same way (`crates/qcc-daemon/src/paths.rs`); this
-// copy ranks what the window already holds, such as skills.
+// fzf-style: the query's characters must appear in order; runs, word and segment starts and the
+// last path segment score higher. The daemon matches paths the same way
+// (`crates/qcc-daemon/src/paths.rs`).
 
 export type FuzzyMatch = {
   score: number;
-  /** Where the query's characters matched, counted in characters (code points) of the text. */
+  /** Indices in code points of the text. */
   positions: number[];
 };
 
@@ -36,11 +34,7 @@ function boundary(previous: string | undefined, current: string): number {
   return 0;
 }
 
-/**
- * Score `query` against `text`; null when its characters are not all there in
- * order. Smart case: a query with a capital letter matches case-sensitively.
- * Whitespace in the query is ignored.
- */
+/** Null unless all characters appear in order. Smart case; whitespace in the query is ignored. */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   const wanted = query.replace(/\s+/g, "");
   if (wanted === "") return { score: 0, positions: [] };
@@ -117,10 +111,7 @@ export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
   return { score: at(score, last + end), positions };
 }
 
-/**
- * The items that match `query` best, best first; ties go to the shorter text,
- * then the earlier item. An empty query keeps every item in its order.
- */
+/** Ties go to the shorter text, then the earlier item. An empty query keeps every item in its order. */
 export function fuzzyRank<T>(items: readonly T[], query: string, text: (item: T) => string): { item: T; match: FuzzyMatch }[] {
   if (query.trim() === "") return items.map((item) => ({ item, match: { score: 0, positions: [] } }));
   const ranked: { item: T; match: FuzzyMatch; index: number; length: number }[] = [];

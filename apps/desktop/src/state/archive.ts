@@ -1,7 +1,5 @@
-// What archiving a thread takes with it. The daemon archives the whole tree under
-// the thread (`thread.archive` with `descendants`); this is what the app tells the
-// user before and after: which threads go, which of them are working and will be
-// stopped, which hold uncommitted work that will be discarded, and what stayed.
+// The daemon archives the whole tree under a thread (`thread.archive` with
+// `descendants`); this is what the app tells the user before and after.
 
 import type { ArchiveProgress, ArchiveRefusal, ArchiveStep, Thread, ThreadArchiveResult, ThreadId } from "../api/protocol.gen";
 import { threadTitle } from "./selectors";
@@ -9,14 +7,11 @@ import { threadTitle } from "./selectors";
 /** A guard against a cycle of parents, not a limit anyone reaches. */
 const MAX_DEPTH = 32;
 
-/** A thread archiving would take along, and how far below the archived one it is. */
 export type TreeMember = { thread: Thread; depth: number };
 
 /**
- * The threads under `id` that are not archived yet: what the daemon archives with
- * it. Each parent comes before its children, siblings in the order they were
- * started. An archived thread in between is looked through, as the daemon does,
- * and a plugin's hidden threads count too: they go all the same.
+ * Mirrors the daemon: an archived thread in between is looked through, and a
+ * plugin's hidden threads count too, since they go all the same.
  */
 export function liveDescendants(threads: readonly Thread[], id: ThreadId): TreeMember[] {
   const byParent = new Map<string, Thread[]>();
@@ -39,22 +34,18 @@ export function liveDescendants(threads: readonly Thread[], id: ThreadId): TreeM
   return out;
 }
 
-/** Whether archiving would stop a turn the thread is in. */
 export function isWorking(thread: Thread): boolean {
   return thread.status === "active";
 }
 
-/** Whether the thread has a directory of its own whose uncommitted work archiving removes. */
 export function hasWorkdir(thread: Thread): boolean {
   return thread.environment?.state === "ready";
 }
 
-/** What the confirmation says and does, given what is known of uncommitted work so far. */
 export type TreeWarning = {
   title: string;
-  /** Threads that would be stopped. */
   working: number;
-  /** Threads whose uncommitted work would be discarded, the archived one included. */
+  /** The archived thread included. */
   uncommitted: number;
   /** Still asking the environments: the confirmation waits for the answer. */
   checking: boolean;
@@ -63,11 +54,7 @@ export type TreeWarning = {
   force: boolean;
 };
 
-/**
- * The warning before archiving `root` with `members` under it. `uncommitted` holds
- * the ids of threads (`root` among them) found with uncommitted work, or null while
- * that is being found out.
- */
+/** `uncommitted` is null while it is still being checked. */
 export function treeWarning(
   root: Thread,
   members: readonly TreeMember[],
@@ -87,13 +74,8 @@ export function treeWarning(
   };
 }
 
-/** A thread of the tree that stayed, and why. */
 export type Stayed = { id: ThreadId; title: string; reason: string };
 
-/**
- * What stayed after an archive, or null if everything went. A refused thread says
- * why; a thread kept for one under it says that.
- */
 export function stayedAfter(
   result: Pick<ThreadArchiveResult, "refused" | "kept">,
   threads: Readonly<Record<ThreadId, Thread>>,
@@ -108,15 +90,13 @@ export function stayedAfter(
   ];
 }
 
-/** How long an archive runs before its progress is shown: most are over sooner. */
+/** Most archives are over sooner, so progress is not flashed for them. */
 export const PROGRESS_DELAY_MS = 300;
 
-/** Whether nothing more happens to a thread in this archive. */
 export function isFinal(step: ArchiveStep): boolean {
   return step.kind === "archived" || step.kind === "refused" || step.kind === "kept";
 }
 
-/** What is happening to a thread of an archive, in a few words. */
 export function stepLabel(step: ArchiveStep): string {
   switch (step.kind) {
     case "waiting":
@@ -134,15 +114,12 @@ export function stepLabel(step: ArchiveStep): string {
   }
 }
 
-/** Where an archive is, as the progress view shows it. */
 export type ArchiveSummary = {
   total: number;
   done: number;
   /** 0 to 100. A thread under way counts half, so the bar moves while it is. */
   percent: number;
-  /** The thread being worked on now, if one is. */
   current: ArchiveProgress | null;
-  /** What the view says in its title. */
   headline: string;
 };
 
@@ -159,12 +136,9 @@ export function archiveSummary(threads: readonly ArchiveProgress[]): ArchiveSumm
 }
 
 /**
- * The threads of an archive as a tree, for showing: each parent before the threads
- * under it, with how deep it is. The daemon reports them deepest first, the order
- * it archives them in, siblings in no particular order. Siblings are shown in the
- * order they were started, as `startedAt` tells (unknown ones last). A thread whose
- * parent is not in the archive (an archived one in between) stands under the
- * thread asked for.
+ * The daemon reports threads deepest first with siblings unordered, so they are
+ * re-sorted here. A thread whose parent is not in the archive (an archived one in
+ * between) stands under the thread asked for.
  */
 export function treeOrder(
   threads: readonly ArchiveProgress[],

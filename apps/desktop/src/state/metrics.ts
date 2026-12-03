@@ -1,6 +1,3 @@
-// What agents spent and how their turns went, from the daemon's hourly buckets
-// (`usage.history`). Pure folds: the view picks a range and a dimension, these add up.
-
 import type { PluginInfo, Project, Thread, UsageBucket } from "../api/protocol.gen";
 import { baseName } from "../util/format";
 import { folderOf, providerName } from "./selectors";
@@ -41,42 +38,38 @@ export function addBucket(totals: Totals, bucket: UsageBucket): void {
 }
 
 /**
- * The measure the chart and the sorting use: input and output. Cached input is left
- * out because agents count it differently — part of the input for some, apart from it
- * for others — so adding it would count some agents' tokens twice.
+ * Cached input is left out: some agents count it as part of the input, others apart
+ * from it, so adding it would count some agents' tokens twice.
  */
 export const tokensOf = (totals: Totals): number => totals.input + totals.output;
 
 export const turnsEnded = (totals: Totals): number =>
   totals.turnsCompleted + totals.turnsFailed + totals.turnsInterrupted;
 
-/** Failed turns among those that ended; null when none did. */
 export function failureRate(totals: Totals): number | null {
   const ended = turnsEnded(totals);
   return ended === 0 ? null : totals.turnsFailed / ended;
 }
 
-/** Mean length of an ended turn; null when none did. */
 export function averageTurn(totals: Totals): number | null {
   const ended = turnsEnded(totals);
   return ended === 0 ? null : totals.workingMs / ended;
 }
 
-/** Local midnight of the day `ts` falls on: days are the user's, not UTC's. */
+/** Local midnight: days are the user's, not UTC's. */
 export function dayStart(ts: number): number {
   const date = new Date(ts);
   date.setHours(0, 0, 0, 0);
   return date.getTime();
 }
 
-/** The next local midnight. Stepping by calendar day keeps DST days whole. */
+/** Stepping by calendar day keeps DST days whole. */
 function nextDay(day: number): number {
   const date = new Date(day);
   date.setDate(date.getDate() + 1);
   return date.getTime();
 }
 
-/** The first day `range` covers, as of `now`. */
 export function rangeStart(range: Range, buckets: readonly { hour: number }[], now: number): number {
   if (range === "all") {
     const first = buckets.reduce((min, bucket) => Math.min(min, bucket.hour), Infinity);
@@ -103,9 +96,8 @@ type Known = {
 };
 
 /**
- * Which group a thread's spending belongs to. A thread is counted under what it is
- * now: an agent or model it switched away from gets its earlier hours too, because
- * the buckets do not say who spent them.
+ * A thread is counted under its current agent and model, earlier hours too: the buckets
+ * do not say who spent them.
  */
 export function groupOf(dimension: Dimension, known: Known): (threadId: string) => Group {
   return (threadId) => {
@@ -128,7 +120,6 @@ export function groupOf(dimension: Dimension, known: Known): (threadId: string) 
 
 export type Row = Group & { totals: Totals };
 
-/** Totals per group, most tokens first. */
 export function byGroup(buckets: readonly UsageBucket[], keyOf: (threadId: string) => Group): Row[] {
   const rows = new Map<string, Row>();
   for (const bucket of buckets) {
@@ -145,7 +136,7 @@ export function byGroup(buckets: readonly UsageBucket[], keyOf: (threadId: strin
 
 export type Day = { day: number; groups: ReadonlyMap<string, Totals>; totals: Totals };
 
-/** Every day of the range, empty ones included, so the chart's gaps are real gaps. */
+/** Empty days are included, so the chart's gaps are real gaps. */
 export function byDay(
   buckets: readonly UsageBucket[],
   keyOf: (threadId: string) => Group,
@@ -172,19 +163,14 @@ export function byDay(
   return [...days].map(([day, value]) => ({ day, ...value }));
 }
 
-/** Groups that get a color of their own; the rest share "Other". */
 export const SERIES = 4;
 export const OTHER = "other";
 
-/**
- * The color slot of each group. Slots go by spending over the whole history, not
- * the range shown, so changing the range never repaints a group.
- */
+/** Slots go by spending over the whole history, so changing the range never repaints a group. */
 export function seriesSlots(all: readonly Row[]): ReadonlyMap<string, number> {
   return new Map(all.slice(0, SERIES).map((row, index) => [row.key, index]));
 }
 
-/** Tokens per thread in the buckets, most first. */
 export function topThreads(buckets: readonly UsageBucket[], limit: number): { threadId: string; totals: Totals }[] {
   const threads = new Map<string, Totals>();
   for (const bucket of buckets) {

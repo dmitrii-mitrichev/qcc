@@ -1,14 +1,11 @@
-// How the virtualized timeline guesses and settles its scroll. Pure: the view
-// measures, these decide.
+// Pure: the virtualized timeline view measures, these decide.
 
 import type { Entry } from "./timeline";
 
-/** Pixels of one line of body text, and of a folded trace line. */
 const LINE = 24;
 const TRACE = 32;
-/** The row of attachments under a user message. */
 const ATTACHMENTS = 88;
-/** Characters on one line of the timeline at its widest, roughly. */
+/** Roughly, at the timeline's widest. */
 const LINE_CHARS = 95;
 
 function textHeight(text: string): number {
@@ -18,9 +15,8 @@ function textHeight(text: string): number {
 }
 
 /**
- * A guess at an entry's height before it is drawn. Only entries out of view are
- * guessed, and each is measured once it is drawn; a closer guess just moves the
- * scrollbar less while that happens.
+ * Only entries out of view are guessed and each is measured once drawn; a closer guess
+ * just moves the scrollbar less.
  */
 export function estimateEntryHeight(entry: Entry): number {
   switch (entry.kind) {
@@ -39,7 +35,7 @@ export function estimateEntryHeight(entry: Entry): number {
         case "plan":
           return TRACE + textHeight(item.text);
         case "fileChange": {
-          // A short diff is shown open; count its lines.
+          // A short diff is shown open.
           const lines = item.diff ? item.diff.split("\n").length : 0;
           return lines > 0 && lines <= 34 ? TRACE + lines * 20 : TRACE;
         }
@@ -51,10 +47,8 @@ export function estimateEntryHeight(entry: Entry): number {
 }
 
 /**
- * The user message that starts a new turn, if `next` brought one: the last user
- * message of `next` when `previous` did not have it. Nothing is new to a view that
- * had nothing: the first message of a thread is at the top anyway, and a timeline
- * that arrives whole is opened at its end.
+ * Nothing is new to a view that had nothing: the first message of a thread is at the top
+ * anyway, and a timeline that arrives whole is opened at its end.
  */
 export function newTurnKey(previous: readonly Entry[], next: readonly Entry[]): string | null {
   if (previous.length === 0) return null;
@@ -72,17 +66,15 @@ function lastUserKey(entries: readonly Entry[]): string | null {
 }
 
 /**
- * Empty space below the content that lets a new turn's message sit at the top of
- * the view while its answer is shorter than the view. It shrinks as the answer
- * grows and is gone once the answer fills the view, so from then on the view
- * follows the end as usual.
+ * Empty space below the content that lets a new turn's message sit at the top of the
+ * view while its answer is shorter than the view; once the answer fills the view it is
+ * gone and the view follows the end as usual.
  */
 export function turnRoom(options: {
-  /** Where the anchored message starts, from the top of the content. */
   anchorStart: number;
   /** How much of the entry above it stays in view. */
   peek: number;
-  /** Where the content ends, without this room. */
+  /** Without this room. */
   contentEnd: number;
   viewportHeight: number;
 }): number {

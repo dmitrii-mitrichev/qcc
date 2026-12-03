@@ -1,7 +1,5 @@
-// The threads a thread started, and their threads in turn: what state each is in,
-// how many there are, and which of them a list shows under the user's filters.
-// Kept apart from the views so a count elsewhere (the tally by the composer in
-// `lineage.ts`) sorts threads into the same states the Agents tab does.
+// Kept apart from the views so other counts (the composer's tally in `lineage.ts`) sort
+// threads into the same states the Agents tab does.
 
 import { useSyncExternalStore } from "react";
 
@@ -9,13 +7,12 @@ import type { Thread } from "../api/protocol.gen";
 import { readJson, saveJson } from "../util/storage";
 
 /**
- * What a delegated thread is up to, finer than `attentionOf`: an idle thread whose
- * last turn completed is done, one that never ran or was stopped is only idle.
- * Archiving is not a state but a filter of its own, so an archived thread still has one.
+ * Finer than `attentionOf`: an idle thread whose last turn completed is done, one
+ * that never ran or was stopped is only idle. Archiving is a separate filter.
  */
 export type ChildState = "waiting" | "working" | "failed" | "done" | "idle";
 
-/** The states in the order a filter offers them and a status sort puts them. */
+/** Also the order a status sort uses. */
 export const CHILD_STATES: readonly ChildState[] = ["waiting", "failed", "working", "idle", "done"];
 
 export const childStateLabel: Record<ChildState, string> = {
@@ -61,14 +58,12 @@ export const childSortLabel: Record<ChildSort, string> = {
   status: "Status",
 };
 
-/** How deep the list reaches: the threads this one started, or theirs too. */
 export type ChildDepth = "direct" | "all";
 
-/** What the Agents tab shows. Empty `states` or `providers` means any. */
+/** Empty `states` or `providers` means any. */
 export type ChildFilter = {
   states: readonly ChildState[];
   providers: readonly string[];
-  /** Matched against the title, case aside. */
   query: string;
   archived: boolean;
   depth: ChildDepth;
@@ -84,50 +79,39 @@ export const DEFAULT_CHILD_FILTER: ChildFilter = {
   sort: "started",
 };
 
-/** Whether anything narrows the list beyond the archive and the depth, which are how it is viewed. */
 export function isNarrowed(filter: ChildFilter): boolean {
   return filter.states.length > 0 || filter.providers.length > 0 || filter.query.trim() !== "";
 }
 
-/** The filter with nothing narrowing it; how the list is viewed stays. */
 export function clearNarrowing(filter: ChildFilter): ChildFilter {
   return { ...filter, states: [], providers: [], query: "" };
 }
 
 export type ChildRow = {
   thread: Thread;
-  /** 0 for a child, 1 for a grandchild: the indent. */
   depth: number;
-  /**
-   * False for a thread shown only because something under it matches: the tree
-   * keeps the path to a match, and the view dims what is there only for the path.
-   */
+  /** False for a thread kept only as the path to a match below it; the view dims it. */
   match: boolean;
-  /** Threads it started, whether shown or not. */
   children: number;
 };
 
 export type ChildList = {
   rows: ChildRow[];
-  /** Threads in reach of the depth, archived included. */
+  /** Archived included. */
   total: number;
-  /** Of those, archived: the count on the archive toggle. */
   archived: number;
-  /** Rows that match, not those kept for their path. */
+  /** Excludes rows kept only for their path. */
   shown: number;
-  /** Whether any thread in reach started threads of its own: only then is the depth a choice. */
+  /** Only then is the depth a choice. */
   nested: boolean;
-  /**
-   * How many threads each state and provider would show, with the archive and the
-   * depth applied but not the other filters: the counts on the filter's options.
-   */
+  /** Counts for the filter's options: archive and depth applied, the other filters not. */
   states: Record<ChildState, number>;
   providers: Map<string, number>;
 };
 
 const URGENCY = Object.fromEntries(CHILD_STATES.map((state, index) => [state, index])) as Record<ChildState, number>;
 
-/** Siblings in the order a sort asks for; `urgency` ranks a thread by its whole branch. */
+/** `urgency` ranks a thread by its whole branch. */
 function comparer(sort: ChildSort, urgency: (thread: Thread) => number): (a: Thread, b: Thread) => number {
   switch (sort) {
     case "started":
@@ -139,11 +123,7 @@ function comparer(sort: ChildSort, urgency: (thread: Thread) => number): (a: Thr
   }
 }
 
-/**
- * The threads under `id` the Agents tab lists. With `depth: "all"` the list is a
- * tree: siblings sorted, each thread followed by its own, and a thread that does
- * not match kept when something under it does, so a match never loses its place.
- */
+/** A thread that does not match is kept when something under it does, so a match never loses its place. */
 export function childList(threads: readonly Thread[], id: string, filter: ChildFilter): ChildList {
   const byParent = childIndex(threads);
   const reach = filter.depth === "direct" ? 1 : MAX_DEPTH;
@@ -181,7 +161,6 @@ export function childList(threads: readonly Thread[], id: string, filter: ChildF
     return !query || (thread.title ?? "").toLocaleLowerCase().includes(query);
   };
 
-  // Returns the rows of the subtree under `parent`, for the caller to keep or drop.
   const visit = (parent: string, depth: number): ChildRow[] => {
     if (depth >= reach) return [];
     const compare = comparer(filter.sort, (thread) => urgency(thread, depth));
@@ -207,11 +186,9 @@ export function childList(threads: readonly Thread[], id: string, filter: ChildF
   return list;
 }
 
-// How the list is viewed (the archive, the depth, the order) is a preference: it is
-// kept across threads and restarts. What narrows it (states, providers, a search) is
-// about the threads in front of the user right now: it is kept per parent thread
-// while the window lives, so switching tabs or threads does not lose it, but a
-// narrowing forgotten last week never hides agents from a new thread.
+// How the list is viewed (archive, depth, order) persists across threads and restarts.
+// What narrows it (states, providers, search) is kept per parent only while the window
+// lives, so a narrowing forgotten last week never hides agents from a new thread.
 
 const VIEW_KEY = "qcc.agents-view";
 
@@ -230,7 +207,6 @@ export function parseViewPrefs(saved: unknown): ViewPrefs {
 
 type Narrowing = Pick<ChildFilter, "states" | "providers" | "query">;
 
-/** The filters of every parent thread's Agents tab. */
 export class ChildFilters {
   private prefs: ViewPrefs;
   private narrowing = new Map<string, Narrowing>();
@@ -263,7 +239,6 @@ export class ChildFilters {
     if (prefs.archived !== this.prefs.archived || prefs.depth !== this.prefs.depth || prefs.sort !== this.prefs.sort) {
       this.prefs = prefs;
       this.persist.save(prefs);
-      // Every parent sees the new preference.
       this.cache.clear();
     }
     this.narrowing.set(parent, { states: next.states, providers: next.providers, query: next.query });

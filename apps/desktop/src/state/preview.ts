@@ -1,22 +1,14 @@
-// How much of a long output the timeline shows before the reader asks for all of it.
-
-/** The start of an output that is shown at first. */
 export type Preview = {
   text: string;
-  /** Lines in the whole output. */
   lines: number;
-  /** Whether `text` leaves anything out. */
   clipped: boolean;
 };
 
 /**
- * The first `lines` lines of `text`, and no more than `chars` characters of them, so
- * that one very long line does not wrap into a wall either. An output only a little
- * longer than that is shown whole: a button that reveals two more lines is not worth
- * its place.
+ * `chars` keeps one very long line from wrapping into a wall. An output only a little longer than
+ * the limits is shown whole: a button revealing two more lines is not worth its place.
  */
 export function previewText(text: string, limits: { lines: number; chars: number }): Preview {
-  // A trailing newline is not a line of its own.
   const whole = text.endsWith("\n") ? text.slice(0, -1) : text;
   const all = whole.split("\n");
   const total = all.length;

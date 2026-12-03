@@ -1,16 +1,11 @@
-// What agents used — commands, tools, MCP tools, skills — how often, how the uses
-// ended and how long they took. The same rows for one thread, counted live from
-// its timeline, and for many, added up from the daemon's hourly buckets
-// (`usage.tools`).
-
 import type { Item, ToolBucket, ToolKind } from "../api/protocol.gen";
 import type { Entry } from "./timeline";
 
 export type ToolUse = { kind: ToolKind; name: string; server: string | null };
 
 /**
- * What an item says was used. Mirrors the daemon's fold (`ToolUse::of`): the
- * bridge marks MCP tools and skills, so nothing here knows an agent's dialect.
+ * Mirrors the daemon's fold (`ToolUse::of`): the bridge marks MCP tools and skills, so nothing
+ * here knows an agent's dialect.
  */
 export function toolUseOf(item: Item): ToolUse | null {
   switch (item.type) {
@@ -43,7 +38,6 @@ export type ToolRow = ToolUse & {
   interrupted: number;
   durationMs: number;
   longestMs: number;
-  /** Threads that used it. */
   threads: number;
 };
 
@@ -63,7 +57,6 @@ class Rows {
     return row;
   }
 
-  /** Most used first. */
   done(): ToolRow[] {
     return [...this.rows.values()]
       .map(({ seen, ...row }) => ({ ...row, threads: seen.size }))
@@ -71,7 +64,7 @@ class Rows {
   }
 }
 
-/** One thread's uses, from its timeline. Items still running are not counted. */
+/** Items still running are not counted. */
 export function toolsOfTimeline(entries: readonly Entry[]): ToolRow[] {
   const rows = new Rows();
   for (const entry of entries) {
@@ -102,7 +95,6 @@ export function toolsOfTimeline(entries: readonly Entry[]): ToolRow[] {
   return rows.done();
 }
 
-/** Many threads' uses, from the daemon's buckets; `keep` picks the threads. */
 export function toolsOfBuckets(buckets: readonly ToolBucket[], keep: (threadId: string) => boolean = () => true): ToolRow[] {
   const rows = new Rows();
   for (const bucket of buckets) {
@@ -131,7 +123,6 @@ const KINDS: Record<KindFilter, readonly ToolKind[] | null> = {
 export const ofKind = (rows: readonly ToolRow[], filter: KindFilter): ToolRow[] =>
   rows.filter((row) => KINDS[filter]?.includes(row.kind) ?? true);
 
-/** MCP uses added up by server, most used first. */
 export function byServer(rows: readonly ToolRow[]): { server: string; calls: number; failed: number; tools: number }[] {
   const servers = new Map<string, { server: string; calls: number; failed: number; tools: number }>();
   for (const row of rows) {
@@ -155,7 +146,6 @@ const KIND_LABEL: Record<ToolKind, string> = {
   skill: "Skill",
 };
 
-/** How a row is named: kinds counted as a whole by their kind. */
 export function rowLabel(row: ToolUse): string {
   if (!row.name) return KIND_LABEL[row.kind];
   if (row.kind === "mcp" && row.server) {
@@ -170,5 +160,4 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const kindLabel = (kind: ToolKind) => KIND_LABEL[kind];
 
-/** Failed among the uses; null when there were none. */
 export const failureShare = (row: ToolRow): number | null => (row.calls === 0 ? null : row.failed / row.calls);

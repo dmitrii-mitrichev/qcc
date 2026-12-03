@@ -1,5 +1,4 @@
-// Parses unified diffs — `git diff` output and the bare hunks agents report — into
-// files and numbered lines.
+// Parses `git diff` output and the bare hunks agents report.
 
 export type DiffLine = {
   kind: "add" | "del" | "context" | "hunk" | "note";
@@ -121,10 +120,8 @@ export function parseDiff(text: string, fallbackPath = ""): DiffFile[] {
 }
 
 /**
- * A stretch of a file's diff to highlight as one piece of code: the lines of one
- * side of a hunk, by their index in `DiffFile.lines`. Each side is highlighted
- * apart, so a deleted line does not leave the grammar of the new code in the wrong
- * state, and each hunk starts afresh, since what lies between hunks is unknown.
+ * One side of a hunk, highlighted as one piece: sides apart, so a deleted line does not leave the
+ * grammar in the wrong state, and each hunk afresh, since what lies between hunks is unknown.
  */
 export type HighlightRun = { indices: number[]; text: string };
 

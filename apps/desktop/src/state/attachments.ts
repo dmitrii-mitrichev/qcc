@@ -1,15 +1,8 @@
-// Files the user attaches to a message before sending it: picked from disk, pasted
-// from the clipboard or dropped on the composer. The daemon keeps its own copy of
-// each once the message is sent.
-
 import type { Attachment, NewAttachment } from "../api/protocol.gen";
 
-/** The largest file the daemon takes as an attachment. */
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
-/** An attachment waiting in the composer. */
 export type DraftAttachment = {
-  /** Unique within the composer. */
   key: string;
   name: string;
   /** Empty when nothing tells; the daemon looks at the contents then. */
@@ -41,14 +34,12 @@ const BY_EXTENSION: Record<string, string> = {
   json: "application/json",
 };
 
-/** The media type a file name suggests, or "" if it says nothing we know. */
 export function mimeFromName(name: string): string {
   const dot = name.lastIndexOf(".");
   if (dot < 0) return "";
   return BY_EXTENSION[name.slice(dot + 1).toLowerCase()] ?? "";
 }
 
-/** The last component of a path, for either separator. */
 export function fileName(path: string): string {
   const parts = path.split(/[\\/]/).filter(Boolean);
   return parts[parts.length - 1] ?? path;
@@ -69,7 +60,6 @@ export function filePaths(uriList: string): string[] {
     .map((line) => decodeURIComponent(new URL(line).pathname));
 }
 
-/** A file on disk, by its absolute path. */
 export function fromPath(path: string): DraftAttachment {
   const name = fileName(path);
   return { key: nextKey(), name, mime: mimeFromName(name), size: null, source: { path } };
@@ -91,7 +81,6 @@ export function toBase64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-/** A pasted or dropped file, by its contents. Clipboard images come unnamed. */
 export async function fromFile(file: File): Promise<DraftAttachment> {
   const bytes = new Uint8Array(await file.arrayBuffer());
   const mime = file.type || mimeFromName(file.name);
@@ -100,7 +89,6 @@ export async function fromFile(file: File): Promise<DraftAttachment> {
   return { key: nextKey(), name, mime, size: bytes.length, source: { data: toBase64(bytes) } };
 }
 
-/** What the daemon is sent for it. */
 export function toNewAttachment(draft: DraftAttachment): NewAttachment {
   const attachment: NewAttachment = { ...draft.source };
   if (draft.name) attachment.name = draft.name;
@@ -108,7 +96,6 @@ export function toNewAttachment(draft: DraftAttachment): NewAttachment {
   return attachment;
 }
 
-/** Why a draft cannot be sent, if it cannot. */
 export function problem(draft: DraftAttachment): string | null {
   if (draft.size !== null && draft.size > MAX_ATTACHMENT_BYTES) {
     return `larger than ${MAX_ATTACHMENT_BYTES / 1024 / 1024} MiB`;
@@ -116,7 +103,6 @@ export function problem(draft: DraftAttachment): string | null {
   return null;
 }
 
-/** A data URL for showing contents the app already has. */
 export function dataUrl(mime: string, base64: string): string {
   return `data:${mime};base64,${base64}`;
 }

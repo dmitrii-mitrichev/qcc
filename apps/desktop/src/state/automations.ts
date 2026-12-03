@@ -1,6 +1,4 @@
-// Automations as the window shows and edits them: the draft a dialog holds, how a
-// schedule and a run read in words. The daemon checks what it is given; this only
-// says early what is plainly missing.
+// The daemon checks what it is given; this only says early what is plainly missing.
 
 import type {
   Automation,
@@ -12,7 +10,6 @@ import type {
   PermissionMode,
 } from "../api/protocol.gen";
 
-/** What the create / edit dialog holds: text as typed, choices as picked. */
 export type AutomationDraft = {
   name: string;
   schedule: string;
@@ -29,14 +26,12 @@ export type AutomationDraft = {
   enabled: boolean;
 };
 
-/** Schedules the dialog offers as a start. */
 export const SCHEDULE_EXAMPLES: readonly { schedule: string; label: string }[] = [
   { schedule: "every 1h", label: "Every hour" },
   { schedule: "0 9 * * 1-5", label: "Weekdays at 9:00" },
   { schedule: "@daily", label: "Every day at midnight" },
 ];
 
-/** A draft of the automation given, or of a new one with these defaults. */
 export function draftOf(automation: Automation | undefined, defaults: { provider?: string; cwd?: string } = {}): AutomationDraft {
   if (!automation) {
     return {
@@ -72,7 +67,6 @@ export function draftOf(automation: Automation | undefined, defaults: { provider
   };
 }
 
-/** The spec a draft stands for, or what keeps it from being one. */
 export function specOf(draft: AutomationDraft): { spec: AutomationSpec } | { problem: string } {
   const name = draft.name.trim();
   const schedule = draft.schedule.trim();
@@ -118,10 +112,7 @@ const SHORTHANDS: Record<string, string> = {
   "@annually": "Every January 1st at midnight",
 };
 
-/**
- * A schedule in words, for the shapes that say themselves plainly: intervals,
- * shorthands and a daily time. Null for anything else; the text is shown as written.
- */
+/** Only shapes that read plainly (intervals, shorthands, a daily time); null otherwise. */
 export function describeSchedule(schedule: string): string | null {
   const text = schedule.trim().toLowerCase();
   if (SHORTHANDS[text]) return SHORTHANDS[text];
@@ -156,7 +147,6 @@ export function untilTime(ts: number, now: number): string {
   return `in ${Math.round(hours / 24)}d`;
 }
 
-/** A time as a short local date and time, for tooltips and run lists. */
 export function clockTime(ts: number): string {
   return new Date(ts).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
@@ -173,18 +163,16 @@ export const outcomeLabel: Record<AutomationRun["outcome"], string> = {
   failed: "Failed",
 };
 
-/** What came of a run, in a line. */
 export function runSummary(run: AutomationRun): string {
   const what = run.outcome === "started" ? outcomeLabel.started : `${outcomeLabel[run.outcome]}${run.reason ? `: ${run.reason}` : ""}`;
   return `${triggerLabel[run.trigger]} · ${what}`;
 }
 
-/** The name of the automation behind a thread, or null when it was deleted. */
+/** Null when the automation was deleted. */
 export function automationName(automations: readonly AutomationEntry[], id: string): string | null {
   return automations.find((entry) => entry.automation.id === id)?.automation.name ?? null;
 }
 
-/** The list with one automation put in place of its older self, or added at the end. */
 export function withAutomation(automations: readonly AutomationEntry[], entry: AutomationEntry): AutomationEntry[] {
   const index = automations.findIndex((known) => known.automation.id === entry.automation.id);
   if (index < 0) return [...automations, entry];

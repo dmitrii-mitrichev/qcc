@@ -2,13 +2,10 @@ import { baseName, elapsed, relativePath, relativeTime, tailPath } from "../util
 import type { PermissionMode, PluginInfo, Project, ProviderInfo, Settings, Thread } from "../api/protocol.gen";
 import { doing, progressText, todoProgress, todosOf } from "./todos";
 
-/** The plugins whose contributions are offered: those turned on, example plugins
- * only when asked for. */
 export function visiblePlugins(plugins: readonly PluginInfo[], showExamples: boolean): readonly PluginInfo[] {
   return plugins.filter((plugin) => plugin.enabled !== false && (showExamples || !plugin.example));
 }
 
-/** The list with one plugin replaced by what the daemon now says about it. */
 export function withPlugin(plugins: readonly PluginInfo[], info: PluginInfo): readonly PluginInfo[] {
   return plugins.some((plugin) => plugin.id === info.id)
     ? plugins.map((plugin) => (plugin.id === info.id ? info : plugin))
@@ -19,7 +16,6 @@ export function providersOf(plugins: readonly PluginInfo[]): ProviderInfo[] {
   return plugins.flatMap((plugin) => plugin.providers);
 }
 
-/** The agents offered to pick from: the user can hide some in the settings. */
 export function pickableProviders(plugins: readonly PluginInfo[], settings: Settings | undefined): ProviderInfo[] {
   return providersOf(plugins).filter((provider) => !settings?.providers?.[provider.id]?.hidden);
 }
@@ -28,10 +24,6 @@ export function environmentsOf(plugins: readonly PluginInfo[]) {
   return plugins.flatMap((plugin) => plugin.environments);
 }
 
-/**
- * Whether the changes of a thread can be shown: its environment is ready, or it
- * works in a directory of its own and some environment can inspect directories.
- */
 export function changesShown(thread: Thread, plugins: readonly PluginInfo[]): boolean {
   if (thread.environment) return thread.environment.state === "ready";
   return environmentsOf(plugins).some((environment) => environment.inspects_directories);
@@ -41,36 +33,29 @@ export function findProvider(plugins: readonly PluginInfo[], id: string): Provid
   return providersOf(plugins).find((provider) => provider.id === id);
 }
 
-/** The name an agent goes by: its id when no loaded plugin provides it. */
 export function providerName(plugins: readonly PluginInfo[], id: string): string {
   return findProvider(plugins, id)?.name ?? id;
 }
 
-/** What a thread is called, before its agent names it too. */
 export function threadTitle(thread: Pick<Thread, "title"> | undefined): string {
   return thread?.title ?? "New thread";
 }
 
-/** The directory a thread is about: where it was asked to work. */
+/** Where the thread was asked to work, not its worktree. */
 export function folderOf(thread: Thread): string {
   return thread.environment?.source_dir ?? thread.cwd;
 }
 
 /**
- * The project a thread works on, short and in full. A thread in a worktree is
- * named after the checkout the worktree is made from: the worktree's own folder
- * says which task it is, not which repository.
+ * A thread in a worktree is named after the checkout it was made from: the worktree's
+ * own folder names the task, not the repository.
  */
 export function threadProject(thread: Thread): { name: string; path: string } {
   const path = folderOf(thread);
   return { name: baseName(path), path };
 }
 
-/**
- * A short mark for an agent where its name does not fit: the initials of a name
- * of several words (`Claude Code` → `CC`), the first two letters of one word
- * (`Codex` → `Co`).
- */
+/** `Claude Code` → `CC`, `Codex` → `Co`. */
 export function providerMark(name: string): string {
   const words = name.split(/[\s_-]+/).filter(Boolean);
   const [first, second] = words;
@@ -80,45 +65,36 @@ export function providerMark(name: string): string {
   return initial(first).toUpperCase() + next;
 }
 
-/**
- * How an agent is drawn where its name does not fit: the mark its provider
- * declares, as an image to paint in the text's color, or the initials of its name.
- */
 export type AgentMark = { kind: "logo"; name: string; src: string } | { kind: "initials"; name: string; text: string };
 
-/** The mark of the agent `id`, its initials when its provider declares none or none that looks like SVG. */
 export function agentMark(plugins: readonly PluginInfo[], id: string): AgentMark {
   const provider = findProvider(plugins, id);
   const name = provider?.name ?? id;
   const icon = provider?.icon?.trim();
-  // The daemon already leaves out what is no SVG; this keeps an older one's word from
-  // turning into a broken image. As an image, an SVG runs no scripts of its own.
+  // The daemon already drops non-SVG icons; this guards against an older daemon.
+  // As an image, an SVG runs no scripts of its own.
   if (icon?.startsWith("<svg") && icon.endsWith("</svg>")) {
     return { kind: "logo", name, src: `data:image/svg+xml,${encodeURIComponent(icon)}` };
   }
   return { kind: "initials", name, text: providerMark(name) };
 }
 
-/** The first character of a word, whole even when it is not one UTF-16 unit. */
+/** Whole even when the first character is not one UTF-16 unit. */
 function initial(word: string): string {
   return String.fromCodePoint(word.codePointAt(0) ?? 63);
 }
 
-/** A group of the sidebar: a project, or a folder of threads in no project. */
 export type ThreadGroup =
   | { kind: "project"; key: string; project: Project; threads: Thread[]; latest: number }
   | { kind: "folder"; key: string; folder: string; threads: Thread[]; latest: number };
 
-/** The key of the group a project's threads are in. */
 export function projectGroupKey(project: string): string {
   return `project:${project}`;
 }
 
 /**
- * Threads by project, and the rest by folder. A family stays together under the
- * group of the thread the user began, wherever its members work. Projects come
- * first, every one of them even without threads, most recently active first;
- * folders follow the same way.
+ * A family stays together under its root's group, wherever its members work. Every
+ * project is listed, even without threads.
  */
 export function threadGroups(
   threads: readonly Thread[],
@@ -149,7 +125,6 @@ export function threadGroups(
 
 export type Attention = "archived" | "failed" | "waiting" | "active" | "idle";
 
-/** The one thing about a thread its row has to say. */
 export function attentionOf(thread: Thread): Attention {
   if (thread.archived) return "archived";
   if ((thread.pending_interactions ?? []).length > 0) return "waiting";
@@ -158,12 +133,10 @@ export function attentionOf(thread: Thread): Attention {
   return "idle";
 }
 
-/** Why a failed thread is shown as failed: its session ended, or only its last turn. */
 export function failureText(thread: Thread): string {
   return thread.status === "failed" ? "The session failed" : "The last turn failed";
 }
 
-/** The time a card shows: how long the running turn has gone, or since the thread last changed. */
 export function cardTime(thread: Thread, now: number): string {
   return attentionOf(thread) === "active" && thread.turn_started_at
     ? elapsed(now - thread.turn_started_at)
@@ -186,13 +159,12 @@ export const modeLabel: Record<PermissionMode, string> = {
   full: "Full access",
 };
 
-/** Modes from the strictest to the loosest, as the daemon orders them. */
+/** Strictest first, as the daemon orders them. */
 const MODE_ORDER: readonly PermissionMode[] = ["read-only", "ask", "accept-edits", "auto", "full"];
 
 /**
- * The modes a thread may be put in. A thread may not run looser than the thread
- * that started it; a parent without a mode allows its children `ask` and the
- * agent's own configuration, and nothing else (the daemon's `check_ceiling`).
+ * A thread may not run looser than its parent; a parent without a mode allows only
+ * `ask` and the agent's own configuration (mirrors the daemon's `check_ceiling`).
  */
 export function allowedModes(
   modes: readonly PermissionMode[],
@@ -206,11 +178,6 @@ export function allowedModes(
   };
 }
 
-/**
- * What a sidebar row says about its thread after the project, and how loudly: a
- * question or a failure stands out, a new reply or what the agent is doing does
- * not. `null` when there is nothing to say.
- */
 export type RowStatus = { text: string; tone: "waiting" | "failed" | "quiet" };
 
 export function rowStatus(thread: Thread, unread: boolean): RowStatus | null {
@@ -222,7 +189,6 @@ export function rowStatus(thread: Thread, unread: boolean): RowStatus | null {
   return activity ? { text: activity, tone: "quiet" } : null;
 }
 
-/** One line saying what the agent last did, or is doing. */
 export function activityText(thread: Thread): string {
   if (!thread.activity) return "";
   const { kind, detail, status } = thread.activity;
@@ -236,10 +202,9 @@ export function activityText(thread: Thread): string {
     case "plan":
       return detail ? `Plan: ${detail}` : "Planning…";
     case "todos": {
-      // The latest item is the task list, so the thread's list is the one it set.
       const progress = todoProgress(todosOf(thread));
       if (!progress.current) return `Tasks: ${progressText(progress)} done`;
-      // An active form (`Running the tests`) reads on its own; a bare entry needs saying what it is.
+      // An active form (`Running the tests`) reads on its own; a bare entry needs a label.
       return progress.current.active_form?.trim() ? doing(progress.current) : `Task: ${progress.current.text}`;
     }
     case "command":
@@ -256,10 +221,9 @@ export function activityText(thread: Thread): string {
   }
 }
 
-/** How far up a chain of parents is followed: a guard, not a limit anyone reaches. */
+/** A guard against cycles, not a limit anyone reaches. */
 const MAX_ANCESTORS = 32;
 
-/** The thread a family of delegated threads started from: the one the user began. */
 export function rootOf(thread: Thread, threads: Readonly<Record<string, Thread>>): Thread {
   let current = thread;
   for (let step = 0; step < MAX_ANCESTORS && current.parent; step++) {
@@ -270,10 +234,7 @@ export function rootOf(thread: Thread, threads: Readonly<Record<string, Thread>>
   return current;
 }
 
-/**
- * The threads a thread started, oldest first. A plugin's service threads (`hidden`,
- * such as reviewers) are left out: the plugin shows them its own way.
- */
+/** A plugin's `hidden` service threads (reviewers) are left out: the plugin shows them itself. */
 export function childrenOf(threads: readonly Thread[], id: string): Thread[] {
   return threads
     .filter((thread) => thread.parent === id && !thread.hidden)
@@ -283,25 +244,17 @@ export function childrenOf(threads: readonly Thread[], id: string): Thread[] {
 export type TreeRow = {
   thread: Thread;
   depth: number;
-  /** Threads this one started, shown or not. */
   children: number;
-  /** Its children are hidden under it. */
   collapsed: boolean;
-  /** How many threads are hidden under a collapsed row, at every depth. */
+  /** At every depth. */
   hidden: number;
-  /** The most pressing state among the hidden ones, so a collapsed row still tells. */
+  /** The most pressing state among the hidden ones, so a collapsed row still shows it. */
   hiddenAttention: Attention | null;
 };
 
-/** Which state a collapsed family shows when its members differ. */
 const URGENCY: readonly Attention[] = ["waiting", "failed", "active", "idle", "archived"];
 
-/**
- * Threads as a list in which delegated threads sit under the thread that started
- * them, in the order they were started. Threads without a parent in the list come
- * first, newest first. The children of a thread in `collapsed` are left out, unless
- * `reveal` is among them: a selected thread is never hidden.
- */
+/** `reveal` (the selected thread) is never folded away. */
 export function threadTree(
   threads: readonly Thread[],
   collapsed: ReadonlySet<string> = new Set(),
@@ -309,7 +262,6 @@ export function threadTree(
 ): TreeRow[] {
   const known = new Set(threads.map((thread) => thread.id));
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  // The ancestors of the revealed thread stay open.
   const open = new Set<string>();
   for (let id = reveal ? byId.get(reveal)?.parent : undefined, step = 0; id && step < MAX_ANCESTORS; step++) {
     open.add(id);
@@ -343,17 +295,13 @@ export function threadTree(
   return rows;
 }
 
-/** Dropped onto a thread: under it (`into`) or next to it, under its parent (`beside`). */
 export type DropZone = "into" | "beside";
 
-/** What dropping a thread somewhere would do. */
 export type Drop = { parent: string | null } | { refused: string };
 
 /**
- * Where a thread dragged in the sidebar lands: `target` is the thread it is
- * dropped on, or null for the top of its group. Null when nothing would change.
- * Threads move only within their group, and the daemon's rules are checked here
- * too, so a drop it would refuse says why before it is let go.
+ * `target` null means the top of the group. The daemon's rules are checked here too,
+ * so a drop it would refuse says why before it is let go.
  */
 export function dropOf(
   group: readonly Thread[],
@@ -366,7 +314,7 @@ export function dropOf(
   if (!thread || (target !== null && !byId.has(target))) return null;
   const onto = target === null ? undefined : byId.get(target);
   let parent: string | null = onto ? (zone === "into" ? onto.id : (onto.parent ?? null)) : null;
-  // A parent outside the group is not shown above it: next to such a thread is the top.
+  // A parent outside the group is not shown, so beside such a thread is the top.
   if (parent !== null && !byId.has(parent)) parent = null;
   const current = thread.parent && byId.has(thread.parent) ? thread.parent : null;
   if (parent === current) return null;

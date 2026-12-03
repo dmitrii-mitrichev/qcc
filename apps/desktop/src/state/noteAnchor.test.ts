@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { findQuote, visibleLength } from "./noteAnchor";
 
-/** The text an anchor covers, read back from the pieces. */
 function covered(pieces: readonly string[], quote: string, near?: number): string | null {
   const anchor = findQuote(pieces, quote, near);
   if (!anchor) return null;

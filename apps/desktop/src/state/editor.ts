@@ -1,17 +1,12 @@
-// Opening a thread's directory in an editor: which directory, whether it can be
-// opened, and the editor command the user set, kept in this window's local storage.
-
 import type { Thread } from "../api/protocol.gen";
 
 const STORAGE_KEY = "qcc.editor";
 
-/** The directory to open, or why there is none to open. */
 export type EditorTarget = { dir: string } | { reason: string };
 
 /**
- * A thread's directory is its `cwd`: once its environment is ready, that is the
- * environment's directory (the worktree), and before, the folder it is made from,
- * which is not where the thread works, so it is not offered.
+ * Before the environment is ready, `cwd` is the folder it is made from, not where the thread
+ * works, so it is not offered.
  */
 export function editorTarget(thread: Thread, exists: boolean | undefined): EditorTarget {
   switch (thread.environment?.state) {
@@ -26,7 +21,7 @@ export function editorTarget(thread: Thread, exists: boolean | undefined): Edito
   return { dir: thread.cwd };
 }
 
-/** The command saved; empty means "find an editor". */
+/** Empty means "find an editor". */
 export function loadEditor(storage: Pick<Storage, "getItem"> | undefined): string {
   try {
     return storage?.getItem(STORAGE_KEY)?.trim() ?? "";

@@ -1,7 +1,3 @@
-// Quoting text from the timeline into the composer: what the message box holds
-// once a quote of the selection is added to what the user had typed.
-
-/** The selection as a markdown quote: every line behind `> `, blank lines too. */
 export function quoteMarkdown(selection: string): string {
   const lines = selection
     .replace(/\r\n?/g, "\n")
@@ -15,9 +11,8 @@ export function quoteMarkdown(selection: string): string {
 }
 
 /**
- * The composer's text with a quote of `selection` after it: a blank line apart from
- * what was typed, and a blank line after the quote, where the caret goes. A selection
- * of nothing but whitespace leaves the text as it was.
+ * The quote goes a blank line apart from what was typed, with a blank line after it for the caret.
+ * A whitespace-only selection leaves the text as it was.
  */
 export function appendQuote(current: string, selection: string): string {
   const quote = quoteMarkdown(selection);

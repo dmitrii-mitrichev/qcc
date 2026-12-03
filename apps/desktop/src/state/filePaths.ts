@@ -1,27 +1,18 @@
-// Paths to files in what agents write: `src/lib.rs:42`, `src/lib.rs#L42`, an
-// absolute path in a tool's input. They become links to the file viewer when they
-// lead to a file of the thread's working directory, and only then.
+// Paths in what agents write become links to the file viewer only when they lead to a
+// file of the thread's working directory.
 
-/** A path someone wrote, and the place in the file it points at. */
 export type FileRef = { path: string; line?: number; column?: number };
 
-/** Where a thread's files are: its working directory, and the one it was made from. */
 export type FileRoots = {
-  /** The working directory: the worktree, for a thread in one. */
   cwd: string;
   /** The directory a worktree was made from: its paths are the worktree's too. */
   source?: string | null;
-  /**
-   * The folder relative paths count from, relative to `cwd`: a markdown file's own,
-   * for its links. Absent: `cwd` itself.
-   */
+  /** Folder relative paths count from, relative to `cwd` (a markdown file's own, for its links). */
   base?: string;
 };
 
-/** Longer than this, text is not a path anyone means. */
 const MAX_LENGTH = 400;
 
-/** Names of files that have no extension and are still plainly files. */
 const BARE_NAMES = new Set([
   "Makefile",
   "Dockerfile",
@@ -40,19 +31,11 @@ const BARE_NAMES = new Set([
   "AGENTS",
 ]);
 
-/** Characters no path in prose has; text with one is something else (code, a command). */
 const NOT_IN_PATHS = /[\s()[\]{}<>|;,"'`$*?!=&^\\]/;
 
-/** `path:12`, `path:12:3`, `path:12-20` (a range: its start). */
 const COLON_PLACE = /^(.+?):(\d+)(?:[:-](\d+))?$/;
-/** `path#L12`, `path#L12-L20`, `path#L12C3`. */
 const HASH_PLACE = /^(.+?)#L(\d+)(?:C(\d+))?(?:-L?\d+(?:C\d+)?)?$/;
 
-/**
- * Read a path, perhaps with a line and column, from text such as inline code or a
- * link's target. Null when the text does not look like a path to a file: a URL,
- * code, a sentence, a folder (`src/`).
- */
 export function parseFileRef(text: string): FileRef | null {
   let value = text.trim();
   if (value.length === 0 || value.length > MAX_LENGTH) return null;
@@ -88,12 +71,11 @@ function looksLikeFile(path: string): boolean {
   if (path.startsWith("~") || path.startsWith("-") || path.startsWith("@")) return false;
   const name = path.slice(path.lastIndexOf("/") + 1);
   if (name === "" || name === "." || name === "..") return false;
-  // A dotfile (`.gitignore`), a name with an extension that starts with a letter
-  // (`lib.rs`, not `1.2.3`), or a well-known bare name.
+  // An extension starts with a letter: `lib.rs`, not `1.2.3`.
   return /^\.[A-Za-z0-9]/.test(name) || /\.[A-Za-z][A-Za-z0-9_-]{0,15}$/.test(name) || BARE_NAMES.has(name);
 }
 
-/** `a/./b/../c` as `a/c`; null when it climbs above where it starts. */
+/** Null when the path climbs above where it starts. */
 function normalize(path: string): string | null {
   const parts: string[] = [];
   for (const part of path.split("/")) {
@@ -115,9 +97,8 @@ function under(path: string, dir: string): string | null {
 }
 
 /**
- * A path as the thread's working directory has it, relative and `/`-separated, or
- * null when it leads outside of it. An absolute path inside the directory the
- * thread's worktree was made from stands for the same file of the worktree.
+ * An absolute path inside the directory the thread's worktree was made from stands for
+ * the same file of the worktree.
  */
 export function toThreadPath(path: string, roots: FileRoots): string | null {
   if (path.startsWith("/")) {
@@ -130,7 +111,6 @@ export function toThreadPath(path: string, roots: FileRoots): string | null {
   return normalize(roots.base ? `${roots.base}/${path}` : path) || null;
 }
 
-/** A reference resolved against a thread's directory: its path made relative, or null. */
 export function resolveFileRef(text: string, roots: FileRoots): FileRef | null {
   const ref = parseFileRef(text);
   if (!ref) return null;
@@ -138,13 +118,8 @@ export function resolveFileRef(text: string, roots: FileRoots): FileRef | null {
   return path === null ? null : { ...ref, path };
 }
 
-/** Keys of a tool's input that name the file it works on, as agents' tools call them. */
 const PATH_KEYS = ["file_path", "filePath", "notebook_path", "path", "file", "filename"];
 
-/**
- * The file a tool call works on, from its input, with the line it starts at when
- * the input says (a read from an `offset`, a `line`).
- */
 export function toolFileRef(input: unknown): FileRef | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const fields = input as Record<string, unknown>;

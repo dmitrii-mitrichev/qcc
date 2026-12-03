@@ -1,5 +1,3 @@
-// Which language a file is written in, judged by its name, for highlighting.
-
 /** By the whole file name, for files whose name says more than an extension. */
 const byName: Record<string, string> = {
   "cmakelists.txt": "cmake",
@@ -78,7 +76,6 @@ const byExtension: Record<string, string> = {
   zsh: "bash",
 };
 
-/** The highlighter's name for the language of `path`, or null when it is not known. */
 export function languageOfPath(path: string): string | null {
   const name = (path.split("/").at(-1) ?? path).toLowerCase();
   if (name in byName) return byName[name]!;

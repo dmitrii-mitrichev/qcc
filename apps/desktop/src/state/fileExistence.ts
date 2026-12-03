@@ -1,15 +1,11 @@
-// Which paths named in a thread's timeline are files of its working directory. A
-// path in inline code becomes a link only if it is one, so the timeline asks about
-// every such path; the asking is gathered into one request per thread and moment,
-// and the answers are kept, rather than asked again on every draw.
+// A path in inline code becomes a link only if it is a file of the thread's directory. Asking is
+// batched per thread and moment, and answers are kept rather than asked again on every draw.
 
-/** What is known of a path: a file, a folder, nothing there, or not asked yet. */
 export type Existence = "file" | "dir" | "missing" | undefined;
 
-/** Asks the daemon which of `paths` exist; resolves to those that do, with whether each is a folder. */
 export type StatFn = (threadId: string, paths: readonly string[]) => Promise<readonly { path: string; dir?: boolean }[]>;
 
-/** Paths asked about in one request at most. */
+/** Most paths asked about in one request. */
 const BATCH = 500;
 
 export class FileExistence {
@@ -39,12 +35,10 @@ export class FileExistence {
     for (const listener of this.listeners) listener();
   }
 
-  /** What is known of `path` in a thread; undefined until asked and answered. */
   get(threadId: string, path: string): Existence {
     return this.known.get(threadId)?.get(path);
   }
 
-  /** Ask about `path` with whatever else is asked for in the moment, unless it is known or asked. */
   want(threadId: string, path: string): void {
     if (this.get(threadId, path) !== undefined) return;
     if (this.asking.has(`${threadId}\0${path}`)) return;
@@ -55,10 +49,7 @@ export class FileExistence {
     this.timer ??= setTimeout(() => this.flush(), this.delay);
   }
 
-  /**
-   * Forget what was found missing in a thread (the agent may have made those files
-   * since), or everything about it with `all`; views asking again find out anew.
-   */
+  /** Forget missing paths (the agent may have made them since), or everything with `all`. */
   forget(threadId: string, all = false): void {
     const known = this.known.get(threadId);
     if (!known) return;

@@ -1,27 +1,18 @@
-// What the live wall shows: which agents, in which order, and the last few things
-// each of them did, in a line or a few.
-
 import type { Thread } from "../api/protocol.gen";
 import { attentionOf } from "./selectors";
 import type { Entry } from "./timeline";
 import { progressLine, progressText, todoProgress } from "./todos";
 
-/** How long a finished agent stays on the wall, so a turn that just ended can be read. */
+/** A finished agent stays on the wall a while, so a turn that just ended can be read. */
 export const RECENT_MS = 10 * 60_000;
 
-/** At most this many tiles: each one follows its thread's events. */
+/** Each tile follows its thread's events, so their number is capped. */
 export const WALL_MAX = 24;
 
-/**
- * How much each tile shows. Compact tiles are short and narrow, so a screen holds a
- * dozen agents or more; detailed ones show more of each agent's latest steps.
- */
 export type Density = "compact" | "detailed";
 
 export type DensityLayout = {
-  /** Steps shown under each agent. */
   steps: number;
-  /** How much of each step's output is kept. */
   detail: DetailSize;
 };
 
@@ -33,18 +24,12 @@ export const DENSITY: Record<Density, DensityLayout> = {
 
 export const DENSITY_KEY = "qcc.live-density";
 
-/** The density saved in storage; compact when nothing (or nothing known) is saved. */
 export function parseDensity(saved: string | null): Density {
   return saved === "detailed" ? "detailed" : "compact";
 }
 
 const rank = { waiting: 0, failed: 1, active: 2, idle: 3, archived: 4 } as const;
 
-/**
- * The agents worth watching now: waiting for an answer, working, or done or failed
- * within `RECENT_MS`. Those that want the user come first; then the ones working,
- * longest-running first; then the ones that finished, latest first.
- */
 export function wallThreads(threads: readonly Thread[], now: number): Thread[] {
   return threads
     .filter((thread) => {
@@ -62,22 +47,16 @@ export function wallThreads(threads: readonly Thread[], now: number): Thread[] {
     .slice(0, WALL_MAX);
 }
 
-/** One step of an agent in a line, with a little of what it produced. */
 export type TailLine = {
   key: string;
   kind: "message" | "thought" | "command" | "edit" | "read" | "search" | "tool" | "plan" | "notice" | "you";
   text: string;
-  /** The last lines of what it printed or wrote. */
   detail?: string;
   pending: boolean;
   failed: boolean;
 };
 
-/**
- * How much output is kept under a step: its last `lines` lines, and at most `chars`
- * characters of them, since an answer streams as one long line and its end is what
- * matters.
- */
+/** `chars` caps it too, since an answer streams as one long line and its end is what matters. */
 export type DetailSize = { lines: number; chars: number };
 
 function lastLines(text: string | null | undefined, size: DetailSize): string | undefined {
@@ -111,14 +90,12 @@ function lineOf(entry: Entry, detail: DetailSize): TailLine | null {
       const base = { key: entry.key, pending, failed };
       switch (item.type) {
         case "agentMessage":
-          // The answer as it streams: its end is what is being written now.
           return { ...base, kind: "message", text: "", detail: lastLines(item.text, detail) };
         case "reasoning":
           return pending ? { ...base, kind: "thought", text: "Thinking…" } : null;
         case "plan":
           return { ...base, kind: "plan", text: firstLine(item.text) };
         case "todos": {
-          // The list as it stands: what runs now, or how far it got.
           const progress = todoProgress(item.todos);
           return { ...base, kind: "plan", text: `${progressText(progress)} ${progressLine(progress)}` };
         }
@@ -145,7 +122,6 @@ function lineOf(entry: Entry, detail: DetailSize): TailLine | null {
   }
 }
 
-/** The last `count` steps of a timeline, oldest first, each with a little of its output. */
 export function tailOf(entries: readonly Entry[], count: number, detail: DetailSize = DENSITY.detailed.detail): TailLine[] {
   const lines: TailLine[] = [];
   for (let index = entries.length - 1; index >= 0 && lines.length < count; index -= 1) {
@@ -155,7 +131,6 @@ export function tailOf(entries: readonly Entry[], count: number, detail: DetailS
   return lines.reverse();
 }
 
-/** How full the context is, from 0 to 1, or null when the agent has not said. */
 export function contextFill(thread: Thread): number | null {
   const used = thread.usage?.context_used;
   const window = thread.usage?.context_window;
@@ -163,10 +138,8 @@ export function contextFill(thread: Thread): number | null {
   return Math.min(1, used / window);
 }
 
-/** What the live wall's button counts: agents at work and those waiting for the user. */
 export type LiveCount = { working: number; waiting: number };
 
-/** Threads the user can see that are working or waiting for an answer, as the wall's button counts them. */
 export function liveCount(threads: readonly Thread[]): LiveCount {
   let working = 0;
   let waiting = 0;

@@ -1,17 +1,14 @@
-// Where a thread can be forked from: the end of each ended turn, in the provider
-// session the turn ran in. The same rules as the daemon's (`qcc_domain::fork`), so
-// the timeline can tell before asking why a reply cannot be forked from.
+// The same rules as the daemon's (`qcc_domain::fork`), so the timeline can tell before asking
+// why a reply cannot be forked from.
 
 import type { ForkSupport, ProviderCapabilities, ThreadEvent, TurnId } from "../api/protocol.gen";
 
-/** One ended turn, as a fork needs to know it. */
 export type TurnPoint = {
   turnId: TurnId;
   /** The agent's last message in it, which a fork from it is offered under. */
   replyItem?: string;
   /** Where its session stood after it, in the provider's terms. */
   point?: string;
-  /** The provider session it ran in. */
   session?: string;
   provider: string;
   /** Which of `Turns.started` it is. */
@@ -19,7 +16,7 @@ export type TurnPoint = {
 };
 
 export type Turns = {
-  /** The ended turns, oldest first. */
+  /** Oldest first. */
   ended: readonly TurnPoint[];
   /** The session each turn started in, the running one included. */
   started: readonly (string | undefined)[];
@@ -31,7 +28,6 @@ export type Turns = {
 
 export const emptyTurns: Turns = { ended: [], started: [], provider: "" };
 
-/** Fold one event in. */
 export function applyTurns(turns: Turns, event: ThreadEvent): Turns {
   switch (event.type) {
     case "thread/created":
@@ -73,10 +69,8 @@ export function isLatest(turns: Turns, turn: TurnPoint): boolean {
   return !turns.started.slice(turn.started + 1).includes(turn.session);
 }
 
-/** What the timeline needs to know about an agent: its name and what it can do. */
 export type Agent = { name: string; capabilities: ProviderCapabilities };
 
-/** Why the thread cannot be forked from `turn`; null when it can. */
 export function forkBlocker(turns: Turns, turn: TurnPoint, agent: Agent | undefined): string | null {
   if (!agent) return `No plugin provides ${turn.provider} now`;
   const fork: ForkSupport = agent.capabilities.fork ?? "none";
@@ -90,7 +84,6 @@ export function forkBlocker(turns: Turns, turn: TurnPoint, agent: Agent | undefi
   return null;
 }
 
-/** The ended turn whose last reply is `itemId`, if it is one. */
 export function turnOfReply(turns: Turns, itemId: string): TurnPoint | undefined {
   return turns.ended.find((turn) => turn.replyItem === itemId);
 }

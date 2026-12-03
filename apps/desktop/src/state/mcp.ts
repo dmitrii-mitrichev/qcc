@@ -1,6 +1,3 @@
-// MCP servers: the ones set up in qcc (a part of the daemon's settings) and how
-// the agents report them doing, thread by thread.
-
 import type { McpServerSettings, McpServerStatus, McpState, McpTransport, Settings, Thread } from "../api/protocol.gen";
 import { type EnvRow, envOf, envRows } from "./settings";
 
@@ -12,12 +9,10 @@ export const mcpStateLabel: Record<McpState, string> = {
   disabled: "Off",
 };
 
-/** The servers set up in qcc, by name. */
 export function mcpServersOf(settings: Settings | undefined): [string, McpServerSettings][] {
   return Object.entries(settings?.mcp_servers ?? {}).sort(([a], [b]) => a.localeCompare(b));
 }
 
-/** Add, replace (`server`) or remove (`null`) one server. */
 export function withMcpServer(settings: Settings, name: string, server: McpServerSettings | null): Settings {
   const servers = { ...settings.mcp_servers };
   if (server) servers[name] = server;
@@ -25,12 +20,11 @@ export function withMcpServer(settings: Settings, name: string, server: McpServe
   return { ...settings, mcp_servers: servers };
 }
 
-/** Save a server under a new name, dropping the old one. */
 export function renamedMcpServer(settings: Settings, from: string, to: string, server: McpServerSettings): Settings {
   return withMcpServer(from === to ? settings : withMcpServer(settings, from, null), to, server);
 }
 
-/** Why a name cannot be used, as the daemon would refuse it; null when it can. */
+/** Mirrors the daemon's checks. */
 export function mcpNameProblem(name: string, taken: readonly string[]): string | null {
   if (!name) return "Give the server a name";
   if (!/^[A-Za-z0-9_-]+$/.test(name)) return "Letters, digits, _ and - only: agents put the name in tool names";
@@ -38,16 +32,13 @@ export function mcpNameProblem(name: string, taken: readonly string[]): string |
   return null;
 }
 
-/** A server as one line: its command line or its URL. */
 export function transportSummary(transport: McpTransport): string {
   return transport.type === "stdio" ? joinArgs([transport.command, ...(transport.args ?? [])]) : transport.url;
 }
 
-/** What the server dialog edits. */
 export type McpDraft = {
   name: string;
   kind: "stdio" | "http";
-  /** The program and its arguments, as typed in a shell. */
   commandLine: string;
   env: EnvRow[];
   url: string;
@@ -68,7 +59,6 @@ export function draftOf(name: string, server: McpServerSettings | undefined): Mc
   };
 }
 
-/** The server a draft describes, or why it does not describe one yet. */
 export function serverOf(draft: McpDraft): McpServerSettings | { problem: string } {
   const disabled = draft.disabled || undefined;
   if (draft.kind === "http") {
@@ -93,11 +83,7 @@ export function serverOf(draft: McpDraft): McpServerSettings | { problem: string
   };
 }
 
-/**
- * Split a command line into words the way a shell would for plain quoting: spaces
- * separate, single and double quotes group, a backslash escapes the next character
- * outside single quotes. Null when a quote is left open.
- */
+/** Plain shell quoting only; null when a quote is left open. */
 export function splitArgs(line: string): string[] | null {
   const words: string[] = [];
   let word = "";
@@ -131,16 +117,12 @@ export function splitArgs(line: string): string[] | null {
   return words;
 }
 
-/** The inverse of `splitArgs`: words quoted only where they need it. */
 export function joinArgs(words: readonly string[]): string {
   return words.map((word) => (word && /^[\w@%+=:,./-]+$/.test(word) ? word : `'${word.replaceAll("'", `'\\''`)}'`)).join(" ");
 }
 
-/** How one server is doing in the threads that have it. */
 export type McpUsage = {
-  /** Threads reporting it, by what they report. */
   counts: Partial<Record<McpState, number>>;
-  /** The distinct reasons it failed. */
   errors: string[];
 };
 
@@ -157,7 +139,7 @@ export function mcpUsage(threads: readonly Thread[], name: string): McpUsage {
   return { counts, errors: [...errors] };
 }
 
-/** A server agents report that qcc did not give them: from an agent's own configuration. */
+/** A server from an agent's own configuration, not given by qcc. */
 export type AgentMcpServer = { name: string; providers: string[]; usage: McpUsage };
 
 export function agentOwnMcpServers(threads: readonly Thread[], settings: Settings | undefined): AgentMcpServer[] {
@@ -177,25 +159,18 @@ export function agentOwnMcpServers(threads: readonly Thread[], settings: Setting
     .map(([name, seen]) => ({ name, providers: [...seen].sort(), usage: mcpUsage(threads, name) }));
 }
 
-/** One server on a thread's MCP tab. */
 export type ThreadMcpRow = {
   name: string;
-  /** What the session reports; absent for a server it was started without. */
   status: McpServerStatus | undefined;
-  /** The thread keeps it off. */
   off: boolean;
-  /** Set up in qcc rather than in the agent's own configuration. */
   ours: boolean;
-  /** The thread keeps it off but the session still runs it: it has not taken the change yet. */
+  /** Off for the thread, but the session has not taken the change yet. */
   pending: boolean;
-  /** The session runs without it although the thread wants it: on from a session that takes the change. */
+  /** On for the thread, but the session has not taken the change yet. */
   pendingOn: boolean;
 };
 
-/**
- * The servers the session reports, then those the thread keeps off that it does not,
- * then qcc's that it does not: every server the thread can switch stays in sight.
- */
+/** Every server the thread can switch stays in sight, even when the session does not report it. */
 export function threadMcpRows(thread: Thread, settings: Settings | undefined): ThreadMcpRow[] {
   const ours = settings?.mcp_servers ?? {};
   const off = new Set(thread.mcp_disabled ?? []);

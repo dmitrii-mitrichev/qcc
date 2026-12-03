@@ -1,5 +1,5 @@
-// Numbers about a thread: turns, tokens, what the agent did. Folded from the same
-// events as the timeline and kept beside it, so a panel never re-reads the journal.
+// Folded from the same events as the timeline and kept beside it, so a panel never
+// re-reads the journal.
 
 import type {
   Compaction,
@@ -14,23 +14,15 @@ import type { Entry } from "./timeline";
 
 export type TurnRecord = { id: TurnId; startedAt: number; endedAt?: number; status?: TurnStatus };
 
-/** One usage report of the current conversation. */
 export type UsagePoint = { ts: number; usage: UsageSnapshot };
 
 export type ThreadStats = {
   turns: readonly TurnRecord[];
-  /** Reports of the current conversation, oldest first. */
   usage: readonly UsagePoint[];
-  /** Compactions of the current conversation, oldest first. */
   compactions: readonly { ts: number; compaction: Compaction }[];
-  /**
-   * Totals of sessions that are over. A provider counts its total per session, so
-   * the thread's total is these plus the current session's.
-   */
+  /** A provider counts its total per session, so the thread's total is these plus `current`. */
   banked: TokenUsage;
-  /** The total the current session last reported. */
   current: TokenUsage;
-  /** What the context holds, part by part, as the agent last said; with entries. */
   context?: ContextUsage;
 };
 
@@ -49,7 +41,6 @@ export function addUsage(a: TokenUsage, b: TokenUsage): TokenUsage {
   };
 }
 
-/** Whether `next` cannot be a later count of the same session as `previous`. */
 function restarted(previous: TokenUsage, next: TokenUsage): boolean {
   return (
     next.input_tokens < previous.input_tokens ||
@@ -59,15 +50,14 @@ function restarted(previous: TokenUsage, next: TokenUsage): boolean {
 }
 
 /**
- * Tokens the context holds. The bridge says when it can; reports from before it did
- * are read as the last request's fresh and cached input, which is right for agents
- * that count them apart and for a report of one request.
+ * Reports without `context_used` (from older bridges) are read as the last request's
+ * fresh plus cached input.
  */
 export function contextUsed(usage: UsageSnapshot): number {
   return usage.context_used ?? usage.last.input_tokens + (usage.last.cached_input_tokens ?? 0);
 }
 
-/** Fold one event in. The timeline decides which events are new, so this does not. */
+/** The timeline decides which events are new, so this does not. */
 export function applyStats(stats: ThreadStats, event: ThreadEvent): ThreadStats {
   switch (event.type) {
     case "turn/started":
@@ -92,7 +82,6 @@ export function applyStats(stats: ThreadStats, event: ThreadEvent): ThreadStats 
     case "session/compacted":
       return { ...stats, compactions: [...stats.compactions, { ts: event.ts, compaction: event.compaction }] };
     case "thread/reset":
-      // The next session starts its count afresh; what this one spent stays counted.
       return {
         ...stats,
         usage: [],
@@ -106,7 +95,6 @@ export function applyStats(stats: ThreadStats, event: ThreadEvent): ThreadStats 
   }
 }
 
-/** Everything the thread's sessions spent. */
 export function threadTotal(stats: ThreadStats): TokenUsage {
   return addUsage(stats.banked, stats.current);
 }
@@ -116,10 +104,9 @@ export type TurnSummary = {
   completed: number;
   failed: number;
   interrupted: number;
-  /** Time spent in turns that ended, in milliseconds. */
+  /** Milliseconds, turns that ended only. */
   working: number;
   longest: number;
-  /** When the running turn started, if one runs. */
   running: number | null;
 };
 
@@ -155,7 +142,6 @@ export type Activity = {
   errors: number;
 };
 
-/** What the agent did, counted from the timeline; its tools are counted in `tools.ts`. */
 export function activityOf(entries: readonly Entry[]): Activity {
   const activity: Activity = { commands: 0, failedCommands: 0, questions: 0, unanswered: 0, errors: 0 };
   for (const entry of entries) {
@@ -174,9 +160,8 @@ export function activityOf(entries: readonly Entry[]): Activity {
 }
 
 /**
- * How many times the agent may have touched its files: edits and commands that are
- * no longer pending. A view of the working tree reads it again when this grows,
- * rather than on every event or only at the end of a turn.
+ * A view of the working tree reloads when this grows, rather than on every event or only
+ * at the end of a turn.
  */
 export function settledEdits(entries: readonly Entry[]): number {
   let count = 0;

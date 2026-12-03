@@ -1,20 +1,16 @@
-// The tabs of each thread's view. Two kinds stand there: the thread's blocks (the
-// `thread.tabs` slot: Timeline, Changes, …), always there, and tabs the user opened
-// (a file, the diff of one file), which come and go. What is kept per thread is
-// which tabs were opened and which tab of either kind is shown, so a thread comes
-// back the way it was left, after a restart too.
+// Two kinds of tab: the thread's blocks (the `thread.tabs` slot), always there, and tabs
+// the user opened (a file, a diff), which come and go. Both the open tabs and the shown
+// tab are kept per thread, so a thread comes back as it was left, after a restart too.
 
-/** What can be stored in a tab's parameters: they are saved as JSON. */
+/** Tab parameters are saved as JSON. */
 export type TabValue = string | number | boolean | null | readonly TabValue[] | { readonly [key: string]: TabValue };
 /** A member left undefined is not saved, as JSON leaves it out. */
 export type TabParams = { readonly [key: string]: TabValue | undefined };
 
-/** A tab the user opened: an instance of a kind of tab, such as one file. */
 export type OpenTab = {
-  /** Unique among the thread's tabs: the kind and the key together. */
   id: string;
   kind: string;
-  /** Tells instances of a kind apart: opening one with the same key shows that one. */
+  /** Opening a tab with the same kind and key shows that one instead of a second. */
   key: string;
   params: TabParams;
   /** Counts the times it was asked for, so a view can react to being opened again. */
@@ -22,9 +18,8 @@ export type OpenTab = {
 };
 
 export type ThreadTabs = {
-  /** In the order they stand, left to right. */
   open: readonly OpenTab[];
-  /** The tab shown: a block's id or an open tab's. Null: the first block. */
+  /** A block's id or an open tab's; null shows the first block. */
   active: string | null;
   /** The block shown last, to go back to when the last open tab is closed. */
   block: string | null;
@@ -34,7 +29,6 @@ export type TabsByThread = Readonly<Record<string, ThreadTabs>>;
 
 export const NO_TABS: ThreadTabs = { open: [], active: null, block: null };
 
-/** Open tabs' ids start with this, which no block id does. */
 const PREFIX = "tab:";
 
 export function openTabId(kind: string, key: string): string {
@@ -59,7 +53,6 @@ function put(state: TabsByThread, threadId: string, tabs: ThreadTabs): TabsByThr
   return { ...state, [threadId]: tabs };
 }
 
-/** Show a tab: a block's or an open one's. */
 export function activate(state: TabsByThread, threadId: string, id: string | null): TabsByThread {
   const tabs = tabsOf(state, threadId);
   if (tabs.active === id) return state;
@@ -67,11 +60,6 @@ export function activate(state: TabsByThread, threadId: string, id: string | nul
   return put(state, threadId, { ...tabs, active: id, block });
 }
 
-/**
- * Open a tab and show it. One of the same kind and key is shown instead of a second,
- * with the new parameters (a file asked for at another line). A new one goes right
- * after the open tab shown, or at the end.
- */
 export function open(
   state: TabsByThread,
   threadId: string,
@@ -94,10 +82,6 @@ export function open(
   return put(state, threadId, { ...tabs, open: list, active: id });
 }
 
-/**
- * Close open tabs. If the one shown goes, its neighbour on the right is shown, else
- * the one on the left, else the block shown last.
- */
 export function close(state: TabsByThread, threadId: string, ids: readonly string[]): TabsByThread {
   const tabs = tabsOf(state, threadId);
   const closing = new Set(ids);
@@ -116,7 +100,6 @@ export function close(state: TabsByThread, threadId: string, ids: readonly strin
   return put(state, threadId, { ...tabs, open, active });
 }
 
-/** Close every open tab but `keep`, and show it. */
 export function closeOthers(state: TabsByThread, threadId: string, keep: string): TabsByThread {
   const tabs = tabsOf(state, threadId);
   const others = tabs.open.filter((tab) => tab.id !== keep).map((tab) => tab.id);
@@ -131,7 +114,6 @@ export function closeAll(state: TabsByThread, threadId: string): TabsByThread {
   );
 }
 
-/** Keep only the threads `keep` says yes to: the archived and the gone are let go. */
 export function prune(state: TabsByThread, keep: (threadId: string) => boolean): TabsByThread {
   const ids = Object.keys(state).filter((threadId) => !keep(threadId));
   if (ids.length === 0) return state;
@@ -140,10 +122,7 @@ export function prune(state: TabsByThread, keep: (threadId: string) => boolean):
   return next;
 }
 
-/**
- * Leave out tabs of kinds nobody draws (a module that is gone); a thread shown on
- * one goes back to its block.
- */
+/** Tabs of kinds nobody draws anymore (a module that is gone) are dropped. */
 export function withKnownKinds(state: TabsByThread, known: (kind: string) => boolean): TabsByThread {
   let next = state;
   for (const [threadId, tabs] of Object.entries(state)) {
@@ -176,7 +155,7 @@ function parseTab(value: unknown): OpenTab | null {
   return { id: openTabId(kind, key), kind, key, params: params as TabParams, opened: 1 };
 }
 
-/** The tabs read back from storage: anything malformed is left out rather than trusted. */
+/** Anything malformed in storage is left out rather than trusted. */
 export function parseTabs(value: unknown): TabsByThread {
   if (!value || typeof value !== "object" || Array.isArray(value)) return {};
   const state: Record<string, ThreadTabs> = {};
@@ -201,7 +180,6 @@ export function parseTabs(value: unknown): TabsByThread {
   return state;
 }
 
-/** What is saved: the tabs without what only matters while the window is open. */
 export function serializeTabs(state: TabsByThread): unknown {
   return Object.fromEntries(
     Object.entries(state).map(([threadId, tabs]) => [

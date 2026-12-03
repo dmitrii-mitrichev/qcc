@@ -1,5 +1,5 @@
-// Everything the app knows, in one place. The daemon owns the truth; this store
-// mirrors the part of it the window shows and turns user actions into requests.
+// The daemon owns the truth; this store mirrors the part the window shows and turns
+// user actions into requests.
 
 import { useSyncExternalStore } from "react";
 
@@ -66,13 +66,9 @@ const SIDEBAR_WIDTH = "qcc.sidebar-width";
 const BLOCK_LAYOUT = "qcc.block-layout";
 const THREAD_TABS = "qcc.thread-tabs";
 
-/** The panel at the right of a thread: whether it is open, which tab it shows, how wide it is. */
 export type SidePanel = { open: boolean; tab: string | null; width: number };
 
-/**
- * Narrower than this, the side panel would squeeze the thread: it covers the thread
- * when asked for instead, and is closed until then.
- */
+/** Narrower than this, the side panel covers the thread on demand instead of squeezing it. */
 export const SIDE_PANEL_BESIDE = "(min-width: 1100px)";
 
 function panelFitsBeside(): boolean {
@@ -89,12 +85,11 @@ function readSidePanel(): SidePanel {
   return { open: true, tab: null, width: SIDE_PANEL_WIDTH.initial };
 }
 
-/** Null when nothing was ever recorded: the first run of the app. */
+/** Null on the app's first run. */
 function readSeen(): Seen | null {
   return readJson(SEEN) as Seen | null;
 }
 
-/** Whether the user can be looking at the window right now. */
 function windowInView(): boolean {
   return typeof document === "undefined" || (document.visibilityState === "visible" && document.hasFocus());
 }
@@ -104,7 +99,7 @@ function readStringSet(key: string): ReadonlySet<string> {
   return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : []);
 }
 
-/** What a provider said it offers. Asked once per provider and connection. */
+/** Asked once per provider and connection. */
 export type ProviderList<T> = { loading: boolean; items: readonly T[]; error: string | null };
 export type ModelList = ProviderList<ModelInfo>;
 export type AgentSkillList = ProviderList<AgentSkill>;
@@ -112,69 +107,52 @@ export type AgentSkillList = ProviderList<AgentSkill>;
 export type AppState = {
   daemon: DaemonState;
   threads: Readonly<Record<ThreadId, Thread>>;
-  /** The plugins whose contributions the window offers: example plugins only when
-   * `showExamples` is on. */
+  /** Example plugins only when `showExamples` is on. */
   plugins: readonly PluginInfo[];
-  /** Every plugin the daemon loaded. */
   allPlugins: readonly PluginInfo[];
   showExamples: boolean;
   selected: ThreadId | null;
-  /** The app view shown while no thread is selected. Absent: the first one. */
+  /** The app view shown while no thread is selected; null means the first one. */
   view: string | null;
   timelines: Readonly<Record<ThreadId, Timeline>>;
-  /** The selected thread's events are being read. */
   loading: boolean;
-  /** The last thing that went wrong, until dismissed. */
   error: string | null;
-  /** Something the user should hear about that is not a failure. */
   notice: string | null;
   models: Readonly<Record<ProviderId, ModelList>>;
   /** Oldest first. */
   projects: readonly Project[];
-  /** Oldest first, each with its next and latest run. */
+  /** Oldest first. */
   automations: readonly AutomationEntry[];
-  /** The daemon's settings and where its programs are. Null until read. */
   settings: SettingsResult | null;
-  /** How far the user has seen each thread; see `reads.ts`. */
   seen: Seen;
-  /** Where the user has been, for back and forward. */
   history: History;
-  /** Threads whose children the sidebar keeps folded under them. */
+  /** Threads whose children the sidebar folds under them. */
   collapsed: ReadonlySet<ThreadId>;
-  /** Sidebar groups (`ThreadGroup.key`) that show only their heading. */
+  /** `ThreadGroup.key`s of folded sidebar groups. */
   foldedGroups: ReadonlySet<string>;
   sidePanel: SidePanel;
-  /** Each thread's open tabs and the tab it shows; see `openTabs.ts`. Remembered. */
   threadTabs: tabs.TabsByThread;
-  /** How wide the thread list at the left is, in pixels. */
   sidebarWidth: number;
-  /** Where the user put blocks, over their default places; see `blocks.ts`. */
   blockLayout: Layout;
   /** The side panel covers the thread in a narrow window. Not remembered. */
   sideOverlay: boolean;
-  /** The skills plugins offer; whether one is off is in the settings. */
+  /** Skills plugins offer; whether one is off lives in the settings. */
   skills: readonly SkillStatus[];
-  /** The skills each agent finds by itself, as it reported them. */
   agentSkills: Readonly<Record<ProviderId, AgentSkillList>>;
-  /** Comments on each thread's changes, resolved ones too, oldest first. Read for a
-   * thread when a view asks (`loadComments`), then kept current by the daemon. */
+  /** Resolved ones too, oldest first. Loaded on demand (`loadComments`), then kept
+   * current by the daemon. */
   comments: Readonly<Record<ThreadId, readonly LineComment[]>>;
-  /** How often plugins said their views changed; see `uiChanges.ts`. */
   uiChanges: UiChanges;
-  /** The latest usage limits each provider's account reported; see `limits.ts`. */
   limits: Readonly<Record<ProviderId, ProviderLimits>>;
-  /** The agents are being asked for their limits now. */
   limitsRefreshing: boolean;
-  /** Why the last time they were asked some could not tell. */
   limitErrors: readonly ProviderLimitsError[];
-  /** Archives under way from this window, by the thread asked for: where each
-   * thread of it is, as the daemon last said. Empty until it first says. */
+  /** Archives started from this window, by the thread asked for, with the daemon's
+   * latest progress; empty until it first reports. */
   archives: Readonly<Record<ThreadId, readonly ArchiveProgress[]>>;
 };
 
 type Live = { id: number; threadId: ThreadId; ready: boolean; buffer: ThreadEvent[] };
 
-/** A thread whose events someone wants as they come: how many, and the subscription. */
 type Followed = { holders: number; live: Live | null };
 
 const defaultSchedule = (run: () => void) => {
@@ -217,17 +195,15 @@ export class AppStore {
     limitErrors: [],
     archives: {},
   };
-  /** No record existed when the app started: the first listing counts as seen. */
+  /** No record existed at start: the first listing counts as seen. */
   private firstRun = readSeen() === null;
   private listeners = new Set<() => void>();
   private notifying = false;
   private nextSubscription = 1;
   private watch: number | null = null;
-  /** Threads whose timelines are kept current: the selected one and whatever a view holds. */
   private followed = new Map<ThreadId, Followed>();
-  /** The thread each archive under way was asked for, by its `progress` id. */
   private archiveRuns = new Map<number, ThreadId>();
-  /** Attachments read to be shown, by path: they never change. */
+  /** By path: attachments never change. */
   private attachmentUrls = new Map<string, Promise<string | null>>();
 
   constructor(
@@ -253,7 +229,6 @@ export class AppStore {
     });
   }
 
-  /** Start mirroring the daemon. Returns a function that stops it. */
   start(): () => void {
     // Coming back to the window shows the thread that was left open.
     const onFocus = () => this.seeSelected();
@@ -272,8 +247,8 @@ export class AppStore {
     this.set({ daemon });
     if (daemon.status === "connected" && was !== "connected") void this.connected();
     if (daemon.status !== "connected") {
-      // Subscriptions die with the connection, and a daemon that comes back may
-      // have other plugins.
+      // Subscriptions die with the connection, and a daemon that comes back may have
+      // other plugins.
       this.watch = null;
       for (const entry of this.followed.values()) entry.live = null;
       this.set({ models: {}, agentSkills: {} });
@@ -296,7 +271,7 @@ export class AppStore {
       ]);
       if (this.watch !== watch) return;
       this.mergeThreads(list.threads);
-      // The listing has every thread: the tabs of those not in it, or archived, go.
+      // The listing is complete: tabs of threads missing from it or archived go.
       const listed = new Map(list.threads.map((thread) => [thread.id, thread]));
       this.setThreadTabs(tabs.prune(this.state.threadTabs, (id) => {
         const thread = listed.get(id);
@@ -310,7 +285,7 @@ export class AppStore {
         limits: mergeLimits(this.state.limits, limits.limits),
       });
       this.setPlugins(plugins.plugins);
-      // What the daemon remembers may be old: ask the agents, without holding up the rest.
+      // The daemon's remembered limits may be stale: refresh without holding up the rest.
       if (wantsRefresh(limitProviders(this.state.allPlugins), this.state.limits, Date.now())) {
         void this.refreshLimits();
       }
@@ -372,7 +347,6 @@ export class AppStore {
     this.seeSelected();
   }
 
-  /** The thread on screen is seen, as far as it has got, while the window is in view. */
   seeSelected = () => {
     const thread = this.state.selected ? this.state.threads[this.state.selected] : undefined;
     if (thread && windowInView()) this.setSeen(markSeen(this.state.seen, thread));
@@ -400,11 +374,7 @@ export class AppStore {
     this.set({ timelines: { ...this.state.timelines, [threadId]: timeline } });
   }
 
-  /**
-   * Keep a thread's timeline current until the returned function is called. Holds
-   * are counted: the thread stays followed while anyone holds it, and is followed
-   * again after the daemon comes back.
-   */
+  /** Holds are counted; a held thread is followed again after the daemon comes back. */
   hold = (threadId: ThreadId): (() => void) => {
     const entry = this.followed.get(threadId);
     if (entry) entry.holders += 1;
@@ -430,9 +400,7 @@ export class AppStore {
     if (live) void this.api.call("thread.unsubscribe", { subscription: live.id }).catch(() => {});
   }
 
-  /** The selected thread's hold. */
   private selectedHold: (() => void) | null = null;
-  /** Where open tabs are within themselves, by thread and tab; see `trackTabPosition`. */
   private positions = new Map<string, () => tabs.TabParams | null>();
 
   private async followLive(threadId: ThreadId) {
@@ -485,9 +453,6 @@ export class AppStore {
     }
   }
 
-  // ----- actions ------------------------------------------------------------------
-
-  /** Show an error the app itself ran into, the way the daemon's are shown. */
   showError = (message: string) => this.set({ error: message });
 
   dismissError = () => this.set({ error: null });
@@ -496,7 +461,7 @@ export class AppStore {
 
   dismissNotice = () => this.set({ notice: null });
 
-  /** Run a plugin command. Its refusal comes back for the dialog that asked. */
+  /** A refusal comes back to the asking dialog instead of the global error. */
   async runCommand(params: CommandRunParams): Promise<CommandRunResult | { error: string }> {
     try {
       return await this.api.call("command.run", params);
@@ -505,7 +470,6 @@ export class AppStore {
     }
   }
 
-  /** Ask the provider which models it offers, unless that is known or underway. */
   loadModels = (provider: ProviderId, refresh = false) =>
     this.loadList(
       () => this.state.models[provider],
@@ -514,7 +478,6 @@ export class AppStore {
       async () => (await this.api.call("provider.models", { provider, refresh })).models,
     );
 
-  /** Ask the agent which skills it finds by itself, unless that is known or underway. */
   loadAgentSkills = (provider: ProviderId, refresh = false) =>
     this.loadList(
       () => this.state.agentSkills[provider],
@@ -523,12 +486,7 @@ export class AppStore {
       async () => (await this.api.call("provider.skills", { provider, refresh })).skills,
     );
 
-  /**
-   * What the thread's agent finds by itself in the thread's working directory:
-   * skills (its own folders, its plugins and the project's) and slash commands,
-   * none of either when the agent cannot tell. Kept and looked at again in the
-   * background (`agentCatalogs.revalidate`), see `agentCatalog.ts`.
-   */
+  /** Per-thread skills and slash commands, revalidated in the background; see `agentCatalog.ts`. */
   readonly agentCatalogs = new AgentCatalogs(async (provider, thread, refresh) => {
     const capabilities = findProvider(this.state.allPlugins, provider)?.capabilities;
     const [skills, commands] = await Promise.all([
@@ -542,14 +500,10 @@ export class AppStore {
     return { skills, commands };
   });
 
-  /** Files and folders in a thread's working directory that match `query`, best first. */
   findPaths = (thread: ThreadId, query: string, limit = 50) =>
     this.api.call("thread.paths", { thread_id: thread, query, limit });
 
-  /**
-   * Ask the agents how much of their accounts' usage limits is spent: each runs for a
-   * moment, without a prompt. Answers also come as `limits.updated`.
-   */
+  /** Each agent runs briefly without a prompt; answers also arrive as `limits.updated`. */
   refreshLimits = async () => {
     if (this.state.limitsRefreshing) return;
     this.set({ limitsRefreshing: true });
@@ -563,7 +517,6 @@ export class AppStore {
     }
   };
 
-  /** Fill one of the lists a provider is asked for, unless it is known or underway. */
   private async loadList<T>(
     known: () => ProviderList<T> | undefined,
     put: (list: ProviderList<T>) => void,
@@ -584,8 +537,7 @@ export class AppStore {
     this.set({ allPlugins, plugins: visiblePlugins(allPlugins, this.state.showExamples) });
   }
 
-  /** A plugin started or stopped: what it offered comes or goes, and with it the
-   * programs and skills the settings list. */
+  /** The settings list plugins' programs and skills, so both are read again. */
   private pluginsChanged(allPlugins: readonly PluginInfo[]) {
     this.setPlugins(allPlugins);
     void this.reloadSettings();
@@ -595,9 +547,8 @@ export class AppStore {
   }
 
   /**
-   * Turn a plugin on or off. Turning off one whose agents are working is refused
-   * unless `force`: that refusal comes back as `busy`, for the user to confirm,
-   * rather than as the error.
+   * Turning off a plugin whose agents are working is refused unless `force`; that
+   * refusal comes back as `busy` for the user to confirm, not as the error.
    */
   setPluginEnabled = async (id: string, enabled: boolean, force = false): Promise<{ ok: boolean; busy?: string }> => {
     try {
@@ -615,33 +566,29 @@ export class AppStore {
     }
   };
 
-  /** Offer example plugins (the echo provider and its views) or leave them out. */
   setShowExamples = (show: boolean) => {
     saveText(SHOW_EXAMPLES, show ? "1" : "0");
     this.set({ showExamples: show, plugins: visiblePlugins(this.state.allPlugins, show) });
   };
 
-  /** Open or close the panel at the right of a thread, or show one of its tabs. */
   setSidePanel = (patch: Partial<SidePanel>) => {
     const sidePanel = { ...this.state.sidePanel, ...patch };
     saveJson(SIDE_PANEL, sidePanel);
     this.set({ sidePanel });
   };
 
-  /** Resize the thread list. `save` remembers the width; a drag saves once, when it ends. */
+  /** A drag passes `save = false` and saves once, when it ends. */
   setSidebarWidth = (width: number, save = true) => {
     const sidebarWidth = clampWidth(width, SIDEBAR);
     if (save) saveJson(SIDEBAR_WIDTH, sidebarWidth);
     if (sidebarWidth !== this.state.sidebarWidth) this.set({ sidebarWidth });
   };
 
-  /** Change where blocks stand; remembered for the next start. */
   setBlockLayout = (blockLayout: Layout) => {
     saveJson(BLOCK_LAYOUT, blockLayout);
     this.set({ blockLayout });
   };
 
-  /** Resize the side panel; `save` as for the sidebar. */
   setSidePanelWidth = (width: number, save = true) => {
     const sidePanel = { ...this.state.sidePanel, width: clampWidth(width, SIDE_PANEL_WIDTH) };
     if (save) saveJson(SIDE_PANEL, sidePanel);
@@ -654,15 +601,11 @@ export class AppStore {
     this.set({ threadTabs });
   }
 
-  /** Show a tab of the selected thread's view, by its block's id. */
   openThreadTab = (tab: string | null) => {
     if (this.state.selected) this.showTab(this.state.selected, tab);
   };
 
-  /**
-   * Show a tab of a thread's view: a block's, by its id, or an open tab's. On the
-   * thread shown it is a place gone to, for back and forward.
-   */
+  /** On the shown thread this is a history entry for back and forward. */
   showTab = (threadId: ThreadId, id: string | null) => {
     const change = (state: tabs.TabsByThread) => tabs.activate(state, threadId, id);
     if (threadId === this.state.selected) this.goToThread(threadId, change);
@@ -670,11 +613,9 @@ export class AppStore {
   };
 
   /**
-   * Open a tab of a kind some module draws (`ui.openTab` gives the key) in a thread's
-   * view and show it; one with the same key is shown instead of a second. With
-   * `select` it goes to the thread too, and with `record` (the default) the tab is a
-   * place gone to, for back and forward. Unrecorded, the place it changes (the tab's
-   * switches) stays one place.
+   * A tab with the same key is shown instead of opening a second. With `record` (the
+   * default) it becomes a history entry; unrecorded, the current entry is amended so
+   * a tab's own switches stay one place.
    */
   openTab = (
     threadId: ThreadId,
@@ -693,9 +634,8 @@ export class AppStore {
   };
 
   /**
-   * Tell where a tab of a thread is within itself (a file's line and column) when
-   * asked: before going elsewhere, so back comes to it, `read` gives the tab's
-   * parameters as they would open it there again. Returns a function that stops it.
+   * `read` returns the tab's params as they would reopen it at its current position;
+   * it is asked before navigating away so back returns there.
    */
   trackTabPosition = (threadId: ThreadId, tabId: string, read: () => tabs.TabParams | null): (() => void) => {
     const key = positionKey(threadId, tabId);
@@ -705,10 +645,7 @@ export class AppStore {
     };
   };
 
-  /**
-   * Where a thread's view is: the tab it shows, an open one where it is in it, as
-   * the tab says (`within`) or as it was asked for (a tab just opened, not drawn yet).
-   */
+  /** Without `within`, a tab's params as opened: a tab just opened is not drawn yet. */
   private tabPlace(threadId: ThreadId, within = true): TabPlace | null {
     const { open, active } = tabs.tabsOf(this.state.threadTabs, threadId);
     if (active === null) return null;
@@ -718,16 +655,11 @@ export class AppStore {
     return { id: active, open: { kind: tab.kind, key: tab.key, params } };
   }
 
-  /** Where the user is now. */
   private here(): Place {
     const { selected, view } = this.state;
     return selected === null ? { thread: null, view } : { thread: selected, view, tab: this.tabPlace(selected) };
   }
 
-  /**
-   * Go to a thread, its tabs changed (one shown or opened), as a place for back and
-   * forward; where the user was is remembered first, as they left it.
-   */
   private goToThread(threadId: ThreadId, change: (state: tabs.TabsByThread) => tabs.TabsByThread = (state) => state) {
     this.set({ history: settle(this.state.history, this.here()) });
     // Only a tab opened or shown here is new: one shown already is where it is.
@@ -749,12 +681,11 @@ export class AppStore {
     this.setThreadTabs(tabs.closeAll(this.state.threadTabs, threadId));
   };
 
-  /** Forget the tabs of kinds no module draws now; called once the modules are in. */
+  /** Call only once every module has registered its tab kinds. */
   dropUnknownTabKinds = (known: (kind: string) => boolean) => {
     this.setThreadTabs(tabs.withKnownKinds(this.state.threadTabs, known));
   };
 
-  /** Show the side panel, wherever it fits, on a tab of it. */
   openSidePanel = (tab: string) => {
     this.setSidePanel({ tab, ...(panelFitsBeside() ? { open: true } : {}) });
     if (!panelFitsBeside()) this.set({ sideOverlay: true });
@@ -765,21 +696,17 @@ export class AppStore {
     else this.set({ sideOverlay: !this.state.sideOverlay });
   };
 
-  /** Fold the threads a thread started under it in the sidebar, or unfold them. */
   toggleCollapsed = (threadId: ThreadId) => {
     const collapsed = new Set(this.state.collapsed);
     if (!collapsed.delete(threadId)) collapsed.add(threadId);
-    // Threads that are gone need not be remembered.
     for (const id of collapsed) if (!this.state.threads[id]) collapsed.delete(id);
     saveJson(COLLAPSED, [...collapsed]);
     this.set({ collapsed });
   };
 
-  /** Fold the sidebar groups with these keys, or unfold them. */
   foldGroups = (keys: readonly string[], fold: boolean) => {
     let folded = withFolded(this.state.foldedGroups, keys, fold);
-    // Groups that are gone need not be remembered; until the daemon has said which
-    // there are, every one is kept.
+    // Until the daemon has said which groups exist, every one is kept.
     if (this.state.daemon.status === "connected") folded = pruneFolded(folded, groupKeys(this.state.threads, this.state.projects));
     saveJson(FOLDED_GROUPS, [...folded]);
     this.set({ foldedGroups: folded });
@@ -792,16 +719,12 @@ export class AppStore {
     } else this.goToThread(threadId);
   };
 
-  /** Leave the selected thread for one of the app's own screens. */
   openView = (view: string) => {
     this.set({ history: settle(this.state.history, this.here()) });
     this.go({ thread: null, view }, true);
   };
 
-  /**
-   * Go back (`-1`) or forward (`1`) through the places visited: to the thread or
-   * screen, and the tab it showed, opened again if it was closed, as it was left.
-   */
+  /** The tab a place showed is opened again if it was closed since. */
   navigate = (by: -1 | 1) => {
     const next = step(amend(this.state.history, this.here()), by);
     if (!next) return;
@@ -845,10 +768,6 @@ export class AppStore {
     return result.thread;
   }
 
-  /**
-   * Fork a thread from the end of one of its turns, in the thread's directory or,
-   * with `environment`, in one of its own; opens the fork.
-   */
   async fork(params: ThreadForkParams): Promise<Thread | null> {
     const result = await this.attempt(() => this.api.call("thread.fork", params));
     if (!result) return null;
@@ -857,10 +776,7 @@ export class AppStore {
     return result.thread;
   }
 
-  /**
-   * The thread a fork came from and its timeline up to the turn it was forked
-   * from: what the fork's agent knows from before it. Read once; it cannot change.
-   */
+  /** The source thread and its timeline up to the fork point. */
   async forkOrigin(fork: Thread): Promise<{ source: Thread; timeline: Timeline } | null> {
     const origin = fork.forked_from;
     if (!origin) return null;
@@ -874,8 +790,7 @@ export class AppStore {
     });
   }
 
-  /** Resolves to whether the daemon took the message. */
-  /** `context` says what the message is about; the agent is told in a note. */
+  /** `context` reaches the agent as a note. */
   async send(
     threadId: ThreadId,
     text: string,
@@ -889,13 +804,11 @@ export class AppStore {
     return result !== null;
   }
 
-  // ----- comments on changes ----------------------------------------------------
-
   private setComments(threadId: ThreadId, comments: readonly LineComment[]) {
     this.set({ comments: { ...this.state.comments, [threadId]: comments } });
   }
 
-  /** Read the comments on a thread's changes; the daemon keeps them current after. */
+  /** The daemon keeps them current afterwards. */
   async loadComments(threadId: ThreadId): Promise<void> {
     const result = await this.attempt(() =>
       this.api.call("comment.list", { thread_id: threadId, include_resolved: true }),
@@ -903,7 +816,6 @@ export class AppStore {
     if (result) this.setComments(threadId, result.comments);
   }
 
-  /** Resolves to whether the daemon kept it. */
   async addComment(params: CommentAddParams): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("comment.add", params));
     if (!result) return false;
@@ -929,13 +841,10 @@ export class AppStore {
     this.setComments(threadId, known.filter((comment) => comment.id !== id));
   }
 
-  /** Take a queued message back. Resolves to its text, or null if it was gone. */
-  /** The message taken back, or null if it was not. */
   async unqueue(threadId: ThreadId, queueId: string): Promise<ThreadUnqueueResult | null> {
     return this.attempt(() => this.api.call("thread.unqueue", { thread_id: threadId, queue_id: queueId }));
   }
 
-  /** A data URL of one of the thread's attachments, to show it. Read once per path. */
   attachmentUrl(threadId: ThreadId, path: string): Promise<string | null> {
     const known = this.attachmentUrls.get(path);
     if (known) return known;
@@ -943,7 +852,7 @@ export class AppStore {
       .call("thread.attachment", { thread_id: threadId, path })
       .then(({ mime, data }) => `data:${mime};base64,${data}`)
       .catch(() => {
-        // Not kept: the next look asks again.
+        // Failures are not cached: the next look asks again.
         this.attachmentUrls.delete(path);
         return null;
       });
@@ -951,14 +860,12 @@ export class AppStore {
     return read;
   }
 
-  /** Start the thread's conversation afresh. Resolves to whether the daemon took it. */
   async resetConversation(threadId: ThreadId): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("thread.reset", { thread_id: threadId }));
     if (result) this.mergeThreads([result.thread]);
     return result !== null;
   }
 
-  /** Ask the agent to compact its context. Resolves to whether the daemon took it. */
   async compact(threadId: ThreadId): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("thread.compact", { thread_id: threadId }));
     if (result) this.mergeThreads([result.thread]);
@@ -986,14 +893,12 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
-  /** Bring a worktree's work back to its source. Resolves to what was done, or null. */
   async deliver(threadId: ThreadId, mode: DeliverMode): Promise<string | null> {
     const result = await this.attempt(() => this.api.call("thread.deliver", { thread_id: threadId, mode }));
     if (result) this.notify(result.message);
     return result?.message ?? null;
   }
 
-  /** Move a thread into a worktree of its own. Resolves to whether the daemon took it. */
   async isolate(threadId: ThreadId, environment: string, carryChanges: boolean): Promise<boolean> {
     const result = await this.attempt(() =>
       this.api.call("thread.isolate", { thread_id: threadId, environment, carry_changes: carryChanges }),
@@ -1002,14 +907,12 @@ export class AppStore {
     return result !== null;
   }
 
-  /** Resolves to whether the daemon took the name. */
   async rename(threadId: ThreadId, title: string): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("thread.rename", { thread_id: threadId, title }));
     if (result) this.mergeThreads([result.thread]);
     return result !== null;
   }
 
-  /** Resolves to whether the thread now has that agent, model and effort. */
   async setAgent(
     threadId: ThreadId,
     provider: ProviderId,
@@ -1023,13 +926,12 @@ export class AppStore {
     return result !== null;
   }
 
-  /** Read the settings again: a program may have been installed meanwhile. */
+  /** A program may have been installed meanwhile. */
   async reloadSettings() {
     const settings = await this.attempt(() => this.api.call("settings.get", {}));
     if (settings) this.set({ settings });
   }
 
-  /** Resolves to whether the daemon took them; its refusal is shown as the error. */
   async saveSettings(settings: Settings): Promise<boolean> {
     const result = await this.attempt(() => this.api.call("settings.set", { settings }));
     if (result) this.set({ settings: result, models: {} });
@@ -1037,9 +939,8 @@ export class AppStore {
   }
 
   /**
-   * Change one part of the settings (MCP servers, skills). The settings are read
-   * again first, so neither a change from the CLI nor an unsaved draft of the
-   * settings screen is lost. Resolves to whether the daemon took it.
+   * The settings are read again first, so neither a change from the CLI nor an
+   * unsaved draft of the settings screen is lost.
    */
   async changeSettings(change: (settings: Settings) => Settings): Promise<boolean> {
     const current = await this.attempt(() => this.api.call("settings.get", {}));
@@ -1049,8 +950,7 @@ export class AppStore {
     return result !== null;
   }
 
-  /** Resolves to the project, or null when the daemon refused (the error is shown). */
-  /** Make a project or change one; a `null` icon is the default, and clears one it had. */
+  /** A `null` icon means the default and clears one the project had. */
   async saveProject(id: ProjectId | null, name: string, folders: string[], icon: ProjectIcon | null): Promise<Project | null> {
     const result = await this.attempt(() =>
       id
@@ -1069,10 +969,7 @@ export class AppStore {
     if (done) this.set({ projects: this.state.projects.filter((project) => project.id !== id) });
   }
 
-  /**
-   * Make an automation (no `id`) or replace what it is. The daemon's refusal (a
-   * schedule it cannot read, a directory that is not there) comes back for the dialog.
-   */
+  /** The daemon's refusal comes back to the dialog instead of the global error. */
   async saveAutomation(id: AutomationId | null, spec: AutomationSpec): Promise<AutomationEntry | { error: string }> {
     try {
       const { automation } = id
@@ -1095,7 +992,7 @@ export class AppStore {
     if (done) this.set({ automations: this.state.automations.filter((entry) => entry.automation.id !== id) });
   }
 
-  /** Run an automation now. Resolves to the run, which may have been skipped. */
+  /** The run may have been skipped. */
   async runAutomation(id: AutomationId): Promise<AutomationRun | null> {
     const result = await this.attempt(() => this.api.call("automation.run", { id }));
     if (!result) return null;
@@ -1104,7 +1001,6 @@ export class AppStore {
     return result.run;
   }
 
-  /** An automation's latest runs, newest first; null when they cannot be read (the error is shown). */
   automationRuns(id: AutomationId, limit?: number): Promise<AutomationRun[] | null> {
     return this.attempt(async () => (await this.api.call("automation.runs", { id, limit: limit ?? null })).runs);
   }
@@ -1113,7 +1009,6 @@ export class AppStore {
     this.set({ automations: withAutomation(this.state.automations, entry) });
   }
 
-  /** Turn a skill on or off for this thread alone. Resolves to whether the daemon took it. */
   async setThreadSkill(threadId: ThreadId, skill: string, enabled: boolean): Promise<boolean> {
     const result = await this.attempt(() =>
       this.api.call("thread.set_skill", { thread_id: threadId, skill, enabled }),
@@ -1122,7 +1017,6 @@ export class AppStore {
     return result !== null;
   }
 
-  /** Turn an MCP server on or off for this thread alone. Resolves to whether the daemon took it. */
   async setThreadMcp(threadId: ThreadId, server: string, enabled: boolean): Promise<boolean> {
     const result = await this.attempt(() =>
       this.api.call("thread.set_mcp", { thread_id: threadId, server, enabled }),
@@ -1131,7 +1025,6 @@ export class AppStore {
     return result !== null;
   }
 
-  /** Place a thread under another, or let it stand on its own. */
   async setParent(threadId: ThreadId, parent: ThreadId | null) {
     const result = await this.attempt(() =>
       this.api.call("thread.set_parent", { thread_id: threadId, parent }),
@@ -1145,15 +1038,14 @@ export class AppStore {
     );
     if (result) {
       this.mergeThreads([result.thread]);
-      // Moved into a folded project, it would vanish; unfold it so it is seen landing.
+      // Moved into a folded project it would vanish; unfold it so it is seen landing.
       if (project && this.state.foldedGroups.has(projectGroupKey(project))) this.foldGroups([projectGroupKey(project)], false);
     }
   }
 
   /**
-   * Archive a thread with every thread under it. Threads that stayed (refused, or
-   * kept for a refusal under them) come back with the reason, for the user to see
-   * and confirm with `force`; null when everything went or the call failed.
+   * Archives the whole subtree. Threads that stayed (refused, or kept for a refusal
+   * under them) come back with the reason for the user to confirm with `force`.
    */
   async archive(threadId: ThreadId, force: boolean): Promise<Stayed[] | null> {
     const progress = this.nextSubscription++;
@@ -1174,10 +1066,7 @@ export class AppStore {
     }
   }
 
-  /**
-   * Which of `threads` have uncommitted work in their own directory. A thread whose
-   * work could not be checked is left out: archiving it refuses then, and says why.
-   */
+  /** A thread that could not be checked is left out: archiving then refuses it and says why. */
   async uncommitted(threads: readonly Thread[]): Promise<Set<ThreadId>> {
     const found = await Promise.all(
       threads.map((thread) =>
@@ -1206,7 +1095,7 @@ export function store(): AppStore {
   return appStore;
 }
 
-/** Subscribe a component to a slice of the state. The slice must be stable. */
+/** `select` must return a stable value, as `useSyncExternalStore` requires. */
 export function useApp<T>(select: (state: AppState) => T): T {
   const current = store();
   return useSyncExternalStore(current.subscribe, () => select(current.getState()));

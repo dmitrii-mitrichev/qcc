@@ -1,13 +1,7 @@
-// What a thread's context window holds, ready to draw: the agent's own breakdown
-// when it gives one, else a reckoning from its usage reports, marked as such.
-
 import type { ContextCategory, ContextEntry, ContextKind, ContextUsage, Thread } from "../api/protocol.gen";
 import { type ThreadStats, type UsagePoint, contextUsed } from "./stats";
 
-/**
- * The color groups of the parts. A part keeps its group whatever else the window
- * holds, so a color always means the same thing; parts outside them are "other".
- */
+/** A part keeps its group whatever else the window holds, so a color always means the same thing. */
 export type Group = "messages" | "system" | "mcp" | "memory" | "other";
 
 export const GROUPS: readonly { group: Exclude<Group, "other">; label: string }[] = [
@@ -34,22 +28,19 @@ export const groupOf = (id: string): Group => GROUP_OF[id] ?? "other";
 
 export type Part = ContextCategory & {
   group: Group;
-  /** What it is made of, largest first. */
+  /** Largest first. */
   entries: readonly ContextEntry[];
 };
 
 export type ContextView = {
   used: number;
   window: number | null;
-  /** Reckoned from usage reports rather than said by the agent. */
   estimated: boolean;
-  /** In the window, in the agent's order. */
+  /** In the agent's order. */
   usedParts: readonly Part[];
-  /** Kept back for compacting. */
   buffer: number;
-  /** Free, as the agent says or as the window less the rest. */
   free: number | null;
-  /** Known to the agent, loaded only when needed: not in the window. */
+  /** Loaded only when needed: not in the window. */
   deferred: readonly Part[];
 };
 
@@ -79,10 +70,8 @@ function view(context: ContextUsage): ContextView {
 }
 
 /**
- * Without the agent's word, the first request of a conversation is taken as what
- * it starts with — system prompt, tools, the first message — and the rest as the
- * conversation since. The smallest request stands in for the first after a
- * compaction, which can empty the context below where it started.
+ * The smallest request is taken as the start (system prompt, tools, first message) since
+ * a compaction can empty the context below where it started; the rest is conversation.
  */
 export function estimate(points: readonly UsagePoint[], window: number | null): ContextUsage | null {
   const last = points.at(-1);
@@ -97,9 +86,8 @@ export function estimate(points: readonly UsagePoint[], window: number | null): 
 }
 
 /**
- * The best there is for a thread: the breakdown in its timeline, which has the
- * entries; the one in its projection while the timeline is loading; a reckoning
- * from its usage when its agent gives none.
+ * Prefers the timeline's breakdown (it has the entries), then the projection's while the
+ * timeline loads, then a reckoning from usage.
  */
 export function contextOf(thread: Thread, stats: ThreadStats | undefined): ContextView | null {
   const said = stats?.context ?? thread.context;
@@ -116,6 +104,6 @@ export function contextOf(thread: Thread, stats: ThreadStats | undefined): Conte
   });
 }
 
-/** Share of the window, 0–100, or null when the window is unknown. */
+/** 0–100. */
 export const share = (tokens: number, window: number | null): number | null =>
   window ? (tokens / window) * 100 : null;

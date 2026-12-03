@@ -35,7 +35,6 @@ function answer(path: string): Dir {
   return { state: "read", entries, incomplete: false };
 }
 
-/** A tree driven as the view drives it, with reads answered when the test says. */
 class Driver {
   tree: FileTree = EMPTY_TREE;
   private next = 1;

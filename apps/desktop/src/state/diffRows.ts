@@ -1,29 +1,23 @@
-// The changes of a thread laid out as one list of rows, for a view that draws only
-// the rows in sight: a file's header, its lines, what a view adds under a line, and
-// a placeholder for a diff that is folded or not read yet.
+// One flat list of rows for a view that draws only the rows in sight.
 
 import type { ChangedFile } from "../api/protocol.gen";
 import { type FileDiff, isBinary, startsFolded } from "./changes";
 import type { DiffFile } from "./diff";
 
-/** Why a file shows a note instead of lines. */
 export type FileNote = "folded" | "reading" | "binary" | "failed" | "empty" | "truncated";
 
 export type DiffRow =
   | { kind: "file"; key: string; path: string; open: boolean }
-  /** What the view shows above the lines (comments adrift in the file). */
+  /** Above the lines (comments adrift in the file). */
   | { kind: "head"; key: string; path: string }
   | { kind: "line"; key: string; path: string; index: number }
-  /** What the view shows under the line at `index`. */
   | { kind: "below"; key: string; path: string; index: number }
   | { kind: "note"; key: string; path: string; note: FileNote }
-  /** The bottom edge of a file's box. */
   | { kind: "end"; key: string; path: string };
 
-/** Pixels of one line of a diff: fixed, so the lines out of sight need no measuring. */
+/** Fixed, so the lines out of sight need no measuring. */
 export const LINE_HEIGHT = 18;
 
-/** A guess at a row's height before it is drawn; lines are exact. */
 export function estimateRowHeight(row: DiffRow): number {
   switch (row.kind) {
     case "line":
@@ -43,22 +37,18 @@ export function estimateRowHeight(row: DiffRow): number {
 export type RowsInput = {
   files: readonly ChangedFile[];
   diffs: ReadonlyMap<string, FileDiff>;
-  /** What the user opened or folded, over each file's default. */
+  /** Overrides each file's default. */
   opened: ReadonlyMap<string, boolean>;
-  /** Files with something to show above their lines. */
   heads?: ReadonlySet<string>;
-  /** By file, the lines with something to show under them. */
   below?: ReadonlyMap<string, ReadonlySet<number>>;
 };
 
-/** The diff of a file as it can be shown now: read, or read before and being read again. */
 export function shownFile(diff: FileDiff | undefined): DiffFile | undefined {
   if (diff?.state === "read") return diff.file;
   if (diff?.state === "reading") return diff.file;
   return undefined;
 }
 
-/** Whether a file is open: as the user left it, else folded only when large or generated. */
 export function isOpen(file: ChangedFile, diff: FileDiff | undefined, opened: ReadonlyMap<string, boolean>): boolean {
   return opened.get(file.path) ?? !startsFolded(file, shownFile(diff));
 }
@@ -98,7 +88,6 @@ export function diffRows({ files, diffs, opened, heads, below }: RowsInput): Dif
   return rows;
 }
 
-/** The open files with a row between `start` and `end` (indices into `rows`), in order. */
 export function wantedPaths(rows: readonly DiffRow[], start: number, end: number): string[] {
   const paths: string[] = [];
   const seen = new Set<string>();
@@ -113,13 +102,11 @@ export function wantedPaths(rows: readonly DiffRow[], start: number, end: number
   return paths;
 }
 
-/** The index of the first added or removed line of `file`, null when it has none. */
 export function firstChange(file: DiffFile): number | null {
   const index = file.lines.findIndex((line) => line.kind === "add" || line.kind === "del");
   return index < 0 ? null : index;
 }
 
-/** Columns a line takes, tabs at `tabSize`. */
 export function lineColumns(text: string, tabSize = 4): number {
   if (!text.includes("\t")) return text.length;
   let columns = 0;
@@ -129,7 +116,6 @@ export function lineColumns(text: string, tabSize = 4): number {
 
 const widest = new WeakMap<DiffFile, { columns: number; number: number }>();
 
-/** The widest line of `file` in columns, and its largest line number. */
 export function fileExtent(file: DiffFile): { columns: number; number: number } {
   let extent = widest.get(file);
   if (!extent) {
@@ -144,11 +130,7 @@ export function fileExtent(file: DiffFile): { columns: number; number: number } 
   return extent;
 }
 
-/**
- * How wide the code of the open files is, in columns, and how many digits their
- * line numbers take: the whole diff scrolls sideways as one, so every line's
- * background reaches as far as the longest.
- */
+/** The whole diff scrolls sideways as one, so every line's background reaches as far as the longest. */
 export function diffExtent(rows: readonly DiffRow[], fileOf: (path: string) => DiffFile | undefined) {
   let columns = 0;
   let number = 0;

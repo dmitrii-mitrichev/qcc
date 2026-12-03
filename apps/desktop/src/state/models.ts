@@ -1,6 +1,3 @@
-// What a model picker offers: the agent's default, the models the provider listed,
-// and whatever the user typed when it is not one of them.
-
 import type { ModelInfo } from "../api/protocol.gen";
 
 export type ModelOption = {
@@ -38,15 +35,13 @@ export function modelOptions(
   return options;
 }
 
-/** The model a choice stands for: the one named, or the agent's default. */
 function chosenModel(models: readonly ModelInfo[], model: string | null): ModelInfo | undefined {
   return model ? models.find((candidate) => candidate.id === model) : models.find((candidate) => candidate.is_default);
 }
 
 /**
- * The effort levels a model takes, the agent's default first. Empty when effort
- * cannot be chosen for it. A level chosen earlier stays on the list, so that what
- * the thread has is always shown, even for a model the agent no longer lists.
+ * The agent's default first; empty when effort cannot be chosen. A level chosen earlier stays
+ * listed, so what the thread has is always shown.
  */
 export function effortOptions(
   models: readonly ModelInfo[],
@@ -63,10 +58,7 @@ export function effortOptions(
   return options;
 }
 
-/**
- * What becomes of a chosen effort when the model changes: kept if the new model
- * takes it (or the levels are not known yet), otherwise back to the default.
- */
+/** Kept if the new model takes it (or its levels are not known yet), otherwise back to the default. */
 export function effortFor(models: readonly ModelInfo[], model: string | null, effort: string | null): string | null {
   if (!effort) return null;
   const info = chosenModel(models, model);

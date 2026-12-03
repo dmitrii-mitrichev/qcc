@@ -1,11 +1,9 @@
-// Where comments on a thread's changes go in its diff. A comment is left on a line
-// number, but the agent keeps working: the line moves, or leaves the diff. The
-// line's text, kept with the comment, finds it again.
+// A comment is left on a line number, but the agent keeps working and the line moves or leaves the
+// diff; the line's text, kept with the comment, finds it again.
 
 import type { DiffSide, LineComment } from "../api/protocol.gen";
 import type { DiffFile, DiffLine } from "./diff";
 
-/** The side a diff line counts on and its number there; null for headers and notes. */
 export function lineAnchor(line: DiffLine): { side: DiffSide; line: number } | null {
   if (line.kind === "del" && line.oldNo !== undefined) return { side: "old", line: line.oldNo };
   if ((line.kind === "add" || line.kind === "context") && line.newNo !== undefined) {
@@ -15,7 +13,7 @@ export function lineAnchor(line: DiffLine): { side: DiffSide; line: number } | n
 }
 
 export type Placement = {
-  /** By the index of the line in its file's `lines` they are shown under. */
+  /** Keyed by the line's index in its file's `lines`. */
   byFile: ReadonlyMap<string, ReadonlyMap<number, LineComment[]>>;
   /** Comments on files of the diff whose line is no longer in it, by file. */
   adrift: ReadonlyMap<string, LineComment[]>;
@@ -24,11 +22,9 @@ export type Placement = {
 };
 
 /**
- * Put each comment under its line: the one at its number if the text still
- * matches, else the nearest line on the same side with the same text. A comment
- * whose line is found nowhere is adrift in its file, or elsewhere without one.
- * With `changed`, the paths of every changed file, a comment on a file whose diff
- * is not read yet waits for it rather than counting as elsewhere.
+ * A comment goes to its line number if the text still matches, else to the nearest line on the
+ * same side with the same text. With `changed`, a comment on a changed file whose diff is not
+ * read yet waits for it rather than counting as elsewhere.
  */
 export function placeComments(
   files: readonly DiffFile[],

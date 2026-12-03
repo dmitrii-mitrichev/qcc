@@ -1,31 +1,19 @@
-// Stepping through the open comments on a thread's changes in the order the diff
-// shows them: by file as the changes list them, then down each file. A file whose
-// diff is not read yet orders its comments by their line numbers, which is how
-// they will come once it is read.
+// A file whose diff is not read yet orders its comments by their line numbers, which is
+// how they will come once it is read.
 
 import type { LineComment } from "../api/protocol.gen";
 import type { Placement } from "./comments";
 
-/** A comment the bar steps to, with where it stands in the diff. */
 export type CommentStop = {
   comment: LineComment;
   path: string;
-  /** The file's place among the changed files. */
   file: number;
-  /** Its place in the file: 0 above the lines (adrift), else one past the line index it is under. */
+  /** 0 above the lines (adrift), else one past the line index it is under. */
   at: number;
-  /**
-   * Where it is shown: under the line at `index`, above the file's lines, or not
-   * known until the file's diff is read.
-   */
   where: { kind: "line"; index: number } | { kind: "head" } | { kind: "unread" };
 };
 
-/**
- * The open comments of `comments` on the files `paths` (in the order of the
- * diff), each with its place from `placement`. Comments on files that are no
- * longer changed are left out: they are not in the diff to scroll to.
- */
+/** Comments on files that are no longer changed are left out: they are not in the diff to scroll to. */
 export function commentStops(
   paths: readonly string[],
   comments: readonly LineComment[],
@@ -57,18 +45,16 @@ export function commentStops(
   return stops.sort((a, b) => a.file - b.file || a.at - b.at);
 }
 
-/** Where a stop stands, enough to find the next one after it is gone. */
+/** Enough to find the next stop after this one is gone. */
 export type StopPlace = { id: LineComment["id"]; file: number; at: number };
 
-/** The position of the comment `id` among `stops`, or -1. */
 export function stopIndex(stops: readonly CommentStop[], id: LineComment["id"] | null | undefined): number {
   return id == null ? -1 : stops.findIndex((stop) => stop.comment.id === id);
 }
 
 /**
- * The stop after (`step` 1) or before (-1) `current`, going round at the ends.
- * With no current one, the first or the last. A current comment that is no
- * longer among the stops (resolved, deleted) is stepped from where it stood.
+ * Wraps at the ends. A current comment no longer among the stops (resolved, deleted) is
+ * stepped from where it stood.
  */
 export function stepStop(
   stops: readonly CommentStop[],

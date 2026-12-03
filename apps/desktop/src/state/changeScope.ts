@@ -1,20 +1,17 @@
-// Which part of a thread's work the Changes view shows: all of it, what is not
-// committed yet, or a run of its commits. The picker lists the uncommitted work as
-// row 0 and the commits after it, newest first; a choice is a run of rows.
+// The picker lists the uncommitted work as row 0 and the commits after it, newest first; a scope
+// is a run of rows.
 
 import type { ChangeScope, Revision } from "../api/protocol.gen";
 
 export const ALL: ChangeScope = { kind: "all" };
 
-/** Rows `newest` to `oldest` of the picker, both included; row 0 is the uncommitted work. */
+/** Both ends included. */
 export type Span = { newest: number; oldest: number };
 
-/** The run of rows from the one clicked first to the one shift-clicked. */
 export function spanBetween(anchor: number, row: number): Span {
   return { newest: Math.min(anchor, row), oldest: Math.max(anchor, row) };
 }
 
-/** What a run of rows shows. All the rows are all the work; row 0 alone, the uncommitted. */
 export function scopeOfSpan(span: Span, revisions: readonly Revision[]): ChangeScope {
   const { newest, oldest } = span;
   if (newest === 0 && oldest === 0) return { kind: "unsaved" };
@@ -27,7 +24,7 @@ export function scopeOfSpan(span: Span, revisions: readonly Revision[]): ChangeS
   return scope;
 }
 
-/** The rows a scope covers, or null when it names a commit no longer listed. */
+/** Null when the scope names a commit no longer listed. */
 export function spanOfScope(scope: ChangeScope, revisions: readonly Revision[]): Span | null {
   if (scope.kind === "all") return { newest: 0, oldest: revisions.length };
   if (scope.kind === "unsaved") return { newest: 0, oldest: 0 };
@@ -38,10 +35,7 @@ export function spanOfScope(scope: ChangeScope, revisions: readonly Revision[]):
   return { newest, oldest };
 }
 
-/**
- * Whether a scope still means something once the commits are read again: the
- * agent may have amended or rebased the ones it named.
- */
+/** The agent may have amended or rebased the commits a scope named. */
 export function scopeHolds(scope: ChangeScope, revisions: readonly Revision[]): boolean {
   return spanOfScope(scope, revisions) !== null;
 }
@@ -56,7 +50,6 @@ export function shortId(id: string): string {
   return id.slice(0, 7);
 }
 
-/** What the picker's button says about a scope. */
 export function scopeLabel(scope: ChangeScope, revisions: readonly Revision[]): string {
   if (scope.kind === "all") return "All changes";
   if (scope.kind === "unsaved") return "Uncommitted";

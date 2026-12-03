@@ -1,21 +1,17 @@
-// Words of source text and the pieces a line is drawn in. Pure, so the file viewer
-// and the modules that decorate it agree on what a word is without a DOM.
+// Pure, so the file viewer and the modules that decorate it agree on what a word is
+// without a DOM.
 
-/** A span of one line: `start` and `end` are UTF-16 offsets into it, `end` excluded. */
+/** UTF-16 offsets into one line, `end` excluded. */
 export type LineSpan = { start: number; end: number };
 
-/** A word of a line and where it stands. */
 export type Word = LineSpan & { text: string };
 
-/** A word found in a text: its line counts from 1, like the line numbers shown. */
+/** `line` counts from 1, like the line numbers shown. */
 export type Found = LineSpan & { line: number };
 
 /**
- * What counts as a word in a language: letters (any script, with their combining
- * marks), digits and `_` everywhere; `$` where it is part of a name (JavaScript,
- * where `$el` is one name, and PHP, where `$name` is the variable); `-` where names
- * are hyphenated (CSS properties and classes, Lisps, Nix). In shells `$HOME` is a
- * use of `HOME`, so `$` is left out there.
+ * `$` is a word character where it is part of a name (JavaScript `$el`, PHP `$name`) but
+ * not in shells, where `$HOME` is a use of `HOME`; `-` only where names are hyphenated.
  */
 export type WordChars = { test(char: string): boolean };
 
@@ -35,13 +31,11 @@ export function wordChars(language: string | null): WordChars {
   return pattern;
 }
 
-/** The code point that starts at `index`, whole even when it is a surrogate pair. */
 function charAt(text: string, index: number): string {
   const point = text.codePointAt(index);
   return point === undefined ? "" : String.fromCodePoint(point);
 }
 
-/** The code point that ends just before `index`. */
 function charBefore(text: string, index: number): string {
   if (index <= 0) return "";
   if (index >= 2 && isLow(text.charCodeAt(index - 1)) && isHigh(text.charCodeAt(index - 2))) {
@@ -54,13 +48,11 @@ const isHigh = (unit: number) => unit >= 0xd800 && unit <= 0xdbff;
 const isLow = (unit: number) => unit >= 0xdc00 && unit <= 0xdfff;
 
 /**
- * The word at a caret `column` of a line, or null on space or punctuation. A caret
- * stands between characters, so the word just before it counts too: a click on the
- * right half of a word's last letter puts the caret after the word.
+ * The word just before the caret counts too: a click on the right half of a word's last
+ * letter puts the caret after the word.
  */
 export function wordAt(line: string, column: number, chars: WordChars): Word | null {
   let at = Math.max(0, Math.min(column, line.length));
-  // Not inside a pair of surrogates: that is one character.
   if (at > 0 && isLow(line.charCodeAt(at)) && isHigh(line.charCodeAt(at - 1))) at--;
   let start = at;
   let end = at;
@@ -77,10 +69,6 @@ export function wordAt(line: string, column: number, chars: WordChars): Word | n
   return start === end ? null : { text: line.slice(start, end), start, end };
 }
 
-/**
- * Every place `word` stands in `lines` as a whole word (nothing that is a word
- * character right before or after it), case kept, in order.
- */
 export function findWord(lines: readonly string[], word: string, chars: WordChars): Found[] {
   const found: Found[] = [];
   if (!word) return found;
@@ -101,17 +89,11 @@ export function findWord(lines: readonly string[], word: string, chars: WordChar
   return found;
 }
 
-/** A span of a line to mark, with the classes it is drawn with. */
 export type Mark = LineSpan & { className: string };
 
-/** A piece of a line as drawn: its text, a token's style if any, the marks over it. */
 export type Piece<S> = { text: string; style: S | undefined; marks: string[] };
 
-/**
- * Cut a line's tokens (shiki's, or the whole line as one) at the edges of the marks,
- * so a mark can stand over part of a token or over several. Marks may overlap: a
- * piece carries every mark over it, in the order given. Empty pieces are dropped.
- */
+/** Marks may overlap: a piece carries every mark over it, in the order given. */
 export function pieces<S>(tokens: readonly { content: string; style?: S }[], marks: readonly Mark[]): Piece<S>[] {
   const out: Piece<S>[] = [];
   const edges = new Set<number>();
@@ -142,10 +124,7 @@ export function pieces<S>(tokens: readonly { content: string; style?: S }[], mar
   return out;
 }
 
-/**
- * The UTF-16 offset into `text` of its `points`-th code point (a column counted in
- * characters, as ripgrep and editors count, from 0), at most the text's length.
- */
+/** `points` is a column in code points, as ripgrep and editors count it. */
 export function utf16Offset(text: string, points: number): number {
   let offset = 0;
   for (let count = 0; count < points && offset < text.length; count++) {
@@ -154,7 +133,6 @@ export function utf16Offset(text: string, points: number): number {
   return offset;
 }
 
-/** How many code points (characters, as a column counts them from 0) stand before UTF-16 `offset` of `text`. */
 export function codePoints(text: string, offset: number): number {
   return [...text.slice(0, offset)].length;
 }

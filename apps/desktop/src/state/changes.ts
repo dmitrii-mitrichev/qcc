@@ -1,7 +1,5 @@
-// A thread's changes as a view reads them: the list of changed files at once, and
-// the diff of each file only when it is in view. A large change (hundreds of files,
-// a lockfile of tens of thousands of lines) costs what the screen shows, not what
-// the agent did.
+// The file list is read at once, each file's diff only when it is in view, so a large
+// change costs what the screen shows, not what the agent did.
 
 import type {
   ChangeScope,
@@ -17,10 +15,9 @@ import { type DiffFile, parseDiff } from "./diff";
 /** Files with more changed lines than this start folded; their diff is read when opened. */
 export const FOLD_ABOVE = 400;
 
-/** Files read in one request: enough for a screen and what lies just past it. */
+/** Enough for a screen and what lies just past it. */
 export const BATCH = 24;
 
-/** Lockfiles and build output: long, written by tools, rarely worth reading. */
 const GENERATED = [
   /(^|\/)(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|deno\.lock)$/,
   /(^|\/)(Cargo\.lock|flake\.lock|go\.sum|poetry\.lock|uv\.lock|Pipfile\.lock|Gemfile\.lock)$/,
@@ -38,48 +35,37 @@ export function isBinary(file: ChangedFile): boolean {
   return file.kind !== "untracked" && (file.additions === null || file.additions === undefined);
 }
 
-/** Changed lines by the summary; unknown (null) for new files git does not track yet. */
+/** Null for untracked files: git does not count them. */
 export function changedLines(file: ChangedFile): number | null {
   if (file.additions === null || file.additions === undefined) return null;
   return file.additions + (file.deletions ?? 0);
 }
 
-/**
- * Whether a file is shown folded until the user opens it: generated files, and
- * those too long to read in passing. A new file is measured once its diff is read.
- */
+/** An untracked file has no counts and is measured once its diff is read. */
 export function startsFolded(file: ChangedFile, diff?: DiffFile): boolean {
   if (isGenerated(file.path)) return true;
   const lines = changedLines(file) ?? diff?.lines.length ?? 0;
   return lines > FOLD_ABOVE;
 }
 
-/**
- * The diff of one file, as far as it is read. `full`: read whole, every line of the
- * file around the changes, not a few lines around each change.
- */
+/** `full`: the whole file was read, not just context around each change. */
 export type FileDiff =
-  /** Not read, or to be read again on its own (it went missing from a shared answer). */
+  /** `alone`: went missing from a shared answer, so it is read again on its own. */
   | { state: "unread"; alone?: boolean }
-  /** Being read; `file` is what was shown before, kept until the new one comes. */
+  /** `file` is what was shown before, kept until the new one comes. */
   | { state: "reading"; file?: DiffFile; truncated?: boolean; full?: boolean }
-  /** `stale`: the agent may have changed it since; shown, and read again when in view. */
+  /** `stale`: the agent may have changed it since; still shown, read again when in view. */
   | { state: "read"; file: DiffFile; truncated: boolean; stale: boolean; full?: boolean }
   | { state: "failed"; error: string };
 
 export type ChangesState = {
-  /** Which part of the work is shown. */
   scope: ChangeScope;
-  /** The list of changed files in `scope`; null until it is read. */
   changes: EnvironmentChanges | null;
-  /** The commits since the base, as last read in any scope: what can be picked. */
+  /** Commits since the base as last read in any scope: what can be picked. */
   revisions: readonly Revision[];
-  /** The list could not be read. */
   error: string | null;
-  /** The list is being read. */
   loading: boolean;
   diffs: ReadonlyMap<string, FileDiff>;
-  /** Files to show whole, not just around their changes. */
   full: ReadonlySet<string>;
 };
 
@@ -95,11 +81,7 @@ export const EMPTY: ChangesState = {
   full: new Set(),
 };
 
-/**
- * A new list of changed files: diffs of files no longer changed are dropped, and
- * the rest are kept on screen but marked stale, since a file can change and keep
- * its counts. Unchanged state is returned as it was.
- */
+/** Kept diffs are marked stale, since a file can change and keep its counts. */
 export function withChanges(state: ChangesState, changes: EnvironmentChanges): ChangesState {
   const paths = new Set(changes.files.map((file) => file.path));
   const diffs = new Map<string, FileDiff>();
@@ -122,17 +104,13 @@ function sameRevisions(a: readonly Revision[], b: readonly Revision[]): boolean 
   return a.length === b.length && a.every((revision, index) => revision.id === b[index]!.id && revision.title === b[index]!.title);
 }
 
-/** Another part of the work to show: nothing read for the last one applies to it. */
 export function withScope(state: ChangesState, scope: ChangeScope): ChangesState {
   if (sameScope(state.scope, scope)) return state;
-  // Which files the user wants whole is theirs, whatever part of the work is shown.
+  // Which files the user wants whole survives a scope change.
   return { ...EMPTY, scope, revisions: state.revisions, loading: true, full: state.full };
 }
 
-/**
- * Show `path` whole (`on`) or only around its changes. What is shown stays until the
- * other is read, which happens when the file is next wanted.
- */
+/** What is shown stays until the other mode is read, when the file is next wanted. */
 export function withFull(state: ChangesState, path: string, on: boolean): ChangesState {
   if (state.full.has(path) === on) return state;
   const full = new Set(state.full);
@@ -141,7 +119,6 @@ export function withFull(state: ChangesState, path: string, on: boolean): Change
   return { ...state, full };
 }
 
-/** Whether `path`'s diff has to be read before it can be shown as it is now, `full` or not. */
 function needsReading(diff: FileDiff | undefined, full: boolean): boolean {
   if (!diff) return true;
   if (diff.state === "unread") return true;
@@ -149,11 +126,8 @@ function needsReading(diff: FileDiff | undefined, full: boolean): boolean {
 }
 
 /**
- * Which of `wanted` (files in view, open, in the order shown) to read next, as one
- * request: those not read, stale or read in the other mode, up to `BATCH`. A file
- * that went missing from a shared answer, or that is shown whole, is asked for on
- * its own: a whole file can be long, and must not crowd out the others' diffs.
- * Binary files have nothing to read.
+ * A file shown whole or missing from a shared answer is asked for on its own: a whole
+ * file can be long and must not crowd out the others' diffs.
  */
 export function nextBatch(state: ChangesState, wanted: readonly string[]): string[] {
   const byPath = new Map(state.changes?.files.map((file) => [file.path, file]));
@@ -174,12 +148,10 @@ export function nextBatch(state: ChangesState, wanted: readonly string[]): strin
   return batch;
 }
 
-/** Whether a batch from `nextBatch` is to be read with whole files. */
 export function isFullBatch(state: ChangesState, paths: readonly string[]): boolean {
   return paths.length === 1 && state.full.has(paths[0]!);
 }
 
-/** Mark `paths` as being read, keeping what each showed. */
 export function reading(state: ChangesState, paths: readonly string[]): ChangesState {
   const diffs = new Map(state.diffs);
   for (const path of paths) {
@@ -194,7 +166,6 @@ export function reading(state: ChangesState, paths: readonly string[]): ChangesS
   return { ...state, diffs };
 }
 
-/** Whether two parses of a file say the same, so the one on screen can stay. */
 export function sameFile(a: DiffFile, b: DiffFile): boolean {
   if (a === b) return true;
   if (a.path !== b.path || a.status !== b.status || a.binary !== b.binary || a.lines.length !== b.lines.length) {
@@ -220,12 +191,10 @@ const statusOf: Record<ChangedFile["kind"], DiffFile["status"]> = {
 };
 
 /**
- * The answer to reading `paths`. Each file found takes its diff, the very object
- * shown before when nothing in it changed, so a view does not draw or highlight it
- * again. A file the answer has nothing for has no textual change (a mode, say);
- * one missing from an answer that was cut short, or that git named differently
- * (quoted, escaped), is read again on its own. `full`: the answer has whole files;
- * a file wanted the other way by now is read again.
+ * An unchanged file keeps the object shown before, so a view does not redraw or
+ * re-highlight it. A file the answer has nothing for has no textual change (a mode,
+ * say); one missing from a truncated answer, or that git named differently (quoted,
+ * escaped), is read again on its own.
  */
 export function withDiff(
   state: ChangesState,
@@ -241,7 +210,7 @@ export function withDiff(
   const single = paths.length === 1;
   for (const path of paths) {
     const before = diffs.get(path);
-    // Not asked for any more: the list changed while this was read.
+    // The list changed while this was read.
     if (before?.state !== "reading") continue;
     let file = found.get(path) ?? (single ? parsed[0] : undefined);
     if (!file) {
@@ -265,7 +234,6 @@ export function withDiff(
   return { ...state, diffs };
 }
 
-/** Reading `paths` failed: say so in their place, and let a reload try again. */
 export function withDiffError(state: ChangesState, paths: readonly string[], error: string): ChangesState {
   const diffs = new Map(state.diffs);
   for (const path of paths) {
@@ -274,7 +242,6 @@ export function withDiffError(state: ChangesState, paths: readonly string[], err
   return { ...state, diffs };
 }
 
-/** Lines added and removed across all the changed files, as the summary counts them. */
 export function totals(changes: EnvironmentChanges | null): { additions: number; deletions: number } {
   let additions = 0;
   let deletions = 0;
@@ -285,29 +252,22 @@ export function totals(changes: EnvironmentChanges | null): { additions: number;
   return { additions, deletions };
 }
 
-/** What a reader needs of the daemon. */
 export type ChangesApi = {
   changes(threadId: string, scope: ChangeScope): Promise<EnvironmentChanges>;
   diff(params: ThreadDiffParams): Promise<ThreadDiffResult>;
 };
 
-/**
- * The changes of one thread, shared by every view of it (the tab and the side
- * panel read once between them) and kept while the user looks elsewhere.
- */
+/** Shared by every view of a thread, so the tab and the side panel read once between them. */
 export class ThreadChangesReader {
   private state: ChangesState = EMPTY;
   private listeners = new Set<() => void>();
-  /** A read of the list in flight, and whether another is due once it ends. */
   private listing: Promise<void> | null = null;
   private again = false;
   private lastKey: string | null = null;
-  /** When the list was last asked for. */
   private askedAt = -Infinity;
   private timer: ReturnType<typeof setTimeout> | null = null;
-  /** Diffs being read, so a view asking again in the meantime does not double them. */
   private inFlight = 0;
-  /** Counts the scopes shown; an answer read for an earlier one is dropped. */
+  /** Bumped per scope; an answer read for an earlier one is dropped. */
   private generation = 0;
 
   constructor(
@@ -329,7 +289,7 @@ export class ThreadChangesReader {
     for (const listener of this.listeners) listener();
   }
 
-  /** Read the list again after `delay` ms; a read already waiting is put off to then. */
+  /** A read already waiting is put off to the new delay. */
   reload(delay = 0) {
     this.askedAt = Date.now();
     if (this.timer !== null) clearTimeout(this.timer);
@@ -340,9 +300,8 @@ export class ThreadChangesReader {
   }
 
   /**
-   * Read the list again after `delay` ms when `key` (what the agent has done so
-   * far) moves on. Views that saw the same event pass the same key and only the
-   * first asks; the first key only sets where to start from.
+   * Views that saw the same event pass the same key and only the first one reloads;
+   * the very first key only sets the starting point.
    */
   follow(key: string, delay: number) {
     const known = this.lastKey;
@@ -350,17 +309,14 @@ export class ThreadChangesReader {
     if (known !== null && known !== key) this.reload(delay);
   }
 
-  /** Read the list unless it was asked for within `ms`: a view opening reads afresh. */
   refresh(ms: number) {
     if (Date.now() - this.askedAt >= ms) this.reload(0);
   }
 
-  /** Show `path` whole, or only around its changes; the view's next `want` reads it. */
   setFull(path: string, on: boolean) {
     this.set(withFull(this.state, path, on));
   }
 
-  /** Show another part of the work, read afresh. */
   setScope(scope: ChangeScope) {
     const next = withScope(this.state, scope);
     if (next === this.state) return;
@@ -405,9 +361,8 @@ export class ThreadChangesReader {
   }
 
   /**
-   * The files a view shows open, in order, the ones in view first: read the next
-   * batch of those that need it. One batch at a time, so scrolling past a hundred
-   * files does not queue a hundred reads; the view asks again when it lands.
+   * One batch at a time, so scrolling past a hundred files does not queue a hundred
+   * reads; the view asks again when it lands.
    */
   want(paths: readonly string[]) {
     if (this.inFlight > 0 || !this.state.changes) return;
@@ -434,7 +389,6 @@ export class ThreadChangesReader {
       });
   }
 
-  /** Whether a batch of diffs is being read. */
   get busy(): boolean {
     return this.inFlight > 0;
   }
@@ -445,10 +399,7 @@ export class ThreadChangesReader {
   }
 }
 
-/**
- * A reader per thread while a view holds it, and the readers of the threads looked
- * at last after that, so going back to one shows it at once.
- */
+/** Idle readers of the last few threads are kept, so going back to one shows it at once. */
 export class ChangesReaders {
   private readers = new Map<string, { reader: ThreadChangesReader; holders: number }>();
 
@@ -457,7 +408,7 @@ export class ChangesReaders {
     private readonly keep = 4,
   ) {}
 
-  /** The reader of `threadId`, made if there is none, without holding it. */
+  /** Does not hold the reader. */
   get(threadId: string): ThreadChangesReader {
     return this.entry(threadId).reader;
   }
@@ -472,7 +423,6 @@ export class ChangesReaders {
     return entry;
   }
 
-  /** The reader of `threadId`, and a function to let it go. */
   hold(threadId: string): [ThreadChangesReader, () => void] {
     const entry = this.entry(threadId);
     entry.holders++;
@@ -498,7 +448,7 @@ export class ChangesReaders {
 
 const readCache = new WeakMap<ReadonlyMap<string, FileDiff>, DiffFile[]>();
 
-/** The diffs read so far (or being read again), the same array while they are the same. */
+/** The same array while the diffs are the same. */
 export function readFiles(state: ChangesState): DiffFile[] {
   let files = readCache.get(state.diffs);
   if (!files) {
