@@ -168,8 +168,17 @@ Escape or on a click elsewhere.
 **Notes** are for reading a long reply and saving up remarks and questions while you read, rather
 than writing one reply at the end. The note button under a reply (beside copy) leaves a note on the
 whole reply; **Note** beside **Reply** over a selection leaves one on the selected passage. A note
-is written in a small box under the entry (Enter saves it, Shift+Enter breaks the line, Escape
-cancels) and then stays there as a card you can edit or delete. Notes are not sent by themselves.
+on a passage is written in a popover under the passage, which is highlighted while you write
+(Enter saves it, Shift+Enter breaks the line, Escape cancels; a click elsewhere keeps the popover
+open once you have typed something). Saved, the passage stays highlighted in the reply's text, with
+a note marker in the margin by its first line: hovering the marker shows the note, and a click on
+the marker or on the highlighted text opens it for editing in the same popover, where the bin
+deletes it (so does saving it empty). A note on the whole reply is written in a box under the
+reply and then shows as a marker by the reply's first line. The passage is looked for in the reply
+as it is drawn, ignoring whitespace, so a selection across bold, code, links or list items is found;
+when the same text occurs twice, the occurrence where you selected wins. A note whose passage cannot
+be found (a selection that ran past the reply, or not in an agent's reply) stays a card under the
+entry, with its own edit and delete buttons. Notes are not sent by themselves.
 They are listed above the composer, and that list goes out with your next message. Clicking a
 note in the list scrolls to the entry it is on and highlights it for a moment. Its pencil opens
 the note for editing there, and its cross removes it. When notes are waiting you can send with
@@ -191,8 +200,11 @@ Is three enough for the flaky CI?
 Otherwise looks good, go ahead.
 ```
 
-The notes are cleared once the message is sent. Each thread keeps its own notes, like the text
-typed in its composer: they stay when you switch threads, but they are lost when the app closes.
+Once the message is sent the list above the composer is cleared, and the notes stay in the reply's
+text read-only: the passage underlined with dots and a muted marker that shows what you wrote on
+hover or click. Each thread keeps its own notes, like the text typed in its composer: they stay
+when you switch threads, but they are lost when the app closes (the sent ones too: what reached the
+agent is in your message).
 
 Beside the copy button of each turn's last reply, a **…** menu holds what can be done from that
 reply; for now, **Fork the thread from here…** (see [Forking a

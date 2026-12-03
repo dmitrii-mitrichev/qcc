@@ -1,6 +1,7 @@
 import { MessageSquarePlusIcon, QuoteIcon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
+import { visibleLength } from "../../state/noteAnchor";
 import { appendQuote } from "../../state/quote";
 import { changeComposer } from "./composerInput";
 import { startNote } from "./notes";
@@ -11,7 +12,7 @@ import { cn } from "@/lib/utils";
  * Where the buttons stand: over the selection, in the frame's coordinates. `entryKey`:
  * the entry of the timeline the selection starts in, which a note on it is left on.
  */
-type Spot = { left: number; top: number; text: string; entryKey: string | null };
+type Spot = { left: number; top: number; text: string; entryKey: string | null; at?: number };
 
 /** Room kept between the button and the edges of the frame. */
 const MARGIN = 8;
@@ -22,6 +23,21 @@ const GAP = 6;
 function entryOf(node: Node): string | null {
   const element = node instanceof Element ? node : node.parentElement;
   return element?.closest<HTMLElement>("[data-entry-key]")?.dataset.entryKey ?? null;
+}
+
+/**
+ * Where a selection starts in the text of a reply that shows notes (`data-note-text`):
+ * the visible characters before it, which tell a passage that occurs twice from the other.
+ */
+function offsetIn(range: Range): number | undefined {
+  const node = range.startContainer;
+  const element = node instanceof Element ? node : node.parentElement;
+  const text = element?.closest("[data-note-text]");
+  if (!text) return undefined;
+  const before = document.createRange();
+  before.setStart(text, 0);
+  before.setEnd(node, range.startOffset);
+  return visibleLength(before.toString());
 }
 
 /**
@@ -69,7 +85,7 @@ export function QuoteSelection(props: {
     const above = rect.top - bounds.top - height - GAP;
     const below = last.bottom - bounds.top + GAP;
     const top = above >= MARGIN ? above : Math.max(MARGIN, Math.min(below, bounds.height - height - MARGIN));
-    setSpot({ left, top, text, entryKey: entryOf(range.startContainer) });
+    setSpot({ left, top, text, entryKey: entryOf(range.startContainer), at: offsetIn(range) });
   }, [viewport, frame, hide]);
 
   useEffect(() => {
@@ -130,7 +146,7 @@ export function QuoteSelection(props: {
 
   const note = () => {
     if (!spot?.entryKey) return;
-    startNote(threadId, { entryKey: spot.entryKey, quote: spot.text, fragment: true });
+    startNote(threadId, { entryKey: spot.entryKey, quote: spot.text, fragment: true, at: spot.at });
     window.getSelection()?.removeAllRanges();
     hide();
   };

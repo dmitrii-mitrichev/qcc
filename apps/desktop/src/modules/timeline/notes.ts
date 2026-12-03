@@ -5,14 +5,18 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 
-import { type Note, addNote, editNote, removeNote } from "../../state/notes";
+import { type Note, addNote, editNote, keepSent, removeNote } from "../../state/notes";
 
 /** A note being written or changed under an entry: a new one (`noteId` null) or a saved one. */
-export type NoteDraft = { entryKey: string; noteId: string | null; quote: string; fragment: boolean };
+export type NoteDraft = { entryKey: string; noteId: string | null; quote: string; fragment: boolean; at?: number };
 
-type ThreadNotes = { notes: readonly Note[]; draft: NoteDraft | null };
+/**
+ * `sent`: the notes that went out with a message, kept to show where they were left,
+ * read only. They are not stored with the message, so a restart forgets them.
+ */
+type ThreadNotes = { notes: readonly Note[]; draft: NoteDraft | null; sent: readonly Note[] };
 
-const EMPTY: ThreadNotes = { notes: [], draft: null };
+const EMPTY: ThreadNotes = { notes: [], draft: null, sent: [] };
 const threads = new Map<string, ThreadNotes>();
 const watchers = new Set<() => void>();
 let counter = 0;
@@ -25,7 +29,7 @@ function write(threadId: string, change: (current: ThreadNotes) => ThreadNotes):
   const current = read(threadId);
   const next = change(current);
   if (next === current) return;
-  if (next.notes.length === 0 && next.draft === null) threads.delete(threadId);
+  if (next.notes.length === 0 && next.draft === null && next.sent.length === 0) threads.delete(threadId);
   else threads.set(threadId, next);
   for (const watcher of watchers) watcher();
 }
@@ -54,7 +58,7 @@ export function startNote(threadId: string, draft: Omit<NoteDraft, "noteId">): v
 export function editSavedNote(threadId: string, note: Note): void {
   write(threadId, (current) => ({
     ...current,
-    draft: { entryKey: note.entryKey, noteId: note.id, quote: note.quote, fragment: note.fragment },
+    draft: { entryKey: note.entryKey, noteId: note.id, quote: note.quote, fragment: note.fragment, at: note.at },
   }));
 }
 
@@ -74,10 +78,11 @@ export function saveDraftNote(threadId: string, text: string): void {
             entryKey: draft.entryKey,
             quote: draft.quote,
             fragment: draft.fragment,
+            at: draft.at,
             text,
           })
         : editNote(current.notes, draft.noteId, text);
-    return { notes, draft: null };
+    return { ...current, notes, draft: null };
   });
 }
 
@@ -85,13 +90,46 @@ export function deleteNote(threadId: string, id: string): void {
   write(threadId, (current) => {
     const notes = removeNote(current.notes, id);
     const draft = current.draft?.noteId === id ? null : current.draft;
-    return notes === current.notes && draft === current.draft ? current : { notes, draft };
+    return notes === current.notes && draft === current.draft ? current : { ...current, notes, draft };
   });
 }
 
-/** The notes went out with a message. */
+/** The notes went out with a message: from now on they are shown as sent. */
 export function clearNotes(threadId: string): void {
-  write(threadId, (current) => (current.notes.length === 0 ? current : { ...current, notes: [] }));
+  write(threadId, (current) =>
+    current.notes.length === 0 ? current : { ...current, notes: [], sent: keepSent(current.sent, current.notes) },
+  );
+}
+
+// Which notes of an entry its text shows where they were left: the text finds their
+// passages once it is drawn, and the cards under the entry are for the rest.
+const anchored = new Map<string, readonly string[]>();
+const anchorWatchers = new Set<() => void>();
+const NONE: readonly string[] = [];
+
+function anchorKey(threadId: string, entryKey: string): string {
+  return `${threadId}\n${entryKey}`;
+}
+
+/** Say which marks (note ids, or `DRAFT_MARK`) the text of an entry shows. */
+export function setAnchored(threadId: string, entryKey: string, ids: readonly string[]): void {
+  const key = anchorKey(threadId, entryKey);
+  const current = anchored.get(key) ?? NONE;
+  if (current.length === ids.length && current.every((id, index) => id === ids[index])) return;
+  if (ids.length === 0) anchored.delete(key);
+  else anchored.set(key, ids);
+  for (const watcher of anchorWatchers) watcher();
+}
+
+/** The marks the text of an entry shows, kept current. */
+export function useAnchored(threadId: string, entryKey: string): readonly string[] {
+  const key = anchorKey(threadId, entryKey);
+  const get = useCallback(() => anchored.get(key) ?? NONE, [key]);
+  const subscribe = useCallback((watcher: () => void) => {
+    anchorWatchers.add(watcher);
+    return () => anchorWatchers.delete(watcher);
+  }, []);
+  return useSyncExternalStore(subscribe, get);
 }
 
 // Bringing the entry a note is on into view: the timeline of the thread listens

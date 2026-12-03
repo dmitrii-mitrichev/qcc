@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { type Note, addNote, composeMessage, editNote, excerpt, noteMarkdown, notesOn, removeNote } from "./notes";
+import {
+  DRAFT_MARK,
+  type Note,
+  SENT_KEPT,
+  addNote,
+  composeMessage,
+  editNote,
+  excerpt,
+  keepSent,
+  marksOn,
+  noteMarkdown,
+  notesOn,
+  removeNote,
+} from "./notes";
 
 function note(id: string, text: string, quote = `quote ${id}`, entryKey = `item-${id}`): Note {
   return { id, entryKey, quote, fragment: true, text };
@@ -104,5 +117,54 @@ describe("operations", () => {
   it("lists the notes on one entry", () => {
     const notes = [note("1", "a", "q", "x"), note("2", "b", "q", "y"), note("3", "c", "q", "x")];
     expect(notesOn(notes, "x").map((each) => each.id)).toEqual(["1", "3"]);
+  });
+});
+
+describe("marksOn", () => {
+  const waiting = [note("a", "why?", "passage a", "item-1"), { ...note("b", "all of it", "reply", "item-1"), fragment: false }];
+  const sent = [note("s", "done", "old passage", "item-1"), note("t", "elsewhere", "x", "item-2")];
+
+  it("shows the waiting notes, then the sent ones, of the entry", () => {
+    const marks = marksOn("item-1", waiting, sent, null);
+    expect(marks.map((mark) => [mark.id, mark.state, mark.fragment])).toEqual([
+      ["a", "pending", true],
+      ["b", "pending", false],
+      ["s", "sent", true],
+    ]);
+  });
+
+  it("shows the passage of a new note being written on a fragment", () => {
+    const draft = { entryKey: "item-1", noteId: null, quote: "new passage", fragment: true, at: 7 };
+    const marks = marksOn("item-1", [], [], draft);
+    expect(marks).toEqual([{ id: DRAFT_MARK, state: "draft", quote: "new passage", fragment: true, at: 7, note: null }]);
+  });
+
+  it("has no mark for a new note on the whole entry, or on another entry", () => {
+    expect(marksOn("item-1", [], [], { entryKey: "item-1", noteId: null, quote: "r", fragment: false })).toEqual([]);
+    expect(marksOn("item-2", [], [], { entryKey: "item-1", noteId: null, quote: "r", fragment: true })).toEqual([]);
+  });
+
+  it("keeps the mark of a saved note while it is being changed", () => {
+    const draft = { entryKey: "item-1", noteId: "a", quote: "passage a", fragment: true };
+    expect(marksOn("item-1", waiting.slice(0, 1), [], draft).map((mark) => mark.state)).toEqual(["pending"]);
+  });
+});
+
+describe("keepSent", () => {
+  it("adds the notes after the ones sent before", () => {
+    expect(keepSent([note("a", "x")], [note("b", "y")]).map((n) => n.id)).toEqual(["a", "b"]);
+  });
+
+  it("lets the oldest go past the limit", () => {
+    const many = Array.from({ length: SENT_KEPT }, (_, index) => note(`n${index}`, "x"));
+    const kept = keepSent(many, [note("new", "y")]);
+    expect(kept).toHaveLength(SENT_KEPT);
+    expect(kept[0]!.id).toBe("n1");
+    expect(kept[kept.length - 1]!.id).toBe("new");
+  });
+
+  it("is the same list when nothing was sent", () => {
+    const sent = [note("a", "x")];
+    expect(keepSent(sent, [])).toBe(sent);
   });
 });

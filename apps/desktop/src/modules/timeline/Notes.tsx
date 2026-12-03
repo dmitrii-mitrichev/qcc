@@ -1,7 +1,7 @@
-import { MessageSquarePlusIcon, PencilIcon, StickyNoteIcon, XIcon } from "lucide-react";
+import { MessageSquarePlusIcon, PencilIcon, StickyNoteIcon, Trash2Icon, XIcon } from "lucide-react";
 import { type ReactNode, createContext, useContext, useEffect, useRef, useState } from "react";
 
-import { type Note, excerpt, notesOn } from "../../state/notes";
+import { DRAFT_MARK, type Note, excerpt, notesOn } from "../../state/notes";
 import {
   type NoteDraft,
   closeDraft,
@@ -10,6 +10,7 @@ import {
   revealEntry,
   saveDraftNote,
   startNote,
+  useAnchored,
   useThreadNotes,
 } from "./notes";
 import { useKeepInPlace } from "../../ui/kit/KeepInPlace";
@@ -27,6 +28,11 @@ const NoteTargetContext = createContext<NoteTarget | null>(null);
 export function NoteTargetProvider(props: NoteTarget & { children: ReactNode }) {
   const { threadId, entryKey } = props;
   return <NoteTargetContext value={{ threadId, entryKey }}>{props.children}</NoteTargetContext>;
+}
+
+/** The thread and entry notes left here are about; null outside a row of the timeline. */
+export function useNoteTarget(): NoteTarget | null {
+  return useContext(NoteTargetContext);
 }
 
 /**
@@ -64,12 +70,19 @@ export function NoteButton(props: { text: string; className?: string }) {
   );
 }
 
-/** The notes left on one entry, and the editor when a note on it is being written. */
+/**
+ * The notes left on one entry, and the editor when a note on it is being written:
+ * those its text does not show where they were left (`NotedText`), because the entry
+ * has no such text or the passage is not found in it.
+ */
 export function EntryNotes(props: { threadId: string; entryKey: string }) {
   const { threadId, entryKey } = props;
   const { notes, draft } = useThreadNotes(threadId);
-  const here = notesOn(notes, entryKey);
-  const editing = draft?.entryKey === entryKey ? draft : null;
+  const inText = useAnchored(threadId, entryKey);
+  const here = notesOn(notes, entryKey).filter((note) => !inText.includes(note.id));
+  const onEntry = draft?.entryKey === entryKey ? draft : null;
+  const editing =
+    onEntry && !inText.includes(onEntry.noteId ?? DRAFT_MARK) ? onEntry : null;
   if (here.length === 0 && !editing) return null;
   return (
     <div className="mt-1 flex flex-col gap-1.5">
@@ -125,9 +138,20 @@ function NoteCard({ threadId, note }: { threadId: string; note: Note }) {
   );
 }
 
-/** Writing a note: Enter saves it, Shift+Enter breaks the line, Escape lets it go. */
-function NoteEditor(props: { threadId: string; draft: NoteDraft; initial: string }) {
-  const { threadId, draft } = props;
+/**
+ * Writing a note: Enter saves it, Shift+Enter breaks the line, Escape lets it go. Under
+ * its entry it is a box of its own; in a popover over the passage (`popup`) the popover
+ * is the box, and the passage is in view already, so it is not quoted again.
+ */
+export function NoteEditor(props: {
+  threadId: string;
+  draft: NoteDraft;
+  initial: string;
+  popup?: boolean;
+  /** Told of every change, so a popover knows whether closing it would lose something. */
+  onTextChange?: (text: string) => void;
+}) {
+  const { threadId, draft, popup = false, onTextChange } = props;
   const [text, setText] = useState(props.initial);
   const input = useRef<HTMLTextAreaElement>(null);
 
@@ -136,21 +160,27 @@ function NoteEditor(props: { threadId: string; draft: NoteDraft; initial: string
     if (!element) return;
     element.focus({ preventScroll: true });
     element.setSelectionRange(element.value.length, element.value.length);
+    // A popover places itself; scrolling the timeline from it would pull the passage away.
+    if (popup) return;
     // Brought into view, without moving the timeline more than it takes, once the
     // timeline has made room for it: its row is measured after this render.
     let frame = requestAnimationFrame(() => {
       frame = requestAnimationFrame(() => element.closest("[data-note-editor]")?.scrollIntoView({ block: "nearest" }));
     });
     return () => cancelAnimationFrame(frame);
-  }, [draft]);
+  }, [draft, popup]);
 
   const save = () => saveDraftNote(threadId, text);
+  const noteId = draft.noteId;
   return (
     <div
       data-note-editor
-      className="flex scroll-mb-8 flex-col gap-1.5 rounded-md border border-l-2 border-l-primary bg-card px-2.5 py-2"
+      className={cn(
+        "flex flex-col gap-1.5",
+        !popup && "scroll-mb-8 rounded-md border border-l-2 border-l-primary bg-card px-2.5 py-2",
+      )}
     >
-      {draft.fragment && (
+      {draft.fragment && !popup && (
         <div className="line-clamp-2 text-xs text-muted-foreground italic" title={draft.quote}>
           “{excerpt(draft.quote, 2, 200)}”
         </div>
@@ -162,7 +192,10 @@ function NoteEditor(props: { threadId: string; draft: NoteDraft; initial: string
         aria-label="Note"
         placeholder={draft.fragment ? "A note or a question on this passage…" : "A note or a question on this reply…"}
         value={text}
-        onChange={(event) => setText(event.target.value)}
+        onChange={(event) => {
+          setText(event.target.value);
+          onTextChange?.(event.target.value);
+        }}
         // The keys are the note's: the timeline around takes Space and arrows for scrolling.
         onKeyDown={(event) => {
           event.stopPropagation();
@@ -177,8 +210,22 @@ function NoteEditor(props: { threadId: string; draft: NoteDraft; initial: string
         }}
       />
       <div className="flex items-center gap-2">
-        <span className="text-xs text-muted-foreground">Sent with your next message · Enter saves, Esc cancels</span>
+        <span className="text-xs text-muted-foreground">
+          {popup ? "Enter saves, Esc cancels" : "Sent with your next message · Enter saves, Esc cancels"}
+        </span>
         <span className="ml-auto" />
+        {noteId !== null && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            aria-label="Delete the note"
+            title="Delete the note"
+            onClick={() => deleteNote(threadId, noteId)}
+          >
+            <Trash2Icon />
+          </Button>
+        )}
         <Button type="button" variant="ghost" size="xs" onClick={() => closeDraft(threadId)}>
           Cancel
         </Button>

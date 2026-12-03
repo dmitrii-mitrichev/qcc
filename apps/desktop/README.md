@@ -33,6 +33,12 @@ the app's rules sit in a layer, a utility class on a component always wins over 
 app's global `button` rule skips elements with a `data-slot`, which is how shadcn
 components mark themselves.
 
+Text the app marks without wrapping it in elements — the passages notes are on in a
+reply (`modules/timeline/NoteMarks.tsx`) — is painted with the CSS Custom Highlight API:
+the ranges go into a named `Highlight`, and `::highlight(<name>)` rules at the end of
+`styles.css` style it. The rendered markdown's nodes stay React's, so nothing has to be
+split or put back when the text or the notes change.
+
 Run it with `./dev desktop` from the repository root; check it with
 `nix develop .#desktop -c ./scripts/check-desktop.sh`.
 

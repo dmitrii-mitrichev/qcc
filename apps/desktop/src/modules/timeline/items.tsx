@@ -17,6 +17,7 @@ import {
   ToolTrace,
 } from "../../ui/kit";
 import type { ItemRendererProps } from "../../ui/registry";
+import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
 
 export const CORE_ITEM_TYPES = [
@@ -42,7 +43,13 @@ export function CoreItem({ item, thread, timing, turn }: ItemRendererProps) {
     case "agentMessage":
       return (
         <div className="message agent group/message">
-          {item.text ? <Markdown text={item.text} /> : <StatusMark status={item.status} />}
+          {item.text ? (
+            <NotedText text={item.text}>
+              <Markdown text={item.text} />
+            </NotedText>
+          ) : (
+            <StatusMark status={item.status} />
+          )}
           {item.text && item.status !== "pending" && (
             // The reply's own actions: faint until the pointer is over the reply, so a
             // long conversation does not read as a column of buttons.

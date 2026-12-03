@@ -13,6 +13,11 @@ export type Note = {
   quote: string;
   /** The quote is a fragment the user selected, not the whole entry. */
   fragment: boolean;
+  /**
+   * Where a fragment starts in the entry's text: how many visible characters come
+   * before it (`visibleLength`). Tells apart passages that occur more than once.
+   */
+  at?: number;
   text: string;
 };
 
@@ -99,4 +104,52 @@ export function removeNote(notes: readonly Note[], id: string): readonly Note[] 
 /** The notes about one entry, in the order they were left. */
 export function notesOn(notes: readonly Note[], entryKey: string): readonly Note[] {
   return notes.filter((note) => note.entryKey === entryKey);
+}
+
+/** A note shown in the text of its entry: saved and waiting, being written, or sent. */
+export type NoteMark = {
+  /** The note's id; `draft` for a note being written that is not saved yet. */
+  id: string;
+  state: "pending" | "draft" | "sent";
+  quote: string;
+  fragment: boolean;
+  at?: number;
+  /** The saved note; null for a draft. */
+  note: Note | null;
+};
+
+/** The id of the mark of a new note being written. */
+export const DRAFT_MARK = "draft";
+
+/** How many sent notes a thread remembers to show where they were left. */
+export const SENT_KEPT = 200;
+
+/**
+ * What the text of one entry shows: the notes waiting, the passage of a new note being
+ * written on it, and the notes already sent. A new note on the whole entry is written
+ * under it, not in the text, so it has no mark until it is saved.
+ */
+export function marksOn(
+  entryKey: string,
+  notes: readonly Note[],
+  sent: readonly Note[],
+  draft: { entryKey: string; noteId: string | null; quote: string; fragment: boolean; at?: number } | null,
+): NoteMark[] {
+  const marks: NoteMark[] = notesOn(notes, entryKey).map((note) => mark(note, "pending"));
+  if (draft && draft.entryKey === entryKey && draft.noteId === null && draft.fragment) {
+    marks.push({ id: DRAFT_MARK, state: "draft", quote: draft.quote, fragment: true, at: draft.at, note: null });
+  }
+  for (const note of notesOn(sent, entryKey)) marks.push(mark(note, "sent"));
+  return marks;
+}
+
+function mark(note: Note, state: NoteMark["state"]): NoteMark {
+  return { id: note.id, state, quote: note.quote, fragment: note.fragment, at: note.at, note };
+}
+
+/** The sent notes with `notes` added, the oldest let go past `SENT_KEPT`. */
+export function keepSent(sent: readonly Note[], notes: readonly Note[]): readonly Note[] {
+  if (notes.length === 0) return sent;
+  const all = [...sent, ...notes];
+  return all.length > SENT_KEPT ? all.slice(all.length - SENT_KEPT) : all;
 }

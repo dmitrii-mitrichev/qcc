@@ -1170,3 +1170,18 @@ kbd {
 }
 
 } /* @layer base */
+
+/*
+ * The passages notes are on (`modules/timeline/NoteMarks.tsx`). A highlight is no
+ * element, so no class can style it: these are rules or nothing.
+ */
+::highlight(qcc-note) {
+  background-color: color-mix(in oklab, var(--primary) 22%, transparent);
+}
+::highlight(qcc-note-draft) {
+  background-color: color-mix(in oklab, var(--primary) 34%, transparent);
+}
+::highlight(qcc-note-sent) {
+  text-decoration: underline dotted color-mix(in oklab, var(--muted-foreground) 70%, transparent);
+  text-underline-offset: 3px;
+}
