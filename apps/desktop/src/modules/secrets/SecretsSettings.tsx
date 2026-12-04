@@ -78,7 +78,8 @@ function SecretGroup(props: { title: string; scope: SecretScope; secrets: readon
                   <ItemTitle className="font-mono">{secret.name}</ItemTitle>
                   <ItemDescription>
                     Set {ago(secret.updated_at, now)}
-                    {hiddenIn.length > 0 && ` · ${hiddenIn.map((project) => project.name).join(", ")} use their own`}
+                    {hiddenIn.length > 0 &&
+                      ` · ${hiddenIn.map((project) => project.name).join(", ")} ${hiddenIn.length === 1 ? "has its" : "have their"} own`}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>

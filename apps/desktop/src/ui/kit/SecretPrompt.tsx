@@ -43,7 +43,7 @@ export function SecretPrompt(props: { threadId: ThreadId; id: InteractionId; req
       <ItemContent className="min-w-0">
         <ItemTitle className="wrap-anywhere">The agent asks for the secret {request.name}</ItemTitle>
         {request.prompt && <ItemDescription className="line-clamp-none wrap-anywhere">{request.prompt}</ItemDescription>}
-        <ItemDescription>
+        <ItemDescription className="line-clamp-none">
           Kept in qcc's secret store for {scopeLabel(request.scope, projects)}. The agent uses it through{" "}
           <code>qcc secret exec</code> and never sees it.
         </ItemDescription>

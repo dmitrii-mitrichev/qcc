@@ -45,7 +45,7 @@ export function SecretDialog(props: { close: () => void; existing?: { name: stri
             <DialogTitle>{existing ? `New value of ${existing.name}` : "New secret"}</DialogTitle>
             <DialogDescription>
               The value goes to the daemon's secret store and is not shown again, here or to agents. Agents run commands
-              with it through <code>qcc secret exec --env {name || "NAME"} -- …</code>.
+              with it through <code>qcc secret exec --env {name || "NAME"} -- &lt;command&gt;</code>.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup className="gap-4">

@@ -131,16 +131,16 @@ export function SettingsView() {
           <ZoomSetting />
           <EditorSetting Setting={Setting} />
         </Section>
-        <div id={LAYOUT_SECTION}>
-          <Section title="Layout" hint="Which blocks the window shows and where: screens, sidebar, a thread's tabs, its side panel and the chips beside its composer.">
-            <LayoutSettings />
-          </Section>
-        </div>
         {sections.map((section) => (
           <Section key={section.id} title={section.title} hint={section.hint}>
             <section.render />
           </Section>
         ))}
+        <div id={LAYOUT_SECTION}>
+          <Section title="Layout" hint="Which blocks the window shows and where: screens, sidebar, a thread's tabs, its side panel and the chips beside its composer.">
+            <LayoutSettings />
+          </Section>
+        </div>
         <Section
           title="Agents"
           hint="Where each agent's program is, and what its threads start with. Saved in the daemon, so the CLI uses them too."

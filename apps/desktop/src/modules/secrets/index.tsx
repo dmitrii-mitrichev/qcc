@@ -16,7 +16,7 @@ export const secretsModule: UiModule = {
       id: "secrets",
       order: 50,
       title: "Secrets",
-      hint: "Tokens and passwords agents use through `qcc secret exec` without seeing them. A project's secret wins over a global one of the same name in the project's threads. Values are never shown again.",
+      hint: "Tokens and passwords agents use through qcc secret exec without seeing them. A project's secret wins over a global one of the same name in the project's threads. Values are never shown again.",
       render: SecretsSettings,
     });
     registry.command({ id: "secret.add", title: "Add a secret", enabled: connected, run: () => openSecret() });
