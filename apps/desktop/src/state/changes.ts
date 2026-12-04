@@ -11,6 +11,7 @@ import type {
 } from "../api/protocol.gen";
 import { ALL, sameScope, scopeHolds } from "./changeScope";
 import { type DiffFile, parseDiff } from "./diff";
+import { type ExpandHow, type Expansion, expandFile, expandGap, unchangedLines } from "./diffGaps";
 
 /** Files with more changed lines than this start folded; their diff is read when opened. */
 export const FOLD_ABOVE = 400;
@@ -58,6 +59,9 @@ export type FileDiff =
   | { state: "read"; file: DiffFile; truncated: boolean; stale: boolean; full?: boolean }
   | { state: "failed"; error: string };
 
+/** A file's diff with the whole file as context, where the lines hidden between hunks are taken from. */
+export type WholeFile = { state: "reading" } | { state: "read"; file: DiffFile } | { state: "failed"; error: string };
+
 export type ChangesState = {
   scope: ChangeScope;
   changes: EnvironmentChanges | null;
@@ -67,6 +71,9 @@ export type ChangesState = {
   loading: boolean;
   diffs: ReadonlyMap<string, FileDiff>;
   full: ReadonlySet<string>;
+  wholes: ReadonlyMap<string, WholeFile>;
+  /** The hidden lines the user asked to see, by file; dropped when the file's diff changes. */
+  expansions: ReadonlyMap<string, Expansion>;
 };
 
 const NO_REVISIONS: readonly Revision[] = [];
@@ -79,6 +86,8 @@ export const EMPTY: ChangesState = {
   loading: false,
   diffs: new Map(),
   full: new Set(),
+  wholes: new Map(),
+  expansions: new Map(),
 };
 
 /** Kept diffs are marked stale, since a file can change and keep its counts. */
@@ -97,7 +106,21 @@ export function withChanges(state: ChangesState, changes: EnvironmentChanges): C
   const full = [...state.full].every((path) => paths.has(path))
     ? state.full
     : new Set([...state.full].filter((path) => paths.has(path)));
-  return { ...state, changes, revisions, error: null, loading: false, diffs, full };
+  return {
+    ...state,
+    changes,
+    revisions,
+    error: null,
+    loading: false,
+    diffs,
+    full,
+    wholes: onlyPaths(state.wholes, paths),
+    expansions: onlyPaths(state.expansions, paths),
+  };
+}
+
+function onlyPaths<T>(map: ReadonlyMap<string, T>, paths: ReadonlySet<string>): ReadonlyMap<string, T> {
+  return [...map.keys()].every((path) => paths.has(path)) ? map : new Map([...map].filter(([path]) => paths.has(path)));
 }
 
 function sameRevisions(a: readonly Revision[], b: readonly Revision[]): boolean {
@@ -207,6 +230,8 @@ export function withDiff(
   const last = parsed.at(-1);
   const kinds = new Map(state.changes?.files.map((file) => [file.path, file.kind]));
   const diffs = new Map(state.diffs);
+  const wholes = new Map(state.wholes);
+  const expansions = new Map(state.expansions);
   const single = paths.length === 1;
   for (const path of paths) {
     const before = diffs.get(path);
@@ -223,15 +248,64 @@ export function withDiff(
     if (file.path !== path) file = { ...file, path };
     const shown = before.file;
     const truncated = Boolean(result.truncated) && file === last;
+    const same = shown !== undefined && sameFile(shown, file);
+    // Another diff has other gaps, and the whole file read for the old one may be out of date.
+    if (!same) {
+      wholes.delete(path);
+      expansions.delete(path);
+    }
     diffs.set(path, {
       state: "read",
-      file: shown && sameFile(shown, file) ? shown : file,
+      file: same ? shown : file,
       truncated,
       stale: false,
       ...(full ? { full } : {}),
     });
   }
-  return { ...state, diffs };
+  const kept = <T,>(before: ReadonlyMap<string, T>, after: Map<string, T>) => (after.size === before.size ? before : after);
+  return { ...state, diffs, wholes: kept(state.wholes, wholes), expansions: kept(state.expansions, expansions) };
+}
+
+export function withExpanded(state: ChangesState, path: string, gap: number, how: ExpandHow): ChangesState {
+  const expansions = new Map(state.expansions).set(path, expandGap(state.expansions.get(path), gap, how));
+  return { ...state, expansions };
+}
+
+/** Asked for when a gap is expanded and not read yet, or read and failed. */
+export function needsWhole(state: ChangesState, path: string): boolean {
+  const whole = state.wholes.get(path);
+  return state.expansions.has(path) && (!whole || whole.state === "failed");
+}
+
+export function withWhole(state: ChangesState, path: string, whole: WholeFile): ChangesState {
+  return { ...state, wholes: new Map(state.wholes).set(path, whole) };
+}
+
+const shownCache = new WeakMap<
+  ReadonlyMap<string, FileDiff>,
+  { wholes: ChangesState["wholes"]; expansions: ChangesState["expansions"]; shown: ReadonlyMap<string, FileDiff> }
+>();
+
+/**
+ * The diffs as views show them: with the gaps between hunks marked and the hidden lines the
+ * user asked for. The same map, and the same files in it, while nothing they depend on changed.
+ */
+export function shownDiffs(state: ChangesState): ReadonlyMap<string, FileDiff> {
+  const cached = shownCache.get(state.diffs);
+  if (cached && cached.wholes === state.wholes && cached.expansions === state.expansions) return cached.shown;
+  const shown = new Map<string, FileDiff>();
+  for (const [path, diff] of state.diffs) {
+    if ((diff.state !== "read" && diff.state !== "reading") || !diff.file || diff.full) {
+      shown.set(path, diff);
+      continue;
+    }
+    const whole = state.wholes.get(path);
+    const unchanged = whole?.state === "read" ? unchangedLines(whole.file) : undefined;
+    const file = expandFile(diff.file, unchanged, state.expansions.get(path));
+    shown.set(path, file === diff.file ? diff : { ...diff, file });
+  }
+  shownCache.set(state.diffs, { wholes: state.wholes, expansions: state.expansions, shown });
+  return shown;
 }
 
 export function withDiffError(state: ChangesState, paths: readonly string[], error: string): ChangesState {
@@ -315,6 +389,32 @@ export class ThreadChangesReader {
 
   setFull(path: string, on: boolean) {
     this.set(withFull(this.state, path, on));
+  }
+
+  /** Shows hidden lines of a gap, reading the whole file first if need be. */
+  expand(path: string, gap: number, how: ExpandHow) {
+    this.set(withExpanded(this.state, path, gap, how));
+    if (needsWhole(this.state, path)) this.readWhole(path);
+  }
+
+  private readWhole(path: string) {
+    this.set(withWhole(this.state, path, { state: "reading" }));
+    const generation = this.generation;
+    const current = () => generation === this.generation && this.state.wholes.get(path)?.state === "reading";
+    const params: ThreadDiffParams = { thread_id: this.threadId, paths: [path], full: true };
+    if (this.state.scope.kind !== "all") params.scope = this.state.scope;
+    this.api.diff(params).then(
+      (result) => {
+        if (!current()) return;
+        const parsed = parseDiff(result.diff);
+        const file = parsed.find((found) => found.path === path) ?? parsed[0];
+        const whole: WholeFile = file ? { state: "read", file } : { state: "failed", error: "the file is not in the diff" };
+        this.set(withWhole(this.state, path, whole));
+      },
+      (error: unknown) => {
+        if (current()) this.set(withWhole(this.state, path, { state: "failed", error: this.errorText(error) }));
+      },
+    );
   }
 
   setScope(scope: ChangeScope) {
@@ -450,13 +550,14 @@ const readCache = new WeakMap<ReadonlyMap<string, FileDiff>, DiffFile[]>();
 
 /** The same array while the diffs are the same. */
 export function readFiles(state: ChangesState): DiffFile[] {
-  let files = readCache.get(state.diffs);
+  const diffs = shownDiffs(state);
+  let files = readCache.get(diffs);
   if (!files) {
     files = [];
-    for (const diff of state.diffs.values()) {
+    for (const diff of diffs.values()) {
       if ((diff.state === "read" || diff.state === "reading") && diff.file) files.push(diff.file);
     }
-    readCache.set(state.diffs, files);
+    readCache.set(diffs, files);
   }
   return files;
 }

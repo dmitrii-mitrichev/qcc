@@ -2,7 +2,15 @@
 // view and highlighted line by line in a worker; the whole diff scrolls sideways as one.
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronRightIcon, FoldVerticalIcon, MessageSquarePlusIcon, UnfoldVerticalIcon } from "lucide-react";
+import {
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ChevronUpIcon,
+  ChevronsUpDownIcon,
+  FoldVerticalIcon,
+  MessageSquarePlusIcon,
+  UnfoldVerticalIcon,
+} from "lucide-react";
 import {
   type CSSProperties,
   type ReactNode,
@@ -18,9 +26,10 @@ import {
 } from "react";
 
 import type { ChangedFile, LineComment, Thread } from "../../api/protocol.gen";
-import { type ChangesState, type ThreadChangesReader, isBinary } from "../../state/changes";
+import { type ChangesState, type ThreadChangesReader, isBinary, shownDiffs } from "../../state/changes";
 import type { CommentStop } from "../../state/commentNav";
 import type { DiffFile, DiffLine } from "../../state/diff";
+import { EXPAND_STEP, type ExpandHow, type Gap, gapActions } from "../../state/diffGaps";
 import { type ChangesFocus, focusRow } from "../../state/focus";
 import {
   type DiffRow,
@@ -86,11 +95,13 @@ export function ChangesDiff({
   const [opened, setOpened] = useState<ReadonlyMap<string, boolean>>(new Map());
   const files = state.changes?.files ?? NO_FILES;
   const changed = useMemo(() => new Map(files.map((file) => [file.path, file])), [files]);
+  const diffs = shownDiffs(state);
   const rows = useMemo(
-    () => diffRows({ files, diffs: state.diffs, opened, heads: review.heads, below: review.below }),
-    [files, state.diffs, opened, review.heads, review.below],
+    () => diffRows({ files, diffs, opened, heads: review.heads, below: review.below }),
+    [files, diffs, opened, review.heads, review.below],
   );
-  const fileOf = useCallback((path: string) => shownFile(state.diffs.get(path)), [state.diffs]);
+  const fileOf = useCallback((path: string) => shownFile(diffs.get(path)), [diffs]);
+  const expand = useCallback((path: string, gap: number, how: ExpandHow) => reader.expand(path, gap, how), [reader]);
   const extent = useMemo(() => diffExtent(rows, fileOf), [rows, fileOf]);
   const viewWidth = useWidth(scrollRef);
 
@@ -406,6 +417,10 @@ export function ChangesDiff({
                   viewWidth={viewWidth}
                   start={item.start}
                   pick={review.addon.pick && (review.addon.canPick?.(file, row.index) ?? true) ? review.addon.pick : undefined}
+                  gap={file.gaps?.get(row.index)}
+                  gapReading={state.wholes.get(row.path)?.state === "reading"}
+                  gapError={wholeError(state, row.path)}
+                  expand={expand}
                 />
               );
             }
@@ -501,6 +516,10 @@ const LineRow = memo(function LineRow({
   viewWidth,
   start,
   pick,
+  gap,
+  gapReading,
+  gapError,
+  expand,
 }: {
   file: DiffFile;
   index: number;
@@ -513,6 +532,11 @@ const LineRow = memo(function LineRow({
   viewWidth: number;
   start: number;
   pick?: (file: DiffFile, index: number) => void;
+  /** Unchanged lines hidden here, which the gutter offers to show. */
+  gap?: Gap;
+  gapReading?: boolean;
+  gapError?: string;
+  expand: (path: string, gap: number, how: ExpandHow) => void;
 }) {
   const number = "flex-none pr-1.5 text-right text-muted-foreground opacity-70 select-none";
   return (
@@ -540,8 +564,17 @@ const LineRow = memo(function LineRow({
       >
         {line.kind === "hunk" || line.kind === "note" ? (
           <>
-            <span className="flex-none" style={{ width: `calc(2 * ${gutter})` }} />
-            <span className="px-1.5">{line.text}</span>
+            <span className="flex flex-none items-center justify-end gap-0.5 pr-1" style={{ width: `calc(2 * ${gutter})` }}>
+              {gap && (
+                <GapButtons
+                  gap={gap}
+                  reading={gapReading}
+                  error={gapError}
+                  expand={(how) => expand(file.path, gap.id, how)}
+                />
+              )}
+            </span>
+            <span className="px-1.5">{line.text || (gap && gapText(gap))}</span>
           </>
         ) : (
           <>
@@ -579,6 +612,59 @@ const LineRow = memo(function LineRow({
     </div>
   );
 });
+
+const gapIcons = { up: ChevronUpIcon, down: ChevronDownIcon, all: ChevronsUpDownIcon } as const;
+
+function gapLabel(how: ExpandHow, gap: Gap): string {
+  switch (how) {
+    case "up":
+      return `Show ${EXPAND_STEP} lines above`;
+    case "down":
+      return `Show ${EXPAND_STEP} lines below`;
+    case "all":
+      return gap.hidden === null ? "Show the rest of the file" : `Show all ${gap.hidden.toLocaleString()} hidden lines`;
+  }
+}
+
+function gapText(gap: Gap): string {
+  return gap.hidden === null ? "" : `${gap.hidden.toLocaleString()} unchanged ${gap.hidden === 1 ? "line" : "lines"}`;
+}
+
+function GapButtons({
+  gap,
+  reading,
+  error,
+  expand,
+}: {
+  gap: Gap;
+  reading?: boolean;
+  error?: string;
+  expand: (how: ExpandHow) => void;
+}) {
+  return gapActions(gap).map((how) => {
+    const Icon = gapIcons[how];
+    const label = error ? `${gapLabel(how, gap)} (the file could not be read: ${error})` : gapLabel(how, gap);
+    return (
+      <Button
+        key={how}
+        variant="ghost"
+        size="icon-xs"
+        className="size-[16px] text-muted-foreground hover:text-foreground"
+        title={label}
+        aria-label={label}
+        disabled={reading}
+        onClick={() => expand(how)}
+      >
+        <Icon />
+      </Button>
+    );
+  });
+}
+
+function wholeError(state: ChangesState, path: string): string | undefined {
+  const whole = state.wholes.get(path);
+  return whole?.state === "failed" ? whole.error : undefined;
+}
 
 function PinnedRow({
   row,

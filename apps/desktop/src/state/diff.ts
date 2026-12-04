@@ -1,5 +1,7 @@
 // Parses `git diff` output and the bare hunks agents report.
 
+import type { Gap } from "./diffGaps";
+
 export type DiffLine = {
   kind: "add" | "del" | "context" | "hunk" | "note";
   text: string;
@@ -14,9 +16,14 @@ export type DiffFile = {
   additions: number;
   deletions: number;
   lines: DiffLine[];
+  /**
+   * Unchanged lines left out of the diff, by the index of the line they are hidden at (a hunk
+   * header, or one past the last line); set on a diff prepared to be expanded (`expandFile`).
+   */
+  gaps?: ReadonlyMap<number, Gap>;
 };
 
-const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+export const HUNK = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
 
 function stripPrefix(path: string): string {
   const unquoted = path.startsWith('"') && path.endsWith('"') ? path.slice(1, -1) : path;

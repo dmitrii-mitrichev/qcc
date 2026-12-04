@@ -11,8 +11,10 @@ import {
   isFullBatch,
   isGenerated,
   nextBatch,
+  readFiles,
   reading,
   sameFile,
+  shownDiffs,
   startsFolded,
   totals,
   withChanges,
@@ -356,6 +358,63 @@ describe("ThreadChangesReader", () => {
     reader.want(["a.ts"]);
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.diffs.at(-1)).toEqual({ thread_id: "t", paths: ["a.ts"], scope: { kind: "unsaved" }, full: true });
+  });
+
+  it("reads the whole file to show the lines hidden before a change, and forgets them when the diff changes", async () => {
+    const lines = Array.from({ length: 30 }, (_, at) => `line ${at + 1}`);
+    let changedLine = "new 10";
+    const diffOf = (full: boolean) => {
+      const head = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n";
+      if (!full) return `${head}@@ -10 +10 @@\n-line 10\n+${changedLine}\n`;
+      const body = lines.map((line, at) => (at === 9 ? `-${line}\n+${changedLine}` : ` ${line}`));
+      return `${head}@@ -1,30 +1,30 @@\n${body.join("\n")}\n`;
+    };
+    const asked: ThreadDiffParams[] = [];
+    const reader = new ThreadChangesReader("t", {
+      changes: async () => list(A),
+      diff: async (params) => {
+        asked.push(params);
+        return { diff: diffOf(Boolean(params.full)) };
+      },
+    });
+    reader.reload();
+    await vi.advanceTimersByTimeAsync(0);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    const shown = () => {
+      const diff = shownDiffs(reader.getState()).get("a.ts");
+      return diff?.state === "read" ? diff.file : undefined;
+    };
+    expect([...shown()!.gaps!.values()].map((gap) => gap.hidden)).toEqual([9, null]);
+
+    reader.expand("a.ts", 0, "all");
+    expect(reader.getState().wholes.get("a.ts")).toEqual({ state: "reading" });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.at(-1)).toEqual({ thread_id: "t", paths: ["a.ts"], full: true });
+    expect(shown()!.lines.slice(0, 2)).toEqual([
+      { kind: "context", text: "line 1", oldNo: 1, newNo: 1 },
+      { kind: "context", text: "line 2", oldNo: 2, newNo: 2 },
+    ]);
+    expect([...shown()!.gaps!.values()].map((gap) => gap.hidden)).toEqual([20]);
+    // The whole file is read once for every later step.
+    reader.expand("a.ts", 1, "down");
+    expect(asked).toHaveLength(2);
+    expect(shown()!.gaps!.size).toBe(0);
+    expect(readFiles(reader.getState())[0]).toBe(shown());
+
+    // The same diff read again keeps what is shown; another one starts afresh.
+    reader.reload();
+    await vi.advanceTimersByTimeAsync(0);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.getState().expansions.has("a.ts")).toBe(true);
+    changedLine = "newer 10";
+    reader.reload();
+    await vi.advanceTimersByTimeAsync(0);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.getState().expansions.has("a.ts")).toBe(false);
+    expect(reader.getState().wholes.has("a.ts")).toBe(false);
   });
 
   it("keeps readers that views hold, and the last few others", () => {
