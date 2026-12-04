@@ -160,7 +160,7 @@ export const modeLabel: Record<PermissionMode, string> = {
 };
 
 /** Strictest first, as the daemon orders them. */
-const MODE_ORDER: readonly PermissionMode[] = ["read-only", "ask", "accept-edits", "auto", "full"];
+export const MODE_ORDER: readonly PermissionMode[] = ["read-only", "ask", "accept-edits", "auto", "full"];
 
 /**
  * A thread may not run looser than its parent; a parent without a mode allows only

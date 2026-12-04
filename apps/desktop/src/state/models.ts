@@ -35,7 +35,7 @@ export function modelOptions(
   return options;
 }
 
-function chosenModel(models: readonly ModelInfo[], model: string | null): ModelInfo | undefined {
+export function chosenModel(models: readonly ModelInfo[], model: string | null): ModelInfo | undefined {
   return model ? models.find((candidate) => candidate.id === model) : models.find((candidate) => candidate.is_default);
 }
 

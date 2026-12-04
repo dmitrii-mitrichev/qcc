@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 
-export type ChoiceOption = { value: string | null; label: string; icon?: ReactNode };
+/** `detail` is a line under the label in the list, not on the closed select. */
+export type ChoiceOption = { value: string | null; label: string; icon?: ReactNode; detail?: string };
 
 /** `null` is a value like any other: the "agent default" every list of options starts with. */
 export function Choice(props: {
@@ -35,11 +36,27 @@ export function Choice(props: {
       >
         <SelectValue />
       </SelectTrigger>
-      <SelectContent>
+      {/* Descriptions need more room than a narrow trigger gives its list. */}
+      <SelectContent
+        className={
+          props.options.some((option) => option.detail)
+            ? "w-max min-w-(--anchor-width) max-w-[min(22rem,calc(100vw-2rem))]"
+            : undefined
+        }
+      >
         <SelectGroup>
           {props.options.map((option) => (
             <SelectItem key={option.value ?? ""} value={option.value}>
-              {option.icon ? <WithIcon option={option} /> : option.label}
+              {option.detail ? (
+                <span className="flex flex-col items-start gap-0.5 py-0.5">
+                  {option.icon ? <WithIcon option={option} /> : option.label}
+                  <span className="text-xs whitespace-normal text-muted-foreground">{option.detail}</span>
+                </span>
+              ) : option.icon ? (
+                <WithIcon option={option} />
+              ) : (
+                option.label
+              )}
             </SelectItem>
           ))}
         </SelectGroup>
@@ -52,7 +69,9 @@ function WithIcon({ option }: { option: ChoiceOption }) {
   return (
     <span className="inline-flex min-w-0 items-center gap-2">
       {option.icon}
-      <span className="truncate">{option.label}</span>
+      <span data-slot="choice-label" className="truncate">
+        {option.label}
+      </span>
     </span>
   );
 }

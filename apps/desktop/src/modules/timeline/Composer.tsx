@@ -205,77 +205,96 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 void send(event.altKey && canSteer ? other : delivery);
               }}
             />
-            <InputGroupAddon align="block-end" className="flex-wrap gap-x-3 gap-y-1.5">
-              <InputGroupButton
-                size="icon-xs"
-                variant="ghost"
-                onClick={() => void files.pick().then(() => input.current?.focus())}
-                aria-label="Attach files"
-                title={
-                  pictures
-                    ? "Attach files · or paste or drop them here"
-                    : "Attach files · or paste or drop them here. This agent is told where they are saved; it does not see images as pictures"
-                }
-              >
-                <PaperclipIcon />
-              </InputGroupButton>
-              {files.dragging && <span className="text-primary">Drop to attach</span>}
-              <BlockChips slot="thread.composer" context={props.context} />
-              <span className={busy ? "status-working" : undefined}>{status}</span>
-              {busy && !steerable && (
-                <span title="This agent cannot take a message in the middle of a turn, so messages wait for it to end">
-                  Queue only
-                </span>
-              )}
-              <span className="ml-auto" />
-              {used !== null && <ContextUsage used={used} limit={usage?.model_context_window ?? null} />}
-              {busy && (
+            {/* Two groups: the chips, then the status with the send controls. When they do not fit
+                on one line the second goes whole onto its own line, at the right, where the status
+                may wrap above the controls; only where even they do not fit does Stop step up, and
+                the delivery toggle never parts from the send button. The chips compact
+                where even their own line is narrow (the `composer` container). */}
+            <InputGroupAddon align="block-end" className="@container/composer flex-wrap gap-x-3 gap-y-1.5">
+              <div className="flex min-w-0 flex-[1_1_auto] flex-wrap items-center gap-x-3 gap-y-1.5">
                 <InputGroupButton
-                  variant="destructive"
-                  size="sm"
-                  onClick={() => void store().stop(thread.id)}
-                  title="Interrupt the running turn"
+                  size="icon-xs"
+                  variant="ghost"
+                  onClick={() => void files.pick().then(() => input.current?.focus())}
+                  aria-label="Attach files"
+                  title={
+                    pictures
+                      ? "Attach files · or paste or drop them here"
+                      : "Attach files · or paste or drop them here. This agent is told where they are saved; it does not see images as pictures"
+                  }
                 >
-                  <SquareIcon /> Stop
+                  <PaperclipIcon />
                 </InputGroupButton>
-              )}
-              {canSteer && (
-                <ToggleGroup
-                  size="sm"
-                  variant="outline"
-                  spacing={0}
-                  aria-label="What Enter does while the agent works"
-                  value={[delivery]}
-                  onValueChange={(values: unknown[]) => {
-                    const next = values[0];
-                    if (next === "queue" || next === "steer") choose(next);
-                  }}
-                >
-                  <ToggleGroupItem
-                    value="queue"
-                    className="data-pressed:bg-accent data-pressed:text-foreground"
-                    title="Send it as its own turn once this one ends"
+                {files.dragging && <span className="text-primary">Drop to attach</span>}
+                <BlockChips slot="thread.composer" context={props.context} />
+              </div>
+              <div className="ml-auto flex min-w-0 flex-[0_1_auto] flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
+                {status && (
+                  <span className={cn("min-w-0 truncate", busy && "status-working")} title={status}>
+                    {status}
+                  </span>
+                )}
+                {busy && !steerable && (
+                  <span
+                    className="truncate"
+                    title="This agent cannot take a message in the middle of a turn, so messages wait for it to end"
                   >
-                    Queue
-                  </ToggleGroupItem>
-                  <ToggleGroupItem
-                    value="steer"
-                    className="data-pressed:bg-accent data-pressed:text-foreground"
-                    title="Feed it into the turn that is running now"
-                  >
-                    Steer
-                  </ToggleGroupItem>
-                </ToggleGroup>
-              )}
-              <InputGroupButton
-                type="submit"
-                variant="default"
-                size="sm"
-                disabled={!canSend}
-                title={canSteer ? `Enter · Alt+Enter to ${other} instead` : "Enter"}
-              >
-                {!busy ? "Send" : delivery === "steer" ? "Steer" : "Queue"} <ArrowUpIcon />
-              </InputGroupButton>
+                    Queue only
+                  </span>
+                )}
+                {used !== null && <ContextUsage used={used} limit={usage?.model_context_window ?? null} />}
+                <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                  {busy && (
+                    <InputGroupButton
+                      variant="destructive"
+                      size="sm"
+                      onClick={() => void store().stop(thread.id)}
+                      title="Interrupt the running turn"
+                    >
+                      <SquareIcon /> <span className="@max-[26rem]/composer:sr-only">Stop</span>
+                    </InputGroupButton>
+                  )}
+                  <div className="flex flex-none items-center gap-2">
+                    {canSteer && (
+                      <ToggleGroup
+                        size="sm"
+                        variant="outline"
+                        spacing={0}
+                        aria-label="What Enter does while the agent works"
+                        value={[delivery]}
+                        onValueChange={(values: unknown[]) => {
+                          const next = values[0];
+                          if (next === "queue" || next === "steer") choose(next);
+                        }}
+                      >
+                        <ToggleGroupItem
+                          value="queue"
+                          className="data-pressed:bg-accent data-pressed:text-foreground"
+                          title="Send it as its own turn once this one ends"
+                        >
+                          Queue
+                        </ToggleGroupItem>
+                        <ToggleGroupItem
+                          value="steer"
+                          className="data-pressed:bg-accent data-pressed:text-foreground"
+                          title="Feed it into the turn that is running now"
+                        >
+                          Steer
+                        </ToggleGroupItem>
+                      </ToggleGroup>
+                    )}
+                    <InputGroupButton
+                      type="submit"
+                      variant="default"
+                      size="sm"
+                      disabled={!canSend}
+                      title={canSteer ? `Enter · Alt+Enter to ${other} instead` : "Enter"}
+                    >
+                      {!busy ? "Send" : delivery === "steer" ? "Steer" : "Queue"} <ArrowUpIcon />
+                    </InputGroupButton>
+                  </div>
+                </div>
+              </div>
             </InputGroupAddon>
           </InputGroup>
         </div>
@@ -331,10 +350,15 @@ function QueuedList(props: {
 function ContextUsage({ used, limit }: { used: number; limit: number | null }) {
   const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : null;
   const label = percent !== null ? `${percent}% context` : `${compactNumber(used)} tokens`;
-  if (!limit) return <span title="Tokens in the last request">{label}</span>;
+  if (!limit)
+    return (
+      <span className="flex-none whitespace-nowrap" title="Tokens in the last request">
+        {label}
+      </span>
+    );
   return (
     <HoverCard>
-      <HoverCardTrigger delay={10} closeDelay={100} render={<span className="cursor-default tabular-nums" />}>
+      <HoverCardTrigger delay={10} closeDelay={100} render={<span className="flex-none cursor-default whitespace-nowrap tabular-nums" />}>
         {label}
       </HoverCardTrigger>
       <HoverCardContent className="flex w-64 flex-col gap-3">
