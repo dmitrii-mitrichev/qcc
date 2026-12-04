@@ -4270,3 +4270,304 @@ fn a_sub_agent_in_the_background_steps_after_its_turn() {
     assert!(steps.iter().all(|e| e["turn_id"] == events[turn_ended]["turn_id"]));
     assert_eq!(daemon.thread(&id)["status"], "idle");
 }
+
+/// What `qcc` printed and the code it exited with, fed `stdin`.
+struct Run {
+    code: i32,
+    stdout: String,
+    stderr: String,
+}
+
+fn run_qcc(daemon: &Daemon, args: &[&str], env: &[(&str, &str)], stdin: &str) -> Run {
+    use std::io::Write as _;
+    let mut child = qcc_command(daemon, args, env).spawn().expect("qcc runs");
+    child.stdin.take().unwrap().write_all(stdin.as_bytes()).unwrap();
+    let output = child.wait_with_output().unwrap();
+    Run {
+        code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8(output.stdout).unwrap(),
+        stderr: String::from_utf8(output.stderr).unwrap(),
+    }
+}
+
+fn qcc_command(daemon: &Daemon, args: &[&str], env: &[(&str, &str)]) -> Command {
+    use std::process::Stdio;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_qcc"));
+    command
+        .arg("--socket")
+        .arg(&daemon.socket)
+        .args(args)
+        .env_remove("QCC_THREAD_ID")
+        .env_remove("QCC_SOCKET")
+        .envs(env.iter().copied())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    command
+}
+
+fn file_mode(path: &Path) -> u32 {
+    use std::os::unix::fs::PermissionsExt as _;
+    std::fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn secrets_are_stored_listed_used_by_commands_and_removed() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let folder = dir.path().join("shop");
+    std::fs::create_dir(&folder).unwrap();
+    let daemon = Daemon::start(&data);
+
+    let set = run_qcc(&daemon, &["secret", "set", "TOKEN"], &[], "glpat-global-1\n");
+    assert_eq!(set.code, 0, "{}", set.stderr);
+    assert!(set.stdout.contains("stored TOKEN (global)"), "{}", set.stdout);
+    let bad = run_qcc(&daemon, &["secret", "set", "NOT-A-NAME"], &[], "x-value");
+    assert_ne!(bad.code, 0);
+    assert!(bad.stderr.contains("is not a secret name"), "{}", bad.stderr);
+
+    let made = daemon.qcc(&["project", "create", "Shop", "--folder", folder.to_str().unwrap()]);
+    assert!(made.ok, "{}", made.stderr);
+    let set =
+        run_qcc(&daemon, &["secret", "set", "TOKEN", "--project", "Shop"], &[], "shop-value-2");
+    assert_eq!(set.code, 0, "{}", set.stderr);
+
+    // Names, scopes and the backend; never a value.
+    let listed = daemon.qcc(&["secret", "list", "--json"]);
+    assert!(listed.ok, "{}", listed.stderr);
+    let list = listed.json();
+    assert_eq!(list["backend"]["kind"], "file");
+    let scopes: Vec<&str> = list["secrets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["scope"]["kind"].as_str().unwrap())
+        .collect();
+    assert_eq!(scopes, ["global", "project"]);
+    let human = daemon.qcc(&["secret", "list"]);
+    assert!(human.stdout.contains("values kept in: file"), "{}", human.stdout);
+    for text in [&listed.stdout, &human.stdout] {
+        assert!(!text.contains("glpat-global-1") && !text.contains("shop-value-2"), "{text}");
+    }
+    // The file only the user can read; the values are nowhere else in the data.
+    assert_eq!(file_mode(&data.join("secrets/values.json")), 0o600);
+    assert_eq!(file_mode(&data.join("secrets")), 0o700);
+    let index = std::fs::read_to_string(data.join("secrets/index.json")).unwrap();
+    assert!(index.contains("TOKEN") && !index.contains("glpat-global-1"), "{index}");
+
+    // The command sees the value; what it prints does not show it, on stdout or
+    // stderr, even cut between two writes; its exit code comes through.
+    let script = r#"echo "out=$TOKEN"; echo "err=$TOKEN" >&2; printf 'glpat-glo'; sleep 0.2; printf 'bal-1\n'; exit 3"#;
+    let ran = run_qcc(
+        &daemon,
+        &["secret", "exec", "--env", "TOKEN", "--global", "--", "sh", "-c", script],
+        &[],
+        "",
+    );
+    assert_eq!(ran.code, 3, "{}", ran.stderr);
+    assert_eq!(ran.stdout, "out=[secret:TOKEN]\n[secret:TOKEN]\n");
+    assert_eq!(ran.stderr, "err=[secret:TOKEN]\n");
+    let check = r#"test "$TOKEN" = shop-value-2 && echo project"#;
+    let ran = run_qcc(
+        &daemon,
+        &["secret", "exec", "--env", "TOKEN", "--project", "Shop", "--", "sh", "-c", check],
+        &[],
+        "",
+    );
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, "project\n"), "{}", ran.stderr);
+
+    // Inside a thread of the project, its secret wins without saying so.
+    let spawned = daemon.qcc(&[
+        "thread",
+        "spawn",
+        "--provider",
+        "echo",
+        "--project",
+        "Shop",
+        "--prompt",
+        "hi",
+        "--json",
+    ]);
+    assert!(spawned.ok, "{}", spawned.stderr);
+    let thread = spawned.json()["thread"]["id"].as_str().unwrap().to_owned();
+    let inside = [("QCC_THREAD_ID", thread.as_str())];
+    let ran = run_qcc(
+        &daemon,
+        &["secret", "exec", "--env", "TOKEN", "--", "sh", "-c", check],
+        &inside,
+        "",
+    );
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, "project\n"), "{}", ran.stderr);
+
+    let missing =
+        run_qcc(&daemon, &["secret", "exec", "--env", "TOKEN,NOPE", "--", "true"], &[], "");
+    assert_ne!(missing.code, 0);
+    assert!(missing.stderr.contains("no secret NOPE"), "{}", missing.stderr);
+
+    let removed = daemon.qcc(&["secret", "rm", "TOKEN", "--global"]);
+    assert!(removed.ok, "{}", removed.stderr);
+    let list = daemon.qcc(&["secret", "list", "--json"]).json();
+    assert_eq!(list["secrets"].as_array().unwrap().len(), 1);
+    let gone =
+        run_qcc(&daemon, &["secret", "exec", "--env", "TOKEN", "--global", "--", "true"], &[], "");
+    assert_ne!(gone.code, 0);
+
+    // Deleting the project deletes its secrets.
+    let deleted = daemon.qcc(&["project", "delete", "Shop"]);
+    assert!(deleted.ok, "{}", deleted.stderr);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let list = daemon.qcc(&["secret", "list", "--json"]).json();
+        if list["secrets"].as_array().unwrap().is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "{list}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let values = std::fs::read_to_string(data.join("secrets/values.json")).unwrap();
+    assert!(!values.contains("shop-value-2"), "{values}");
+}
+
+/// Wait for a pending secret request on `thread` and return its interaction id.
+fn secret_request(daemon: &Daemon, thread: &str) -> String {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let shown = daemon.thread(thread);
+        if let Some(pending) = shown["pending_interactions"].as_array().and_then(|p| p.first()) {
+            assert_eq!(pending["request"]["type"], "secret");
+            return pending["id"].as_str().unwrap().to_owned();
+        }
+        assert!(Instant::now() < deadline, "no secret request: {shown:#}");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+#[test]
+fn an_agent_asks_for_a_secret_and_the_user_stores_or_declines_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let thread = daemon.spawn("hello");
+    daemon.wait_for(&thread, "turn/completed");
+    let inside = [("QCC_THREAD_ID", thread.as_str())];
+    let ask = |name: &str| {
+        let args = ["secret", "ask", name, "--prompt", "A token for gitlab.example.com"];
+        qcc_command(&daemon, &args, &inside).spawn().unwrap()
+    };
+
+    let asking = ask("GITLAB_TOKEN");
+    let interaction = secret_request(&daemon, &thread);
+    let waiting = daemon.qcc(&["thread", "list", "--state", "waiting", "--json"]).json();
+    assert_eq!(waiting["threads"][0]["id"], thread.as_str(), "{waiting}");
+    let request = &daemon.thread(&thread)["pending_interactions"][0]["request"];
+    assert_eq!(request["name"], "GITLAB_TOKEN");
+    assert_eq!(request["prompt"], "A token for gitlab.example.com");
+    assert_eq!(request["scope"]["kind"], "global");
+
+    // A value cannot come through the ordinary answer, which the timeline records.
+    let text = daemon.qcc(&["interaction", "resolve", &thread, &interaction, "--text", "x"]);
+    assert!(!text.ok);
+    assert!(text.stderr.contains("qcc secret answer"), "{}", text.stderr);
+
+    let answered =
+        run_qcc(&daemon, &["secret", "answer", &thread, &interaction], &[], "glpat-asked-9\n");
+    assert_eq!(answered.code, 0, "{}", answered.stderr);
+    let asked = asking.wait_with_output().unwrap();
+    let stdout = String::from_utf8(asked.stdout).unwrap();
+    assert!(asked.status.success(), "{stdout}");
+    assert!(stdout.contains("stored as GITLAB_TOKEN (global)"), "{stdout}");
+    assert!(stdout.contains("qcc secret exec --env GITLAB_TOKEN --"), "{stdout}");
+
+    let check = r#"test "$GITLAB_TOKEN" = glpat-asked-9 && echo yes"#;
+    let ran = run_qcc(
+        &daemon,
+        &["secret", "exec", "--env", "GITLAB_TOKEN", "--", "sh", "-c", check],
+        &inside,
+        "",
+    );
+    assert_eq!((ran.code, ran.stdout.as_str()), (0, "yes\n"), "{}", ran.stderr);
+    let events = daemon.qcc(&["thread", "events", &thread, "--json"]).stdout;
+    assert!(!events.contains("glpat-asked-9"), "{events}");
+    let resolved = daemon.wait_for(&thread, "interaction/resolved");
+    assert_eq!(resolved["resolution"]["option_id"], "stored");
+    assert!(daemon.thread(&thread).get("pending_interactions").is_none());
+
+    // Declined, the agent hears so and fails.
+    let asking = ask("OTHER_TOKEN");
+    let interaction = secret_request(&daemon, &thread);
+    let declined = daemon.qcc(&["secret", "answer", &thread, &interaction, "--decline"]);
+    assert!(declined.ok, "{}", declined.stderr);
+    let asked = asking.wait_with_output().unwrap();
+    assert!(!asked.status.success());
+    assert!(String::from_utf8(asked.stdout).unwrap().contains("declined"));
+
+    // `interaction resolve --cancel` declines too.
+    let asking = ask("THIRD");
+    let interaction = secret_request(&daemon, &thread);
+    let cancelled = daemon.qcc(&["interaction", "resolve", &thread, &interaction, "--cancel"]);
+    assert!(cancelled.ok, "{}", cancelled.stderr);
+    assert!(!asking.wait_with_output().unwrap().status.success());
+
+    // The asker going away withdraws the request.
+    let mut asking = ask("FOURTH");
+    secret_request(&daemon, &thread);
+    asking.kill().unwrap();
+    let _ = asking.wait();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while daemon.thread(&thread).get("pending_interactions").is_some() {
+        assert!(Instant::now() < deadline, "the request stayed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    let names: Vec<String> = daemon.qcc(&["secret", "list", "--json"]).json()["secrets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["GITLAB_TOKEN"]);
+}
+
+#[test]
+fn secret_values_are_kept_out_of_the_timeline() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    // A value with a space: the echo agent streams it back as two chunks.
+    let set = run_qcc(&daemon, &["secret", "set", "PASSPHRASE"], &[], "open sesame-42");
+    assert_eq!(set.code, 0, "{}", set.stderr);
+
+    let id = daemon.spawn("the key is open sesame-42 ok");
+    daemon.wait_for(&id, "turn/completed");
+    let events = daemon.events(&id);
+    assert_eq!(messages(&events), ["the key is [secret:PASSPHRASE] ok"]);
+    let streamed: String = events
+        .iter()
+        .filter(|e| e["type"] == "item/text/delta")
+        .map(|e| e["item_id"].as_str().map(|_| e["text"].as_str().unwrap()).unwrap())
+        .collect();
+    assert_eq!(streamed, "the key is [secret:PASSPHRASE] ok");
+
+    // What a command printed, and a tool's call and its output.
+    for (prompt, turns) in [("/exec echo open sesame-42", 2), ("/tool open sesame-42", 3)] {
+        let sent = daemon.qcc(&["thread", "send", &id, prompt]);
+        assert!(sent.ok, "{}", sent.stderr);
+        daemon.eventually(&id, "ran the turn", |events| {
+            events.iter().filter(|e| e["type"] == "turn/completed").count() == turns
+        });
+    }
+    for text in [
+        daemon.qcc(&["thread", "events", &id, "--json"]).stdout,
+        daemon.qcc(&["thread", "show", &id]).stdout,
+        daemon.qcc(&["thread", "list", "--json"]).stdout,
+    ] {
+        assert!(!text.contains("sesame-42"), "{text}");
+    }
+    let events = daemon.events(&id);
+    assert_eq!(messages(&events)[1], "[secret:PASSPHRASE]\n");
+    let tool = events
+        .iter()
+        .find(|e| e["type"] == "item/completed" && e["item"]["type"] == "tool")
+        .unwrap();
+    assert_eq!(tool["item"]["name"], "[secret:PASSPHRASE]");
+    assert_eq!(tool["item"]["output"], "[secret:PASSPHRASE] ok");
+    assert_eq!(daemon.thread(&id)["title"], "the key is [secret:PASSPHRASE] ok");
+}
