@@ -2,16 +2,12 @@
 
 import { FolderPlusIcon, Settings2Icon } from "lucide-react";
 
-import type { Project, ThreadId } from "../../api/protocol.gen";
+import type { ThreadId } from "../../api/protocol.gen";
 import { baseName } from "../../util/format";
 import { store } from "../../state/store";
 import { type UiModule, ui } from "../../ui/registry";
 import { MoveThreadDialog } from "./MoveThreadDialog";
-import { ProjectDialog } from "./ProjectDialog";
-
-function openProject(project?: Project, draft?: { name: string; folders: string[] }) {
-  ui.showDialog(({ close }) => <ProjectDialog close={close} project={project} draft={draft} />);
-}
+import { openProject } from "./open";
 
 export function openMoveThread(threadId: ThreadId) {
   ui.showDialog(({ close }) => <MoveThreadDialog threadId={threadId} close={close} />);
@@ -27,7 +23,7 @@ export const projectsModule: UiModule = {
       order: 20,
       when: (group) => group.kind === "project",
       label: (group) => (group.kind === "project" ? `Edit ${group.project.name}` : "Edit project"),
-      title: "Name and folders",
+      title: "Project settings: name, folders and more",
       icon: Settings2Icon,
       run: (group) => {
         if (group.kind === "project") openProject(group.project);
@@ -42,7 +38,7 @@ export const projectsModule: UiModule = {
       icon: FolderPlusIcon,
       onHover: true,
       run: (group) => {
-        if (group.kind === "folder") openProject(undefined, { name: baseName(group.folder), folders: [group.folder] });
+        if (group.kind === "folder") openProject(undefined, { draft: { name: baseName(group.folder), folders: [group.folder] } });
       },
     });
     registry.threadMenuItem({

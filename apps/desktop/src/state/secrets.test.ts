@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { Project, SecretInfo, SecretScope } from "../api/protocol.gen";
-import { overriddenIn, sameScope, scopeLabel, secretNameProblem, secretsIn } from "./secrets";
+import {
+  inheritedBy,
+  overriddenIn,
+  projectsWithSecrets,
+  sameScope,
+  scopeLabel,
+  secretNameProblem,
+  secretsIn,
+} from "./secrets";
 
 const global: SecretScope = { kind: "global" };
 const shop: SecretScope = { kind: "project", project: "p1" };
@@ -30,5 +38,16 @@ describe("secrets", () => {
     expect(sameScope(shop, global)).toBe(false);
     expect(scopeLabel(shop, projects)).toBe("the project Shop");
     expect(scopeLabel(global, projects)).toBe("every project");
+  });
+
+  it("tells what a project inherits and which projects have their own", () => {
+    const all = [secret("TOKEN", global), secret("A", global), secret("TOKEN", shop), secret("B", shop)];
+    expect(inheritedBy(all, "p1").map(({ secret, overridden }) => [secret.name, overridden])).toEqual([
+      ["A", false],
+      ["TOKEN", true],
+    ]);
+    expect(inheritedBy(all, "p2").every(({ overridden }) => !overridden)).toBe(true);
+    const projects = [project("p2", "Blog"), project("p1", "Shop")];
+    expect(projectsWithSecrets(all, projects)).toEqual([{ project: projects[1], names: ["B", "TOKEN"] }]);
   });
 });

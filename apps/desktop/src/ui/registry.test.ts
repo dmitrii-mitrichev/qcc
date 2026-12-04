@@ -29,6 +29,15 @@ describe("UiRegistry", () => {
     expect(ui.activeModules()).toEqual(["b"]);
   });
 
+  it("orders project sections and takes them out with their module", () => {
+    const ui = new UiRegistry();
+    ui.activate({ id: "a", activate: (ui) => void ui.projectSection({ id: "late", order: 50, title: "Late", render: Nothing }) });
+    ui.activate({ id: "b", activate: (ui) => void ui.projectSection({ id: "early", order: 10, title: "Early", render: Nothing }) });
+    expect(ui.getSnapshot().projectSections.map((section) => section.id)).toEqual(["early", "late"]);
+    ui.deactivate("b");
+    expect(ui.getSnapshot().projectSections.map((section) => section.id)).toEqual(["late"]);
+  });
+
   it("replaces what a module registered when it is activated again", () => {
     const ui = new UiRegistry();
     const module = (title: string) => ({

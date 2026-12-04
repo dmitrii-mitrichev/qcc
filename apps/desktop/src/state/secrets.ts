@@ -1,7 +1,7 @@
 // Secrets as the app shows them: names and scopes only. The daemon never sends a value
 // here, and the app sends one only to store it.
 
-import type { Project, SecretInfo, SecretScope } from "../api/protocol.gen";
+import type { Project, ProjectId, SecretInfo, SecretScope } from "../api/protocol.gen";
 
 export const SECRET_NAME_MAX = 128;
 
@@ -36,4 +36,24 @@ export function scopeLabel(scope: SecretScope, projects: readonly Project[]): st
   if (scope.kind === "global") return "every project";
   const project = projects.find((candidate) => candidate.id === scope.project);
   return project ? `the project ${project.name}` : `project ${scope.project}`;
+}
+
+/** The global secrets a project's threads see, and which of them the project's own hide. */
+export function inheritedBy(
+  secrets: readonly SecretInfo[],
+  project: ProjectId,
+): { secret: SecretInfo; overridden: boolean }[] {
+  const own = new Set(secretsIn(secrets, { kind: "project", project }).map((secret) => secret.name));
+  return secretsIn(secrets, { kind: "global" }).map((secret) => ({ secret, overridden: own.has(secret.name) }));
+}
+
+/** Projects with secrets of their own, with those secrets' names, in the projects' order. */
+export function projectsWithSecrets(
+  secrets: readonly SecretInfo[],
+  projects: readonly Project[],
+): { project: Project; names: string[] }[] {
+  return projects.flatMap((project) => {
+    const names = secretsIn(secrets, { kind: "project", project: project.id }).map((secret) => secret.name);
+    return names.length > 0 ? [{ project, names }] : [];
+  });
 }

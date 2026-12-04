@@ -1,33 +1,20 @@
-import { DatabaseIcon, KeyRoundIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
-import { useState } from "react";
+import { DatabaseIcon, KeyRoundIcon } from "lucide-react";
 
-import type { Project, SecretInfo, SecretScope } from "../../api/protocol.gen";
-import { overriddenIn, secretsIn } from "../../state/secrets";
-import { store, useApp } from "../../state/store";
-import { relativeTime } from "../../util/format";
-import { useNow } from "../../util/useNow";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { overriddenIn, projectsWithSecrets, secretsIn } from "../../state/secrets";
+import { useApp } from "../../state/store";
+import { openProject } from "../projects/open";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemGroup, ItemTitle } from "@/components/ui/item";
-import { openSecret } from "./open";
+import { PROJECT_SECTION } from "./open";
+import { AddSecret, SecretList } from "./SecretList";
 
 export function SecretsSettings() {
   const list = useApp((state) => state.secrets);
   const projects = useApp((state) => state.projects);
   if (!list) return <p className="text-[13px] text-muted-foreground">Not connected to the daemon.</p>;
   const { backend, secrets } = list;
-  const global: SecretScope = { kind: "global" };
-  const withSecrets = projects.filter((project) => secretsIn(secrets, { kind: "project", project: project.id }).length > 0);
+  const owners = projectsWithSecrets(secrets, projects);
 
   return (
     <div className="flex flex-col gap-4">
@@ -42,96 +29,46 @@ export function SecretsSettings() {
           </div>
           <p className="wrap-anywhere text-muted-foreground">{backend.detail}</p>
         </div>
-        <Button size="sm" onClick={() => openSecret()}>
-          <PlusIcon /> Add
-        </Button>
+        <AddSecret scope={{ kind: "global" }} />
       </div>
-      <SecretGroup title="Global" scope={global} secrets={secrets} projects={projects} />
-      {withSecrets.map((project) => (
-        <SecretGroup
-          key={project.id}
-          title={project.name}
-          scope={{ kind: "project", project: project.id }}
-          secrets={secrets}
-          projects={projects}
+      <section className="flex flex-col gap-1.5">
+        <h3 className="text-sm font-semibold">Global</h3>
+        <SecretList
+          secrets={secretsIn(secrets, { kind: "global" })}
+          empty="No secrets."
+          note={(secret) => {
+            const hiddenIn = overriddenIn(secrets, secret.name, projects);
+            if (hiddenIn.length === 0) return null;
+            return `${hiddenIn.map((project) => project.name).join(", ")} ${hiddenIn.length === 1 ? "has its" : "have their"} own`;
+          }}
         />
-      ))}
-    </div>
-  );
-}
-
-function SecretGroup(props: { title: string; scope: SecretScope; secrets: readonly SecretInfo[]; projects: readonly Project[] }) {
-  const own = secretsIn(props.secrets, props.scope);
-  const now = useNow(60_000);
-  return (
-    <section className="flex flex-col gap-1.5">
-      <h3 className="text-sm font-semibold">{props.title}</h3>
-      {own.length === 0 ? (
-        <p className="text-[13px] text-muted-foreground">No secrets.</p>
-      ) : (
-        <ItemGroup className="gap-1.5">
-          {own.map((secret) => {
-            const hiddenIn = props.scope.kind === "global" ? overriddenIn(props.secrets, secret.name, props.projects) : [];
-            return (
-              <Item key={secret.name} variant="outline" size="sm">
+      </section>
+      <section className="flex flex-col gap-1.5">
+        <h3 className="text-sm font-semibold">Projects</h3>
+        {owners.length === 0 ? (
+          <p className="text-[13px] text-muted-foreground">
+            No project has secrets of its own. They are added in the project's settings, on its Secrets tab.
+          </p>
+        ) : (
+          <ItemGroup className="gap-1.5">
+            {owners.map(({ project, names }) => (
+              <Item key={project.id} variant="outline" size="sm">
                 <ItemContent className="min-w-0">
-                  <ItemTitle className="font-mono">{secret.name}</ItemTitle>
-                  <ItemDescription>
-                    Set {ago(secret.updated_at, now)}
-                    {hiddenIn.length > 0 &&
-                      ` · ${hiddenIn.map((project) => project.name).join(", ")} ${hiddenIn.length === 1 ? "has its" : "have their"} own`}
+                  <ItemTitle>{project.name}</ItemTitle>
+                  <ItemDescription className="truncate font-mono" title={names.join(", ")}>
+                    {names.join(", ")}
                   </ItemDescription>
                 </ItemContent>
                 <ItemActions>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={`New value of ${secret.name}`}
-                    title="New value"
-                    onClick={() => openSecret({ name: secret.name, scope: secret.scope })}
-                  >
-                    <PencilIcon />
+                  <Button size="sm" variant="outline" onClick={() => openProject(project, { section: PROJECT_SECTION })}>
+                    Manage
                   </Button>
-                  <DeleteSecret secret={secret} />
                 </ItemActions>
               </Item>
-            );
-          })}
-        </ItemGroup>
-      )}
-    </section>
+            ))}
+          </ItemGroup>
+        )}
+      </section>
+    </div>
   );
-}
-
-function DeleteSecret(props: { secret: SecretInfo }) {
-  const { secret } = props;
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <Button size="icon-sm" variant="ghost" aria-label={`Delete ${secret.name}`} title="Delete" onClick={() => setOpen(true)}>
-        <Trash2Icon />
-      </Button>
-      <AlertDialog open={open} onOpenChange={setOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete {secret.name}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              The value is deleted from the store. Commands that use it will fail until it is set again.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={() => void store().deleteSecret(secret.name, secret.scope)}>
-              Delete
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </>
-  );
-}
-
-function ago(ts: number, now: number): string {
-  const when = relativeTime(ts, now);
-  return when === "now" ? "just now" : /^\d/.test(when) ? `${when} ago` : `on ${when}`;
 }

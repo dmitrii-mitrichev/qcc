@@ -4,7 +4,7 @@
 
 import { type ComponentType, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-import type { Item, ProviderInfo, Thread } from "../api/protocol.gen";
+import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
 import type { Found, Word, WordChars } from "../state/sourceText";
 import type { OpenTab, TabParams } from "../state/openTabs";
@@ -336,6 +336,14 @@ export type SettingsSection = {
   render: ComponentType;
 };
 
+/** A tab of an existing project's dialog, after the built-in "General", ordered by `order`. */
+export type ProjectSection = {
+  id: string;
+  order: number;
+  title: string;
+  render: ComponentType<{ project: Project }>;
+};
+
 export type UiModule = {
   id: string;
   /** Whatever it returns undoes what it registered. */
@@ -363,6 +371,7 @@ type Snapshot = {
   fileActions: readonly FileAction[];
   sourceDecorators: readonly SourceDecorator[];
   settingsSections: readonly SettingsSection[];
+  projectSections: readonly ProjectSection[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
 };
@@ -385,6 +394,7 @@ export class UiRegistry {
     fileActions: [],
     sourceDecorators: [],
     settingsSections: [],
+    projectSections: [],
     dialog: null,
     changesOpener: null,
   };
@@ -509,6 +519,15 @@ export class UiRegistry {
     });
     return this.track(() =>
       this.update({ settingsSections: this.snapshot.settingsSections.filter((other) => other !== section) }),
+    );
+  }
+
+  projectSection(section: ProjectSection): () => void {
+    this.update({
+      projectSections: [...this.snapshot.projectSections.filter((other) => other.id !== section.id), section].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ projectSections: this.snapshot.projectSections.filter((other) => other !== section) }),
     );
   }
 

@@ -6,3 +6,6 @@ import { SecretDialog } from "./SecretDialog";
 export function openSecret(existing?: { name: string; scope: SecretScope }) {
   ui.showDialog(({ close }) => <SecretDialog close={close} existing={existing} />);
 }
+
+/** The id of the Secrets tab in a project's dialog. */
+export const PROJECT_SECTION = "secrets";

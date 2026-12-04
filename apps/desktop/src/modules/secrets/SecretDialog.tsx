@@ -9,14 +9,20 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 
-/** Adds a secret, or with `existing` gives one a new value; the value is never read back. */
-export function SecretDialog(props: { close: () => void; existing?: { name: string; scope: SecretScope } }) {
+/**
+ * Adds a secret, or with `existing` gives one a new value; the value is never read back. A new
+ * secret goes to `scope` if given, else to the one picked in the dialog.
+ */
+export function SecretDialog(props: {
+  close: () => void;
+  existing?: { name: string; scope: SecretScope };
+  scope?: SecretScope;
+}) {
   const { close, existing } = props;
   const projects = useApp((state) => state.projects);
+  const fixed = existing?.scope ?? props.scope;
   const [name, setName] = useState(existing?.name ?? "");
-  const [project, setProject] = useState<string | null>(
-    existing?.scope.kind === "project" ? existing.scope.project : null,
-  );
+  const [project, setProject] = useState<string | null>(fixed?.kind === "project" ? fixed.project : null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -63,19 +69,22 @@ export function SecretDialog(props: { close: () => void; existing?: { name: stri
                     aria-invalid={nameProblem !== null}
                   />
                   {nameProblem && <FieldError>{nameProblem}</FieldError>}
+                  {fixed && <FieldDescription>For {scopeLabel(fixed, projects)}.</FieldDescription>}
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="secret-scope">For</FieldLabel>
-                  <Choice
-                    id="secret-scope"
-                    value={project}
-                    options={[
-                      { value: null, label: "Every project (global)" },
-                      ...projects.map((candidate) => ({ value: candidate.id, label: candidate.name })),
-                    ]}
-                    onChange={setProject}
-                  />
-                </Field>
+                {!fixed && (
+                  <Field>
+                    <FieldLabel htmlFor="secret-scope">For</FieldLabel>
+                    <Choice
+                      id="secret-scope"
+                      value={project}
+                      options={[
+                        { value: null, label: "Every project (global)" },
+                        ...projects.map((candidate) => ({ value: candidate.id, label: candidate.name })),
+                      ]}
+                      onChange={setProject}
+                    />
+                  </Field>
+                )}
               </>
             )}
             <Field>

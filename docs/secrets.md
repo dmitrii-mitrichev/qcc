@@ -27,6 +27,8 @@ qcc secret rm GITLAB_TOKEN --global
   outside projects; outside threads it is global. `qcc secret list` in a thread shows the global
   secrets and the project's; outside threads, all of them.
 - Deleting a project deletes its secrets.
+- In the app, global secrets are managed in Settings → Secrets, and a project's own on the Secrets
+  tab of its settings ([desktop](desktop.md#secrets)).
 
 ## Where the values are kept
 

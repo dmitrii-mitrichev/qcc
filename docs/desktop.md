@@ -492,7 +492,7 @@ first one otherwise).
 ### Projects
 
 In the sidebar threads are grouped by project. A project has the buttons "new thread in the
-project" and "name and folders".
+project" and "project settings" (name, folders and, on its own tab, [secrets](#secrets)).
 
 A project can have an icon: the button left of its name in the project dialog opens a grid of
 about sixty icons, a palette to color them (the shades follow the light or dark theme) and a field
@@ -559,12 +559,21 @@ whose agents are working asks first; confirming cuts their turns short. See
 
 ### Secrets
 
-Settings → Secrets lists the [secrets](secrets.md) by scope: the global ones, then each project
-that has its own. A row shows the name, when the value was last set and, for a global secret,
-which projects have their own of that name. **Add** asks for a name, the scope (every project or
-one) and the value in a password field; the pencil sets a new value, the bin deletes the secret
-after a confirmation. A value is never shown, not even after it is saved. The box on top says where
-the daemon keeps values: the system keyring, or a file and why (no Secret Service, for one).
+Settings → Secrets manages the global [secrets](secrets.md). A row shows the name, when the value
+was last set and which projects have their own of that name. **Add** asks for a name and the value
+in a password field; the pencil sets a new value, the bin deletes the secret after a confirmation.
+A value is never shown, not even after it is saved. The box on top says where the daemon keeps
+values: the system keyring, or a file and why (no Secret Service, for one). Below the global ones,
+"Projects" lists the projects that have secrets of their own, with their names; **Manage** opens
+the project's settings on its Secrets tab.
+
+A project's settings (the project's "project settings" button in the sidebar) have two tabs:
+General (name, icon, folders) and Secrets. Secrets lists the project's own secrets, each marked
+when it overrides a global one of the same name, with the same add, new value and delete; a secret
+added there always belongs to the project. A folded list below shows the global secrets the
+project's threads inherit, the overridden ones struck through. A project being created has no
+Secrets tab yet. The palette has "Add a secret" (with a choice of global or a project), "Secrets"
+(the settings) and "Secrets of this thread's project".
 
 When an agent asks for a secret (`qcc secret ask`), the thread waits like for a question, and the
 request is a card with the agent's explanation, the scope it will be stored in, a password field,

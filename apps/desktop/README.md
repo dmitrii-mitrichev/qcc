@@ -106,6 +106,7 @@ works as a screen, a tab or a panel tab.
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets` |
+| A tab of a project's dialog, after General | `ui.projectSection` | `modules/secrets` |
 
 `openSettings(tab)` from `modules/settings` opens the Settings screen on a tab: a
 section's id, or one of `GENERAL_TAB`, `AGENTS_TAB`, `PLUGINS_TAB`, `LAYOUT_TAB` from
