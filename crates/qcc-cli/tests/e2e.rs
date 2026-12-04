@@ -847,7 +847,8 @@ fn plugins_and_daemon_are_listed() {
             "provider-claude-code",
             "provider-codex",
             "provider-echo",
-            "reviewers"
+            "reviewers",
+            "secrets"
         ]
     );
     assert_eq!(plugins["plugins"][0]["environments"][0]["id"], "git-worktree");
@@ -2736,7 +2737,7 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     let listed = daemon.qcc(&["skill", "list", "--json"]).json();
     let names: Vec<&str> =
         listed.as_array().unwrap().iter().map(|skill| skill["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["echo-demo", "qcc-orchestration", "qcc-reviewers"]);
+    assert_eq!(names, ["echo-demo", "qcc-orchestration", "qcc-reviewers", "qcc-secrets"]);
     assert_eq!(listed[0]["on_request"], true);
 
     // A skill offered on request reaches only a thread that asks for it, and one
@@ -3025,10 +3026,17 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     let told = daemon.qcc(&["thread", "wait", &probe, "--json"]).json();
     let told = told["threads"][0]["last_message"].as_str().unwrap().to_owned();
     assert!(told.contains("qcc-orchestration:"), "{told}");
-    let path = told.split("(file: ").nth(1).unwrap().trim_end_matches(')');
-    assert!(path.starts_with(dir.path().to_str().unwrap()), "{path}");
-    let skill = std::fs::read_to_string(path).unwrap();
+    let skill_file = |name: &str| {
+        let line = told.lines().find(|line| line.contains(&format!("{name}:"))).unwrap();
+        let path = line.split("(file: ").nth(1).unwrap().trim_end_matches(')');
+        assert!(path.starts_with(dir.path().to_str().unwrap()), "{path}");
+        std::fs::read_to_string(path).unwrap()
+    };
+    let skill = skill_file("qcc-orchestration");
     assert!(skill.starts_with("---\nname: qcc-orchestration\ndescription: \""), "{skill}");
+    let secrets = skill_file("qcc-secrets");
+    assert!(secrets.contains("qcc secret exec --env"), "{secrets}");
+    assert!(secrets.contains("not a barrier"), "{secrets}");
     assert!(skill.contains("qcc thread wait"), "{skill}");
 
     let commands = daemon.qcc(&["command", "list", "--json"]).json();

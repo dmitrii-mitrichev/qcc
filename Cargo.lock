@@ -4379,6 +4379,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "secrets"
+version = "0.1.0"
+dependencies = [
+ "qcc-plugin-sdk",
+]
+
+[[package]]
 name = "security-framework"
 version = "2.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
