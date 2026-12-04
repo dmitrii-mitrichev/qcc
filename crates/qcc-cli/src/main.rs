@@ -10,6 +10,7 @@ mod mcp;
 mod progress;
 mod project;
 mod render;
+mod secret;
 mod settings;
 mod skill;
 mod thread;
@@ -36,6 +37,7 @@ use automation::AutomationCommand;
 use comment::CommentCommand;
 use mcp::McpCommand;
 use project::ProjectCommand;
+use secret::SecretCommand;
 use settings::SettingsCommand;
 use skill::SkillCommand;
 use thread::ThreadCommand;
@@ -71,6 +73,10 @@ enum Command {
     /// Answer approvals and questions agents are waiting on.
     #[command(subcommand)]
     Interaction(InteractionCommand),
+    /// Secrets agents use without seeing them: store, list, run a command with
+    /// them, ask the user for one.
+    #[command(subcommand)]
+    Secret(SecretCommand),
     /// Inspect plugins.
     #[command(subcommand)]
     Plugin(PluginCommand),
@@ -271,6 +277,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Mcp(command) => return mcp::run(&client, command, json).await,
 
         Command::Skill(command) => return skill::run(&client, command, json).await,
+
+        Command::Secret(command) => return secret::run(&client, command, json).await,
 
         Command::Interaction(InteractionCommand::Resolve { thread, interaction, answer }) => {
             let resolution = match answer {

@@ -1,8 +1,9 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use qcc_domain::{
-    AutomationId, EventPayload, ForkOrigin, PermissionMode, ProjectId, ProviderId, Thread,
-    ThreadEnvironment, ThreadEvent, ThreadId, ThreadStatus, ThreadUsage,
+    AutomationId, EventPayload, ForkOrigin, PermissionMode, ProjectId, ProviderId, Redactor,
+    Thread, ThreadEnvironment, ThreadEvent, ThreadId, ThreadStatus, ThreadUsage,
 };
 
 use crate::engine::{ThreadEngine, sorted};
@@ -95,12 +96,13 @@ impl NewThread {
 pub struct Supervisor {
     engines: HashMap<ThreadId, ThreadEngine>,
     mint: Box<dyn Fn() -> Box<dyn IdMint> + Send>,
+    redactor: Arc<Redactor>,
 }
 
 impl Supervisor {
     /// `mint` makes the id source of each thread's assembler.
     pub fn new(mint: impl Fn() -> Box<dyn IdMint> + Send + 'static) -> Self {
-        Self { engines: HashMap::new(), mint: Box::new(mint) }
+        Self { engines: HashMap::new(), mint: Box::new(mint), redactor: Arc::default() }
     }
 
     pub fn create(
@@ -112,7 +114,8 @@ impl Supervisor {
             return Err(SupervisorError::ThreadExists(new.id));
         }
         let id = new.id.clone();
-        let (engine, events) = ThreadEngine::create(new.into_thread(now), (self.mint)(), now);
+        let (mut engine, events) = ThreadEngine::create(new.into_thread(now), (self.mint)(), now);
+        engine.set_redactor(self.redactor.clone());
         self.engines.insert(id, engine);
         Ok(events)
     }
@@ -124,9 +127,18 @@ impl Supervisor {
         now: u64,
     ) -> Vec<ThreadEvent> {
         let id = thread.id.clone();
-        let (engine, events) = ThreadEngine::recover(thread, history, (self.mint)(), now);
+        let (mut engine, events) = ThreadEngine::recover(thread, history, (self.mint)(), now);
+        engine.set_redactor(self.redactor.clone());
         self.engines.insert(id, engine);
         events
+    }
+
+    /// Secret values every thread's events are to be cleared of, from now on.
+    pub fn set_redactor(&mut self, redactor: Redactor) {
+        self.redactor = Arc::new(redactor);
+        for engine in self.engines.values_mut() {
+            engine.set_redactor(self.redactor.clone());
+        }
     }
 
     pub fn thread(&self, id: &ThreadId) -> Option<&Thread> {

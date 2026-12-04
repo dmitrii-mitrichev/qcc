@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use qcc_domain::{
-    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemId, ItemKey, ItemStatus,
-    TurnId, TurnStatus,
+    Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution, Item, ItemId,
+    ItemKey, ItemStatus, TurnId, TurnStatus,
 };
 
 use crate::mint::IdMint;
@@ -292,6 +292,21 @@ impl DeltaAssembler {
             Delta::McpStatus { .. } | Delta::McpRemoved { .. } | Delta::Waits { .. } => {}
         }
         out
+    }
+
+    /// A request the core makes of the user itself, not on behalf of the provider.
+    /// It is pending like a provider's, so a turn that ends cancels it too; its
+    /// request id is never sent to the provider.
+    pub fn own_interaction(&mut self, request: InteractionRequest) -> EventPayload {
+        let interaction_id = self.mint.interaction();
+        let request_id = format!("qcc:{interaction_id}");
+        self.interactions.push(PendingInteraction { id: interaction_id.clone(), request_id });
+        EventPayload::InteractionRequested {
+            interaction_id,
+            turn_id: self.turn.clone(),
+            item_id: None,
+            request,
+        }
     }
 
     /// Close everything that is open: pending interactions are cancelled; open items

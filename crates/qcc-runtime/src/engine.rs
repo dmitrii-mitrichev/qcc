@@ -1,10 +1,13 @@
+use std::sync::Arc;
+
 use qcc_domain::{
-    Delta, EventPayload, InteractionId, InteractionResolution, PermissionMode, ProjectId,
-    ProviderId, Thread, ThreadEvent, ThreadStatus, TurnStatus, UserInput,
+    Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution, PermissionMode,
+    ProjectId, ProviderId, Redactor, Thread, ThreadEvent, ThreadStatus, TurnStatus, UserInput,
 };
 
 use crate::assembler::{DeltaAssembler, GrammarViolation};
 use crate::mint::IdMint;
+use crate::redact::Redaction;
 use crate::timeline::Timeline;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -25,6 +28,7 @@ pub struct ThreadEngine {
     failed: bool,
     /// Input was handed to the provider and its turn has not opened yet.
     awaiting_turn: bool,
+    redaction: Redaction,
 }
 
 impl ThreadEngine {
@@ -42,6 +46,7 @@ impl ThreadEngine {
             session_live: false,
             failed: false,
             awaiting_turn: false,
+            redaction: Redaction::default(),
         };
         let events = engine.emit(vec![created], now);
         (engine, events)
@@ -71,6 +76,7 @@ impl ThreadEngine {
             session_live: false,
             failed,
             awaiting_turn: false,
+            redaction: Redaction::default(),
         };
         let settlement = engine.timeline.settlement(TurnStatus::Interrupted, None);
         let events = engine.emit(settlement, now);
@@ -79,6 +85,12 @@ impl ThreadEngine {
 
     pub fn thread(&self) -> &Thread {
         &self.thread
+    }
+
+    /// From now on, the values `redactor` knows appear in this thread's events as
+    /// `[secret:NAME]`.
+    pub fn set_redactor(&mut self, redactor: Arc<Redactor>) {
+        self.redaction.set(redactor);
     }
 
     /// Whether a provider session is attached. Input for a thread without one has to
@@ -351,6 +363,23 @@ impl ThreadEngine {
         self.emit(vec![EventPayload::SkillsChanged { enabled, disabled }], now)
     }
 
+    /// Ask the user something on the core's own behalf (see
+    /// [`DeltaAssembler::own_interaction`]).
+    ///
+    /// [`DeltaAssembler::own_interaction`]: crate::DeltaAssembler::own_interaction
+    pub fn request_interaction(
+        &mut self,
+        request: InteractionRequest,
+        now: u64,
+    ) -> (InteractionId, Vec<ThreadEvent>) {
+        let payload = self.assembler.own_interaction(request);
+        let EventPayload::InteractionRequested { interaction_id, .. } = &payload else {
+            unreachable!("own_interaction makes a request");
+        };
+        let id = interaction_id.clone();
+        (id, self.emit(vec![payload], now))
+    }
+
     /// Record the user's answer. Returns the provider-side request id the resolution
     /// has to be delivered with.
     pub fn resolve_interaction(
@@ -386,6 +415,7 @@ impl ThreadEngine {
     fn emit(&mut self, payloads: Vec<EventPayload>, now: u64) -> Vec<ThreadEvent> {
         let mut events = Vec::with_capacity(payloads.len() + 1);
         for payload in payloads {
+            let payload = self.redaction.payload(payload);
             let applied = self.timeline.apply(&payload);
             debug_assert!(applied.is_ok(), "assembler broke the timeline grammar: {applied:?}");
             if matches!(payload, EventPayload::TurnStarted { .. }) {

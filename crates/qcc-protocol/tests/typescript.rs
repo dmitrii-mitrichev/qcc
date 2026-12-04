@@ -89,6 +89,12 @@ fn generate() -> String {
         .method::<ThreadEvents>()
         .method::<ThreadUnsubscribe>()
         .method::<InteractionResolve>()
+        .method::<SecretList>()
+        .method::<SecretSet>()
+        .method::<SecretDelete>()
+        .method::<SecretReveal>()
+        .method::<SecretAsk>()
+        .method::<SecretAnswer>()
         .method::<PluginList>()
         .method::<PluginEnable>()
         .method::<PluginDisable>()
@@ -111,6 +117,7 @@ fn generate() -> String {
         .register::<ProjectsUpdatedNotification>()
         .register::<AutomationsUpdatedNotification>()
         .register::<CommentsUpdatedNotification>()
+        .register::<SecretsUpdatedNotification>()
         .register::<PluginsUpdatedNotification>()
         .register::<LimitsUpdatedNotification>()
         .register::<UiChangedNotification>()
@@ -136,6 +143,7 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{PROJECTS_UPDATED}\": ProjectsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{UI_CHANGED}\": UiChangedNotification,\n"));

@@ -644,7 +644,15 @@ export type InteractionOption = {
 	kind: OptionKind,
 };
 
-export type InteractionRequest = { type: "approval"; title: string; detail?: string | null; options: InteractionOption[] } | { type: "question"; question: string; options?: InteractionOption[]; allow_text?: boolean };
+export type InteractionRequest = { type: "approval"; title: string; detail?: string | null; options: InteractionOption[] } | { type: "question"; question: string; options?: InteractionOption[]; allow_text?: boolean } | 
+/**
+ *  An agent asked for a secret (`qcc secret ask`). The core makes this request,
+ *  not a provider; the value goes straight to the secret store, and the
+ *  resolution only says [`crate::SECRET_STORED`] or [`crate::SECRET_DECLINED`].
+ */
+{ type: "secret"; name: string; 
+/**  The agent's words: what the secret is for and where to get it. */
+prompt: string; scope: SecretScope };
 
 export type InteractionResolution = { type: "selected"; option_id: string } | { type: "text"; text: string } | 
 /**  Nobody answered: the turn settled or the session went away first. */
@@ -1151,6 +1159,12 @@ export type ProviderSkillsResult = {
 	skills: AgentSkill[],
 };
 
+export type RevealedSecret = {
+	name: string,
+	scope: SecretScope,
+	value: string,
+};
+
 /**  A saved state of an environment's work: a commit, for git. */
 export type Revision = {
 	id: string,
@@ -1188,6 +1202,103 @@ export type SearchMatch = {
 	 *  at character `column - 1 - text_start` of `line_text`.
 	 */
 	text_start?: number,
+};
+
+export type SecretAnswerParams = {
+	thread_id: ThreadId,
+	interaction_id: InteractionId,
+	/**  Absent: the user declined. */
+	value?: string | null,
+};
+
+export type SecretAskOutcome = "stored" | "declined" | 
+/**  Nobody answered: the turn ended or the thread stopped first. */
+"cancelled";
+
+export type SecretAskParams = {
+	thread_id: ThreadId,
+	name: string,
+	/**  What the secret is for and where to get it, shown to the user. */
+	prompt: string,
+	/**  Absent: the thread's project, or global for a thread outside projects. */
+	scope?: SecretScope | null,
+};
+
+export type SecretAskResult = {
+	outcome: SecretAskOutcome,
+	name: string,
+	scope: SecretScope,
+};
+
+/**  Where the daemon keeps secret values. */
+export type SecretBackend = {
+	kind: SecretBackendKind,
+	/**  For people: which keyring, or which file and why not the keyring. */
+	detail: string,
+};
+
+export type SecretBackendKind = 
+/**  The system's keyring: Keychain, Secret Service or Credential Manager. */
+"keyring" | 
+/**  A file only the user can read, in the daemon's data directory. */
+"file";
+
+export type SecretDeleteParams = {
+	name: string,
+	scope: SecretScope,
+};
+
+/**  What is known of a secret without its value. */
+export type SecretInfo = {
+	name: string,
+	scope: SecretScope,
+	/**  Milliseconds since the Unix epoch. */
+	created_at: number,
+	/**  When the value was last set. */
+	updated_at: number,
+};
+
+export type SecretListResult = {
+	backend: SecretBackend,
+	/**  By scope (global first, then by project), then by name. */
+	secrets: SecretInfo[],
+};
+
+export type SecretResult = {
+	secret: SecretInfo,
+};
+
+export type SecretRevealParams = {
+	names: string[],
+	/**
+	 *  Look in this project before the global secrets. Absent: global ones only,
+	 *  unless `thread_id` is given.
+	 */
+	project?: ProjectId | null,
+	/**  Look in this thread's project before the global secrets. Wins over `project`. */
+	thread_id?: ThreadId | null,
+};
+
+export type SecretRevealResult = {
+	secrets: RevealedSecret[],
+};
+
+/**
+ *  Where a secret belongs. A project's secret of a name hides the global one of the
+ *  same name from the project's threads.
+ */
+export type SecretScope = { kind: "global" } | { kind: "project"; project: ProjectId };
+
+export type SecretSetParams = {
+	name: string,
+	scope: SecretScope,
+	value: string,
+};
+
+export type SecretsUpdatedNotification = {
+	subscription: number,
+	backend: SecretBackend,
+	secrets: SecretInfo[],
 };
 
 /**  What to do with a message that arrives while a turn is running. */
@@ -2244,6 +2355,12 @@ export type Methods = {
 	"thread.events": { params: ThreadEventsParams; result: ThreadEventsResult },
 	"thread.unsubscribe": { params: ThreadUnsubscribeParams; result: Empty },
 	"interaction.resolve": { params: InteractionResolveParams; result: Empty },
+	"secret.list": { params: Empty; result: SecretListResult },
+	"secret.set": { params: SecretSetParams; result: SecretResult },
+	"secret.delete": { params: SecretDeleteParams; result: Empty },
+	"secret.reveal": { params: SecretRevealParams; result: SecretRevealResult },
+	"secret.ask": { params: SecretAskParams; result: SecretAskResult },
+	"secret.answer": { params: SecretAnswerParams; result: Empty },
 	"plugin.list": { params: Empty; result: PluginListResult },
 	"plugin.enable": { params: PluginEnableParams; result: PluginResult },
 	"plugin.disable": { params: PluginDisableParams; result: PluginResult },
@@ -2268,6 +2385,7 @@ export type Notifications = {
 	"projects.updated": ProjectsUpdatedNotification,
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
+	"secrets.updated": SecretsUpdatedNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,
 	"ui.changed": UiChangedNotification,

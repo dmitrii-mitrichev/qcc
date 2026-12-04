@@ -22,6 +22,7 @@ pub mod item;
 pub mod limits;
 pub mod project;
 pub mod provider;
+pub mod secret;
 pub mod stats;
 pub mod thread;
 pub mod usage;
@@ -50,6 +51,10 @@ pub use provider::{
     McpState, McpTransport, ModelInfo, PermissionMode, ProviderCapabilities, ProviderInfo,
     Revision, SettingField, SettingKind, SkillInfo, SkillRef, UiPlacement, UiScope, UiViewInfo,
     plausible_icon,
+};
+pub use secret::{
+    REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,
+    SecretBackendKind, SecretInfo, SecretScope, StreamRedactor, check_secret_name,
 };
 pub use stats::{ToolBucket, ToolKind, ToolUse};
 pub use thread::{

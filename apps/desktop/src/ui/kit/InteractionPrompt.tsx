@@ -1,5 +1,12 @@
 // The Confirmation pattern of AI Elements: once answered, a request becomes one line of the trace.
-import { CircleCheckIcon, CircleSlashIcon, CircleXIcon, MessageCircleQuestionIcon, ShieldQuestionIcon } from "lucide-react";
+import {
+  CircleCheckIcon,
+  CircleSlashIcon,
+  CircleXIcon,
+  KeyRoundIcon,
+  MessageCircleQuestionIcon,
+  ShieldQuestionIcon,
+} from "lucide-react";
 import { useState } from "react";
 
 import type {
@@ -14,16 +21,32 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
+import { SecretPrompt } from "./SecretPrompt";
 
 function optionVariant(option: InteractionOption) {
   return option.kind === "allow" ? "default" : option.kind === "deny" ? "destructive" : "outline";
 }
 
 function requestTitle(request: InteractionRequest): string {
-  return request.type === "approval" ? request.title : request.question;
+  switch (request.type) {
+    case "approval":
+      return request.title;
+    case "question":
+      return request.question;
+    case "secret":
+      return `The agent asks for the secret ${request.name}`;
+  }
 }
 
-export function InteractionPrompt(props: { threadId: ThreadId; id: InteractionId; request: InteractionRequest }) {
+type Props = { threadId: ThreadId; id: InteractionId; request: InteractionRequest };
+
+export function InteractionPrompt(props: Props) {
+  const { request } = props;
+  if (request.type === "secret") return <SecretPrompt threadId={props.threadId} id={props.id} request={request} />;
+  return <QuestionPrompt {...props} request={request} />;
+}
+
+function QuestionPrompt(props: Props & { request: Exclude<InteractionRequest, { type: "secret" }> }) {
   const { threadId, id, request } = props;
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
@@ -94,6 +117,7 @@ export function InteractionPrompt(props: { threadId: ThreadId; id: InteractionId
 
 export function InteractionOutcome(props: { request: InteractionRequest; resolution: InteractionResolution }) {
   const { request, resolution } = props;
+  if (request.type === "secret") return <SecretOutcome request={request} resolution={resolution} />;
   const option =
     resolution.type === "selected" ? (request.options ?? []).find((candidate) => candidate.id === resolution.option_id) : undefined;
   const answer =
@@ -113,6 +137,23 @@ export function InteractionOutcome(props: { request: InteractionRequest; resolut
         <TraceDescription className="max-w-1/2 truncate" title={answer}>
           {answer}
         </TraceDescription>
+      </TraceLine>
+    </Trace>
+  );
+}
+
+function SecretOutcome(props: { request: Extract<InteractionRequest, { type: "secret" }>; resolution: InteractionResolution }) {
+  const { request, resolution } = props;
+  const stored = resolution.type === "selected" && resolution.option_id === "stored";
+  const answer = stored ? "stored" : resolution.type === "cancelled" ? "not answered" : "declined";
+  return (
+    <Trace>
+      <TraceLine status={stored ? undefined : "error"}>
+        <TraceIcon>
+          <KeyRoundIcon />
+        </TraceIcon>
+        <TraceTitle title={request.prompt}>Secret {request.name}</TraceTitle>
+        <TraceDescription>{answer}</TraceDescription>
       </TraceLine>
     </Trace>
   );

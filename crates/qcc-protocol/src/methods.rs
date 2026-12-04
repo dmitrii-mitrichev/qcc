@@ -5,8 +5,8 @@ use qcc_domain::{
     ChangeScope, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
     EnvironmentInfo, InteractionId, InteractionResolution, LineComment, McpTransport, ModelInfo,
     PermissionMode, Project, ProjectIcon, ProjectId, ProviderId, ProviderInfo, ProviderLimits,
-    SettingField, Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId, TurnStatus,
-    UiViewInfo, UsageBucket,
+    SecretBackend, SecretInfo, SecretScope, SettingField, Thread, ThreadEvent, ThreadId,
+    ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo, UsageBucket,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1326,6 +1326,169 @@ pub struct InteractionResolveParams {
     pub thread_id: ThreadId,
     pub interaction_id: InteractionId,
     pub resolution: InteractionResolution,
+}
+
+// ----- secrets ----------------------------------------------------------------------
+//
+// Values travel only in `secret.set` and `secret.answer` (to the daemon) and in the
+// answer to `secret.reveal` (to the caller who named them). Nothing else carries one.
+
+method!(
+    /// Every secret, without values, and where the values are kept.
+    SecretList, "secret.list", Empty => SecretListResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretListResult {
+    pub backend: SecretBackend,
+    /// By scope (global first, then by project), then by name.
+    pub secrets: Vec<SecretInfo>,
+}
+
+method!(
+    /// Store a secret, or give an existing one a new value.
+    SecretSet, "secret.set", SecretSetParams => SecretResult
+);
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretSetParams {
+    pub name: String,
+    pub scope: SecretScope,
+    pub value: String,
+}
+
+/// Leaves the value out, so a request logged by mistake does not carry it.
+impl std::fmt::Debug for SecretSetParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecretSetParams")
+            .field("name", &self.name)
+            .field("scope", &self.scope)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretResult {
+    pub secret: SecretInfo,
+}
+
+method!(
+    /// Delete a secret: its value and its name.
+    SecretDelete, "secret.delete", SecretDeleteParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretDeleteParams {
+    pub name: String,
+    pub scope: SecretScope,
+}
+
+method!(
+    /// The values of the named secrets, for `qcc secret exec` to put in a command's
+    /// environment. A project's secret wins over the global one of its name. Fails,
+    /// naming them, if some are not there.
+    SecretReveal, "secret.reveal", SecretRevealParams => SecretRevealResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretRevealParams {
+    pub names: Vec<String>,
+    /// Look in this project before the global secrets. Absent: global ones only,
+    /// unless `thread_id` is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<ProjectId>,
+    /// Look in this thread's project before the global secrets. Wins over `project`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretRevealResult {
+    pub secrets: Vec<RevealedSecret>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RevealedSecret {
+    pub name: String,
+    pub scope: SecretScope,
+    pub value: String,
+}
+
+impl std::fmt::Debug for SecretRevealResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let names: Vec<&str> = self.secrets.iter().map(|secret| secret.name.as_str()).collect();
+        f.debug_struct("SecretRevealResult").field("names", &names).finish_non_exhaustive()
+    }
+}
+
+method!(
+    /// An agent asks the user for a secret: the thread waits on a request with a
+    /// hidden field until the user stores a value or declines, and only then is
+    /// this answered. A turn that ends first cancels the request.
+    SecretAsk, "secret.ask", SecretAskParams => SecretAskResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretAskParams {
+    pub thread_id: ThreadId,
+    pub name: String,
+    /// What the secret is for and where to get it, shown to the user.
+    pub prompt: String,
+    /// Absent: the thread's project, or global for a thread outside projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<SecretScope>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum SecretAskOutcome {
+    Stored,
+    Declined,
+    /// Nobody answered: the turn ended or the thread stopped first.
+    Cancelled,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretAskResult {
+    pub outcome: SecretAskOutcome,
+    pub name: String,
+    pub scope: SecretScope,
+}
+
+method!(
+    /// The user's answer to a secret request: the value, stored before the request
+    /// is resolved, or no value to decline.
+    SecretAnswer, "secret.answer", SecretAnswerParams => Empty
+);
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretAnswerParams {
+    pub thread_id: ThreadId,
+    pub interaction_id: InteractionId,
+    /// Absent: the user declined.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<String>,
+}
+
+impl std::fmt::Debug for SecretAnswerParams {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SecretAnswerParams")
+            .field("thread_id", &self.thread_id)
+            .field("interaction_id", &self.interaction_id)
+            .field("declined", &self.value.is_none())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Notification to connections that watch threads: secrets were added, changed or
+/// deleted. Carries all of them, without values.
+pub const SECRETS_UPDATED: &str = "secrets.updated";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SecretsUpdatedNotification {
+    pub subscription: u64,
+    pub backend: SecretBackend,
+    pub secrets: Vec<SecretInfo>,
 }
 
 // ----- plugins ----------------------------------------------------------------------

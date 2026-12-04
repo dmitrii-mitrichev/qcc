@@ -604,6 +604,14 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
                 InteractionRequest::Question { question, options, allow_text } => {
                     (question.clone(), options, *allow_text)
                 }
+                InteractionRequest::Secret { name, prompt, scope } => {
+                    return Some(format!(
+                        "? the agent asks for the secret {name} ({scope}): {prompt}\n  answer: \
+                         qcc secret answer {} {interaction_id}   (reads the value; --decline \
+                         to refuse)",
+                        event.thread_id
+                    ));
+                }
             };
             let mut answers: Vec<String> =
                 options.iter().map(|option| format!("--option {}", option.id)).collect();

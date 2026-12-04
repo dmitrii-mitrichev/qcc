@@ -24,6 +24,7 @@ import {
 import { store, useApp } from "../../state/store";
 import { MAX_ZOOM, MIN_ZOOM, formatZoom, zoomIn, zoomOut } from "../../state/zoom";
 import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
+import { useUi } from "../../ui/registry";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,6 +74,7 @@ export function SettingsView() {
   const loaded = useApp((state) => state.settings);
   const allPlugins = useApp((state) => state.allPlugins);
   const showExamples = useApp((state) => state.showExamples);
+  const sections = useUi((snapshot) => snapshot.settingsSections);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const settings = draft ?? loaded?.settings ?? {};
@@ -129,6 +131,11 @@ export function SettingsView() {
           <ZoomSetting />
           <EditorSetting Setting={Setting} />
         </Section>
+        {sections.map((section) => (
+          <Section key={section.id} title={section.title} hint={section.hint}>
+            <section.render />
+          </Section>
+        ))}
         <div id={LAYOUT_SECTION}>
           <Section title="Layout" hint="Which blocks the window shows and where: screens, sidebar, a thread's tabs, its side panel and the chips beside its composer.">
             <LayoutSettings />

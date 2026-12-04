@@ -531,6 +531,21 @@ first; confirming cuts their turns short. See
 browser, or the buttons on the "Settings" screen; it can be reset to 100% there or from the
 palette. Editor: what [Open in editor](#open-in-editor) runs.
 
+### Secrets
+
+Settings → Secrets lists the [secrets](secrets.md) by scope: the global ones, then each project
+that has its own. A row shows the name, when the value was last set and, for a global secret,
+which projects have their own of that name. **Add** asks for a name, the scope (every project or
+one) and the value in a password field; the pencil sets a new value, the bin deletes the secret
+after a confirmation. A value is never shown, not even after it is saved. The box on top says where
+the daemon keeps values: the system keyring, or a file and why (no Secret Service, for one).
+
+When an agent asks for a secret (`qcc secret ask`), the thread waits like for a question, and the
+request is a card with the agent's explanation, the scope it will be stored in, a password field,
+**Save** and **Decline** — in the timeline, on the overview card, the Live tile and in the lineage
+view. Once answered, the timeline keeps one line: "Secret NAME stored", "declined" or "not
+answered".
+
 ### Notifications
 
 When an agent finishes its turn, fails or waits for an answer, the app shows a system notification:

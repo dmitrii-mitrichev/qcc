@@ -176,6 +176,7 @@ impl Core {
             .delete_project(&p.id)
             .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error.to_string()))?;
         self.projects.retain(|project| project.id != p.id);
+        self.delete_project_secrets(&p.id);
         // Its threads stay, outside any project.
         let members: Vec<ThreadId> = self
             .supervisor
