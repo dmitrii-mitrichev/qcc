@@ -12,7 +12,7 @@ import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
 import { listenComposer, readDraft, saveDraft } from "./composerInput";
 import { composeMessage } from "../../state/notes";
-import { clearNotes, useThreadNotes } from "./notes";
+import { clearNotes, useThreadNotes } from "./threadNotes";
 import { ComposerNotes } from "./Notes";
 import { readText, saveText } from "../../util/storage";
 import {

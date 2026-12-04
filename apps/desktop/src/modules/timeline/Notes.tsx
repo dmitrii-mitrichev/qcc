@@ -12,7 +12,7 @@ import {
   startNote,
   useAnchored,
   useThreadNotes,
-} from "./notes";
+} from "./threadNotes";
 import { useKeepInPlace } from "../../ui/kit/KeepInPlace";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";

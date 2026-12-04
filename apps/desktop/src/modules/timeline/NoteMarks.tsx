@@ -13,7 +13,7 @@ import {
 
 import { findQuote } from "../../state/noteAnchor";
 import { DRAFT_MARK, type NoteMark, marksOn } from "../../state/notes";
-import { type NoteDraft, closeDraft, editSavedNote, setAnchored, useThreadNotes } from "./notes";
+import { type NoteDraft, closeDraft, editSavedNote, setAnchored, useThreadNotes } from "./threadNotes";
 import { NoteEditor, useNoteTarget } from "./Notes";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
