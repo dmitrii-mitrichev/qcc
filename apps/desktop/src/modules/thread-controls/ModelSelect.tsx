@@ -41,7 +41,7 @@ import { cn } from "@/lib/utils";
  * Where the bar is narrow only its mark shows: the tooltip and the open list still name it.
  */
 export const CHIP_SELECT =
-  "h-6! gap-1 bg-card px-2 text-xs [&_svg:not([class*='size-'])]:size-3 @max-[30rem]/composer:**:data-[slot=choice-label]:hidden";
+  "h-6! gap-1 bg-card px-2 text-xs [&_svg:not([class*='size-'])]:size-3 @max-[480px]/composer:**:data-[slot=choice-label]:hidden";
 
 export function lockReason(thread: Thread): string | null {
   if (thread.archived) return "The agent of this archived thread";
@@ -97,7 +97,7 @@ export function ModelChip({ thread }: ThreadContext) {
               size="xs"
               aria-label={`Agent and model: ${agent}, ${model}`}
               title={locked ?? `${agent} · ${model} — go on with another model or agent`}
-              className="max-w-56 bg-card text-muted-foreground @max-[30rem]/composer:max-w-28"
+              className="max-w-56 bg-card text-muted-foreground @max-[480px]/composer:max-w-28"
             />
           }
         >

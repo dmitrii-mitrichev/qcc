@@ -33,6 +33,8 @@ const useContextValue = () => {
 const percent = new Intl.NumberFormat("en-US", { style: "percent", maximumFractionDigits: 0 });
 
 /** Share of the limit in use, from 0 to 1; null when the limit is unknown. */
+const tokens = (count: number) => `${compactNumber(count)} ${count === 1 ? "token" : "tokens"}`;
+
 const usedShare = ({ usedTokens, maxTokens }: ContextSchema): number | null =>
   maxTokens ? Math.min(1, usedTokens / maxTokens) : null;
 
@@ -80,7 +82,7 @@ export type ContextTriggerProps = ComponentProps<typeof Button>;
 export const ContextTrigger = ({ className, ...props }: ContextTriggerProps) => {
   const value = useContextValue();
   const share = usedShare(value);
-  const label = share === null ? `${compactNumber(value.usedTokens)} tokens` : percent.format(share);
+  const label = share === null ? tokens(value.usedTokens) : percent.format(share);
   return (
     <HoverCardTrigger
       delay={10}
@@ -120,8 +122,9 @@ export const ContextContentHeader = ({ children, className, ...props }: ContextC
           <div className="flex items-center justify-between gap-3 text-sm">
             <span className="font-medium">Context</span>
             <span className="text-muted-foreground tabular-nums">
-              {compactNumber(value.usedTokens)}
-              {value.maxTokens ? ` / ${compactNumber(value.maxTokens)}` : " tokens"}
+              {value.maxTokens
+                ? `${compactNumber(value.usedTokens)} / ${compactNumber(value.maxTokens)}`
+                : tokens(value.usedTokens)}
             </span>
           </div>
           {share !== null && <Progress value={share * 100} aria-label="Context used" />}
