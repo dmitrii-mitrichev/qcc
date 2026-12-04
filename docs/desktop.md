@@ -116,7 +116,9 @@ like (Block layout below), for example among the screens.
 ### Thread
 
 A timeline with streaming output, commands, diffs of edits and permission requests; a composer
-with the queue, steer and attachments (files and images: the paperclip, `Ctrl+V`, drag and drop);
+with the queue, steer and attachments (files and images: the paperclip, `Ctrl+V`, drag and drop),
+and a ring with how full the context is (hover it for the tokens against the limit and the last
+request's input, cache and output; when the limit is unknown it shows only the tokens);
 switching agent, model, effort and permission mode from chips beside the composer; archiving with a confirmation if the worktree
 has uncommitted work. Archiving a thread with threads under it asks first: the dialog lists every
 descendant that will be archived with it, marks the working ones (they are stopped) and the ones

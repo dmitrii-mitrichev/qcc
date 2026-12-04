@@ -1,14 +1,13 @@
 import { ArrowUpIcon, ChevronDownIcon, CornerDownRightIcon, PaperclipIcon, PencilIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import type { ProviderInfo, SendMode, Thread } from "../../api/protocol.gen";
+import type { ProviderInfo, SendMode, Thread, UsageSnapshot } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import { contextUsed } from "../../state/stats";
 import { type QueuedMessage, type Timeline, queuedMessages } from "../../state/timeline";
 import { BlockChips, BlockStack } from "../../ui/blocks";
 import { CompletionList, useCompletion } from "../../ui/kit/Completion";
 import { type ThreadContext, useUi } from "../../ui/registry";
-import { compactNumber } from "../../util/format";
 import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
 import { listenComposer, readDraft, saveDraft } from "./composerInput";
@@ -16,10 +15,18 @@ import { composeMessage } from "../../state/notes";
 import { clearNotes, useThreadNotes } from "./notes";
 import { ComposerNotes } from "./Notes";
 import { readText, saveText } from "../../util/storage";
-import { HoverCard, HoverCardContent, HoverCardTrigger } from "@/components/ui/hover-card";
+import {
+  Context,
+  ContextCacheUsage,
+  ContextContent,
+  ContextContentBody,
+  ContextContentHeader,
+  ContextInputUsage,
+  ContextOutputUsage,
+  ContextTrigger,
+} from "@/components/ai-elements/context";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { Button } from "@/components/ui/button";
-import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
 import { ButtonGroup, ButtonGroupSeparator } from "@/components/ui/button-group";
 import {
@@ -218,10 +225,9 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
               }}
             />
             {/* Two groups: the chips, then the status with the send controls. When they do not fit
-                on one line the second goes whole onto its own line, at the right, where the status
-                may wrap above the controls; only where even they do not fit does Stop step up, and
-                the delivery toggle never parts from the send button. The chips compact
-                where even their own line is narrow (the `composer` container). */}
+                on one line the second goes whole onto its own line, at the right. The chips compact
+                where even their own line is narrow, and "Working…" folds into a dot (the `composer`
+                container). Its queries are in px: under the webview's zoom, rem in them scales. */}
             <InputGroupAddon align="block-end" className="@container/composer flex-wrap gap-x-3 gap-y-1.5">
               <div className="flex min-w-0 flex-[1_1_auto] flex-wrap items-center gap-x-3 gap-y-1.5">
                 <InputGroupButton
@@ -242,7 +248,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
               </div>
               <div className="ml-auto flex min-w-0 flex-[0_1_auto] flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
                 {status && <ComposerStatus status={status} busy={busy} />}
-                {used !== null && <ContextUsage used={used} limit={usage?.model_context_window ?? null} />}
+                {usage && used !== null && <ContextUsage used={used} usage={usage} />}
                 <div className="flex flex-none items-center gap-2">
                   {busy && (
                     <InputGroupButton
@@ -250,9 +256,9 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                       size="sm"
                       onClick={() => void store().stop(thread.id)}
                       aria-label="Stop"
-                      title="Interrupt the running turn"
+                      title="Stop: interrupt the running turn"
                     >
-                      <SquareIcon /> <span className="@max-[46rem]/composer:sr-only">Stop</span>
+                      <SquareIcon />
                     </InputGroupButton>
                   )}
                   <SendButton
@@ -317,30 +323,24 @@ function QueuedList(props: {
   );
 }
 
-function ContextUsage({ used, limit }: { used: number; limit: number | null }) {
-  const percent = limit ? Math.min(100, Math.round((used / limit) * 100)) : null;
-  const label = percent !== null ? `${percent}% context` : `${compactNumber(used)} tokens`;
-  if (!limit)
-    return (
-      <span className="flex-none whitespace-nowrap" title="Tokens in the last request">
-        {label}
-      </span>
-    );
+function ContextUsage({ used, usage }: { used: number; usage: UsageSnapshot }) {
+  const last = usage.last;
+  const breakdown = last.input_tokens + (last.cached_input_tokens ?? 0) + last.output_tokens > 0;
   return (
-    <HoverCard>
-      <HoverCardTrigger delay={10} closeDelay={100} render={<span className="flex-none cursor-default whitespace-nowrap tabular-nums" />}>
-        {label}
-      </HoverCardTrigger>
-      <HoverCardContent className="flex w-64 flex-col gap-3">
-        <div className="flex items-center justify-between gap-3 text-sm">
-          <span className="font-medium">Context</span>
-          <span className="text-muted-foreground tabular-nums">
-            {compactNumber(used)} / {compactNumber(limit)}
-          </span>
-        </div>
-        <Progress value={percent} aria-label="Context used" />
-      </HoverCardContent>
-    </HoverCard>
+    <Context usedTokens={used} maxTokens={usage.model_context_window ?? null} usage={last}>
+      <ContextTrigger className="flex-none" />
+      <ContextContent>
+        <ContextContentHeader />
+        {breakdown && (
+          <ContextContentBody>
+            <span className="mb-1 text-xs font-medium">Last request</span>
+            <ContextInputUsage />
+            <ContextCacheUsage />
+            <ContextOutputUsage />
+          </ContextContentBody>
+        )}
+      </ContextContent>
+    </Context>
   );
 }
 
@@ -349,9 +349,9 @@ function ComposerStatus({ status, busy }: { status: string; busy: boolean }) {
   return (
     <span className={cn("flex min-w-0 items-center", busy && "status-working")} title={status}>
       {busy && (
-        <span aria-hidden className="hidden size-2 flex-none rounded-full bg-current @max-[40rem]/composer:block" />
+        <span aria-hidden className="hidden size-2 flex-none rounded-full bg-current @max-[640px]/composer:block" />
       )}
-      <span className={cn("min-w-0 truncate", busy && "@max-[40rem]/composer:sr-only")}>{status}</span>
+      <span className={cn("min-w-0 truncate", busy && "@max-[640px]/composer:sr-only")}>{status}</span>
     </span>
   );
 }
