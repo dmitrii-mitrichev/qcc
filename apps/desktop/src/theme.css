@@ -70,3 +70,30 @@
     @apply border-border outline-ring/50;
   }
 }
+
+/*
+ * The timeline text size (`--timeline-text` on the root, set from Settings) scales the
+ * conversation apart from the interface scale. Tailwind's sizes are rem-based and would not
+ * follow a font size set here, so the scope redefines the theme variables they read, and
+ * `--text-scale` for the app's own pixel sizes in `styles.css`. Menus and popovers are
+ * portalled out of the scope and keep the interface size.
+ */
+@layer base {
+  .timeline-text {
+    --text-scale: var(--timeline-text, 1);
+    --spacing: calc(0.25rem * var(--text-scale));
+    --text-xs: calc(0.75rem * var(--text-scale));
+    --text-sm: calc(0.875rem * var(--text-scale));
+    --text-base: calc(1rem * var(--text-scale));
+    --text-lg: calc(1.125rem * var(--text-scale));
+    --text-xl: calc(1.25rem * var(--text-scale));
+    --text-2xl: calc(1.5rem * var(--text-scale));
+    font-size: calc(14px * var(--text-scale));
+  }
+
+  /* Only the typed text; the message box keeps its frame and buttons. */
+  .timeline-text-input {
+    --text-sm: calc(0.875rem * var(--timeline-text, 1));
+    --text-base: calc(1rem * var(--timeline-text, 1));
+  }
+}

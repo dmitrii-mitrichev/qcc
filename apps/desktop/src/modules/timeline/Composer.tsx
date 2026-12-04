@@ -175,7 +175,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             <InputGroupTextarea
               ref={input}
               rows={1}
-              className="max-h-60 min-h-0 px-3 pt-2.5"
+              className="timeline-text-input max-h-60 min-h-0 px-3 pt-2.5"
               value={text}
               placeholder={
                 !busy
