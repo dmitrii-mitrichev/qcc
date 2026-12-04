@@ -1852,6 +1852,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gitlab"
+version = "0.1.0"
+dependencies = [
+ "qcc-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "glib"
 version = "0.18.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"

@@ -841,6 +841,7 @@ fn plugins_and_daemon_are_listed() {
         ids,
         [
             "env-git-worktree",
+            "gitlab",
             "notify",
             "orchestration",
             "provider-acp",
@@ -852,15 +853,18 @@ fn plugins_and_daemon_are_listed() {
         ]
     );
     assert_eq!(plugins["plugins"][0]["environments"][0]["id"], "git-worktree");
-    let notify = &plugins["plugins"][1];
+    let gitlab = &plugins["plugins"][1];
+    assert_eq!(gitlab["permissions"]["secrets"], serde_json::json!(["GITLAB_*"]));
+    assert_eq!(gitlab["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
+    let notify = &plugins["plugins"][2];
     assert_eq!(notify["permissions"]["thread_events"], true);
     assert_eq!(notify["permissions"]["notifications"], true);
     assert_eq!(notify["permissions"]["threads"], false);
-    let orchestration = &plugins["plugins"][2];
+    let orchestration = &plugins["plugins"][3];
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][6];
+    let echo = &plugins["plugins"][7];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
     assert!(plugins["plugins"][0].get("example").is_none());
@@ -2456,6 +2460,13 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
             contributions,
             json!({
                 "views": [{
+                    "plugin": "gitlab",
+                    "id": "merge-requests",
+                    "title": "Merge requests",
+                    "placement": "threadPanel",
+                    "scope": "allThreads",
+                    "providers": [],
+                }, {
                     "plugin": "provider-echo",
                     "id": "playground",
                     "title": "Echo",

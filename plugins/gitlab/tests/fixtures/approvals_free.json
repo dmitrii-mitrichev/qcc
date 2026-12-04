@@ -1,0 +1,12 @@
+{
+  "id": 9101,
+  "iid": 42,
+  "project_id": 312,
+  "title": "Show merge requests in the [thread] panel",
+  "state": "opened",
+  "merge_status": "can_be_merged",
+  "approved": true,
+  "approved_by": [],
+  "user_has_approved": false,
+  "user_can_approve": true
+}

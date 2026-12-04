@@ -1,0 +1,20 @@
+{
+  "id": 9101,
+  "iid": 42,
+  "project_id": 312,
+  "title": "Show merge requests in the [thread] panel",
+  "state": "opened",
+  "merge_status": "can_be_merged",
+  "approved": false,
+  "approvals_required": 2,
+  "approvals_left": 1,
+  "require_password_to_approve": false,
+  "approved_by": [
+    { "user": { "id": 9, "username": "alice", "name": "Alice", "state": "active" } }
+  ],
+  "suggested_approvers": [],
+  "approvers": [],
+  "approver_groups": [],
+  "user_has_approved": false,
+  "user_can_approve": true
+}
