@@ -1,9 +1,11 @@
 import type { PermissionMode } from "../../api/protocol.gen";
-import { modeChoices } from "../../state/selectors";
+import { modeLevelChoices } from "../../state/levels";
 import { store } from "../../state/store";
 import { Choice } from "../../ui/kit";
+import { ModeIcon, toneChip } from "../../ui/kit/Level";
 import type { ThreadContext } from "../../ui/registry";
 import { CHIP_SELECT } from "./ModelSelect";
+import { cn } from "@/lib/utils";
 
 export function hasModes({ thread, provider }: ThreadContext): boolean {
   return !thread.archived && (provider?.capabilities.permission_modes ?? []).length > 0;
@@ -11,27 +13,27 @@ export function hasModes({ thread, provider }: ThreadContext): boolean {
 
 function ModeSelect({ thread, provider, parent, chip }: ThreadContext & { chip: boolean }) {
   const active = thread.status === "active";
+  const current = thread.permission_mode ?? null;
   // A child may not run looser than its parent.
-  const choices = modeChoices(provider?.capabilities.permission_modes ?? [], parent);
+  const choices = modeLevelChoices(provider?.capabilities.permission_modes ?? [], parent);
+  const chosen = choices.find((choice) => choice.value === current);
+  const what = parent
+    ? "How much the agent may do unasked; no more than the thread that started it"
+    : "How much the agent may do unasked";
   return (
     <Choice
       size="sm"
       aria-label="Permission mode"
-      className={chip ? CHIP_SELECT : undefined}
-      value={thread.permission_mode ?? null}
+      className={chip ? cn(CHIP_SELECT, toneChip(chosen?.strength?.tone)) : undefined}
+      value={current}
       disabled={active}
-      title={
-        active
-          ? "Changes once the running turn ends"
-          : parent
-            ? "How much the agent may do unasked; no more than the thread that started it"
-            : "How much the agent may do unasked"
-      }
-      options={
-        chip
-          ? choices.map((choice) => (choice.value === null ? { ...choice, label: "Default permissions" } : choice))
-          : choices
-      }
+      title={active ? "Changes once the running turn ends" : chosen ? `${chosen.detail}. ${what}` : what}
+      options={choices.map((choice) => ({
+        value: choice.value,
+        label: !chip && choice.value === null ? "Agent default" : choice.label,
+        detail: choice.detail,
+        icon: <ModeIcon mode={choice.value} tone={choice.strength?.tone} />,
+      }))}
       onChange={(value) => void store().setMode(thread.id, value as PermissionMode | null)}
     />
   );

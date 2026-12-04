@@ -2,7 +2,8 @@ import { Loader2Icon } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ProviderId, Thread } from "../../api/protocol.gen";
-import { effortOptions, modelLabel } from "../../state/models";
+import { effortChoices } from "../../state/levels";
+import { modelLabel } from "../../state/models";
 import {
   type AgentChange,
   type SelectorGroup,
@@ -16,6 +17,7 @@ import {
 import { agentMark, findProvider, modeLabel, pickableProviders, providerName } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { Choice } from "../../ui/kit";
+import { LevelBars, toneChip } from "../../ui/kit/Level";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
 import type { ThreadContext } from "../../ui/registry";
 import {
@@ -32,10 +34,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Command } from "@/components/ui/command";
+import { cn } from "@/lib/utils";
 
-/** A select drawn as a chip of the composer bar, beside the model selector's trigger. */
+/**
+ * A select drawn as a chip of the composer bar, beside the model selector's trigger; add a tone.
+ * Where the bar is narrow only its mark shows: the tooltip and the open list still name it.
+ */
 export const CHIP_SELECT =
-  "h-6! gap-1 bg-card px-2 text-xs text-muted-foreground [&_svg:not([class*='size-'])]:size-3";
+  "h-6! gap-1 bg-card px-2 text-xs [&_svg:not([class*='size-'])]:size-3 @max-[30rem]/composer:**:data-[slot=choice-label]:hidden";
 
 export function lockReason(thread: Thread): string | null {
   if (thread.archived) return "The agent of this archived thread";
@@ -91,7 +97,7 @@ export function ModelChip({ thread }: ThreadContext) {
               size="xs"
               aria-label={`Agent and model: ${agent}, ${model}`}
               title={locked ?? `${agent} · ${model} — go on with another model or agent`}
-              className="max-w-56 bg-card text-muted-foreground"
+              className="max-w-56 bg-card text-muted-foreground @max-[30rem]/composer:max-w-28"
             />
           }
         >
@@ -319,19 +325,22 @@ function GroupHeading({ group, onSeen }: { group: SelectorGroup; onSeen: (provid
 function EffortChip({ thread, locked }: { thread: Thread; locked: string | null }) {
   const list = useApp((state) => state.models[thread.provider]);
   const current = thread.effort ?? null;
-  const options = effortOptions(list?.items ?? [], thread.model ?? null, current);
-  if (options.length === 0) return null;
+  const choices = effortChoices(list?.items ?? [], thread.model ?? null, current);
+  if (choices.length === 0) return null;
+  const chosen = choices.find((choice) => choice.value === current);
   return (
     <Choice
       size="sm"
       aria-label="Effort"
-      className={CHIP_SELECT}
+      className={cn(CHIP_SELECT, toneChip(chosen?.strength?.tone))}
       value={current}
       disabled={locked !== null}
-      title={locked ?? "How hard the agent thinks, from the next message"}
-      options={options.map((option) => ({
-        value: option.value,
-        label: option.value === null ? option.label.replace(/^Agent default/, "Default effort") : `${option.label} effort`,
+      title={locked ?? `${chosen?.label ?? "Effort"}: ${chosen?.detail ?? "how hard the agent thinks"}, from the next message`}
+      options={choices.map((choice) => ({
+        value: choice.value,
+        label: choice.label,
+        detail: choice.detail,
+        icon: <LevelBars strength={choice.strength} />,
       }))}
       onChange={(effort) => {
         if (effort !== current) void store().setAgent(thread.id, thread.provider, thread.model ?? null, effort);

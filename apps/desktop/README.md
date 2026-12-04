@@ -136,7 +136,11 @@ confirmed first. Next to it stands the block `agent.permission-mode`
 (`PermissionMode.tsx`, also a `chip`): the modes `modeChoices` in `state/selectors.ts` allows,
 none looser than the parent's. For archived threads, which have no composer, the header action
 `archived-agent` shows the agent, model, effort and permission mode read-only
-(`archivedSummary`). The
+(`archivedSummary`). How strong an effort level or a mode is (bars and a tone, ranked by place
+in the model's list of levels, not by name) is `state/levels.ts`; `ui/kit/Level.tsx` draws it
+(`LevelBars`, `ModeIcon`, the tone classes on theme variables), and a `Choice` option's
+`detail` is the line under it in the list. The composer's bar is a `composer` container: the
+chips drop their labels under 30rem and Stop its word under 26rem. The
 timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only

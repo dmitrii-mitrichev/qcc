@@ -149,7 +149,16 @@ effort, and after it a third the [permission mode](agents.md#permission-mode) ("
 also a block of its own), for agents that have modes. A thread started by another may not run
 looser than the thread that started it, so the stricter modes alone are offered there, and
 "Default permissions" (the agent's own configuration) only if the parent has no mode either. All
-of them are locked while a turn runs. An archived thread has no composer, so its header shows the
+of them are locked while a turn runs. Both selects show how strong the setting is, on the chip and
+in its list, where each level also has a line on what it means: effort as rising bars (how far up
+the model's own list of levels it is, so the names do not matter) on a cool-to-vivid ramp, the
+permission mode as an icon of its own (an eye for read only, a hand for ask every time, a pencil
+for accept edits, a checked shield for auto review, a crossed-out shield for full access) on a
+ramp from green to red, the riskier end tinted. "Default" stays grey; for effort it shows the
+level the model defaults to, when the model says. Where the window is narrow the chips keep only
+their marks; the bar under the message box puts its chips on one line and the status with the
+send controls on another rather than squeeze them, and the delivery toggle never parts from the
+send button. An archived thread has no composer, so its header shows the
 agent, model, effort and permission mode (if one was set) it ran with instead.
 
 Typing `/` at the start of a message or after a space opens a list of skills over the composer:
