@@ -686,7 +686,8 @@ remembered for all threads; filters are remembered per thread while the window i
 ### Plugin commands
 
 In the palette; those acting on a thread also in its right-click menu (not for archived threads).
-A dialog asks for the parameters.
+A plugin with more than two thread commands gets a submenu named after it there, so the menu stays
+short. A dialog asks for the parameters.
 
 ### Block layout
 

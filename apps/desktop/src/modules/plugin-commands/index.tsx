@@ -10,11 +10,14 @@ const COMMANDS = "plugins.commands";
 
 const commandKey = (command: CommandContribution) => `plugin:${command.plugin}/${command.id}`;
 
+/** More thread commands than this from one plugin go into a submenu named after it. */
+const INLINE_THREAD_COMMANDS = 2;
+
 export function openCommand(ui: UiRegistry, command: CommandContribution, threadId: ThreadId | null) {
   ui.showDialog(({ close }) => <CommandDialog command={command} threadId={threadId} close={close} />);
 }
 
-export function commandsModule({ commands }: CommandListResult): UiModule {
+export function commandsModule({ commands }: CommandListResult, plugins: readonly PluginInfo[]): UiModule {
   return {
     id: COMMANDS,
     activate(ui) {
@@ -26,12 +29,18 @@ export function commandsModule({ commands }: CommandListResult): UiModule {
           run: () => openCommand(ui, command, store().getState().selected),
         });
       }
-      for (const command of commands.filter((command) => command.thread)) {
+      const threadCommands = commands.filter((command) => command.thread);
+      const perPlugin = new Map<string, number>();
+      for (const command of threadCommands) perPlugin.set(command.plugin, (perPlugin.get(command.plugin) ?? 0) + 1);
+      for (const command of threadCommands) {
+        const plugin = plugins.find((plugin) => plugin.id === command.plugin);
+        const crowded = (perPlugin.get(command.plugin) ?? 0) > INLINE_THREAD_COMMANDS;
         ui.threadMenuItem({
           id: commandKey(command),
           title: command.title,
           order: 44,
           group: "plugin-commands",
+          submenu: crowded ? (plugin?.name ?? command.plugin) : undefined,
           when: (thread) => !thread.archived,
           run: (thread) => openCommand(ui, command, thread.id),
         });
@@ -54,7 +63,7 @@ export const pluginCommandsModule: UiModule = {
         .then((result) => {
           const shown = new Set(plugins.map((plugin) => plugin.id));
           const commands = result.commands.filter((command) => shown.has(command.plugin));
-          if (seen === plugins) ui.activate(commandsModule({ commands }));
+          if (seen === plugins) ui.activate(commandsModule({ commands }, plugins));
         })
         .catch(() => {
           seen = null;
