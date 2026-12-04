@@ -17,7 +17,7 @@ import {
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
-import { listenReveal } from "./notes";
+import { listenReveal } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";

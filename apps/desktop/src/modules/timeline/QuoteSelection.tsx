@@ -4,7 +4,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { visibleLength } from "../../state/noteAnchor";
 import { appendQuote } from "../../state/quote";
 import { changeComposer } from "./composerInput";
-import { startNote } from "./notes";
+import { startNote } from "./threadNotes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
