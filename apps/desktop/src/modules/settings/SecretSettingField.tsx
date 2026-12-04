@@ -65,13 +65,13 @@ export function SecretStatus(props: { name: string; patterns: readonly string[];
   const own = overriddenIn(secrets, name, projects);
   const ownNote = own.length > 0 && `${own.map((project) => project.name).join(", ")} ${own.length === 1 ? "has its" : "have their"} own`;
   return (
-    <div className="flex min-h-7 items-center gap-1.5 text-xs">
+    <div className="flex min-h-7 flex-wrap items-center gap-x-1.5 gap-y-1 text-xs">
       {global ? (
         <CircleCheckIcon className="size-3.5 shrink-0 text-(--green)" />
       ) : (
         <CircleAlertIcon className="size-3.5 shrink-0 text-(--yellow)" />
       )}
-      <span className="min-w-0 flex-1 truncate text-muted-foreground" title={ownNote || undefined}>
+      <span className="min-w-0 flex-1 wrap-anywhere text-muted-foreground">
         <span className="font-mono">{name}</span> {global ? "is set" : "is not set"}
         {ownNote && ` · ${ownNote}`}
       </span>
