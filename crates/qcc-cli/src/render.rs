@@ -439,6 +439,12 @@ pub fn plugin(plugin: &PluginInfo) -> String {
             permissions.home_files.iter().map(|dir| format!("~/{dir}")).collect();
         granted.push(format!("home-files({})", dirs.join(", ")));
     }
+    if !permissions.secrets.is_empty() {
+        granted.push(format!("secrets({})", permissions.secrets.join(", ")));
+    }
+    if !permissions.http.is_empty() {
+        granted.push(format!("http({})", permissions.http.join(", ")));
+    }
     let granted = if granted.is_empty() { "none".to_owned() } else { granted.join(", ") };
     lines.push(format!("  permissions  {granted}"));
     lines.join("\n")

@@ -37,6 +37,9 @@ wit-bindgen = "0.63"
 wasmtime = { version = "50", default-features = false, features = ["component-model", "cranelift", "runtime", "std", "parallel-compilation", "cache"] }
 wasmtime-wasi = { version = "50", default-features = false, features = ["p2"] }
 tokio = { version = "1", features = ["sync"] }
+# The plugins' `http` import. rustls with the system's certificates: self-hosted servers often
+# have a CA of their own.
+ureq = { version = "3", default-features = false, features = ["rustls", "platform-verifier", "gzip"] }
 toml = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

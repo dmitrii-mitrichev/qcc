@@ -10,14 +10,19 @@ use wasmtime::component::{Component, HasSelf, Linker, ResourceTable};
 use wasmtime::{Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
-use crate::api::{Contribution, FileRoot, Outcome, PluginRequest, ThreadsAnswer, ThreadsCall};
+use crate::api::{
+    Contribution, FileRoot, Outcome, PluginRequest, SecretValue, ThreadsAnswer, ThreadsCall,
+};
 use crate::bindings::qcc::plugin as imports;
 use crate::bindings::{Plugin, wit};
 use crate::convert;
 use crate::host::EPOCH_TICK;
 use crate::manifest::Manifest;
 use crate::permissions::Permissions;
-use crate::services::{ProcessHandle, ProcessOutput, ProcessSink, Services, SpawnOptions};
+use crate::services::{
+    HTTP_DEFAULT_TIMEOUT, HTTP_MAX_TIMEOUT, HttpRequest, ProcessHandle, ProcessOutput, ProcessSink,
+    Services, SpawnOptions,
+};
 
 /// How long one `handle` call may run before the plugin is considered hung.
 const HANDLE_BUDGET: Duration = Duration::from_secs(10);
@@ -33,6 +38,7 @@ const MAX_MEMORIES: usize = 16;
 const MAX_TABLES: usize = 64;
 const MAX_TIMERS: usize = 1024;
 const MAX_PROCESSES: usize = 64;
+const MAX_HTTP_IN_FLIGHT: usize = 16;
 /// Process output queued for the plugin and not yet handled. Past this a process
 /// waits until the plugin catches up; its pipe then fills and the child waits too.
 const MAX_OUTPUT_IN_FLIGHT: usize = 8 * 1024 * 1024;
@@ -203,6 +209,8 @@ pub(crate) fn spawn(
         next_timer: 0,
         processes: HashMap::new(),
         next_process: 0,
+        next_http: 0,
+        http_in_flight: Arc::default(),
         next_request: 0,
         deferred: HashMap::new(),
         early: HashMap::new(),
@@ -249,6 +257,9 @@ struct State {
     next_timer: u64,
     processes: HashMap<u64, Box<dyn ProcessHandle>>,
     next_process: u64,
+    next_http: u64,
+    /// Requests sent and not answered yet, counted down from the threads that send them.
+    http_in_flight: Arc<std::sync::atomic::AtomicUsize>,
     /// The last id given out by `threads.diff`, `threads.changes` or `threads.models`.
     next_request: u64,
     /// Callers waiting for an answer the plugin deferred, by the plugin's token.
@@ -881,6 +892,74 @@ impl imports::notifications::Host for State {
         }
         (self.services.notifications)(&self.plugin_id, convert::notification(notification));
         Ok(())
+    }
+}
+
+impl imports::secrets::Host for State {
+    fn get(&mut self, name: String, thread: Option<String>) -> Result<Option<String>, String> {
+        if !self.permissions.allows_secret(&name) {
+            return Err(self.denied(&format!("secret {name}")));
+        }
+        let call = ThreadsCall::Secret { name, thread: thread.map(ThreadId) };
+        match (self.services.threads)(&self.plugin_id, call)? {
+            ThreadsAnswer::Secret(value) => Ok(value.map(SecretValue::expose)),
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+}
+
+impl imports::http::Host for State {
+    fn send(&mut self, request: imports::http::Request) -> Result<u64, String> {
+        use std::sync::atomic::Ordering;
+        let uri: ureq::http::Uri = request
+            .url
+            .parse()
+            .map_err(|error| format!("invalid URL {:?}: {error}", request.url))?;
+        let scheme = uri.scheme_str().unwrap_or_default().to_ascii_lowercase();
+        let default_port = match scheme.as_str() {
+            "https" => 443,
+            "http" => 80,
+            _ => return Err(format!("{:?} is not an http or https URL", request.url)),
+        };
+        let host = uri.host().filter(|host| !host.is_empty()).ok_or("the URL names no host")?;
+        let port = uri.port_u16().unwrap_or(default_port);
+        if !self.permissions.allows_origin(&scheme, host, port) {
+            return Err(self.denied(&format!("http {scheme}://{host}:{port}")));
+        }
+        if self.http_in_flight.load(Ordering::SeqCst) >= MAX_HTTP_IN_FLIGHT {
+            return Err(format!("more than {MAX_HTTP_IN_FLIGHT} HTTP requests in flight"));
+        }
+        let timeout = request
+            .timeout_ms
+            .map_or(HTTP_DEFAULT_TIMEOUT, Duration::from_millis)
+            .min(HTTP_MAX_TIMEOUT);
+        self.next_http += 1;
+        let id = self.next_http;
+        self.http_in_flight.fetch_add(1, Ordering::SeqCst);
+        let in_flight = self.http_in_flight.clone();
+        let tx = self.tx.clone();
+        let request = HttpRequest {
+            method: request.method,
+            url: request.url,
+            headers: request.headers,
+            body: request.body,
+            timeout,
+        };
+        tracing::debug!(plugin = %self.plugin_id, ?request, "a plugin sends an HTTP request");
+        self.services.http.send(
+            request,
+            Box::new(move |answer| {
+                in_flight.fetch_sub(1, Ordering::SeqCst);
+                let answer = answer.map(|reply| wit::HttpReply {
+                    status: reply.status,
+                    headers: reply.headers,
+                    body: reply.body,
+                });
+                let response = wit::HttpResponse { request: id, answer };
+                let _ = tx.send(Message::Internal(wit::Event::HttpResponse(response)));
+            }),
+        );
+        Ok(id)
     }
 }
 

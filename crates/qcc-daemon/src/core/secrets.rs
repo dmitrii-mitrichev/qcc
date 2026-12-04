@@ -18,6 +18,8 @@ use qcc_protocol::methods::{
     SecretRevealResult, SecretSetParams, SecretsUpdatedNotification,
 };
 
+use qcc_plugin_host::SecretValue;
+
 use super::{Command, Core, Responder, notify, now_ms, thread_not_found};
 use crate::secrets::{Migration, SecretStore};
 
@@ -275,6 +277,36 @@ impl Core {
                 }
             },
         );
+    }
+
+    /// A plugin's `secrets.get`, the name already checked against its permission.
+    /// Answered from the values the core keeps to redact, since the core never
+    /// waits on the keyring while a plugin waits on the core.
+    pub(super) fn plugin_secret(
+        &self,
+        plugin: &str,
+        name: &str,
+        thread: Option<&ThreadId>,
+    ) -> Result<Option<SecretValue>, String> {
+        let project = match thread {
+            Some(id) => self
+                .supervisor
+                .thread(id)
+                .ok_or_else(|| format!("thread {id} does not exist"))?
+                .project
+                .clone(),
+            None => None,
+        };
+        let Some(scope) = self.lookup(project.as_ref(), name) else {
+            return Ok(None);
+        };
+        match self.secret_values.0.get(&scope.key(name)) {
+            Some((_, value)) => {
+                tracing::info!(plugin, name, %scope, "a plugin reads a secret");
+                Ok(Some(SecretValue::new(value.clone())))
+            }
+            None => Err(format!("the value of {name} ({scope}) is not read from the store yet")),
+        }
     }
 
     pub(super) fn secret_ask(&mut self, connection: u64, p: SecretAskParams, responder: Responder) {

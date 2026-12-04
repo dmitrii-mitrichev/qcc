@@ -31,8 +31,10 @@ use qcc_plugin_host::{
 pub use qcc_plugin_host::{Outcome, ProviderRequest};
 use qcc_runtime::{GrammarViolation, NewThread, SequentialMint, ThreadEngine, Timeline};
 
-pub use bench::{Bench, BenchBuilder, Daemon};
-pub use qcc_plugin_host::{ThreadSummary, ThreadsAnswer, ThreadsCall};
+pub use bench::{Bench, BenchBuilder, Daemon, Network};
+pub use qcc_plugin_host::{
+    HttpReply, HttpRequest, SecretValue, ThreadSummary, ThreadsAnswer, ThreadsCall,
+};
 pub use scripted::{ScriptStep, ScriptedProcesses, message_key, script_from_recording};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);

@@ -92,18 +92,19 @@ pub use bindings::qcc::plugin::types;
 /// Host imports. Most are gated by a manifest permission, and a call without it
 /// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
-    comments, completions, deltas, files, kv, notifications, process, threads, timers, views,
+    comments, completions, deltas, files, http, kv, notifications, process, secrets, threads,
+    timers, views,
 };
 
 use types::{
     AgentCommand, AgentSkill, Attachment, CommandCall, CommandInfo, CommandResult, Contribution,
     Delta, EnvironmentChanges, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo,
     EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, Event,
-    InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, OptionKind, Outcome,
-    ProviderInfo, ProviderModels, ProviderRequest, SessionStart, SessionStarted, SettingField,
-    SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
-    TokenUsage, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest,
-    UiViewInfo,
+    HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, OptionKind,
+    Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionStart, SessionStarted,
+    SettingField, SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff,
+    ThreadInput, TokenUsage, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
+    UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -111,9 +112,9 @@ pub mod prelude {
     pub use crate::types::*;
     pub use crate::{
         Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Ui, add_usage,
-        attachments_note, boundary, boundary_at, comments, completions, deltas, files, kv, log,
-        message, notifications, option, process, session_context, skills_prompt, slash_command,
-        threads, timers, views, with_notes,
+        attachments_note, boundary, boundary_at, comments, completions, deltas, files, http, kv,
+        log, message, notifications, option, process, secrets, session_context, skills_prompt,
+        slash_command, threads, timers, views, with_notes,
     };
 }
 
@@ -594,6 +595,11 @@ pub trait Plugin: Default + 'static {
     fn on_timer(&mut self, timer: u64) {
         let _ = timer;
     }
+
+    /// The answer to a request sent with [`http::send`].
+    fn on_http_response(&mut self, response: HttpResponse) {
+        let _ = response;
+    }
 }
 
 /// Export a [`Plugin`] as the component's `init` and `handle`.
@@ -785,6 +791,10 @@ pub mod __private {
             }
             Event::Timer(timer) => {
                 plugin.on_timer(timer);
+                Ok(Outcome::Done)
+            }
+            Event::HttpResponse(response) => {
+                plugin.on_http_response(response);
                 Ok(Outcome::Done)
             }
             Event::Settings(values) => {

@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.5.0;
+package qcc:plugin@0.6.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1047,6 +1047,24 @@ interface types {
     code: option<s32>,
   }
 
+  /// What a server answered to `http.send`.
+  record http-reply {
+    status: u16,
+    /// Names in lowercase, in the order the server sent them.
+    headers: list<tuple<string, string>>,
+    /// Up to 4 MiB; a longer body fails the request.
+    body: list<u8>,
+  }
+
+  record http-response {
+    /// The id `http.send` returned.
+    request: u64,
+    /// An error when no answer came: the server could not be reached, the
+    /// connection broke, the time ran out. Any status the server sent, 4xx and
+    /// 5xx included, is a reply.
+    answer: result<http-reply, string>,
+  }
+
   variant event {
     provider(provider-call),
     environment(environment-call),
@@ -1074,6 +1092,8 @@ interface types {
     process-stderr(process-output),
     /// Delivered after all output of the process.
     process-exit(process-exit),
+    /// The answer to a request made with `http.send`.
+    http-response(http-response),
     /// A timer started with `timers.start` fired.
     timer(u64),
     /// The plugin's settings, by id: what the user set, and the default of each
@@ -1386,6 +1406,39 @@ interface notifications {
   show: func(notification: notification) -> result<_, string>;
 }
 
+/// Permission `secrets`, which lists the names of the secrets the plugin may read:
+/// `GITLAB_TOKEN`, or `GITLAB_*` for every name that starts with `GITLAB_`.
+/// Secrets are what the user keeps with `qcc secret set`; the daemon never logs a
+/// value nor puts it in a timeline, and neither should the plugin.
+interface secrets {
+  use types.{thread-id};
+
+  /// The value of the secret `name`. With a thread, the thread's project's secret
+  /// comes first and the global one second, as for `qcc secret exec` in that
+  /// thread; without one, only the global one. None when there is no such secret.
+  get: func(name: string, thread: option<thread-id>) -> result<option<string>, string>;
+}
+
+/// Permission `http`, which lists the origins the plugin may send requests to:
+/// `https://gitlab.com`, `https://*.example.com` for its subdomains, `https://*` for
+/// any host over https. Without a port an origin allows any port.
+interface http {
+  record request {
+    /// `GET`, `POST`, ….
+    method: string,
+    url: string,
+    headers: list<tuple<string, string>>,
+    body: option<list<u8>>,
+    /// How long the whole request may take; 30 s when absent, at most 120 s.
+    timeout-ms: option<u64>,
+  }
+
+  /// Send a request. Redirects are not followed: a 3xx status is the reply. The
+  /// answer arrives as an `http-response` event carrying the returned id; at most
+  /// 16 requests of a plugin are in flight at once.
+  send: func(request: request) -> result<u64, string>;
+}
+
 world plugin {
   import log;
   import completions;
@@ -1398,6 +1451,8 @@ world plugin {
   import files;
   import views;
   import notifications;
+  import secrets;
+  import http;
 
   use types.{contribution, event, outcome};
 

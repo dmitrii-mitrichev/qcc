@@ -17,6 +17,8 @@
 //! |                      | refused without asking in `read-only`)                       |
 //! | `/exec <prog> <args>`| runs a process and streams its stdout                        |
 //! | `/kv`                | counts invocations in the plugin's key-value store           |
+//! | `/secret <NAME>`     | says how long the secret is, for the thread's project; only  |
+//! |                      | names starting with `ECHO_` are allowed                      |
 //! | `/card <text>`       | an item of the plugin's own kind, drawn by the plugin        |
 //! | `/todo <a>; <b>`     | sets its task list: `[x] a` done, `[~] a` in progress, else  |
 //! |                      | pending; `/todo` alone clears it                             |
@@ -635,6 +637,20 @@ impl Echo {
                 out.push(session.usage(prompt, &reply));
                 out.push(completed());
             }
+            "/secret" => match secrets::get(rest, Some(thread)) {
+                // Only the length: the value must not reach the timeline.
+                Ok(value) => {
+                    let reply = match value {
+                        Some(value) => format!("{rest}: {} characters", value.chars().count()),
+                        None => format!("no secret {rest}"),
+                    };
+                    out.push(text(reply.clone()));
+                    out.push(text_close());
+                    out.push(session.usage(prompt, &reply));
+                    out.push(completed());
+                }
+                Err(error) => out.push(boundary(TurnStatus::Failed, Some(error))),
+            },
             "/fail" => out.push(boundary(TurnStatus::Failed, Some(rest.to_owned()))),
             "/mcp" => {
                 let reply = if session.mcp_servers.is_empty() {

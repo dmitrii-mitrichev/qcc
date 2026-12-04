@@ -30,6 +30,12 @@ pub struct Permissions {
     pub notifications: bool,
     /// Executables the plugin may run, matched exactly against `spawn`'s `program`.
     pub process: Vec<String>,
+    /// Names of the user's secrets the plugin may read: exact (`GITLAB_TOKEN`) or a
+    /// prefix ending in `*` (`GITLAB_*`).
+    pub secrets: Vec<String>,
+    /// Origins the plugin may send HTTP requests to: `https://gitlab.com`,
+    /// `https://*.example.com`, `https://*`; with `:port` only that port.
+    pub http: Vec<String>,
 }
 
 impl Permissions {
@@ -52,7 +58,49 @@ impl Permissions {
             thread_events: self.thread_events && other.thread_events,
             notifications: self.notifications && other.notifications,
             process: self.process.iter().filter(|p| other.process.contains(p)).cloned().collect(),
+            secrets: self.secrets.iter().filter(|s| other.secrets.contains(s)).cloned().collect(),
+            http: self.http.iter().filter(|o| other.http.contains(o)).cloned().collect(),
         }
+    }
+
+    /// Whether the `secrets` permission names `name`, exactly or by a prefix
+    /// pattern. A bare `*` is not a pattern: a plugin names what it reads.
+    pub fn allows_secret(&self, name: &str) -> bool {
+        self.secrets.iter().any(|allowed| match allowed.strip_suffix('*') {
+            Some(prefix) => !prefix.is_empty() && name.starts_with(prefix),
+            None => allowed == name,
+        })
+    }
+
+    /// Whether the `http` permission lets a request go to `scheme://host:port`.
+    /// `host` is compared without case; `port` is the one the request uses.
+    pub fn allows_origin(&self, scheme: &str, host: &str, port: u16) -> bool {
+        let host = host.to_ascii_lowercase();
+        self.http.iter().any(|allowed| {
+            let Some((allowed_scheme, rest)) = allowed.split_once("://") else {
+                return false;
+            };
+            if !allowed_scheme.eq_ignore_ascii_case(scheme) {
+                return false;
+            }
+            let rest = rest.strip_suffix('/').unwrap_or(rest);
+            let (allowed_host, allowed_port) = match rest.rsplit_once(':') {
+                Some((host, port)) => match port.parse::<u16>() {
+                    Ok(port) => (host, Some(port)),
+                    Err(_) => return false,
+                },
+                None => (rest, None),
+            };
+            if allowed_port.is_some_and(|allowed| allowed != port) {
+                return false;
+            }
+            let allowed_host = allowed_host.to_ascii_lowercase();
+            match allowed_host.strip_prefix('*') {
+                Some("") => true,
+                Some(suffix) => suffix.starts_with('.') && host.ends_with(suffix),
+                None => allowed_host == host,
+            }
+        })
     }
 
     /// Whether `path`, relative to the home folder, is inside one of the folders
@@ -126,5 +174,57 @@ mod tests {
         let granted =
             Permissions { home_files: vec![".claude/skills".into()], ..Permissions::default() };
         assert_eq!(permissions.intersect(&granted).home_files, [".claude/skills"]);
+    }
+
+    #[test]
+    fn secrets_are_named_exactly_or_by_a_prefix() {
+        let permissions = Permissions {
+            secrets: vec!["GITLAB_*".into(), "SENTRY_DSN".into(), "*".into()],
+            ..Permissions::default()
+        };
+        for allowed in ["GITLAB_TOKEN", "GITLAB_WORK_TOKEN", "SENTRY_DSN"] {
+            assert!(permissions.allows_secret(allowed), "{allowed}");
+        }
+        for refused in ["GITHUB_TOKEN", "GITLAB", "SENTRY_DSN_2", "OPENAI_API_KEY", ""] {
+            assert!(!permissions.allows_secret(refused), "{refused}");
+        }
+        assert!(!Permissions::default().allows_secret("GITLAB_TOKEN"));
+        let granted = Permissions { secrets: vec!["SENTRY_DSN".into()], ..Permissions::default() };
+        assert!(!permissions.intersect(&granted).allows_secret("GITLAB_TOKEN"));
+    }
+
+    #[test]
+    fn origins_match_by_scheme_host_and_port() {
+        let permissions = Permissions {
+            http: vec![
+                "https://gitlab.com".into(),
+                "https://*.example.com".into(),
+                "http://localhost:8080".into(),
+            ],
+            ..Permissions::default()
+        };
+        for (scheme, host, port) in [
+            ("https", "gitlab.com", 443),
+            ("https", "GitLab.com", 8443),
+            ("https", "git.example.com", 443),
+            ("https", "a.b.example.com", 443),
+            ("http", "localhost", 8080),
+        ] {
+            assert!(permissions.allows_origin(scheme, host, port), "{scheme}://{host}:{port}");
+        }
+        for (scheme, host, port) in [
+            ("http", "gitlab.com", 80),
+            ("https", "gitlab.com.evil.net", 443),
+            ("https", "example.com", 443),
+            ("https", "notexample.com", 443),
+            ("http", "localhost", 8081),
+            ("https", "localhost", 8080),
+        ] {
+            assert!(!permissions.allows_origin(scheme, host, port), "{scheme}://{host}:{port}");
+        }
+        let any = Permissions { http: vec!["https://*".into()], ..Permissions::default() };
+        assert!(any.allows_origin("https", "gitlab.internal", 443));
+        assert!(!any.allows_origin("http", "gitlab.internal", 80));
+        assert!(!Permissions::default().allows_origin("https", "gitlab.com", 443));
     }
 }

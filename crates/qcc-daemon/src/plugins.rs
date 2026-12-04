@@ -138,6 +138,7 @@ pub(crate) fn load(
             processes: Arc::new(qcc_plugin_host::services::OsProcesses::with_paths(
                 programs.clone(),
             )),
+            http: Arc::new(qcc_plugin_host::services::OsHttp::default()),
             threads: Arc::new(move |plugin: &str, call: ThreadsCall| {
                 let (reply, answer) = std::sync::mpsc::channel();
                 // Past the deadline the core refuses the call instead of running

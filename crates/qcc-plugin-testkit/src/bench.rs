@@ -5,10 +5,10 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use qcc_plugin_host::services::KvStore;
+use qcc_plugin_host::services::{HttpDone, KvStore};
 use qcc_plugin_host::{
-    Grant, Manifest, Notification, PluginError, PluginHandle, PluginHost, PluginRequest, Services,
-    ThreadsAnswer, ThreadsCall,
+    Grant, HttpBackend, HttpReply, HttpRequest, Manifest, Notification, PluginError, PluginHandle,
+    PluginHost, PluginRequest, Services, ThreadsAnswer, ThreadsCall,
 };
 
 pub use qcc_plugin_host::Outcome;
@@ -16,12 +16,30 @@ pub use qcc_plugin_host::Outcome;
 /// What the test answers for the daemon: the plugin's `threads` and `comments` calls.
 pub type Daemon = Arc<dyn Fn(&ThreadsCall) -> Result<ThreadsAnswer, String> + Send + Sync>;
 
+/// What the test answers for the network: the plugin's `http` requests.
+pub type Network = Arc<dyn Fn(&HttpRequest) -> Result<HttpReply, String> + Send + Sync>;
+
+/// Answers requests with the test's [`Network`] at once, and keeps them.
+struct BenchHttp {
+    network: Network,
+    sent: Arc<Mutex<Vec<HttpRequest>>>,
+}
+
+impl HttpBackend for BenchHttp {
+    fn send(&self, request: HttpRequest, done: HttpDone) {
+        let answer = (self.network)(&request);
+        self.sent.lock().unwrap().push(request);
+        done(answer);
+    }
+}
+
 pub struct BenchBuilder {
     manifest: Manifest,
     wasm: Vec<u8>,
     grant: Grant,
     kv: Option<Box<dyn KvStore>>,
     daemon: Daemon,
+    network: Network,
 }
 
 impl BenchBuilder {
@@ -45,6 +63,16 @@ impl BenchBuilder {
         self
     }
 
+    /// How the network answers the plugin's HTTP requests. By default every
+    /// request fails as if no server could be reached.
+    pub fn network(
+        mut self,
+        network: impl Fn(&HttpRequest) -> Result<HttpReply, String> + Send + Sync + 'static,
+    ) -> Self {
+        self.network = Arc::new(network);
+        self
+    }
+
     pub fn build(self) -> Bench {
         let calls: Arc<Mutex<Vec<ThreadsCall>>> = Arc::default();
         let notifications: Arc<Mutex<Vec<Notification>>> = Arc::default();
@@ -53,6 +81,8 @@ impl BenchBuilder {
         if let Some(kv) = self.kv {
             services.kv = kv;
         }
+        let requests: Arc<Mutex<Vec<HttpRequest>>> = Arc::default();
+        services.http = Arc::new(BenchHttp { network: self.network, sent: requests.clone() });
         let (log, daemon) = (calls.clone(), self.daemon);
         services.threads = Arc::new(move |_plugin, call| {
             let answer = daemon(&call);
@@ -70,7 +100,7 @@ impl BenchBuilder {
         let mut host = PluginHost::new().expect("wasm engine");
         let plugin =
             host.load(self.manifest, &self.wasm, &self.grant, services).expect("plugin loads");
-        Bench { _host: host, plugin, calls, notifications, crash }
+        Bench { _host: host, plugin, calls, requests, notifications, crash }
     }
 }
 
@@ -80,6 +110,7 @@ pub struct Bench {
     _host: PluginHost,
     plugin: PluginHandle,
     calls: Arc<Mutex<Vec<ThreadsCall>>>,
+    requests: Arc<Mutex<Vec<HttpRequest>>>,
     notifications: Arc<Mutex<Vec<Notification>>>,
     crash: Arc<Mutex<Option<String>>>,
 }
@@ -100,6 +131,9 @@ impl Bench {
             grant: Grant::AllRequested,
             kv: None,
             daemon: Arc::new(|call| Err(format!("the bench does not answer {call:?}"))),
+            network: Arc::new(|request| {
+                Err(format!("no network on the bench for {}", request.url))
+            }),
         }
     }
 
@@ -146,6 +180,16 @@ impl Bench {
             assert!(Instant::now() < deadline, "the plugin never {what}: {calls:#?}");
             std::thread::sleep(Duration::from_millis(5));
         }
+    }
+
+    /// The HTTP requests the plugin sent, oldest first.
+    pub fn requests(&self) -> Vec<HttpRequest> {
+        self.requests.lock().unwrap().clone()
+    }
+
+    /// The requests sent since the last time they were taken.
+    pub fn take_requests(&self) -> Vec<HttpRequest> {
+        std::mem::take(&mut *self.requests.lock().unwrap())
     }
 
     pub fn notifications(&self) -> Vec<Notification> {

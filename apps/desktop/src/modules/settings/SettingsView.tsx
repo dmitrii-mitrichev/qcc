@@ -383,6 +383,8 @@ function PluginCard(props: {
     permissions.process.length > 0 && `runs ${permissions.process.join(", ")}`,
     (permissions.home_files ?? []).length > 0 &&
       `reads ${(permissions.home_files ?? []).map((dir) => `~/${dir}`).join(", ")}`,
+    (permissions.secrets ?? []).length > 0 && `reads secrets ${(permissions.secrets ?? []).join(", ")}`,
+    (permissions.http ?? []).length > 0 && `connects to ${(permissions.http ?? []).join(", ")}`,
   ].filter(Boolean);
   const adds = [
     ...plugin.providers.map((provider) => `agent ${provider.name}`),

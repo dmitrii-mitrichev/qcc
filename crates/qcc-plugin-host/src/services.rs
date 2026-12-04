@@ -31,6 +31,7 @@ pub struct Services {
     pub deltas: DeltaSink,
     pub kv: Box<dyn KvStore>,
     pub processes: Arc<dyn ProcessBackend>,
+    pub http: Arc<dyn HttpBackend>,
     pub threads: ThreadsBackend,
     pub notifications: NotificationSink,
     pub on_crash: CrashSink,
@@ -43,6 +44,7 @@ impl Services {
             deltas,
             kv: Box::new(MemoryKv::default()),
             processes: Arc::new(OsProcesses::default()),
+            http: Arc::new(OsHttp::default()),
             threads: Arc::new(|_, _| Err("no daemon is attached to answer for threads".into())),
             // Nobody to show them to.
             notifications: Arc::new(|_, _| {}),
@@ -245,6 +247,112 @@ impl KvStore for DirKv {
         keys.sort();
         Ok(keys)
     }
+}
+
+/// The longest body a reply may have.
+pub const HTTP_MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
+pub const HTTP_DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const HTTP_MAX_TIMEOUT: Duration = Duration::from_secs(120);
+
+/// A request a plugin sends, its origin already checked against the permission.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HttpRequest {
+    pub method: String,
+    pub url: String,
+    pub headers: Vec<(String, String)>,
+    pub body: Option<Vec<u8>>,
+    pub timeout: Duration,
+}
+
+impl std::fmt::Debug for HttpRequest {
+    // Header values carry tokens: only their names are shown.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let headers: Vec<&str> = self.headers.iter().map(|(name, _)| name.as_str()).collect();
+        f.debug_struct("HttpRequest")
+            .field("method", &self.method)
+            .field("url", &self.url)
+            .field("headers", &headers)
+            .field("body", &self.body.as_ref().map(Vec::len))
+            .field("timeout", &self.timeout)
+            .finish()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HttpReply {
+    pub status: u16,
+    /// Names in lowercase.
+    pub headers: Vec<(String, String)>,
+    pub body: Vec<u8>,
+}
+
+/// Where the answer to a request goes. Called once, from any thread.
+pub type HttpDone = Box<dyn FnOnce(Result<HttpReply, String>) + Send>;
+
+pub trait HttpBackend: Send + Sync {
+    /// Send `request` without waiting for it; `done` hears the answer.
+    fn send(&self, request: HttpRequest, done: HttpDone);
+}
+
+/// Real requests, each on a thread of its own: a plugin has at most a handful in
+/// flight, and a blocking client keeps this simple.
+#[derive(Clone)]
+pub struct OsHttp {
+    agent: ureq::Agent,
+}
+
+impl Default for OsHttp {
+    fn default() -> Self {
+        use ureq::tls::{RootCerts, TlsConfig};
+        let tls = TlsConfig::builder().root_certs(RootCerts::PlatformVerifier).build();
+        let agent = ureq::Agent::config_builder()
+            // A redirect could lead to an origin the permission does not name.
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .tls_config(tls)
+            .user_agent(concat!("qcc/", env!("CARGO_PKG_VERSION")))
+            .build()
+            .into();
+        Self { agent }
+    }
+}
+
+impl HttpBackend for OsHttp {
+    fn send(&self, request: HttpRequest, done: HttpDone) {
+        let agent = self.agent.clone();
+        let spawned = std::thread::Builder::new().name("plugin-http".into()).spawn(move || {
+            done(run_http(&agent, request));
+        });
+        if let Err(error) = spawned {
+            tracing::error!(%error, "cannot start a thread for an HTTP request");
+        }
+    }
+}
+
+fn run_http(agent: &ureq::Agent, request: HttpRequest) -> Result<HttpReply, String> {
+    let HttpRequest { method, url, headers, body, timeout } = request;
+    let mut builder = ureq::http::Request::builder().method(method.as_str()).uri(url.as_str());
+    for (name, value) in &headers {
+        builder = builder.header(name.as_str(), value.as_str());
+    }
+    let request = builder.body(body.unwrap_or_default()).map_err(|error| error.to_string())?;
+    let request = agent.configure_request(request).timeout_global(Some(timeout)).build();
+    let mut response = agent.run(request).map_err(|error| error.to_string())?;
+    let status = response.status().as_u16();
+    let headers = response
+        .headers()
+        .iter()
+        .filter_map(|(name, value)| {
+            Some((name.as_str().to_owned(), value.to_str().ok()?.to_owned()))
+        })
+        .collect();
+    let body = response
+        .body_mut()
+        .with_config()
+        .limit(HTTP_MAX_BODY_BYTES)
+        .read_to_vec()
+        .map_err(|error| error.to_string())?;
+    Ok(HttpReply { status, headers, body })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -625,6 +733,82 @@ mod tests {
         paths.set([("qcc-agent".to_owned(), dir.path().join("missing"))]);
         let error = resolve_program("qcc-agent", &paths).unwrap_err();
         assert!(error.contains("not an executable file"), "{error}");
+    }
+
+    /// A server on a local port that answers each connection with the next of
+    /// `replies`, and hands back the requests it read.
+    fn local_server(replies: Vec<&'static str>) -> (String, std::thread::JoinHandle<Vec<String>>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            for reply in replies {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut request = Vec::new();
+                let mut buffer = [0u8; 4096];
+                while !request.ends_with(b"\r\n\r\n") {
+                    let read = stream.read(&mut buffer).unwrap();
+                    if read == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buffer[..read]);
+                }
+                seen.push(String::from_utf8_lossy(&request).into_owned());
+                stream.write_all(reply.as_bytes()).unwrap();
+            }
+            seen
+        });
+        (url, server)
+    }
+
+    fn send(
+        http: &OsHttp,
+        url: String,
+        headers: Vec<(String, String)>,
+    ) -> Result<HttpReply, String> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        let request = HttpRequest {
+            method: "GET".into(),
+            url,
+            headers,
+            body: None,
+            timeout: HTTP_DEFAULT_TIMEOUT,
+        };
+        http.send(request, Box::new(move |answer| tx.send(answer).unwrap()));
+        rx.recv_timeout(Duration::from_secs(10)).unwrap()
+    }
+
+    #[test]
+    fn http_replies_carry_any_status_and_redirects_are_not_followed() {
+        let (url, server) = local_server(vec![
+            "HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}",
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        ]);
+        let http = OsHttp::default();
+        let token = vec![("PRIVATE-TOKEN".to_owned(), "glpat-secret".to_owned())];
+        let reply = send(&http, format!("{url}/api/v4/user"), token).unwrap();
+        assert_eq!(reply.status, 404);
+        assert_eq!(reply.body, b"{}");
+        assert!(reply.headers.contains(&("content-type".into(), "application/json".into())));
+        let reply = send(&http, format!("{url}/moved"), Vec::new()).unwrap();
+        assert_eq!(reply.status, 302);
+        let seen = server.join().unwrap();
+        assert!(seen[0].starts_with("GET /api/v4/user "), "{}", seen[0]);
+        assert!(seen[0].to_ascii_lowercase().contains("private-token: glpat-secret"));
+        assert!(send(&http, "http://127.0.0.1:1/".into(), Vec::new()).is_err());
+    }
+
+    #[test]
+    fn a_request_shows_no_header_values() {
+        let request = HttpRequest {
+            method: "GET".into(),
+            url: "https://gitlab.com/api/v4/user".into(),
+            headers: vec![("PRIVATE-TOKEN".into(), "glpat-secret".into())],
+            body: None,
+            timeout: HTTP_DEFAULT_TIMEOUT,
+        };
+        let shown = format!("{request:?}");
+        assert!(shown.contains("PRIVATE-TOKEN") && !shown.contains("glpat-secret"), "{shown}");
     }
 
     #[test]

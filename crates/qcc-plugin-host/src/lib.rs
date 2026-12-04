@@ -23,10 +23,10 @@ pub mod services;
 pub use actor::{PluginError, PluginHandle};
 pub use api::{
     Contribution, EnvironmentRequest, FileRoot, NewComment, Notification, Outcome, PluginRequest,
-    ProviderRequest, SessionStart, SettledThread, SpawnThread, ThreadChange, ThreadSummary,
-    ThreadsAnswer, ThreadsCall, UiRequest,
+    ProviderRequest, SecretValue, SessionStart, SettledThread, SpawnThread, ThreadChange,
+    ThreadSummary, ThreadsAnswer, ThreadsCall, UiRequest,
 };
 pub use host::{LoadError, PluginHost};
 pub use manifest::{API_VERSION, MANIFEST_FILE, Manifest, ManifestError, valid_name};
 pub use permissions::{Grant, Permissions};
-pub use services::{ProgramPaths, Services, resolve_program};
+pub use services::{HttpBackend, HttpReply, HttpRequest, ProgramPaths, Services, resolve_program};

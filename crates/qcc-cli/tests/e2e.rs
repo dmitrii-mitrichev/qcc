@@ -4436,6 +4436,45 @@ fn secrets_are_stored_listed_used_by_commands_and_removed() {
     assert!(!values.contains("shop-value-2"), "{values}");
 }
 
+#[test]
+fn a_plugin_reads_the_secrets_its_permission_names_for_the_threads_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("shop");
+    std::fs::create_dir(&folder).unwrap();
+    let daemon = Daemon::start(&dir.path().join("data"));
+    let made = daemon.qcc(&["project", "create", "Shop", "--folder", folder.to_str().unwrap()]);
+    assert!(made.ok, "{}", made.stderr);
+    for (args, value) in [
+        (&["--global"][..], "global-value"),
+        (&["--project", "Shop"][..], "shop-value-22"),
+        (&["--global"][..], "other-value"),
+    ] {
+        let name = if value == "other-value" { "OTHER_TOKEN" } else { "ECHO_TOKEN" };
+        let set = run_qcc(&daemon, &[&["secret", "set", name][..], args].concat(), &[], value);
+        assert_eq!(set.code, 0, "{}", set.stderr);
+    }
+    // The echo plugin may read `ECHO_*`: the project's value in its threads, the
+    // global one elsewhere; only the length reaches the timeline.
+    let ask = |project: Option<&str>, prompt: &str| {
+        let mut args = vec!["thread", "spawn", "--provider", "echo", "--prompt", prompt];
+        if let Some(project) = project {
+            args.extend(["--project", project]);
+        }
+        args.extend(["--json", "--follow"]);
+        // A failed turn fails the command too; the events say why.
+        daemon.qcc(&args).json_lines()
+    };
+    assert_eq!(messages(&ask(None, "/secret ECHO_TOKEN")), ["ECHO_TOKEN: 12 characters"]);
+    assert_eq!(messages(&ask(Some("Shop"), "/secret ECHO_TOKEN")), ["ECHO_TOKEN: 13 characters"]);
+    assert_eq!(messages(&ask(None, "/secret ECHO_MISSING")), ["no secret ECHO_MISSING"]);
+    // A name outside the permission is refused, even though it is stored.
+    let refused = ask(None, "/secret OTHER_TOKEN");
+    let ended = refused.iter().find(|event| event["type"] == "turn/completed").unwrap();
+    assert_eq!(ended["status"], "failed", "{ended}");
+    assert!(ended.to_string().contains("permission denied: secret OTHER_TOKEN"), "{ended}");
+    assert!(!refused.iter().any(|event| event.to_string().contains("other-value")));
+}
+
 /// Wait for a pending secret request on `thread` and return its interaction id.
 fn secret_request(daemon: &Daemon, thread: &str) -> String {
     let deadline = Instant::now() + Duration::from_secs(20);

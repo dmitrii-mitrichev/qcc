@@ -308,6 +308,9 @@ impl Core {
             ThreadsCall::ListFiles { root, dir } => {
                 self.plugin_list_files(plugin, &root, &dir).map(ThreadsAnswer::Names)
             }
+            ThreadsCall::Secret { name, thread } => {
+                self.plugin_secret(plugin, &name, thread.as_ref()).map(ThreadsAnswer::Secret)
+            }
         }
     }
 

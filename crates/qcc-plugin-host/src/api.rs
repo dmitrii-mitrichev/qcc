@@ -321,6 +321,12 @@ pub enum ThreadsCall {
         root: FileRoot,
         dir: String,
     },
+    /// The `secrets` import, its name already checked against the permission: a
+    /// secret's value, looked up for the thread's project when a thread is named.
+    Secret {
+        name: String,
+        thread: Option<ThreadId>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -375,6 +381,29 @@ pub enum ThreadsAnswer {
     /// A file's text; `None` when there is no such file.
     File(Option<String>),
     Names(Vec<String>),
+    /// `None` when there is no such secret.
+    Secret(Option<SecretValue>),
+}
+
+/// A secret's value on its way to a plugin. Its `Debug` leaves the value out, so
+/// that logging a call or an answer never shows it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SecretValue(String);
+
+impl SecretValue {
+    pub fn new(value: impl Into<String>) -> Self {
+        Self(value.into())
+    }
+
+    pub fn expose(self) -> String {
+        self.0
+    }
+}
+
+impl std::fmt::Debug for SecretValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("SecretValue(..)")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

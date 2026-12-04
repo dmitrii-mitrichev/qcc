@@ -1603,6 +1603,12 @@ pub struct PluginPermissions {
     /// Folders of the user's home whose files it reads, relative to the home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_files: Vec<String>,
+    /// Names of the user's secrets it reads (`GITLAB_*`: every name with that prefix).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secrets: Vec<String>,
+    /// Origins it sends HTTP requests to (`https://*`: any host over https).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub http: Vec<String>,
 }
 
 // ----- skills -----------------------------------------------------------------------

@@ -95,6 +95,7 @@ impl Fixture {
                     ]),
                     ThreadsCall::ListFiles { .. } => ThreadsAnswer::Names(Vec::new()),
                     ThreadsCall::ReadFile { .. } => ThreadsAnswer::File(None),
+                    ThreadsCall::Secret { .. } => ThreadsAnswer::Secret(None),
                     ThreadsCall::AddComment(new) => {
                         let comment = LineComment {
                             id: CommentId::new(format!("cmt_{}", world.comments.len() + 1)),
