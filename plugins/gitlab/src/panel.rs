@@ -21,20 +21,27 @@ pub struct Notice {
     pub text: String,
     /// A command or setting to fix it, shown as code.
     pub hint: Option<String>,
+    /// Fixed in the plugin's settings, which the panel offers to open.
+    pub settings: bool,
     pub tone: Tone,
 }
 
 impl Notice {
     pub fn info(text: impl Into<String>) -> Self {
-        Self { text: text.into(), hint: None, tone: Tone::Muted }
+        Self { text: text.into(), hint: None, settings: false, tone: Tone::Muted }
     }
 
     pub fn problem(text: impl Into<String>) -> Self {
-        Self { text: text.into(), hint: None, tone: Tone::Warning }
+        Self { text: text.into(), hint: None, settings: false, tone: Tone::Warning }
     }
 
     pub fn hint(mut self, hint: impl Into<String>) -> Self {
         self.hint = Some(hint.into());
+        self
+    }
+
+    pub fn in_settings(mut self) -> Self {
+        self.settings = true;
         self
     }
 }
@@ -63,6 +70,9 @@ pub fn render(panel: &Panel) -> Node {
     }
     if let Some(notice) = &panel.notice {
         nodes.push(ui::text(&notice.text).tone(notice.tone));
+        if notice.settings {
+            nodes.push(ui::settings("Open GitLab settings"));
+        }
         if let Some(hint) = &notice.hint {
             nodes.push(ui::code(hint));
         }
@@ -310,7 +320,8 @@ mod tests {
             context: Some(context()),
             notice: Some(
                 Notice::problem("No token for gitlab.example.com.")
-                    .hint("qcc secret set GITLAB_TOKEN"),
+                    .hint("qcc secret set GITLAB_TOKEN")
+                    .in_settings(),
             ),
             ..Panel::default()
         };
@@ -321,6 +332,10 @@ mod tests {
         );
         assert_eq!(
             tree["children"][2],
+            json!({ "type": "settings", "label": "Open GitLab settings" })
+        );
+        assert_eq!(
+            tree["children"][3],
             json!({ "type": "code", "text": "qcc secret set GITLAB_TOKEN" })
         );
         assert!(!shown(&panel).iter().any(|text| text.contains("Looking for")));

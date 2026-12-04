@@ -1,12 +1,17 @@
 //! The GitLab servers the user named, and which of them a remote points to.
 
+use std::collections::BTreeMap;
+
 use crate::remote::{self, Remote};
 
 pub const DEFAULT_SECRET: &str = "GITLAB_TOKEN";
 /// What the manifest's `secrets` permission allows: any other name is refused by
 /// the host, so it is refused here first, with a message that says why.
 pub const SECRET_PREFIX: &str = "GITLAB_";
-pub const DEFAULT_INSTANCES: &str = "https://gitlab.com";
+pub const DEFAULT_INSTANCES: &str = r#"[{"url":"https://gitlab.com"}]"#;
+/// Columns of the `instances` setting.
+pub const URL: &str = "url";
+pub const TOKEN: &str = "token";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Instance {
@@ -29,34 +34,75 @@ pub struct Project<'a> {
     pub path: String,
 }
 
-/// The `instances` setting: entries separated by commas, semicolons or new lines,
-/// each a base URL optionally followed by a space and the secret's name.
-///
-/// `https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN`
+/// The `instances` setting: rows of a URL and the name of the secret with its
+/// token, as the daemon keeps them (`[{"url": "…", "token": "GITLAB_WORK"}]`), or
+/// written the short way, as settings set before they were rows still are:
+/// `https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN`.
 pub fn parse(setting: &str) -> Result<Vec<Instance>, String> {
     let mut instances: Vec<Instance> = Vec::new();
-    for entry in setting.split([',', ';', '\n']).map(str::trim).filter(|e| !e.is_empty()) {
-        let mut words = entry.split_whitespace();
-        let url = words.next().unwrap_or_default();
-        let secret = words.next().unwrap_or(DEFAULT_SECRET).to_owned();
-        if let Some(extra) = words.next() {
-            return Err(format!(
-                "{entry:?}: expected a URL and a secret's name, found {extra:?} too"
-            ));
-        }
+    for (url, secret) in rows(setting)? {
+        let secret = secret.unwrap_or_else(|| DEFAULT_SECRET.to_owned());
         if !secret.starts_with(SECRET_PREFIX) || !valid_secret_name(&secret) {
             return Err(format!(
                 "{secret:?} cannot hold the token of {url}: the plugin may read only secrets \
                  named {SECRET_PREFIX}…, letters, digits and _"
             ));
         }
-        let instance = instance(url, secret)?;
+        let instance = instance(&url, secret)?;
         if instances.iter().any(|known| known.host == instance.host) {
             return Err(format!("{} is named twice", instance.host));
         }
         instances.push(instance);
     }
     Ok(instances)
+}
+
+/// Each row's URL and secret name, if it names one.
+fn rows(setting: &str) -> Result<Vec<(String, Option<String>)>, String> {
+    let filled = |cell: Option<String>| cell.filter(|cell| !cell.trim().is_empty());
+    if setting.trim_start().starts_with(['[', '{']) {
+        let rows: Vec<BTreeMap<String, String>> = serde_json::from_str(setting)
+            .map_err(|error| format!("not a list of instances: {error}"))?;
+        return rows
+            .into_iter()
+            .filter_map(|mut row| {
+                let token = filled(row.remove(TOKEN)).map(|token| token.trim().to_owned());
+                match filled(row.remove(URL)) {
+                    Some(url) => Some(Ok((url.trim().to_owned(), token))),
+                    None if token.is_none() => None,
+                    None => {
+                        Some(Err(format!("the token {} has no URL", token.unwrap_or_default())))
+                    }
+                }
+            })
+            .collect();
+    }
+    let mut rows = Vec::new();
+    for entry in setting.split([',', ';', '\n']).map(str::trim).filter(|e| !e.is_empty()) {
+        let mut words = entry.split_whitespace();
+        let url = words.next().unwrap_or_default().to_owned();
+        let secret = words.next().map(str::to_owned);
+        if let Some(extra) = words.next() {
+            return Err(format!(
+                "{entry:?}: expected a URL and a secret's name, found {extra:?} too"
+            ));
+        }
+        rows.push((url, secret));
+    }
+    Ok(rows)
+}
+
+/// The setting in its short form with one more instance, which uses the default
+/// token: what to give `qcc plugin set` to add it.
+pub fn with_added(instances: &[Instance], url: &str) -> String {
+    let known = instances.iter().map(|instance| {
+        if instance.secret == DEFAULT_SECRET {
+            instance.url.clone()
+        } else {
+            format!("{} {}", instance.url, instance.secret)
+        }
+    });
+    known.chain([url.to_owned()]).collect::<Vec<_>>().join(", ")
 }
 
 fn instance(url: &str, secret: String) -> Result<Instance, String> {
@@ -127,6 +173,29 @@ mod tests {
     }
 
     #[test]
+    fn rows_as_the_daemon_keeps_them_read_like_the_short_form() {
+        let rows = r#"[
+            {"url": "https://gitlab.com"},
+            {"url": "https://GitLab.Example.com/", "token": "GITLAB_WORK_TOKEN"},
+            {"url": "http://example.org/gitlab", "token": " "},
+            {}
+        ]"#;
+        let short = "https://gitlab.com, https://GitLab.Example.com/ GITLAB_WORK_TOKEN, \
+                     http://example.org/gitlab";
+        assert_eq!(parse(rows).unwrap(), parse(short).unwrap());
+        assert_eq!(parse("[]").unwrap(), []);
+        for (setting, reason) in [
+            (r#"[{"token": "GITLAB_A"}]"#, "the token GITLAB_A has no URL"),
+            (r#"[{"url": "https://a.example", "token": "MY_TOKEN"}]"#, "may read only secrets"),
+            (r#"[{"url": "gitlab.com"}]"#, "is not the http or https URL"),
+            (r#"{"url": "https://gitlab.com"}"#, "not a list of instances"),
+        ] {
+            let error = parse(setting).unwrap_err();
+            assert!(error.contains(reason), "{setting}: {error}");
+        }
+    }
+
+    #[test]
     fn what_cannot_be_an_instance_is_refused_with_the_reason() {
         for (setting, reason) in [
             ("gitlab.com", "is not the http or https URL"),
@@ -140,6 +209,18 @@ mod tests {
             let error = parse(setting).unwrap_err();
             assert!(error.contains(reason), "{setting}: {error}");
         }
+    }
+
+    #[test]
+    fn an_instance_is_added_to_the_short_form() {
+        let instances = parse(
+            r#"[{"url":"https://gitlab.com"},{"url":"https://a.example","token":"GITLAB_A"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            with_added(&instances, "https://b.example"),
+            "https://gitlab.com, https://a.example GITLAB_A, https://b.example"
+        );
     }
 
     #[test]

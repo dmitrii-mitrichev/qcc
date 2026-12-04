@@ -326,6 +326,7 @@ impl Gitlab {
             Err(error) => {
                 return explained(
                     Notice::problem(format!("The instances setting is wrong: {error}"))
+                        .in_settings()
                         .hint("qcc plugin set gitlab instances \"https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN\""),
                 );
             }
@@ -336,7 +337,11 @@ impl Gitlab {
                     "The origin remote is on {}, which is not a GitLab named in the plugin's settings.",
                     remote.host
                 ))
-                .hint(format!("qcc plugin set gitlab instances \"https://{}\"", remote.host)),
+                .in_settings()
+                .hint(format!(
+                    "qcc plugin set gitlab instances \"{}\"",
+                    instances::with_added(&instances, &format!("https://{}", remote.host))
+                )),
             );
         };
         let instance = project.instance.clone();
@@ -363,7 +368,8 @@ impl Gitlab {
                     "No token for {}: store one with the read_api scope as the secret {}.",
                     instance.host, instance.secret
                 ))
-                .hint(format!("qcc secret set {}", instance.secret));
+                .in_settings()
+                .hint(format!("qcc secret set {} --global", instance.secret));
                 return Err(Box::new(Ended::Explained { context: Some(context), notice }));
             }
             Err(error) => {
@@ -429,10 +435,14 @@ impl Gitlab {
         let ok = (200..300).contains(&reply.status);
         match run.purpose {
             Purpose::List if !ok => {
-                let notice = Notice::problem(format!(
+                let mut notice = Notice::problem(format!(
                     "GitLab: {}",
                     api::error_message(reply.status, &reply.body)
                 ));
+                // A wrong or expired token, or one without read_api.
+                if matches!(reply.status, 401 | 403) {
+                    notice = notice.in_settings();
+                }
                 self.finish(&thread, Ended::Failed { context: Some(context), notice });
             }
             Purpose::List => match api::parse_list(&reply.body) {
@@ -604,12 +614,24 @@ impl Plugin for Gitlab {
             id: SETTING.into(),
             label: "GitLab instances".into(),
             description: Some(
-                "Base URLs separated by commas, each optionally followed by a space and the name of \
-                 the secret with its token (GITLAB_TOKEN when not named; other names must start with \
-                 GITLAB_). Example: https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN"
+                "Each GitLab: its base URL, and the secret with its token (read_api scope). \
+                 Tokens other than GITLAB_TOKEN must be named GITLAB_…"
                     .into(),
             ),
-            kind: SettingKind::Text,
+            kind: SettingKind::Records(vec![
+                SettingColumn {
+                    id: instances::URL.into(),
+                    label: "URL".into(),
+                    kind: SettingColumnKind::Text,
+                    default: None,
+                },
+                SettingColumn {
+                    id: instances::TOKEN.into(),
+                    label: "Token".into(),
+                    kind: SettingColumnKind::Secret,
+                    default: Some(instances::DEFAULT_SECRET.into()),
+                },
+            ]),
             default: Some(instances::DEFAULT_INSTANCES.into()),
         }]
     }
