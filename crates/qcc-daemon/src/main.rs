@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use qcc_daemon::Config;
+use qcc_daemon::{Config, SecretsBackend};
 use qcc_protocol::paths;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -16,6 +16,11 @@ struct Args {
     /// Unix socket to listen on [default: $XDG_RUNTIME_DIR/qcc/qccd.sock].
     #[arg(long, env = paths::SOCKET_ENV)]
     socket: Option<PathBuf>,
+
+    /// Where secret values are kept: `auto` (the system keyring if it answers, else
+    /// a file in the data directory) or `file`.
+    #[arg(long, env = "QCC_SECRETS_BACKEND", default_value = "auto", value_parser = parse_backend)]
+    secrets_backend: SecretsBackend,
 
     /// Log filter in `tracing` syntax, for example `debug` or `qcc_daemon=trace`.
     #[arg(long, env = "QCC_LOG", default_value = "info")]
@@ -40,6 +45,7 @@ fn main() -> anyhow::Result<()> {
         data_dir: args.data_dir.unwrap_or_else(paths::default_data_dir),
         socket,
         cache_dir: paths::default_cache_dir(),
+        secrets_backend: args.secrets_backend,
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;
@@ -54,4 +60,12 @@ fn main() -> anyhow::Result<()> {
         };
         qcc_daemon::serve(config, || {}, shutdown).await
     })
+}
+
+fn parse_backend(value: &str) -> Result<SecretsBackend, String> {
+    match value {
+        "auto" => Ok(SecretsBackend::Auto),
+        "file" => Ok(SecretsBackend::File),
+        _ => Err("auto or file".into()),
+    }
 }

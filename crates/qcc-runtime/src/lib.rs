@@ -13,6 +13,7 @@
 mod assembler;
 mod engine;
 mod mint;
+mod redact;
 mod supervisor;
 mod timeline;
 

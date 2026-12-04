@@ -8,16 +8,16 @@ use qcc_protocol::methods::{
     CommentList, CommentResolve, DaemonStatus, DaemonStatusResult, Empty, InteractionResolve,
     PluginDisable, PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectList,
     ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels, ProviderRateLimits,
-    ProviderSkills, SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment,
-    ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
-    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
-    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset, ThreadSearch, ThreadSend,
-    ThreadSetAgent, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill,
-    ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult,
+    ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet,
+    SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment, ThreadChanges,
+    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams,
+    ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths,
+    ThreadReadFile, ThreadRename, ThreadReset, ThreadSearch, ThreadSend, ThreadSetAgent,
+    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
+    ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
+    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
+    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
+    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -296,6 +296,27 @@ impl Core {
                 );
                 responder.reply(result);
             }
+            SecretList::NAME => responder.reply(Ok(self.secret_list())),
+            SecretSet::NAME => match params::<SecretSet>(raw) {
+                Ok(p) => self.secret_set(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            SecretDelete::NAME => match params::<SecretDelete>(raw) {
+                Ok(p) => self.secret_delete(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            SecretReveal::NAME => match params::<SecretReveal>(raw) {
+                Ok(p) => self.secret_reveal(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            SecretAsk::NAME => match params::<SecretAsk>(raw) {
+                Ok(p) => self.secret_ask(connection, p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            SecretAnswer::NAME => match params::<SecretAnswer>(raw) {
+                Ok(p) => self.secret_answer(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
             InteractionResolve::NAME => {
                 let result =
                     params::<InteractionResolve>(raw).and_then(|p| self.interaction_resolve(p));

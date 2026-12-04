@@ -25,6 +25,7 @@ impl Daemon {
             data_dir: data_dir.to_path_buf(),
             socket: data_dir.join("qccd.sock"),
             cache_dir: cache_dir(),
+            secrets_backend: qcc_daemon::SecretsBackend::File,
         };
         let socket = config.socket.clone();
         let (shutdown, stop) = tokio::sync::oneshot::channel::<()>();
@@ -881,6 +882,7 @@ fn plugins_and_daemon_are_listed() {
         data_dir: dir.path().to_path_buf(),
         socket: daemon.socket.clone(),
         cache_dir: cache_dir(),
+        secrets_backend: qcc_daemon::SecretsBackend::File,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let second = runtime.block_on(qcc_daemon::serve(config, || {}, std::future::pending()));

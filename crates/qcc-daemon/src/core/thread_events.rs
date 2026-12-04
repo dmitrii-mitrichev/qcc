@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 
-use qcc_domain::{InteractionId, InteractionRequest, ThreadId, ThreadState};
+use qcc_domain::{InteractionId, ThreadId, ThreadState};
 use qcc_plugin_host::{Notification, PluginHandle, PluginRequest, ThreadChange};
 use qcc_protocol::methods::{NOTIFICATION_SHOW, NotificationShowNotification};
 
@@ -104,10 +104,7 @@ impl Core {
         let last_message =
             (summary.state != ThreadState::Working).then(|| self.last_message(id)).flatten();
         let request =
-            summary.thread.pending_interactions.first().map(|pending| match &pending.request {
-                InteractionRequest::Approval { title, .. } => title.clone(),
-                InteractionRequest::Question { question, .. } => question.clone(),
-            });
+            summary.thread.pending_interactions.first().map(|pending| pending.request.summary());
         let change = ThreadChange { summary, previous, turn_ended, last_message, request };
         for plugin in listeners {
             if plugin.post(PluginRequest::ThreadChanged(Box::new(change.clone()))).is_err() {

@@ -11,6 +11,7 @@ mod paths;
 mod plugins;
 mod projects;
 mod schedule;
+mod secrets;
 mod server;
 mod settings;
 
@@ -18,6 +19,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use anyhow::Context;
+pub use secrets::SecretsBackend;
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -26,6 +28,8 @@ pub struct Config {
     pub socket: PathBuf,
     /// Compiled plugins and other things that can be thrown away.
     pub cache_dir: PathBuf,
+    /// Where secret values are kept.
+    pub secrets_backend: SecretsBackend,
 }
 
 impl Config {
@@ -59,6 +63,11 @@ impl Config {
     /// Copies of the files attached to messages, a folder per thread.
     pub fn attachments_dir(&self) -> PathBuf {
         self.data_dir.join("attachments")
+    }
+
+    /// The secrets' index (names, scopes, times) and, without a keyring, their values.
+    pub fn secrets_dir(&self) -> PathBuf {
+        self.data_dir.join("secrets")
     }
 
     pub fn database(&self) -> PathBuf {

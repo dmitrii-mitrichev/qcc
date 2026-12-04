@@ -40,6 +40,7 @@ mod files;
 mod fork;
 mod limits;
 mod rpc;
+mod secrets;
 mod sessions;
 mod skills;
 mod thread_events;
@@ -262,6 +263,8 @@ pub(crate) enum Command {
     AutomationTick {
         generation: u64,
     },
+    /// The rest of a step that waited for work off the core (the secrets worker).
+    Continue(Box<dyn FnOnce(&mut Core) + Send>),
     Shutdown,
 }
 
@@ -360,6 +363,10 @@ pub(crate) struct Core {
     limits: BTreeMap<ProviderId, ProviderLimits>,
     /// Where the `qcc` CLI lives, put first on agents' `PATH` so they can use it.
     cli_dir: Option<PathBuf>,
+    vault: crate::secrets::Vault,
+    secret_values: secrets::KnownValues,
+    /// `secret.ask` calls waiting for the user, by the request they made.
+    secret_asks: HashMap<qcc_domain::InteractionId, secrets::SecretAsk>,
     /// Set when the journal cannot be written. The daemon stops rather than let
     /// memory and disk disagree.
     fatal: Option<anyhow::Error>,
@@ -451,7 +458,12 @@ impl Core {
             }
         }
 
-        let core = Self {
+        let (vault, migration) = crate::secrets::Vault::open(
+            &config.secrets_dir(),
+            config.secrets_backend,
+            format!("qcc {}", config.data_dir.display()),
+        );
+        let mut core = Self {
             config: config.clone(),
             commands,
             store,
@@ -484,8 +496,12 @@ impl Core {
             settings,
             programs,
             cli_dir,
+            vault,
+            secret_values: secrets::KnownValues::default(),
+            secret_asks: HashMap::new(),
             fatal: None,
         };
+        core.load_secrets(migration);
         let plugins: Vec<String> =
             core.host.plugins().iter().map(|plugin| plugin.id().to_owned()).collect();
         for plugin in plugins {
@@ -550,6 +566,7 @@ impl Core {
                 }
                 self.watchers.retain(|watcher| watcher.connection != connection);
                 self.waiters.retain(|waiter| waiter.connection != connection);
+                self.secret_asks_disconnected(connection);
             }
             Command::Deltas { plugin, thread, deltas } => self.deltas(&plugin, thread, deltas),
             Command::PluginCrashed { plugin, reason } => self.plugin_crashed(&plugin, &reason),
@@ -602,6 +619,7 @@ impl Core {
                 }
             }
             Command::AutomationTick { generation } => self.automation_tick(generation),
+            Command::Continue(step) => step(self),
             Command::Shutdown => {}
         }
     }
@@ -637,9 +655,18 @@ impl Core {
                 });
             }
         }
+        let mut resolved = Vec::new();
         for event in &events {
-            if let EventPayload::TurnCompleted { status, .. } = &event.payload {
-                self.turn_ends.push((event.thread_id.clone(), *status));
+            match &event.payload {
+                EventPayload::TurnCompleted { status, .. } => {
+                    self.turn_ends.push((event.thread_id.clone(), *status));
+                }
+                EventPayload::InteractionResolved { interaction_id, resolution }
+                    if self.secret_asks.contains_key(interaction_id) =>
+                {
+                    resolved.push((interaction_id.clone(), resolution.clone()));
+                }
+                _ => {}
             }
         }
         for event in events {
@@ -652,5 +679,6 @@ impl Core {
                 notify(&subscriber.out, THREAD_EVENT, params)
             });
         }
+        self.settle_secret_asks(resolved);
     }
 }

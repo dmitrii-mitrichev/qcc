@@ -941,6 +941,11 @@ impl Core {
         p: InteractionResolveParams,
     ) -> Result<Empty, RpcError> {
         let InteractionResolveParams { thread_id, interaction_id, resolution } = p;
+        if let Some(answered) =
+            self.resolve_secret_by_interaction(&thread_id, &interaction_id, &resolution)
+        {
+            return answered;
+        }
         let engine =
             self.supervisor.engine(&thread_id).map_err(|_| thread_not_found(&thread_id))?;
         let (request_id, events) = engine

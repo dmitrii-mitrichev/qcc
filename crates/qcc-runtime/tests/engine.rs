@@ -493,3 +493,101 @@ fn permission_mode_is_part_of_the_projection() {
     assert_eq!("auto".parse::<PermissionMode>(), Ok(PermissionMode::Auto));
     assert!("yolo".parse::<PermissionMode>().is_err());
 }
+
+#[test]
+fn secret_values_never_reach_the_events_even_cut_between_chunks() {
+    let mut supervisor = supervisor();
+    let id = "t1".into();
+    let mut journal = supervisor.create(new_thread("t1"), 100).unwrap();
+    supervisor
+        .set_redactor(qcc_domain::Redactor::new([("TOKEN".to_owned(), "glpat-abc123".to_owned())]));
+    let engine = supervisor.engine(&id).unwrap();
+    journal.extend(engine.submit_input("use glpat-abc123 please".into(), 110));
+    journal.extend(engine.session_started(None, false, 120));
+    journal.extend(engine.apply_deltas(
+        [Delta::TurnOpen, text("the token is glpat-"), text("abc"), text("123, done")],
+        130,
+    ));
+    journal.extend(engine.apply_deltas(
+        [
+            Delta::ItemTextClose {
+                parent: None,
+                key: ItemKey::Stream("assistant".into()),
+                channel: TextChannel::AgentMessage,
+                text: None,
+            },
+            Delta::TurnBoundary {
+                status: TurnStatus::Completed,
+                error: None,
+                claim_if_idle: false,
+                point: None,
+            },
+        ],
+        140,
+    ));
+    let streamed: String = journal
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::ItemTextDelta { text, .. } => Some(text.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(streamed, "the token is [secret:TOKEN], done");
+    let text = serde_json::to_string(&journal).unwrap();
+    assert!(!text.contains("glpat-abc123"), "{text}");
+    assert!(text.contains("use [secret:TOKEN] please"));
+    assert!(text.contains("\"text\":\"the token is [secret:TOKEN], done\""));
+    let thread = supervisor.thread(&id).unwrap();
+    assert_eq!(thread.title.as_deref(), Some("use [secret:TOKEN] please"));
+    assert_projection(&journal, thread);
+}
+
+#[test]
+fn a_request_of_the_core_waits_like_a_providers_and_a_turn_end_cancels_it() {
+    let mut supervisor = supervisor();
+    let id = "t1".into();
+    let mut journal = supervisor.create(new_thread("t1"), 100).unwrap();
+    let engine = supervisor.engine(&id).unwrap();
+    journal.extend(engine.submit_input("go".into(), 110));
+    journal.extend(engine.session_started(None, false, 120));
+    journal.extend(engine.apply_deltas([Delta::TurnOpen], 130));
+    let request = InteractionRequest::Secret {
+        name: "TOKEN".into(),
+        prompt: "the GitLab token".into(),
+        scope: qcc_domain::SecretScope::Global,
+    };
+    let (asked, events) = engine.request_interaction(request.clone(), 140);
+    journal.extend(events);
+    assert_eq!(engine.thread().pending_interactions.len(), 1);
+
+    // Answered, it is gone.
+    let (_, events) = engine
+        .resolve_interaction(
+            asked,
+            InteractionResolution::Selected { option_id: "stored".into() },
+            150,
+        )
+        .unwrap();
+    journal.extend(events);
+    assert!(engine.thread().pending_interactions.is_empty());
+
+    // Not answered before the turn ends, it is cancelled with the turn.
+    let (again, events) = engine.request_interaction(request, 160);
+    journal.extend(events);
+    let events = engine.apply_deltas(
+        [Delta::TurnBoundary {
+            status: TurnStatus::Completed,
+            error: None,
+            claim_if_idle: false,
+            point: None,
+        }],
+        170,
+    );
+    assert!(events.iter().any(|event| matches!(
+        &event.payload,
+        EventPayload::InteractionResolved { interaction_id, resolution: InteractionResolution::Cancelled }
+            if *interaction_id == again
+    )));
+    journal.extend(events);
+    assert_projection(&journal, supervisor.thread(&id).unwrap());
+}
