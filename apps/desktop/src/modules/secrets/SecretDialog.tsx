@@ -11,18 +11,20 @@ import { Input } from "@/components/ui/input";
 
 /**
  * Adds a secret, or with `existing` gives one a new value; the value is never read back. A new
- * secret goes to `scope` if given, else to the one picked in the dialog.
+ * secret goes to `scope` if given, else to the one picked in the dialog, which starts at `initial`.
  */
 export function SecretDialog(props: {
   close: () => void;
   existing?: { name: string; scope: SecretScope };
   scope?: SecretScope;
+  initial?: SecretScope;
 }) {
   const { close, existing } = props;
   const projects = useApp((state) => state.projects);
   const fixed = existing?.scope ?? props.scope;
   const [name, setName] = useState(existing?.name ?? "");
-  const [project, setProject] = useState<string | null>(fixed?.kind === "project" ? fixed.project : null);
+  const start = fixed ?? props.initial;
+  const [project, setProject] = useState<string | null>(start?.kind === "project" ? start.project : null);
   const [value, setValue] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);

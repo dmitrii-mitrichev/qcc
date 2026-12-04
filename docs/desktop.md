@@ -559,7 +559,7 @@ whose agents are working asks first; confirming cuts their turns short. See
 
 ### Secrets
 
-Settings → Secrets manages the global [secrets](secrets.md). A row shows the name, when the value
+The Secrets tab of Settings manages the global [secrets](secrets.md). A row shows the name, when the value
 was last set and which projects have their own of that name. **Add** asks for a name and the value
 in a password field; the pencil sets a new value, the bin deletes the secret after a confirmation.
 A value is never shown, not even after it is saved. The box on top says where the daemon keeps
@@ -572,8 +572,9 @@ General (name, icon, folders) and Secrets. Secrets lists the project's own secre
 when it overrides a global one of the same name, with the same add, new value and delete; a secret
 added there always belongs to the project. A folded list below shows the global secrets the
 project's threads inherit, the overridden ones struck through. A project being created has no
-Secrets tab yet. The palette has "Add a secret" (with a choice of global or a project), "Secrets"
-(the settings) and "Secrets of this thread's project".
+Secrets tab yet. The palette has "Add a secret" (with a choice of global or a project, set to the
+open thread's project if it has one), "Secrets" (the settings on that tab) and "Secrets of this
+thread's project".
 
 When an agent asks for a secret (`qcc secret ask`), the thread waits like for a question, and the
 request is a card with the agent's explanation, the scope it will be stored in, a password field,

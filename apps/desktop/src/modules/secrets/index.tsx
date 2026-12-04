@@ -30,7 +30,15 @@ export const secretsModule: UiModule = {
       render: SecretsSettings,
     });
     registry.projectSection({ id: PROJECT_SECTION, order: 50, title: "Secrets", render: ProjectSecrets });
-    registry.command({ id: "secret.add", title: "Add a secret", enabled: connected, run: () => openSecret() });
+    registry.command({
+      id: "secret.add",
+      title: "Add a secret",
+      enabled: connected,
+      run: () => {
+        const project = selectedProject();
+        openSecret(project ? { kind: "project", project: project.id } : undefined);
+      },
+    });
     registry.command({ id: "secret.list", title: "Secrets", run: () => openSettings(SECRETS_SECTION) });
     registry.command({
       id: "secret.project",
