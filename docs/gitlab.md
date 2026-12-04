@@ -7,29 +7,35 @@ creates, comments on or merges anything.
 
 ## Setting it up
 
-1. **A token.** In GitLab, make a personal (or project, or group) access token with the
-   **`read_api`** scope: User settings → Access tokens. Store it as a [secret](secrets.md):
+Everything is in the GitLab plugin's card on the Plugins tab of the app's "Settings" screen (unfold
+it), under **GitLab instances**: a row per GitLab server, with its base URL and the secret that
+holds its token. The default is one row, `https://gitlab.com`, with the token `GITLAB_TOKEN`.
 
-   ```sh
-   qcc secret set GITLAB_TOKEN --global            # asks for the value without echo
-   qcc secret set GITLAB_TOKEN --project Shop      # a token of Shop's own, used in its threads
-   ```
+1. **The server.** Give its base URL; for GitLab served under a path, the path too
+   (`https://example.com/gitlab`). **Add** adds a row for another server.
+2. **The token.** In GitLab, make a personal (or project, or group) access token with the
+   **`read_api`** scope: User settings → Access tokens. Under the row's token the card says whether
+   it is set; **Set** asks for the value and stores it as a global [secret](secrets.md), at once
+   and never to be shown again (the pencil replaces it, the bin deletes it). Leave the token's name
+   empty for `GITLAB_TOKEN`; a server with a token of its own needs another name, which must start
+   with `GITLAB_` (the plugin's permission allows only those, see below).
+3. **Save** the settings (the token itself is already stored).
 
-   The plugin looks the name up the way `qcc secret exec` does in that thread: the thread's
-   project's secret first, then the global one.
+The plugin looks a token up the way `qcc secret exec` does in that thread: the thread's project's
+secret first, then the global one. So a project can have a token of its own under the same name;
+the card names the projects that do. Those are set on the Secrets tab of the project's settings or
+with
+`qcc secret set GITLAB_TOKEN --project Shop`.
 
-2. **The instances.** The setting `instances` names the GitLab servers, separated by commas: a base
-   URL, optionally followed by a space and the name of the secret with its token. Without a name
-   the token is `GITLAB_TOKEN`; another name must start with `GITLAB_` (the plugin's permission
-   allows only those, see below). The default is `https://gitlab.com`.
+From a terminal, the same setting takes the rows the short way — separated by commas, each a URL
+optionally followed by a space and the token's name — and the daemon keeps them as a list of rows
+(`qcc plugin settings gitlab` shows it):
 
-   ```sh
-   qcc plugin set gitlab instances "https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN"
-   qcc secret set GITLAB_WORK_TOKEN --global
-   ```
-
-   The same field is in the GitLab plugin's card on the app's "Settings" screen. For GitLab served under a path, give
-   the path too (`https://example.com/gitlab`).
+```sh
+qcc plugin set gitlab instances "https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN"
+qcc secret set GITLAB_TOKEN --global            # asks for the value without echo
+qcc secret set GITLAB_WORK_TOKEN --global
+```
 
 That is all: open a thread whose folder is a checkout of a GitLab project (a worktree of
 `env-git-worktree` or the repository itself), then the "Merge requests" tab of its panel.
@@ -52,13 +58,16 @@ the open ones first, then the latest merged or closed, five at most. Each one sh
   GitLab has approval rules, otherwise who approved) and the number of unresolved discussion
   threads (`100+` past one page of discussions).
 
-Instead of merge requests the panel explains, when it can't show them, why:
+Instead of merge requests the panel explains, when it can't show them, why. A problem fixed in the
+settings (a server or a token) comes with an **Open GitLab settings** button that opens the
+plugin's card, unfolded, on the Plugins tab of the settings, and the command that fixes it from a terminal:
 
 - the folder is not a git repository, or the thread is not on a branch;
 - there is no `origin` remote, or it is on a host that is not among the instances (with the command
-  that adds it);
+  that adds it to those there are);
+- the instances setting cannot be read;
 - there is no token: `No token for gitlab.example.com …` and the command to store it,
-  `qcc secret set GITLAB_TOKEN`;
+  `qcc secret set GITLAB_TOKEN --global`;
 - GitLab refused: a wrong or expired token (401), a token without `read_api` or without access to
   the project (403, 404), too many requests (429);
 - the branch has no merge requests: "No merge requests for branch X."

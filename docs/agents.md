@@ -98,8 +98,9 @@ plugins with their contributions and permissions, where each can be turned off o
 ### Plugin settings
 
 A plugin can declare its own settings: typed fields — text, a flag, a choice from a list, an
-agent, a model of the agent from another field, an effort of that model, a permission mode. The
-daemon stores the values (`plugins` in `settings.json`) and checks them against the type. The
+agent, a model of the agent from another field, an effort of that model, a permission mode, the
+name of a [secret](secrets.md) (with whether it is set, and buttons to set it), a list of rows
+(see [Writing a plugin](plugins.md#settings)). The daemon stores the values (`plugins` in `settings.json`) and checks them against the type. The
 plugin receives them, with defaults filled in, when the daemon starts and on every change. In the
 app the fields are drawn in the plugin's card on the "Settings" screen (a model field uses the
 same list as when creating a thread). In the CLI:

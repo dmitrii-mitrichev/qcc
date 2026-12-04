@@ -20,9 +20,11 @@ The contract is `wit/plugin.wit`; how the pieces fit together is in
 A plugin can add its own screen and thread tab to the app, and draw timeline items of its own
 kind. It does not send markup or code; it answers with a tree of nodes from a fixed set (`stack`,
 `row`, `heading`, `text`, `markdown`, `code`, `badge`, `keyValues`, `table`, `button`, `input`,
-`select`, `switch`, `link`, `divider`). The app draws the nodes it knows and skips the rest. A
-`link` opens a place of the app: a thread, or with `path` (and `line`) that file of the thread's
-changes; a plugin names the place and cannot point anywhere else. A `select`
+`select`, `switch`, `link`, `settings`, `divider`). The app draws the nodes it knows and skips the
+rest. A `link` opens a place of the app: a thread, or with `path` (and `line`) that file of the
+thread's changes; a plugin names the place and cannot point anywhere else. A `settings` button
+(`ui::settings(label)`) opens the Plugins tab of the "Settings" screen with the plugin's own card unfolded, for a problem the user
+fixes there; it opens no other plugin's. A `select`
 sends its action with the value picked, a `switch` with `true` or `false`, and an `input` given a
 value starts with it and keeps what was submitted: enough for a small settings form.
 
@@ -206,6 +208,25 @@ plugin disable notify`) stops the notifications.
 permission is needed for this: a plugin sees only its own settings. Example: the settings of
 `plugins/provider-echo` (how users change them is in
 [Plugin settings](agents.md#plugin-settings)).
+
+Every value is text. The kinds say what it holds and how the app asks for it: `text`, `flag`
+(`true`/`false`), `choice`, `provider`, `model`, `effort`, `permission-mode`, and two for
+plugins that talk to services:
+
+- **`secret`**: the *name* of a [secret](secrets.md) the plugin reads with `secrets::get`, its
+  default the usual name (`GITLAB_TOKEN`). The value of the secret is never a setting: the app shows
+  under the field whether a global value is set (and which projects have their own), with buttons
+  to set, replace and delete it, which write to the secret store at once. The daemon refuses a name
+  the plugin's `secrets` permission does not cover.
+- **`records(columns)`**: a list of rows, which the app edits as a small table with Add and
+  Remove. A column (`SettingColumn`) is `text` or `secret`, and may have a default for an empty
+  cell; a `secret` column is drawn like a `secret` setting, its status under each cell. The value
+  the plugin receives is a JSON array of objects keyed by column id, empty cells left out:
+  `[{"url": "https://gitlab.com"}, {"url": "https://gitlab.example.com", "token": "GITLAB_WORK"}]`.
+  On the command line rows can be written the short way — rows separated by commas, semicolons or
+  new lines, cells by spaces in the order of the columns, trailing ones left out — and the daemon
+  keeps them as JSON: `qcc plugin set gitlab instances "https://gitlab.com, https://gitlab.example.com GITLAB_WORK"`.
+  Cells of the short form cannot hold spaces; give JSON for those.
 
 ## Permission modes of a provider
 

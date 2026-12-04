@@ -158,6 +158,13 @@ A plugin reads a secret with the `secrets` import, and only names its manifest l
 The bundled `gitlab` plugin reads its token this way ([GitLab](gitlab.md)); how it works is in
 [Writing a plugin](plugins.md#secrets-and-http).
 
+A plugin's settings can name the secrets it needs (the `secret` kind, or a `secret` column of a
+list of rows, see [Writing a plugin](plugins.md#settings)). The plugin's card in the app's
+settings then shows, for each name, whether a global value is set and which projects have their
+own, with buttons to set, replace or delete the global value: the same store and dialog as the
+"Secrets" section, values never shown. A project's own value is still set from the project or with
+`--project`, and wins in the project's threads.
+
 ## For agents
 
 The bundled `secrets` plugin gives every agent the `qcc-secrets` skill: how to use `exec`, `list`

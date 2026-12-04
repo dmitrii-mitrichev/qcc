@@ -433,7 +433,8 @@ to the agent.
 - "Merge requests" (the `gitlab` plugin): the merge requests of the thread's branch in GitLab, with
   their state, pipeline, mergeability, approvals and unresolved threads; a title opens the merge
   request in the browser, **Refresh** asks GitLab again. Without a token or a GitLab remote it
-  says why and what to run (see [GitLab](gitlab.md)). Plugins can add tabs here the same way.
+  says why, with a button that opens the plugin's settings and the command to run (see
+  [GitLab](gitlab.md)). Plugins can add tabs here the same way.
 
 In a narrow window the panel opens over the thread, and `Esc` closes it. This is the default
 layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).
@@ -555,7 +556,11 @@ description, what the plugin adds, what it may do, why it cannot start, and its 
 plugin turned off stops: its agents, workspaces, commands, skills and screens disappear from the
 window, and its threads can be read but take no messages until it is back on. Turning off a plugin
 whose agents are working asks first; confirming cuts their turns short. See
-[Turning plugins on and off](plugins.md#turning-plugins-on-and-off).
+[Turning plugins on and off](plugins.md#turning-plugins-on-and-off). A plugin setting that names a
+secret shows whether it is set, with buttons to set it, give it a new value or delete it (the
+global value; a project's own is set in the project); a list of rows (the GitLab servers) is edited
+as a small table with Add and Remove. A plugin's view can open its card: the GitLab panel's **Open
+GitLab settings** goes to the Plugins tab with the GitLab card unfolded.
 
 ### Secrets
 
