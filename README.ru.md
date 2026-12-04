@@ -225,6 +225,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | проекты, изолированные worktree, возврат работы, комментарии к изменениям |
 | 🪆 [Orchestration](docs/orchestration.md) | агенты запускают агентов, наследование режима, `handoff` и `review` |
 | 🔍 [Reviewers](docs/reviewers.md) | критики, которые смотрят изменения треда, когда агент закончил: профили, триггеры, находки как комментарии к строкам |
+| 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
 | ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |
 | 🖥️ [Desktop app](docs/desktop.md) | экраны, панели, горячие клавиши, раскладка |
 | 🧩 [Writing a plugin](docs/plugins.md) | контракт плагинов, UI, команды, skills, треды, права |

@@ -10,6 +10,9 @@
 - [reviewers.md](reviewers.md) — the `reviewers` plugin: reviewer profiles, triggers (when the
   agent is done, every turn, by hand), reviewers as child threads, findings as line comments or one
   message to the agent.
+- [secrets.md](secrets.md) — secrets agents use without seeing them: the keyring or a file,
+  global and project scopes, `qcc secret exec` with redacted output, `qcc secret ask` and the
+  hidden field in the app, redaction of values from every timeline, and what it does not protect.
 - [automations.md](automations.md) — prompts the daemon sends an agent on a schedule (cron or
   intervals): new thread or one thread per automation, overlapping and missed runs, history.
 - [desktop.md](desktop.md) — running the desktop app (`./dev desktop`, `./dev app`) and what each

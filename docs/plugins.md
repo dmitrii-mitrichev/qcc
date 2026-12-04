@@ -75,6 +75,10 @@ is given only to threads that asked for it (`SpawnOptions::skills_enabled`). The
 `threads::watch` sends the `on_thread_settled` event when a thread finishes. An example of all of
 this is `plugins/orchestration` (see [Orchestration](orchestration.md)).
 
+`plugins/secrets` is the smallest example of a skill: it has only the `skills` permission and
+offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) commands. Plugins have no
+access to secret values yet.
+
 A few more imports serve plugins that work alongside the user's threads (an example of all of them
 is `plugins/reviewers`, see [Reviewers](reviewers.md)):
 
