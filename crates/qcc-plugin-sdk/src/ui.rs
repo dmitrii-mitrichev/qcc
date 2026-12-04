@@ -202,6 +202,12 @@ pub fn link(
     node
 }
 
+/// A button that opens the plugin's own settings in the app, for a problem the
+/// user fixes there.
+pub fn settings(label: impl Into<String>) -> Node {
+    Node::new("settings", json!({ "label": label.into() }))
+}
+
 /// An on/off switch: `action` arrives with `"true"` or `"false"`, what it is now.
 pub fn switch(label: impl Into<String>, on: bool, action: impl Into<String>) -> Node {
     Node::new("switch", json!({ "label": label.into(), "checked": on, "action": action.into() }))

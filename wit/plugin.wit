@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.6.0;
+package qcc:plugin@0.7.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -564,6 +564,31 @@ interface types {
     effort(tuple<string, string>),
     /// A permission mode: `read-only`, `ask`, `accept-edits`, `auto` or `full`.
     permission-mode,
+    /// The name of a secret, which the plugin reads with `secrets.get`. The app
+    /// shows whether it is set and sets or deletes its value in the secret store;
+    /// the value itself is never a setting. The name must be one the plugin's
+    /// `secrets` permission allows.
+    secret,
+    /// A list of rows with these columns, which the app edits as a table. The
+    /// value is a JSON array of objects keyed by column id, with text values; a
+    /// cell left out or empty means the column's default.
+    records(list<setting-column>),
+  }
+
+  /// What a column of a `records` setting holds.
+  enum setting-column-kind {
+    text,
+    /// The name of a secret, as in a `secret` setting.
+    secret,
+  }
+
+  record setting-column {
+    /// Letters, digits, `-` and `_`; unique within the setting.
+    id: string,
+    label: string,
+    kind: setting-column-kind,
+    /// What a row means when the cell is empty.
+    default: option<string>,
   }
 
   /// A setting of the plugin's own, which the user sets in the app's settings or

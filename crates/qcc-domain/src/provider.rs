@@ -381,6 +381,75 @@ pub enum SettingKind {
         model: String,
     },
     PermissionMode,
+    /// The name of a secret the plugin reads; clients set its value in the secret
+    /// store, never in the settings.
+    Secret,
+    /// Rows with these columns. The value is a JSON array of objects keyed by
+    /// column id; see [`records`].
+    Records {
+        columns: Vec<SettingColumn>,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum SettingColumnKind {
+    Text,
+    Secret,
+}
+
+/// A column of a [`SettingKind::Records`] setting.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SettingColumn {
+    pub id: String,
+    pub label: String,
+    pub kind: SettingColumnKind,
+    /// What a row means when the cell is empty.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+}
+
+/// A row of a records setting: cells by column id, empty ones left out.
+pub type Record = BTreeMap<String, String>;
+
+/// The rows of a records setting. Besides its JSON form the value may be written
+/// the short way, for the command line: rows separated by commas, semicolons or
+/// new lines, cells by spaces, in the order of the columns, trailing ones left
+/// out (`https://gitlab.com, https://gitlab.example.com GITLAB_WORK`).
+pub fn records(columns: &[SettingColumn], value: &str) -> Result<Vec<Record>, String> {
+    let rows = if value.trim_start().starts_with(['[', '{']) {
+        let rows: Vec<BTreeMap<String, String>> = serde_json::from_str(value)
+            .map_err(|error| format!("not a list of rows with text cells: {error}"))?;
+        for key in rows.iter().flat_map(BTreeMap::keys) {
+            if !columns.iter().any(|column| &column.id == key) {
+                return Err(format!("no column {key:?}"));
+            }
+        }
+        rows
+    } else {
+        let mut rows = Vec::new();
+        for row in value.split([',', ';', '\n']).map(str::trim).filter(|row| !row.is_empty()) {
+            let cells: Vec<&str> = row.split_whitespace().collect();
+            if cells.len() > columns.len() {
+                return Err(format!(
+                    "{row:?} has {} cells, the rows have {}: {}",
+                    cells.len(),
+                    columns.len(),
+                    columns.iter().map(|column| column.id.as_str()).collect::<Vec<_>>().join(", ")
+                ));
+            }
+            let cells = columns
+                .iter()
+                .zip(cells)
+                .map(|(column, cell)| (column.id.clone(), cell.to_owned()));
+            rows.push(cells.collect());
+        }
+        rows
+    };
+    Ok(rows
+        .into_iter()
+        .map(|row| row.into_iter().filter(|(_, cell)| !cell.trim().is_empty()).collect())
+        .collect())
 }
 
 /// A setting of a plugin's own. Every value is text.
@@ -399,9 +468,23 @@ pub struct SettingField {
 
 impl SettingField {
     /// Why `value` cannot be this setting's, or `None` if it can. `providers` are
-    /// the ids of the agent providers there are.
-    pub fn problem(&self, value: &str, providers: &[&str]) -> Option<String> {
+    /// the ids of the agent providers there are; `secret_allowed` says whether the
+    /// plugin may read a secret of that name.
+    pub fn problem(
+        &self,
+        value: &str,
+        providers: &[&str],
+        secret_allowed: &dyn Fn(&str) -> bool,
+    ) -> Option<String> {
         let id = &self.id;
+        let secret_problem = |name: &str| {
+            crate::check_secret_name(name).err().map(|problem| format!("{id}: {problem}")).or_else(
+                || {
+                    (!secret_allowed(name))
+                        .then(|| format!("{id}: the plugin may not read the secret {name}"))
+                },
+            )
+        };
         match &self.kind {
             SettingKind::Flag if value != "true" && value != "false" => {
                 Some(format!("{id} is true or false, not {value:?}"))
@@ -413,7 +496,28 @@ impl SettingField {
                 Some(format!("{id}: no plugin provides {value:?}"))
             }
             SettingKind::PermissionMode => value.parse::<PermissionMode>().err(),
+            SettingKind::Secret => secret_problem(value),
+            SettingKind::Records { columns } => match records(columns, value) {
+                Err(problem) => Some(format!("{id}: {problem}")),
+                Ok(rows) => columns
+                    .iter()
+                    .filter(|column| column.kind == SettingColumnKind::Secret)
+                    .flat_map(|column| rows.iter().filter_map(|row| row.get(&column.id)))
+                    .find_map(|name| secret_problem(name)),
+            },
             _ => None,
+        }
+    }
+
+    /// The value as it is kept: records in their JSON form, whichever way they
+    /// were written. Other kinds are kept as given.
+    pub fn normalized(&self, value: &str) -> String {
+        match &self.kind {
+            SettingKind::Records { columns } => match records(columns, value) {
+                Ok(rows) => serde_json::to_string(&rows).unwrap_or_else(|_| value.to_owned()),
+                Err(_) => value.to_owned(),
+            },
+            _ => value.to_owned(),
         }
     }
 }
@@ -506,5 +610,68 @@ mod tests {
         assert_eq!(Auto.fit(&without_auto), Some(AcceptEdits));
         assert_eq!(Full.fit(&without_auto), Some(Full));
         assert_eq!(Ask.fit(&[AcceptEdits, Full]), None);
+    }
+
+    fn instances() -> super::SettingField {
+        use super::{SettingColumn, SettingColumnKind, SettingField, SettingKind};
+        let column = |id: &str, kind, default: Option<&str>| SettingColumn {
+            id: id.into(),
+            label: id.into(),
+            kind,
+            default: default.map(Into::into),
+        };
+        SettingField {
+            id: "instances".into(),
+            label: "Instances".into(),
+            description: None,
+            kind: SettingKind::Records {
+                columns: vec![
+                    column("url", SettingColumnKind::Text, None),
+                    column("token", SettingColumnKind::Secret, Some("GITLAB_TOKEN")),
+                ],
+            },
+            default: None,
+        }
+    }
+
+    #[test]
+    fn records_are_read_from_json_or_the_short_form_and_kept_as_json() {
+        let field = instances();
+        let json =
+            r#"[{"url":"https://a.example"},{"token":"GITLAB_B","url":"https://b.example"}]"#;
+        assert_eq!(field.normalized("https://a.example, https://b.example GITLAB_B"), json);
+        assert_eq!(field.normalized(json), json);
+        assert_eq!(
+            field.normalized(r#"[{"url":"https://a.example","token":" "}]"#),
+            r#"[{"url":"https://a.example"}]"#
+        );
+        assert_eq!(field.normalized(""), "[]");
+        let super::SettingKind::Records { columns } = &field.kind else { unreachable!() };
+        let errors = [
+            ("https://a GITLAB_A extra", "has 3 cells"),
+            (r#"[{"host":"a"}]"#, "no column \"host\""),
+            (r#"[{"url":1}]"#, "not a list of rows"),
+            (r#"{"url":"a"}"#, "not a list of rows"),
+        ];
+        for (value, expected) in errors {
+            let error = super::records(columns, value).unwrap_err();
+            assert!(error.contains(expected), "{value}: {error}");
+        }
+    }
+
+    #[test]
+    fn secret_names_in_settings_must_be_well_formed_and_allowed() {
+        let allowed = |name: &str| name.starts_with("GITLAB_");
+        let field = instances();
+        assert_eq!(field.problem("https://a GITLAB_A, https://b", &[], &allowed), None);
+        let problem = field.problem("https://a OTHER", &[], &allowed).unwrap();
+        assert!(problem.contains("may not read the secret OTHER"), "{problem}");
+        let problem = field.problem("https://a 1GITLAB", &[], &allowed).unwrap();
+        assert!(problem.contains("is not a secret name"), "{problem}");
+
+        let token = super::SettingField { kind: super::SettingKind::Secret, ..field };
+        assert_eq!(token.problem("GITLAB_TOKEN", &[], &allowed), None);
+        assert!(token.problem("TOKEN", &[], &allowed).is_some());
+        assert!(token.problem("", &[], &allowed).is_some());
     }
 }

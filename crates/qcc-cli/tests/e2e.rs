@@ -3001,16 +3001,31 @@ fn a_plugin_is_told_its_own_settings() {
         told["threads"][0]["last_message"].as_str().unwrap().to_owned()
     };
     // Unset, a setting is its default; one without a default is not told.
-    assert_eq!(ask(&daemon), "greeting=hello\nloud=false");
+    assert_eq!(ask(&daemon), "greeting=hello\nloud=false\ntoken=ECHO_TOKEN");
     let shown = daemon.qcc(&["plugin", "settings", "provider-echo"]).stdout;
     assert!(shown.contains("greeting             hello  (default)"), "{shown}");
     assert!(shown.contains("calm | cheery"), "{shown}");
 
-    for (setting, value) in [("greeting", "hi there"), ("voice", "calm"), ("agent", "echo")] {
+    assert!(shown.contains("rows of: url [token = ECHO_TOKEN]"), "{shown}");
+
+    for (setting, value) in [
+        ("greeting", "hi there"),
+        ("voice", "calm"),
+        ("agent", "echo"),
+        ("servers", "https://a.example, https://b.example ECHO_B"),
+    ] {
         let set = daemon.qcc(&["plugin", "set", "provider-echo", setting, value]);
         assert!(set.ok, "{}", set.stderr);
     }
-    assert_eq!(ask(&daemon), "greeting=hi there\nloud=false\nvoice=calm\nagent=echo");
+    // Rows written the short way are kept, and told, as JSON.
+    let servers =
+        r#"servers=[{"url":"https://a.example"},{"token":"ECHO_B","url":"https://b.example"}]"#;
+    assert_eq!(
+        ask(&daemon),
+        format!(
+            "greeting=hi there\nloud=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN\n{servers}"
+        )
+    );
 
     for (setting, value, why) in [
         ("voice", "shouty", "one of calm, cheery"),
@@ -3018,14 +3033,22 @@ fn a_plugin_is_told_its_own_settings() {
         ("agent", "nobody", "no plugin provides"),
         ("mode", "loose", "unknown permission mode"),
         ("nope", "x", "has no setting"),
+        ("token", "GITLAB_TOKEN", "may not read the secret GITLAB_TOKEN"),
+        ("token", "2FA", "is not a secret name"),
+        ("servers", "https://c.example OTHER", "may not read the secret OTHER"),
+        ("servers", r#"[{"host":"c"}]"#, "no column"),
     ] {
         let refused = daemon.qcc(&["plugin", "set", "provider-echo", setting, value]);
         assert!(!refused.ok && refused.stderr.contains(why), "{setting}: {}", refused.stderr);
     }
     assert!(daemon.qcc(&["plugin", "set", "provider-echo", "greeting"]).ok);
+    assert!(daemon.qcc(&["plugin", "set", "provider-echo", "servers"]).ok);
     daemon.stop();
     let daemon = Daemon::start(dir.path());
-    assert_eq!(ask(&daemon), "greeting=hello\nloud=false\nvoice=calm\nagent=echo");
+    assert_eq!(
+        ask(&daemon),
+        "greeting=hello\nloud=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN"
+    );
 }
 
 #[test]

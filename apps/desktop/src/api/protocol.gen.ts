@@ -1315,6 +1315,17 @@ export type SendMode =
  */
 "steer";
 
+/**  A column of a [`SettingKind::Records`] setting. */
+export type SettingColumn = {
+	id: string,
+	label: string,
+	kind: SettingColumnKind,
+	/**  What a row means when the cell is empty. */
+	default?: string | null,
+};
+
+export type SettingColumnKind = "text" | "secret";
+
 /**  A setting of a plugin's own. Every value is text. */
 export type SettingField = {
 	/**  Letters, digits, `-` and `_`; unique within the plugin. */
@@ -1338,7 +1349,17 @@ export type SettingKind = { type: "text" } |
  *  An effort level of the model the setting `model` holds, for the provider
  *  the setting `provider` holds.
  */
-{ type: "effort"; provider: string; model: string } | { type: "permission-mode" };
+{ type: "effort"; provider: string; model: string } | { type: "permission-mode" } | 
+/**
+ *  The name of a secret the plugin reads; clients set its value in the secret
+ *  store, never in the settings.
+ */
+{ type: "secret" } | 
+/**
+ *  Rows with these columns. The value is a JSON array of objects keyed by
+ *  column id; see [`records`].
+ */
+{ type: "records"; columns: SettingColumn[] };
 
 /**  What the user set for the daemon. Kept in `<data>/settings.json`. */
 export type Settings = {

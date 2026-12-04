@@ -2,7 +2,8 @@
 
 use qcc_domain::plausible_icon;
 use qcc_domain::{
-    AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, SettingField, SettingKind,
+    AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, SettingColumn,
+    SettingColumnKind, SettingField, SettingKind,
 };
 use qcc_domain::{
     ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam, DeliverMode, Delta,
@@ -379,6 +380,21 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                     SettingKind::Effort { provider, model }
                 }
                 wit::SettingKind::PermissionMode => SettingKind::PermissionMode,
+                wit::SettingKind::Secret => SettingKind::Secret,
+                wit::SettingKind::Records(columns) => SettingKind::Records {
+                    columns: columns
+                        .into_iter()
+                        .map(|column| SettingColumn {
+                            id: column.id,
+                            label: column.label,
+                            kind: match column.kind {
+                                wit::SettingColumnKind::Text => SettingColumnKind::Text,
+                                wit::SettingColumnKind::Secret => SettingColumnKind::Secret,
+                            },
+                            default: column.default,
+                        })
+                        .collect(),
+                },
             },
             default: field.default,
         }),

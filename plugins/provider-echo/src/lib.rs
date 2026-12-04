@@ -1183,6 +1183,26 @@ impl Plugin for Echo {
             field("model", "Model", SettingKind::Model("agent".into()), None),
             field("effort", "Effort", SettingKind::Effort(("agent".into(), "model".into())), None),
             field("mode", "Permissions", SettingKind::PermissionMode, None),
+            field("token", "Token", SettingKind::Secret, Some("ECHO_TOKEN")),
+            field(
+                "servers",
+                "Servers",
+                SettingKind::Records(vec![
+                    SettingColumn {
+                        id: "url".into(),
+                        label: "URL".into(),
+                        kind: SettingColumnKind::Text,
+                        default: None,
+                    },
+                    SettingColumn {
+                        id: "token".into(),
+                        label: "Token".into(),
+                        kind: SettingColumnKind::Secret,
+                        default: Some("ECHO_TOKEN".into()),
+                    },
+                ]),
+                None,
+            ),
         ]
     }
 

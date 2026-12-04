@@ -706,6 +706,17 @@ pub fn setting_kind(kind: &SettingKind) -> String {
         SettingKind::Model { provider } => format!("a model of the agent in {provider}"),
         SettingKind::Effort { model, .. } => format!("an effort level of the model in {model}"),
         SettingKind::PermissionMode => PermissionMode::ALL.map(PermissionMode::as_str).join(" | "),
+        SettingKind::Secret => "the name of a secret; its value: qcc secret set".into(),
+        SettingKind::Records { columns } => {
+            let columns: Vec<String> = columns
+                .iter()
+                .map(|column| match &column.default {
+                    Some(default) => format!("[{} = {default}]", column.id),
+                    None => column.id.clone(),
+                })
+                .collect();
+            format!("rows of: {}, separated by commas, or JSON", columns.join(" "))
+        }
     }
 }
 

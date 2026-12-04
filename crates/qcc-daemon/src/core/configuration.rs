@@ -19,7 +19,7 @@ impl Core {
         // Turning plugins on and off starts and stops them; that takes its own methods.
         next.disabled_plugins = self.settings.disabled_plugins.clone();
         settings::check(&next).map_err(|message| RpcError::new(codes::INVALID_PARAMS, message))?;
-        self.check_plugin_settings(&next)?;
+        self.check_plugin_settings(&mut next)?;
         let before = self.settings.plugins.clone();
         // The qcc MCP servers of every thread, to bring running sessions along with
         // a change of them.
@@ -52,13 +52,14 @@ impl Core {
         Ok(self.settings_result())
     }
 
-    /// The settings of a plugin that is loaded must be its own and fit them. Those
-    /// of a plugin not loaded now are kept as they are, for when it is back.
-    fn check_plugin_settings(&self, settings: &Settings) -> Result<(), RpcError> {
+    /// The settings of a plugin that is loaded must be its own and fit them, and
+    /// are kept in their normal form. Those of a plugin not loaded now are kept as
+    /// they are, for when it is back.
+    fn check_plugin_settings(&self, settings: &mut Settings) -> Result<(), RpcError> {
         let providers: Vec<String> =
             self.host.providers().map(|(_, info)| info.id.to_string()).collect();
         let providers: Vec<&str> = providers.iter().map(String::as_str).collect();
-        for (id, values) in &settings.plugins {
+        for (id, values) in &mut settings.plugins {
             let Some(plugin) = self.host.plugin(id) else {
                 continue;
             };
@@ -70,9 +71,11 @@ impl Core {
                         format!("plugin {id} has no setting {name:?}"),
                     )
                 })?;
-                if let Some(problem) = field.problem(value, &providers) {
+                let secret_allowed = |name: &str| plugin.permissions().allows_secret(name);
+                if let Some(problem) = field.problem(value, &providers, &secret_allowed) {
                     return Err(RpcError::new(codes::INVALID_PARAMS, format!("{id}: {problem}")));
                 }
+                *value = field.normalized(value);
             }
         }
         Ok(())
