@@ -136,6 +136,7 @@ flowchart LR
     orch["orchestration"]
     rev["reviewers"]
     notify["notify"]
+    gl["gitlab"]
   end
   qccd --> claude --> c1["claude -p"]
   qccd --> codex --> c2["codex app-server"]
@@ -144,6 +145,7 @@ flowchart LR
   qccd --> orch
   qccd --> rev
   qccd --> notify -. "notification.show" .-> app
+  qccd --> gl -. "https" .-> gitlab["GitLab API"]
 ```
 
 - **`qccd`**, the daemon, holds the threads, the event journal and the plugin host. Agents keep
@@ -223,6 +225,7 @@ temporary daemon.
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | projects, isolated worktrees, delivering work back, comments on changes |
 | 🪆 [Orchestration](docs/orchestration.md) | agents starting agents, permission inheritance, `handoff` and `review` |
 | 🔍 [Reviewers](docs/reviewers.md) | reviewers that look at a thread's changes when its agent is done: profiles, triggers, findings as line comments |
+| 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; gitlab.com and self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |
 | ⏰ [Automations](docs/automations.md) | prompts sent to an agent on a schedule: cron or intervals, overlapping and missed runs, history |
 | 🖥️ [Desktop app](docs/desktop.md) | screens, panels, shortcuts, layout |

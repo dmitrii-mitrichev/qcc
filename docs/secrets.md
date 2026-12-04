@@ -149,6 +149,13 @@ secret.
 threads get `secrets.updated` with the whole list (no values) when it changes. The request in a
 thread is an interaction of type `secret` (`{"type": "secret", "name", "prompt", "scope"}`).
 
+## For plugins
+
+A plugin reads a secret with the `secrets` import, and only names its manifest lists
+(`secrets = ["GITLAB_*"]`); the daemon resolves the scope by the thread's project like `exec` does.
+The bundled `gitlab` plugin reads its token this way ([GitLab](gitlab.md)); how it works is in
+[Writing a plugin](plugins.md#secrets-and-http).
+
 ## For agents
 
 The bundled `secrets` plugin gives every agent the `qcc-secrets` skill: how to use `exec`, `list`

@@ -55,6 +55,7 @@ WASM-плагинами.
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
 | `plugins/secrets` | skill `qcc-secrets`: как агентам пользоваться секретами (`qcc secret`), не видя значений |
 | `plugins/reviewers` | ревьюеры: другие агенты смотрят изменения треда и оставляют замечания комментариями к строкам |
+| `plugins/gitlab` | merge request'ы ветки треда в правой панели; токен из секретов (`secrets`), API через `http` |
 | `wit/plugin.wit` | контракт плагинов |
 | `apps/desktop` | фронтенд (`src/`) и Tauri-оболочка (`src-tauri/`) |
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |

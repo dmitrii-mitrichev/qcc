@@ -76,8 +76,8 @@ is given only to threads that asked for it (`SpawnOptions::skills_enabled`). The
 this is `plugins/orchestration` (see [Orchestration](orchestration.md)).
 
 `plugins/secrets` is the smallest example of a skill: it has only the `skills` permission and
-offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) commands. Plugins have no
-access to secret values yet.
+offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) commands. A plugin
+that needs a value itself asks for it with the `secrets` import, below.
 
 A few more imports serve plugins that work alongside the user's threads (an example of all of them
 is `plugins/reviewers`, see [Reviewers](reviewers.md)):
@@ -124,6 +124,38 @@ is `plugins/reviewers`, see [Reviewers](reviewers.md)):
   that qcc does itself (choosing the model, starting over). A message that starts with a command
   must reach the agent the way it runs one: `qcc_plugin_sdk::slash_command` recognises it, and
   `with_notes` puts qcc's notes after such a message instead of before it.
+
+## Secrets and HTTP
+
+A plugin that talks to a service on the user's behalf needs the user's token and the network. Both
+are imports with permissions that name exactly what the plugin may reach; `plugins/gitlab` uses
+them (see [GitLab](gitlab.md)).
+
+- **Secrets** (permission `secrets = ["GITLAB_TOKEN", "SENTRY_*"]`): `secrets::get(name, thread)`
+  gives the value of one of the user's [secrets](secrets.md), or none when there is no such secret.
+  An entry is a name or a prefix ending in `*`; a bare `*` allows nothing. The host refuses a name
+  the permission does not cover before it asks the daemon. With a thread, the thread's project's
+  secret comes first and the global one second, as for `qcc secret exec` in that thread; without
+  one, only global secrets. The daemon answers from the values it keeps in memory to redact
+  timelines, so the call does not wait on the keyring; right after a start, before those are read,
+  it fails and is worth trying again. The daemon logs which plugin read which name and scope, never
+  the value. Values a plugin puts in a timeline are redacted like any other, but a plugin should
+  not put them there, nor in its views or logs.
+- **HTTP** (permission `http = ["https://api.example.com", "https://*.example.com", "https://*"]`):
+  `http::send(request)` sends a request (method, URL, headers, body, timeout up to 120 s, 30 s by
+  default) and returns an id at once; the answer comes later to `Plugin::on_http_response` with
+  that id: the status, headers (names in lowercase) and body, or an error when no answer came. Any
+  status is an answer, 4xx and 5xx included. An entry of the permission is an origin: a scheme, a
+  host or `*.` and a domain for its subdomains, or `*` for any host, and an optional `:port` (any
+  port without one). The URL's origin is checked before anything is sent; redirects are not
+  followed, so a 3xx is the answer and the plugin decides whether its `location` is allowed. A
+  body over 4 MiB fails the request, and a plugin has at most 16 requests in flight. Requests go
+  from the daemon, over TLS checked against the system's certificates, and honour the usual proxy
+  variables; the daemon logs the method and URL, never header values.
+
+Both appear among the plugin's permissions in `qcc plugin list` and in the app. For a plugin whose
+user names the server (a self-hosted GitLab), `https://*` is the honest permission: the plugin
+checks that a request goes to a server the user named, the host only that it is https.
 
 ## Following every thread and notifying the user
 

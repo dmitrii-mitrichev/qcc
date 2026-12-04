@@ -10,6 +10,9 @@
 - [reviewers.md](reviewers.md) — the `reviewers` plugin: reviewer profiles, triggers (when the
   agent is done, every turn, by hand), reviewers as child threads, findings as line comments or one
   message to the agent.
+- [gitlab.md](gitlab.md) — the `gitlab` plugin: merge requests of a thread's branch beside the
+  thread (pipeline, mergeability, approvals, open discussions), gitlab.com and self-hosted
+  instances, the token as a secret, how often it asks the API.
 - [secrets.md](secrets.md) — secrets agents use without seeing them: the keyring or a file,
   global and project scopes, `qcc secret exec` with redacted output, `qcc secret ask` and the
   hidden field in the app, redaction of values from every timeline, and what it does not protect.
@@ -22,4 +25,5 @@
 - [development.md](development.md) — dev commands, repository architecture, and recorded agent
   traffic for bridge tests.
 - [plugins.md](plugins.md) — writing a plugin: host limits, plugin UI, commands, skills, threads,
-  following every thread, desktop notifications (the `notify` plugin), settings and permissions.
+  following every thread, desktop notifications (the `notify` plugin), secrets and HTTP for
+  plugins, settings and permissions.

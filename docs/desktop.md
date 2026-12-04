@@ -420,7 +420,11 @@ to the agent.
   dismissed and restored here. Below, how the thread is reviewed: profiles, agent, model and
   effort, delivery, trigger, delay, rounds at most, and the rounds' history (see
   [Reviewers](reviewers.md)). Reviewers themselves are service threads, kept out of the sidebar
-  and the overview; "reasoning" opens one. Plugins can add tabs here the same way.
+  and the overview; "reasoning" opens one.
+- "Merge requests" (the `gitlab` plugin): the merge requests of the thread's branch in GitLab, with
+  their state, pipeline, mergeability, approvals and unresolved threads; a title opens the merge
+  request in the browser, **Refresh** asks GitLab again. Without a token or a GitLab remote it
+  says why and what to run (see [GitLab](gitlab.md)). Plugins can add tabs here the same way.
 
 In a narrow window the panel opens over the thread, and `Esc` closes it. This is the default
 layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).

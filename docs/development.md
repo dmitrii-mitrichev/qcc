@@ -53,6 +53,7 @@ plugins/env-git-worktree  environment: a git worktree per thread
 plugins/orchestration     skill for agents, handoff and review commands
 plugins/notify            desktop notifications when an agent finishes, fails or asks
 plugins/reviewers         reviewer agents that look at a thread's changes and comment
+plugins/gitlab            merge requests of a thread's branch, beside the thread
 ```
 
 The main rule: **the bridge knows the dialect, the core knows the timeline.** A provider plugin

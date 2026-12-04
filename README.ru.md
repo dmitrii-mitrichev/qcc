@@ -136,6 +136,7 @@ flowchart LR
     orch["orchestration"]
     rev["reviewers"]
     notify["notify"]
+    gl["gitlab"]
   end
   qccd --> claude --> c1["claude -p"]
   qccd --> codex --> c2["codex app-server"]
@@ -144,6 +145,7 @@ flowchart LR
   qccd --> orch
   qccd --> rev
   qccd --> notify -. "notification.show" .-> app
+  qccd --> gl -. "https" .-> gitlab["GitLab API"]
 ```
 
 - **`qccd`** — демон: треды, журнал событий и хост плагинов. Агенты продолжают работать, когда
@@ -225,6 +227,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | проекты, изолированные worktree, возврат работы, комментарии к изменениям |
 | 🪆 [Orchestration](docs/orchestration.md) | агенты запускают агентов, наследование режима, `handoff` и `review` |
 | 🔍 [Reviewers](docs/reviewers.md) | критики, которые смотрят изменения треда, когда агент закончил: профили, триггеры, находки как комментарии к строкам |
+| 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; gitlab.com и self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
 | ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |
 | 🖥️ [Desktop app](docs/desktop.md) | экраны, панели, горячие клавиши, раскладка |
