@@ -4,6 +4,56 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.2.0] - 2026-12-04
+
+Protocol version 17, plugin API 0.7: a daemon, the CLI and the app of 0.1.0 do not talk to those of
+this release, and plugins built for API 0.3 have to be rebuilt.
+
+### Added
+
+- Secrets: tokens and passwords kept by the daemon in the system keyring or a file store, per
+  project or global. `qcc secret set`, `list`, `rm`, `exec` (runs a command with secrets in its
+  environment and redacts their values from the output) and `ask`, with which an agent asks the
+  user for a missing secret; values are redacted from timelines. The app manages them in the
+  settings and on a project's Secrets tab, and shows an agent's request as a hidden field. The
+  `qcc-secrets` skill tells agents how to use them.
+- A GitLab plugin: the merge requests of a thread's branch in a panel beside it, with instances set
+  up as rows of a URL and a token.
+- Sub-agents in the timeline: the steps of a sub-agent of Claude Code, Codex or opencode go under
+  the call that runs it, which the app shows as a card that unfolds into its log, with the
+  sub-agent's report and what it spent.
+- What an agent waits on in the background (commands, monitors, sub-agents, wakeups, scheduled
+  prompts, Codex sleeping within a turn), pinned over the composer with countdowns and marked
+  wherever the thread is listed.
+- The agent's task list (Claude Code's TodoWrite and task tools, Codex plans, ACP plans) over the
+  composer, its count on cards and rows, and its items in the timeline. Claude Code's task tools
+  are used only when the `todo-tools` setting is on; Claude 5 models go without them by default.
+- Notes on the agent's replies, left where they belong in the text and sent with the next message.
+- Changes: the unchanged lines hidden between hunks expand, and find searches a thread's changes,
+  folded lines included.
+- The files tree shows ignored files, dimmed, behind a toggle (`thread.list_dir` lists them on
+  request).
+- Plugin settings of the `secret` and `records` kinds, and a settings UI node; a plugin's settings
+  open from its view.
+- A timeline text size apart from the interface scale.
+
+### Changed
+
+- The composer bar carries the agent and model selector, the permission mode and a context ring
+  instead of the header; effort and permission chips show how strong the setting is; queue or
+  steer is picked from a split send button, also before a turn starts; work shows as a pulsing dot.
+- Switching a thread's agent asks for confirmation; other agents' models are asked for only when
+  needed; the search text is offered as a model id only when no listed model matches.
+- Plugin thread commands are in the thread's context menu (several of one plugin share a submenu)
+  instead of a More menu and an Archive button in the header.
+- Settings are on tabs, with folded plugin cards and grouped general settings.
+
+### Fixed
+
+- The project dialog scrolls instead of growing past the window.
+- Styled scrollbars, so the sidebar's no longer shows through menus.
+- The plugin host keeps thread changes from plugins without the `thread-events` permission.
+
 ## [0.1.0] - 2026-11-28
 
 The first release. Protocol version 12, plugin API 0.3.
