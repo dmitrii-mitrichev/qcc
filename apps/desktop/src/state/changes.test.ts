@@ -417,6 +417,44 @@ describe("ThreadChangesReader", () => {
     expect(reader.getState().wholes.has("a.ts")).toBe(false);
   });
 
+  it("keeps what was expanded across showing the file whole, which also gives the hidden lines", async () => {
+    const lines = Array.from({ length: 30 }, (_, at) => `line ${at + 1}`);
+    const head = "diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n";
+    const asked: ThreadDiffParams[] = [];
+    const reader = new ThreadChangesReader("t", {
+      changes: async () => list(A),
+      diff: async (params) => {
+        asked.push(params);
+        if (!params.full) return { diff: `${head}@@ -10 +10 @@\n-line 10\n+new 10\n` };
+        const body = lines.map((line, at) => (at === 9 ? `-${line}\n+new 10` : ` ${line}`));
+        return { diff: `${head}@@ -1,30 +1,30 @@\n${body.join("\n")}\n` };
+      },
+    });
+    reader.reload();
+    await vi.advanceTimersByTimeAsync(0);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    reader.setFull("a.ts", true);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.getState().wholes.get("a.ts")?.state).toBe("read");
+    reader.setFull("a.ts", false);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    reader.expand("a.ts", 0, "all");
+    // No read of its own: the whole file is already there.
+    expect(asked).toHaveLength(3);
+    const diff = shownDiffs(reader.getState()).get("a.ts");
+    expect(diff?.state === "read" && diff.file.lines[0]).toEqual({ kind: "context", text: "line 1", oldNo: 1, newNo: 1 });
+    reader.setFull("a.ts", true);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    reader.setFull("a.ts", false);
+    reader.want(["a.ts"]);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(reader.getState().expansions.get("a.ts")?.get(0)?.top).toBe(Number.POSITIVE_INFINITY);
+  });
+
   it("keeps readers that views hold, and the last few others", () => {
     const made: string[] = [];
     const readers = new ChangesReaders((id) => {

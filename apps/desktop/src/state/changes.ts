@@ -249,8 +249,12 @@ export function withDiff(
     const shown = before.file;
     const truncated = Boolean(result.truncated) && file === last;
     const same = shown !== undefined && sameFile(shown, file);
-    // Another diff has other gaps, and the whole file read for the old one may be out of date.
-    if (!same) {
+    // A file read whole is where the hidden lines of its diff come from, so what the user
+    // expanded is still there when they go back to the changes alone.
+    const otherMode = Boolean(before.full) !== full;
+    if (full) wholes.set(path, { state: "read", file });
+    else if (!same && !otherMode) {
+      // Another diff has other gaps, and the whole file read for the old one may be out of date.
       wholes.delete(path);
       expansions.delete(path);
     }
@@ -262,7 +266,8 @@ export function withDiff(
       ...(full ? { full } : {}),
     });
   }
-  const kept = <T,>(before: ReadonlyMap<string, T>, after: Map<string, T>) => (after.size === before.size ? before : after);
+  const kept = <T,>(before: ReadonlyMap<string, T>, after: Map<string, T>) =>
+    after.size === before.size && [...after].every(([path, value]) => before.get(path) === value) ? before : after;
   return { ...state, diffs, wholes: kept(state.wholes, wholes), expansions: kept(state.expansions, expansions) };
 }
 
