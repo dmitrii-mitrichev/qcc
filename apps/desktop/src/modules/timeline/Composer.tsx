@@ -51,12 +51,15 @@ const DELIVERIES: { mode: SendMode; title: string; description: string }[] = [
   { mode: "steer", title: "Steer", description: "Feed it into the turn that is running now" },
 ];
 
-function statusText(thread: Thread): string {
-  if ((thread.pending_interactions ?? []).length > 0) return "Waiting for your answer";
-  if (thread.status === "active") return "Working…";
-  if (thread.status === "failed") return "Failed — send a message to try again";
-  if (thread.environment?.state === "pending") return "Preparing the environment…";
-  return "";
+/** `label` is what the bar shows; working shows none, only a pulsing dot. */
+type Status = { text: string; label: string | null };
+
+function composerStatus(thread: Thread): Status | null {
+  if ((thread.pending_interactions ?? []).length > 0) return { text: "Waiting for your answer", label: "Waiting for you" };
+  if (thread.status === "active") return { text: "Working…", label: null };
+  if (thread.status === "failed") return { text: "Failed — send a message to try again", label: "Failed" };
+  if (thread.environment?.state === "pending") return { text: "Preparing the environment…", label: "Preparing…" };
+  return null;
 }
 
 export function Composer(props: { thread: Thread; timeline: Timeline; provider?: ProviderInfo; context: ThreadContext }) {
@@ -157,7 +160,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
 
   const usage = timeline.usage;
   const used = usage ? contextUsed(usage) : null;
-  const status = statusText(thread);
+  const status = composerStatus(thread);
   return (
     <div className="border-t px-6 pt-2.5 pb-3.5">
       <form
@@ -228,8 +231,8 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             />
             {/* Two groups: the chips, then the status with the send controls. When they do not fit
                 on one line the second goes whole onto its own line, at the right. The chips compact
-                where even their own line is narrow, and "Working…" folds into a dot (the `composer`
-                container). Its queries are in px: under the webview's zoom, rem in them scales. */}
+                where even their own line is narrow (the `composer` container); its queries are in
+                px: under the webview's zoom, rem in them scales. */}
             <InputGroupAddon align="block-end" className="@container/composer flex-wrap gap-x-3 gap-y-1.5">
               <div className="flex min-w-0 flex-[1_1_auto] flex-wrap items-center gap-x-3 gap-y-1.5">
                 <InputGroupButton
@@ -249,7 +252,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 <BlockChips slot="thread.composer" context={props.context} />
               </div>
               <div className="ml-auto flex min-w-0 flex-[0_1_auto] flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
-                {status && <ComposerStatus status={status} busy={busy} />}
+                <ComposerStatus status={status} />
                 {usage && used !== null && <ContextUsage used={used} usage={usage} />}
                 <div className="flex flex-none items-center gap-2">
                   {busy && (
@@ -346,14 +349,19 @@ function ContextUsage({ used, usage }: { used: number; usage: UsageSnapshot }) {
   );
 }
 
-/** While the agent works and the bar is narrow, "Working…" folds into a pulsing dot. */
-function ComposerStatus({ status, busy }: { status: string; busy: boolean }) {
+/** The live region stays mounted, so screen readers hear each status as it changes. */
+function ComposerStatus({ status }: { status: Status | null }) {
   return (
-    <span className={cn("flex min-w-0 items-center", busy && "status-working")} title={status}>
-      {busy && (
-        <span aria-hidden className="hidden size-2 flex-none rounded-full bg-current @max-[640px]/composer:block" />
+    <span role="status" aria-live="polite" className="flex min-w-0 items-center" title={status?.text}>
+      {status && <span className="sr-only">{status.text}</span>}
+      {status?.label === null && (
+        <span aria-hidden className="status-working size-2 flex-none rounded-full bg-current" />
       )}
-      <span className={cn("min-w-0 truncate", busy && "@max-[640px]/composer:sr-only")}>{status}</span>
+      {status?.label && (
+        <span aria-hidden className="min-w-0 truncate">
+          {status.label}
+        </span>
+      )}
     </span>
   );
 }
