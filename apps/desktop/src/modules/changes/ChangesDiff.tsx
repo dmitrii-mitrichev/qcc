@@ -30,6 +30,15 @@ import { type ChangesState, type ThreadChangesReader, isBinary, shownDiffs } fro
 import type { CommentStop } from "../../state/commentNav";
 import type { DiffFile, DiffLine } from "../../state/diff";
 import { EXPAND_STEP, type ExpandHow, type Gap, gapActions } from "../../state/diffGaps";
+import {
+  type SearchHit,
+  hitMarks,
+  hitRow,
+  keepCurrent,
+  markedPieces,
+  searchChanges,
+  stepHit,
+} from "../../state/diffSearch";
 import { type ChangesFocus, focusRow } from "../../state/focus";
 import {
   type DiffRow,
@@ -45,10 +54,21 @@ import {
 import type { Token } from "@/lib/highlightProtocol";
 import { type InView, diffHighlights } from "@/lib/diffHighlights";
 import { DiffStat, diffDocument } from "../../ui/kit";
-import { CodeText, SourceStatusList, clickSource, hoverSource, keySource, leaveSource } from "../../ui/kit/SourceCode";
+import {
+  CodeText,
+  SEARCH_CURRENT_CLASS,
+  SEARCH_HIT_CLASS,
+  SourceStatusList,
+  clickSource,
+  hoverSource,
+  keySource,
+  leaveSource,
+} from "../../ui/kit/SourceCode";
 import { useSourceSurface } from "../../ui/kit/sourceSessions";
+import type { LineSpan } from "../../state/sourceText";
 import type { SourceDecoration, SourceDocument, SourceStatus } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
+import { ChangesSearch } from "./ChangesSearch";
 import type { Review } from "./review";
 
 const READ_AHEAD = 80;
@@ -102,6 +122,17 @@ export function ChangesDiff({
   );
   const fileOf = useCallback((path: string) => shownFile(diffs.get(path)), [diffs]);
   const expand = useCallback((path: string, gap: number, how: ExpandHow) => reader.expand(path, gap, how), [reader]);
+
+  const [find, setFind] = useState<{ open: boolean; query: string }>({ open: false, query: "" });
+  const searchInput = useRef<HTMLInputElement>(null);
+  const query = find.open ? find.query : "";
+  const searching = query !== "";
+  const allPaths = useMemo(() => files.map((file) => file.path), [files]);
+  const result = useMemo(() => searchChanges(query, files, diffs), [query, files, diffs]);
+  // The hit gone to, kept by what it is, so it stays as more files are read or lines expanded.
+  const [hit, setHit] = useState<SearchHit | null>(null);
+  const current = useMemo(() => keepCurrent(hit, result.hits, allPaths), [hit, result.hits, allPaths]);
+  const marks = useMemo(() => hitMarks(result.hits, current), [result.hits, current]);
   const extent = useMemo(() => diffExtent(rows, fileOf), [rows, fileOf]);
   const viewWidth = useWidth(scrollRef);
 
@@ -161,8 +192,10 @@ export function ChangesDiff({
   }, [rows, virtualizer]);
 
   useEffect(() => {
-    reader.want(wantedPaths(rows, first - 1, last - 1 + READ_AHEAD));
-  }, [reader, rows, first, last, state]);
+    // Searching reads every file, after those in view, so matches in folded files are found too.
+    const inView = wantedPaths(rows, first - 1, last - 1 + READ_AHEAD);
+    reader.want(searching ? [...inView, ...allPaths] : inView);
+  }, [reader, rows, first, last, state, searching, allPaths]);
 
   useEffect(() => {
     const inView = new Map<DiffFile, InView>();
@@ -332,6 +365,79 @@ export function ChangesDiff({
     }
   }, [rows, state, virtualizer, fileOf, review, seekSeq]);
 
+  // Going to a hit: open its file, then scroll its row into view and its text into sight sideways.
+  const seekingHit = useRef<SearchHit | null>(null);
+  const [hitSeq, setHitSeq] = useState(0);
+  const goToHit = useCallback(
+    (target: SearchHit | undefined) => {
+      setHit(target ?? null);
+      if (!target) return;
+      seekingHit.current = target;
+      toggle(target.path, true);
+      setHitSeq((seq) => seq + 1);
+    },
+    [toggle],
+  );
+  // A new query goes to its first hit as soon as there is one.
+  const toFirst = useRef(false);
+  const typed = useCallback((text: string) => {
+    toFirst.current = true;
+    setHit(null);
+    setFind((now) => ({ ...now, query: text }));
+  }, []);
+  useEffect(() => {
+    if (!toFirst.current || result.hits.length === 0) return;
+    toFirst.current = false;
+    goToHit(result.hits[0]);
+  }, [result.hits, goToHit]);
+  const stepFind = useCallback(
+    (by: 1 | -1) => goToHit(result.hits[stepHit(current, result.hits.length, by)]),
+    [goToHit, result.hits, current],
+  );
+  const openFind = useCallback(() => {
+    setFind((now) => ({ ...now, open: true }));
+    // Already open: take the focus back to it, the query selected to type over.
+    requestAnimationFrame(() => {
+      searchInput.current?.focus();
+      searchInput.current?.select();
+    });
+  }, []);
+  const closeFind = useCallback(() => {
+    setFind((now) => ({ ...now, open: false }));
+    seekingHit.current = null;
+    toFirst.current = false;
+    scrollRef.current?.focus();
+  }, []);
+  useLayoutEffect(() => {
+    const want = seekingHit.current;
+    const element = scrollRef.current;
+    if (!want || !element) return;
+    const key = hitRow(want);
+    const at = rows.findIndex((row) => row.key === key);
+    const start = virtualizer.measurementsCache[at + 1]?.start;
+    if (at < 0 || start === undefined) {
+      if (state.diffs.get(want.path)?.state === "failed") seekingHit.current = null;
+      return;
+    }
+    seekingHit.current = null;
+    const top = element.scrollTop;
+    const room = want.index === null ? 0 : UNDER_HEADER - LINE_HEIGHT;
+    if (start < top + room || start + LINE_HEIGHT > top + element.clientHeight) {
+      const offset = want.index === null ? 0 : Math.round(element.clientHeight / 2);
+      anchor.current = { key, offset, header: `f:${want.path}`, headerOffset: 0 };
+      element.scrollTop = start - offset;
+    }
+    if (want.index === null) return;
+    const line = want.index + 1;
+    // The line is drawn on the next frame, once the virtualizer sees the new scroll.
+    requestAnimationFrame(() => {
+      const code = element.querySelector<HTMLElement>(
+        `[data-source-doc="${CSS.escape(want.path)}"][data-source-line="${line}"] [data-source-code]`,
+      );
+      if (code) revealSideways(element, code, want, inset);
+    });
+  }, [rows, state, virtualizer, hitSeq, inset]);
+
   // Rows are positioned absolutely, out of their file's flow, so the current file's header
   // is drawn again over them instead of being `position: sticky`.
   const fileSpans = useMemo(() => {
@@ -350,7 +456,29 @@ export function ChangesDiff({
 
   const stuckRow = stuck && rows[stuck.index];
   return (
-    <div data-changes-view className="flex min-h-0 flex-1 flex-col">
+    <div
+      data-changes-view
+      className="flex min-h-0 flex-1 flex-col"
+      onKeyDown={(event) => {
+        if (event.key.toLowerCase() === "f" && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+          event.preventDefault();
+          openFind();
+        } else if (event.key === "Escape" && find.open && event.target === scrollRef.current) {
+          closeFind();
+        }
+      }}
+    >
+      {find.open && (
+        <ChangesSearch
+          input={searchInput}
+          query={find.query}
+          setQuery={typed}
+          result={result}
+          current={current}
+          step={stepFind}
+          close={closeFind}
+        />
+      )}
       {bar?.(goToComment)}
       <div
         ref={scrollRef}
@@ -380,6 +508,7 @@ export function ChangesDiff({
                 showWhole={showWhole}
                 fileActions={fileActions}
                 status={surface.status(stuckRow.path)}
+                pathMarks={marks.paths.get(stuckRow.path)}
               />
             </div>
           </div>
@@ -411,7 +540,7 @@ export function ChangesDiff({
                   index={row.index}
                   line={line}
                   tokens={diffHighlights.tokens(file, row.index)}
-                  decorations={surface.byLine(row.path).get(row.index + 1)}
+                  decorations={withHits(surface.byLine(row.path).get(row.index + 1), marks.lines.get(row.path)?.get(row.index), row.index + 1)}
                   gutter={gutter}
                   inset={inset}
                   viewWidth={viewWidth}
@@ -443,6 +572,7 @@ export function ChangesDiff({
                     showWhole={showWhole}
                     fileActions={fileActions}
                     status={row.kind === "file" ? surface.status(row.path) : undefined}
+                    pathMarks={row.kind === "file" ? marks.paths.get(row.path) : undefined}
                   />
                 </div>
               </div>
@@ -480,6 +610,69 @@ function stuckHeader(
   // The file's box closes at the top of its end row and a pixel of border.
   const shift = Math.min(0, end.start + 1 - top - header.size);
   return shift <= -header.size ? null : { index: span.header, shift };
+}
+
+function withHits(
+  decorations: readonly SourceDecoration[] | undefined,
+  hits: readonly (LineSpan & { current: boolean })[] | undefined,
+  line: number,
+): readonly SourceDecoration[] | undefined {
+  if (!hits) return decorations;
+  const marks: SourceDecoration[] = hits.map((hit) => ({
+    line,
+    start: hit.start,
+    end: hit.end,
+    kind: hit.current ? "search-current" : "search",
+  }));
+  return decorations ? [...decorations, ...marks] : marks;
+}
+
+/** Scrolls sideways so the hit's text is in sight, unless it already is. */
+function revealSideways(view: HTMLElement, code: HTMLElement, hit: LineSpan, inset: number) {
+  const range = textRange(code, hit.start, hit.end);
+  if (!range) return;
+  const box = range.getBoundingClientRect();
+  const frame = view.getBoundingClientRect();
+  const left = box.left - frame.left;
+  const right = box.right - frame.left;
+  const width = view.clientWidth - inset;
+  if (left >= inset && right <= width) return;
+  // Where the code starts with nothing scrolled: left of it are the line numbers.
+  const codeStart = code.getBoundingClientRect().left - frame.left + view.scrollLeft;
+  const target = left + view.scrollLeft;
+  view.scrollLeft = target + (right - left) <= width ? 0 : Math.max(0, target - Math.max(codeStart, width / 3));
+}
+
+function textRange(root: HTMLElement, start: number, end: number): Range | null {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  let offset = 0;
+  let started = false;
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const length = node.textContent?.length ?? 0;
+    if (!started && start <= offset + length) {
+      range.setStart(node, start - offset);
+      started = true;
+    }
+    if (started && end <= offset + length) {
+      range.setEnd(node, end - offset);
+      return range;
+    }
+    offset += length;
+  }
+  return null;
+}
+
+function MarkedText({ text, marks }: { text: string; marks: readonly (LineSpan & { current: boolean })[] }) {
+  return markedPieces(text, marks).map((piece, index) =>
+    piece.mark ? (
+      <span key={index} className={piece.mark === "current" ? SEARCH_CURRENT_CLASS : SEARCH_HIT_CLASS}>
+        {piece.text}
+      </span>
+    ) : (
+      piece.text
+    ),
+  );
 }
 
 function useWidth(ref: React.RefObject<HTMLElement | null>): number {
@@ -677,6 +870,7 @@ function PinnedRow({
   showWhole,
   fileActions,
   status,
+  pathMarks,
 }: {
   row: Exclude<DiffRow, { kind: "line" }>;
   /** Drawn over the top of the view as the file scrolls under it. */
@@ -689,6 +883,7 @@ function PinnedRow({
   showWhole: (path: string, on: boolean) => void;
   fileActions?: FileActions;
   status?: readonly SourceStatus[];
+  pathMarks?: readonly (LineSpan & { current: boolean })[];
 }) {
   switch (row.kind) {
     case "file": {
@@ -712,7 +907,7 @@ function PinnedRow({
             onClick={() => toggle(row.path, !row.open)}
           >
             <ChevronRightIcon className="size-3.5 flex-none text-muted-foreground transition-transform group-data-[panel-open]:rotate-90" />
-            <span className="diff-path">{row.path}</span>
+            <span className="diff-path">{pathMarks ? <MarkedText text={row.path} marks={pathMarks} /> : row.path}</span>
             {tag && <span className="tag">{tag}</span>}
             {additions !== undefined && additions !== null && <DiffStat additions={additions} deletions={deletions} />}
           </Button>

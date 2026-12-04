@@ -177,9 +177,10 @@ export type SourceHover = {
 /**
  * The views own the look (theme colors), so decorations of different modules agree; a new
  * look is a new kind here. `occurrence-current` is the one gone to; `link` is a word a
- * Ctrl+click would follow, under the mouse.
+ * Ctrl+click would follow, under the mouse; `search` and `search-current` are what a view's
+ * own find marks.
  */
-export type SourceDecorationKind = "occurrence" | "occurrence-current" | "link";
+export type SourceDecorationKind = "occurrence" | "occurrence-current" | "link" | "search" | "search-current";
 
 /** It cuts through the highlighter's tokens. */
 export type SourceDecoration = Found & {
