@@ -265,7 +265,29 @@ marked in place, and scrolls to the first of them; pressed again, it goes back t
 alone. It is per file, kept while you switch between parts of the work, and the whole file is
 read again when the agent changes it. While you scroll, the header of the file at the top stays
 pinned there until the next file's header pushes it away, so its path, counts and buttons are
-always at hand. Code in diffs — here and in
+always at hand.
+
+The unchanged lines a diff leaves out — before the first change, between changes and after the
+last — can be shown a step at a time, as on code hosts. The gutter of each hunk header (and of a
+row closing a file's diff) has buttons: **↓** shows 20 more lines under the hunk above, **↑** 20 more
+over the hunk below, and **↕** the whole gap (a gap of 20 lines or fewer has only that one). The
+header says how many lines it hides; once a gap is shown whole it goes, and the hunks around it read
+as one. The lines keep their numbers on both sides, can be commented on, and are found by the
+search below. The first click on a file reads it whole (the same read as **Show the whole file**,
+in the part of the work shown), so later steps cost nothing; what you expanded is kept while you
+show the file whole and back, and forgotten when the agent changes the file. The right panel and
+the Changes tab share it; a diff tab shows only the changes.
+
+**Ctrl+F** (**Cmd+F** on macOS) with the focus in Changes, on the tab or in the right panel,
+opens a search bar over the diff. It finds the text, ignoring case, in the files' paths and in the
+lines the diffs show (added, deleted, context and expanded lines; not hunk headers), marks every
+match and says which of how many is current (`3 of 12`). **Enter** and the down arrow go to the
+next match, **Shift+Enter** and the up arrow to the one before; the view scrolls to it, sideways
+too, and unfolds a folded file. While a search is open every file's diff is read, so matches in
+folded files count too; until they are all read the count ends with `+`. **Esc** closes the bar
+and clears the marks; **Ctrl+F** again keeps the last query, selected.
+
+Code in diffs — here and in
 edits in the timeline — is highlighted by the file's language (by extension or name). Collapsed and
 very large files stay unhighlighted.
 

@@ -369,6 +369,12 @@ sideways as one, and keeps the row at the top in place while diffs above it come
 lines in view are highlighted by a worker (`lib/diffHighlights.ts`,
 `lib/highlight.worker.ts`), a hunk side at a time; long lines and files over 10 000 lines
 stay plain. `bench/` measures it in headless Chrome (see `bench/README.md`).
+The views draw `shownDiffs(state)`, not the diffs as read: `state/diffGaps.ts` marks the
+unchanged lines each diff hides (`DiffFile.gaps`, by the hunk header they sit at) and puts
+in those the user expanded, taken from the file read whole (`thread.diff` with `full`, kept
+in the reader's `wholes`), so rows, comments, highlighting and search all index the same
+lines. Search (`state/diffSearch.ts`) runs over those files and the paths; its marks are
+the `search` source decorations.
 Where a comment goes once the code has moved is decided in `state/comments.ts`; the
 comments themselves live in the store, read with `comment.list` and kept current by
 `comments.updated`. Ctrl+B or the button in the thread header shows and hides the panel;
