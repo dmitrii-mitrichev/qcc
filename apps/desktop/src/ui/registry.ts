@@ -272,6 +272,8 @@ export type ThreadMenuItem = {
   title: string | ((thread: Thread) => string);
   order: number;
   group?: string;
+  /** Items with the same title here share one submenu, so a long contribution does not outgrow the window. */
+  submenu?: string;
   destructive?: boolean;
   when?: (thread: Thread) => boolean;
   run: (thread: Thread) => void;

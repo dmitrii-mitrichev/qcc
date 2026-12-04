@@ -520,8 +520,8 @@ A view is asked for again when its thread settles and when its plugin says it ch
 (`ui.changed`, counted per view and per thread in `state/uiChanges.ts`).
 
 Plugin commands (`command.list`) go the same way: `modules/plugin-commands` registers
-each as a palette command, offers the ones that act on a thread in the thread header,
-and asks for their parameters in a dialog before `command.run`.
+each as a palette command, offers the ones that act on a thread in the thread's context
+menu (a plugin with many gets a `submenu`, see `ThreadMenuItem`), and asks for their parameters in a dialog before `command.run`.
 
 Rules that keep modules independent:
 
