@@ -64,8 +64,8 @@ model and effort.
 A different agent cannot continue someone else's session, so it starts its own in the same
 directory. As its first message it receives the thread's conversation (the latest messages, if the
 conversation is long) and the user's new message. A [permission mode](#permission-mode) the new
-agent does not support is reset to "default". In the app the button with the agent and model in
-the thread header does the same.
+agent does not support is reset to "default". In the app the agent and model chip beside the composer does the
+same, and asks before it switches to another agent.
 
 ## Settings
 

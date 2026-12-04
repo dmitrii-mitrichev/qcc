@@ -137,11 +137,17 @@ what it reported back. The log grows as the sub-agent works, unfolded or not.
 
 The chip beside the composer ("Agent and model", a block you can move like the others) shows the
 thread's agent and model and opens a searchable list of models grouped by agent, the current one
-checked. Picking a model of the same agent goes on in the same session from the next message,
-keeping the effort if the new model takes it; picking one of another agent switches the agent: it
-starts its own session in the same directory and is given the conversation so far. Text that
-matches no model can be used as a model id of the thread's agent. Next to it, when the model takes
-levels, a second chip chooses the effort. Both are locked while a turn runs.
+checked. Only the thread's own agent is asked for its models when the list opens (asking may start
+an agent); another agent's group is asked once it scrolls into view or you search, and says
+"asking the agent…" meanwhile. The search wants every word you type somewhere in a model's name,
+id or agent. Picking a model of the same agent applies at once and goes on in the same session
+from the next message, keeping the effort if the new model takes it. Picking one of another agent
+asks first: the new agent starts its own session in the same directory and is given the
+conversation so far, at the picked model and its default effort; the current model and effort
+are not carried over. Text that matches no model can be used as a model id of the thread's agent,
+once every agent has answered. Next to it, when the model takes levels, a second chip chooses the
+effort. Both are locked while a turn runs. An archived thread has no composer, so its header shows
+the agent, model and effort it ran with instead.
 
 Typing `/` at the start of a message or after a space opens a list of skills over the composer:
 the qcc skills this thread's sessions get, marked `qcc`, and the ones its agent finds by itself,

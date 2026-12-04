@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agentChange, selectorGroups } from "./modelSelector";
+import { agentChange, modelFilter, providersToList, selectorGroups } from "./modelSelector";
 
 const claude = [
   { id: "opus", name: "Opus", is_default: true, efforts: ["low", "high"] },
@@ -50,10 +50,39 @@ describe("selector groups", () => {
     expect(groups.flatMap((group) => group.items.map((item) => item.model))).not.toContain("Hai");
   });
 
-  it("an agent whose models are not asked for yet is loading", () => {
+  it("offers typed text only once every agent has answered", () => {
+    const asking = { ...lists, "claude-code": { loading: true, items: [], error: null } };
+    const ids = (groups: ReturnType<typeof selectorGroups>) => groups.flatMap((g) => g.items.map((i) => i.model));
+    expect(ids(selectorGroups(providers, asking, { provider: "codex" }, "gpt-next"))).not.toContain("gpt-next");
+    expect(ids(selectorGroups(providers, { codex: lists.codex }, { provider: "codex" }, "gpt-next"))).not.toContain(
+      "gpt-next",
+    );
+    const failed = { ...lists, "claude-code": { loading: false, items: [], error: "not found" } };
+    expect(ids(selectorGroups(providers, failed, { provider: "codex" }, "gpt-next"))).toContain("gpt-next");
+  });
+
+  it("tells an agent not asked yet from one being asked", () => {
+    const pending = { "claude-code": { loading: true, items: [], error: null } };
     const [, other] = selectorGroups(providers, { codex: lists.codex }, { provider: "codex" });
-    expect(other).toMatchObject({ provider: "claude-code", loading: true });
+    expect(other).toMatchObject({ provider: "claude-code", asked: false, loading: false });
     expect(other!.items.map((item) => item.model)).toEqual([null]);
+    const [, asking] = selectorGroups(providers, { ...pending, codex: lists.codex }, { provider: "codex" });
+    expect(asking).toMatchObject({ asked: true, loading: true });
+  });
+});
+
+describe("providers to list", () => {
+  it("asks only the thread's own agent at first", () => {
+    expect(providersToList(providers, "codex", "", new Set())).toEqual(["codex"]);
+  });
+
+  it("asks every agent once the user searches", () => {
+    expect(providersToList(providers, "codex", "op", new Set())).toEqual(["codex", "claude-code"]);
+    expect(providersToList(providers, "codex", "  ", new Set())).toEqual(["codex"]);
+  });
+
+  it("asks an agent whose group came into view", () => {
+    expect(providersToList(providers, "codex", "", new Set(["claude-code"]))).toEqual(["codex", "claude-code"]);
   });
 });
 
@@ -69,6 +98,7 @@ describe("agent change", () => {
       provider: "claude-code",
       model: null,
       effort: "high",
+      switches: false,
     });
   });
 
@@ -77,6 +107,20 @@ describe("agent change", () => {
   });
 
   it("switching agent starts at the new agent's default effort", () => {
-    expect(agentChange(thread, "codex", "gpt", codex)).toEqual({ provider: "codex", model: "gpt", effort: null });
+    expect(agentChange(thread, "codex", "gpt", codex)).toEqual({
+      provider: "codex",
+      model: "gpt",
+      effort: null,
+      switches: true,
+    });
+  });
+});
+
+describe("model filter", () => {
+  it("wants every word as it is, not letters scattered in order", () => {
+    expect(modelFilter("claude-code/sonnet", "sonnet", ["Sonnet 5.5"])).toBe(1);
+    expect(modelFilter("opencode/openai/gpt-6.1-sol-healthcare", "sonnet")).toBe(0);
+    expect(modelFilter("codex/gpt", "codex GPT", ["GPT"])).toBe(1);
+    expect(modelFilter("codex/gpt", "codex opus")).toBe(0);
   });
 });
