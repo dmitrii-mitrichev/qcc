@@ -105,7 +105,11 @@ works as a screen, a tab or a panel tab.
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
-| A section of the Settings screen, after General | `ui.settingsSection` | `modules/secrets` |
+| A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets` |
+
+`openSettings(tab)` from `modules/settings` opens the Settings screen on a tab: a
+section's id, or one of `GENERAL_TAB`, `AGENTS_TAB`, `PLUGINS_TAB`, `LAYOUT_TAB` from
+`modules/settings/tabs.ts`. The tab chosen last is kept for the session.
 
 A screen is a button in the sidebar, so a block gives an `icon` (a lucide component;
 plugin blocks get a generic one) and may give `useBadge`, a count on the button (a

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { agentSummary, envOf, envRows, missingPrograms, withProgram, withProvider } from "./settings";
+import type { PluginInfo } from "../api/protocol.gen";
+import { agentSummary, envOf, envRows, missingAgentPrograms, missingPrograms, withProgram, withProvider } from "./settings";
 
 describe("settings drafts", () => {
   it("drop an agent once nothing is set for it", () => {
@@ -38,5 +39,15 @@ describe("settings drafts", () => {
         { name: "codex", plugins: [], path: null, error: "Not found" },
       ]),
     ).toEqual(["codex"]);
+  });
+
+  it("name the missing programs of the agents shown, not of other plugins", () => {
+    const plugin = (id: string, providers: number) => ({ id, providers: Array(providers).fill({}) }) as unknown as PluginInfo;
+    const programs = [
+      { name: "claude", plugins: ["provider-claude"], path: null },
+      { name: "git", plugins: ["env-git-worktree"], path: null },
+      { name: "codex", plugins: ["provider-codex"], path: null },
+    ];
+    expect(missingAgentPrograms([plugin("provider-claude", 1), plugin("env-git-worktree", 0)], programs)).toEqual(["claude"]);
   });
 });

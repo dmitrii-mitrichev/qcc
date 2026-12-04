@@ -11,8 +11,6 @@ import type { Block } from "../../ui/registry";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 
-export const LAYOUT_SECTION = "settings-layout";
-
 /** In pixels. */
 const THRESHOLD = 4;
 

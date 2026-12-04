@@ -521,19 +521,32 @@ kept, and only while the window is open.
 
 ### Settings
 
+The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
+plugin or module adds (Secrets). A red mark on a tab tells about a problem inside it: an agent whose
+program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
+the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
+daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
+**Save** or **Discard** in the header.
+
+General: interface scale and whether to show example plugins (echo) under Appearance; the default
+agent and the editor under Behaviour. Interface scale: `Ctrl+Plus` / `Ctrl+Minus`, as in a browser,
+or the buttons here; it can be reset to 100% here or from the palette. Editor: what
+[Open in editor](#open-in-editor) runs.
+
 Agents: one folded card per agent. Its header shows the name, a short summary of what its new
 threads start with (model, effort, permission mode, how many environment variables), a red mark
 when its program is not found, and the "Offer in pickers" switch (whether to show the agent in
 lists). A click on the header (or Enter/Space) unfolds the card: the program path, and the model,
-effort, permission mode and environment variables of new threads. The default agent; plugins with their version,
-description, contributions and permissions, each with a switch that turns it on or off at once
-(bundled plugins too); whether to show example plugins (echo). A plugin turned off stops: its
-agents, workspaces, commands, skills and screens disappear from the window, and its threads can be
-read but take no messages until it is back on. Turning off a plugin whose agents are working asks
-first; confirming cuts their turns short. See
-[Turning plugins on and off](plugins.md#turning-plugins-on-and-off). Interface scale: `Ctrl+Plus` / `Ctrl+Minus`, as in a
-browser, or the buttons on the "Settings" screen; it can be reset to 100% there or from the
-palette. Editor: what [Open in editor](#open-in-editor) runs.
+effort, permission mode and environment variables of new threads.
+
+Plugins: one folded card per plugin, like the agents'. Its header shows the name, id and version,
+the start of its description, "bundled", "example" and "off" marks, a red mark when it cannot start,
+and a switch that turns it on or off at once (bundled plugins too). Unfolded, the card shows the
+description, what the plugin adds, what it may do, why it cannot start, and its own settings. A
+plugin turned off stops: its agents, workspaces, commands, skills and screens disappear from the
+window, and its threads can be read but take no messages until it is back on. Turning off a plugin
+whose agents are working asks first; confirming cuts their turns short. See
+[Turning plugins on and off](plugins.md#turning-plugins-on-and-off).
 
 ### Secrets
 

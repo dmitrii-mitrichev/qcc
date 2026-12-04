@@ -16,6 +16,7 @@ import {
   agentSummary,
   envOf,
   envRows,
+  missingAgentPrograms,
   missingPrograms,
   providerSettings,
   withProgram,
@@ -41,15 +42,17 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EditorSetting } from "../open-in-editor/EditorSetting";
-import { LAYOUT_SECTION, LayoutSettings } from "./LayoutSettings";
+import { LayoutSettings } from "./LayoutSettings";
+import { AGENTS_TAB, GENERAL_TAB, LAYOUT_TAB, PLUGINS_TAB, selectSettingsTab, shownTab, useSettingsTab } from "./tabs";
 import { setZoom, useZoom } from "./zoom";
 
 function Setting(props: { title: string; hint: string; children: React.ReactNode }) {
   return (
-    <section className="flex items-center justify-between gap-6 border-b py-4 last:border-b-0">
-      <div className="min-w-0">
-        <h3 className="text-sm font-semibold">{props.title}</h3>
+    <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b py-4 last:border-b-0">
+      <div className="min-w-60 flex-1">
+        <h4 className="text-sm font-semibold">{props.title}</h4>
         <p className="text-[13px] text-muted-foreground">{props.hint}</p>
       </div>
       <div className="flex shrink-0 items-center gap-2">{props.children}</div>
@@ -57,17 +60,44 @@ function Setting(props: { title: string; hint: string; children: React.ReactNode
   );
 }
 
-function Section(props: { title: string; hint?: string; children: React.ReactNode }) {
+function Group(props: { title: string; children: React.ReactNode }) {
   return (
-    <section className="flex flex-col gap-2 pt-6">
+    <section className="flex flex-col">
+      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{props.title}</h3>
+      {props.children}
+    </section>
+  );
+}
+
+function Pane(props: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <div className="flex max-w-3xl flex-col gap-4 px-6 pt-5 pb-10">
       <div>
         <h2 className="text-base font-semibold">{props.title}</h2>
         {props.hint && <p className="text-[13px] text-muted-foreground">{props.hint}</p>}
       </div>
       {props.children}
-    </section>
+    </div>
   );
 }
+
+/** A card folded to its header; `actions` sit beside the header's toggle rather than inside it. */
+function FoldCard(props: { title: React.ReactNode; actions: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <Collapsible render={<article />} className="@container rounded-lg border text-sm">
+      <header className="flex items-center gap-2 px-4 py-2.5">
+        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left">
+          <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+          {props.title}
+        </CollapsibleTrigger>
+        <div className="flex shrink-0 items-center gap-2">{props.actions}</div>
+      </header>
+      <CollapsibleContent className="flex flex-col gap-3 border-t p-4">{props.children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+type Tab = { id: string; title: string; problem?: string };
 
 /** Daemon settings are edited as a draft and saved together; window preferences apply at once. */
 export function SettingsView() {
@@ -75,6 +105,7 @@ export function SettingsView() {
   const allPlugins = useApp((state) => state.allPlugins);
   const showExamples = useApp((state) => state.showExamples);
   const sections = useUi((snapshot) => snapshot.settingsSections);
+  const selected = useSettingsTab();
   const [draft, setDraft] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const settings = draft ?? loaded?.settings ?? {};
@@ -85,6 +116,20 @@ export function SettingsView() {
     JSON.stringify({ ...draft, ...apart }) !== JSON.stringify({ ...(loaded?.settings ?? {}), ...apart });
   const plugins = useMemo(() => visiblePlugins(allPlugins, showExamples), [allPlugins, showExamples]);
   const providers = useMemo(() => providersOf(plugins), [plugins]);
+
+  const missing = missingAgentPrograms(plugins, loaded?.programs ?? []);
+  const broken = allPlugins.filter((plugin) => plugin.error).map((plugin) => plugin.name ?? plugin.id);
+  const tabs: Tab[] = [
+    { id: GENERAL_TAB, title: "General" },
+    { id: AGENTS_TAB, title: "Agents", problem: missing.length > 0 ? `${missing.join(", ")} not found` : undefined },
+    { id: PLUGINS_TAB, title: "Plugins", problem: broken.length > 0 ? `${broken.join(", ")} cannot start` : undefined },
+    { id: LAYOUT_TAB, title: "Layout" },
+    ...sections.map((section) => ({ id: section.id, title: section.title })),
+  ];
+  const tab = shownTab(
+    selected,
+    tabs.map((tab) => tab.id),
+  );
 
   const save = async () => {
     if (!draft) return;
@@ -113,58 +158,94 @@ export function SettingsView() {
           </>
         )}
       </header>
-      <div className="w-full max-w-3xl overflow-auto px-6 pb-10">
-        <Section title="General">
-          <Setting title="Default agent" hint="What a new thread starts with, here and in the CLI.">
-            <Choice
-              aria-label="Default agent"
-              className="w-52"
-              value={settings.default_provider ?? null}
-              options={[
-                { value: null, label: "Last used" },
-                ...providers.map((provider) => ({ value: provider.id, label: provider.name })),
-              ]}
-              onChange={(value) => setDraft({ ...settings, default_provider: value })}
-            />
-          </Setting>
-          <ExamplesSetting />
-          <ZoomSetting />
-          <EditorSetting Setting={Setting} />
-        </Section>
-        {sections.map((section) => (
-          <Section key={section.id} title={section.title} hint={section.hint}>
-            <section.render />
-          </Section>
-        ))}
-        <div id={LAYOUT_SECTION}>
-          <Section title="Layout" hint="Which blocks the window shows and where: screens, sidebar, a thread's tabs, its side panel and the chips beside its composer.">
+      <Tabs
+        orientation="vertical"
+        value={tab}
+        onValueChange={(value) => selectSettingsTab(String(value))}
+        className="min-h-0 flex-1 gap-0"
+      >
+        <nav className="w-40 shrink-0 overflow-auto border-r p-2">
+          <TabsList variant="line" className="w-full items-stretch">
+            {tabs.map((tab) => (
+              <TabsTrigger key={tab.id} value={tab.id} title={tab.problem} className="px-2.5 py-1.5 hover:bg-muted">
+                {tab.title}
+                {tab.problem && (
+                  <CircleAlertIcon aria-label={tab.problem} className="ml-auto size-3.5 text-destructive" />
+                )}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </nav>
+        <TabsContent value={GENERAL_TAB} className="min-h-0 overflow-auto">
+          <Pane title="General" hint="How the window looks and what qcc does by default.">
+            <Group title="Appearance">
+              <ZoomSetting />
+              <ExamplesSetting />
+            </Group>
+            <Group title="Behaviour">
+              <Setting title="Default agent" hint="What a new thread starts with, here and in the CLI.">
+                <Choice
+                  aria-label="Default agent"
+                  className="w-52"
+                  value={settings.default_provider ?? null}
+                  options={[
+                    { value: null, label: "Last used" },
+                    ...providers.map((provider) => ({ value: provider.id, label: provider.name })),
+                  ]}
+                  onChange={(value) => setDraft({ ...settings, default_provider: value })}
+                />
+              </Setting>
+              <EditorSetting Setting={Setting} />
+            </Group>
+          </Pane>
+        </TabsContent>
+        <TabsContent value={AGENTS_TAB} className="min-h-0 overflow-auto">
+          <Pane
+            title="Agents"
+            hint="Where each agent's program is, and what its threads start with. Saved in the daemon, so the CLI uses them too."
+          >
+            <div className="flex flex-col gap-2">
+              {providers.map((provider) => (
+                <AgentSettings
+                  key={provider.id}
+                  provider={provider}
+                  plugin={plugins.find((plugin) => plugin.providers.some((own) => own.id === provider.id))}
+                  programs={loaded?.programs ?? []}
+                  settings={settings}
+                  change={setDraft}
+                />
+              ))}
+            </div>
+          </Pane>
+        </TabsContent>
+        <TabsContent value={PLUGINS_TAB} className="min-h-0 overflow-auto">
+          <Pane
+            title="Plugins"
+            hint="What each one adds and what it is allowed to do. A plugin turned off stops at once: what it adds goes away, and threads made with it can be read but take no messages until it is back."
+          >
+            <div className="flex flex-col gap-2">
+              {allPlugins.map((plugin) => (
+                <PluginCard key={plugin.id} plugin={plugin} settings={settings} providers={providers} change={setDraft} />
+              ))}
+            </div>
+          </Pane>
+        </TabsContent>
+        <TabsContent value={LAYOUT_TAB} className="min-h-0 overflow-auto">
+          <Pane
+            title="Layout"
+            hint="Which blocks the window shows and where: screens, sidebar, a thread's tabs, its side panel and the chips beside its composer."
+          >
             <LayoutSettings />
-          </Section>
-        </div>
-        <Section
-          title="Agents"
-          hint="Where each agent's program is, and what its threads start with. Saved in the daemon, so the CLI uses them too."
-        >
-          {providers.map((provider) => (
-            <AgentSettings
-              key={provider.id}
-              provider={provider}
-              plugin={plugins.find((plugin) => plugin.providers.some((own) => own.id === provider.id))}
-              programs={loaded?.programs ?? []}
-              settings={settings}
-              change={setDraft}
-            />
-          ))}
-        </Section>
-        <Section
-          title="Plugins"
-          hint="What each one adds and what it is allowed to do. A plugin turned off stops at once: what it adds goes away, and threads made with it can be read but take no messages until it is back."
-        >
-          {allPlugins.map((plugin) => (
-            <PluginCard key={plugin.id} plugin={plugin} settings={settings} providers={providers} change={setDraft} />
-          ))}
-        </Section>
-      </div>
+          </Pane>
+        </TabsContent>
+        {sections.map((section) => (
+          <TabsContent key={section.id} value={section.id} className="min-h-0 overflow-auto">
+            <Pane title={section.title} hint={section.hint}>
+              <section.render />
+            </Pane>
+          </TabsContent>
+        ))}
+      </Tabs>
     </div>
   );
 }
@@ -223,13 +304,12 @@ function AgentSettings(props: {
   // Folded by default; the header keeps what must not hide: the pickers switch and a
   // program that cannot run.
   return (
-    <Collapsible render={<article />} className="rounded-lg border">
-      <header className="flex items-center gap-2 px-4 py-2.5">
-        <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 text-left">
-          <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
-          <span className="shrink-0 font-semibold">{provider.name}</span>
+    <FoldCard
+      title={
+        <>
+          <span className="max-w-3/5 shrink-0 truncate font-semibold">{provider.name}</span>
           {provider.id !== provider.name && (
-            <Badge variant="outline" className="shrink-0 font-mono">
+            <Badge variant="outline" className="hidden shrink-0 font-mono @lg:inline-flex">
               {provider.id}
             </Badge>
           )}
@@ -238,18 +318,20 @@ function AgentSettings(props: {
               <CircleAlertIcon /> {missing.join(", ")} not found
             </Badge>
           )}
-          <span className="truncate text-[13px] text-muted-foreground">{agentSummary(own, (mode) => modeLabel[mode])}</span>
-        </CollapsibleTrigger>
-        <label className="flex shrink-0 items-center gap-2 text-[13px] text-muted-foreground">
-          Offer in pickers
+          <span className="min-w-0 shrink-[8] truncate text-[13px] text-muted-foreground">{agentSummary(own, (mode) => modeLabel[mode])}</span>
+        </>
+      }
+      actions={
+        <label className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          <span className="hidden @lg:inline">Offer in pickers</span>
           <Switch
             aria-label={`Offer ${provider.name} in pickers`}
             checked={!own.hidden}
             onCheckedChange={(checked) => update({ hidden: !checked })}
           />
         </label>
-      </header>
-      <CollapsibleContent className="flex flex-col gap-3 border-t p-4">
+      }
+    >
         {programs.map((program) => (
           <ProgramRow
             key={program.name}
@@ -295,8 +377,7 @@ function AgentSettings(props: {
             title="A variable every session of this agent sees: an API key, a config directory"
           />
         </Field>
-      </CollapsibleContent>
-    </Collapsible>
+    </FoldCard>
   );
 }
 
@@ -392,33 +473,64 @@ function PluginCard(props: {
     ...plugin.commands.map((command) => `command ${command.title}`),
     ...plugin.skills.map((skill) => `skill ${skill}`),
   ];
+  // Folded by default; the header keeps the switch and whether it failed to start.
   return (
-    <article className="flex flex-col gap-1 rounded-lg border px-4 py-3 text-sm">
-      <header className="flex items-center gap-2">
-        <h3 className={plugin.enabled ? "shrink-0 font-semibold" : "shrink-0 font-semibold text-muted-foreground"}>{name}</h3>
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">
-          {plugin.id} {plugin.version}
-        </span>
-        <span className="flex-1" />
-        {plugin.bundled && <Badge variant="secondary">bundled</Badge>}
-        {plugin.example && <Badge variant="outline">example</Badge>}
-        {!plugin.enabled && <Badge variant="outline">off</Badge>}
-        <Switch
-          aria-label={plugin.enabled ? `Turn off ${name}` : `Turn on ${name}`}
-          title={plugin.enabled ? "Turn off" : "Turn on"}
-          checked={plugin.enabled}
-          disabled={switching}
-          onCheckedChange={(checked) => void toggle(checked)}
-        />
-      </header>
-      {plugin.description && <p>{plugin.description}</p>}
-      {plugin.error && (
-        <p className="flex items-center gap-1.5 text-destructive">
-          <CircleAlertIcon className="size-3.5 shrink-0" /> Cannot start: {plugin.error}
-        </p>
-      )}
-      {adds.length > 0 && <p className="text-muted-foreground">Adds: {adds.join(" · ")}</p>}
-      <p className="text-muted-foreground">May: {allowed.length > 0 ? allowed.join(" · ") : "nothing beyond logging"}</p>
+    <>
+      <FoldCard
+        title={
+          <>
+            <span className={plugin.enabled ? "max-w-3/5 shrink-0 truncate font-semibold" : "max-w-3/5 shrink-0 truncate font-semibold text-muted-foreground"}>
+              {name}
+            </span>
+            <Badge variant="outline" className="hidden shrink-0 font-mono @lg:inline-flex">
+              {plugin.id} {plugin.version}
+            </Badge>
+            {plugin.error && (
+              <Badge variant="destructive" className="shrink-0">
+                <CircleAlertIcon /> cannot start
+              </Badge>
+            )}
+            {plugin.description && <span className="hidden min-w-0 shrink-[8] truncate text-[13px] @lg:block text-muted-foreground">{plugin.description}</span>}
+          </>
+        }
+        actions={
+          <>
+            {plugin.bundled && <Badge variant="secondary">bundled</Badge>}
+            {plugin.example && <Badge variant="outline">example</Badge>}
+            {!plugin.enabled && <Badge variant="outline">off</Badge>}
+            <Switch
+              aria-label={plugin.enabled ? `Turn off ${name}` : `Turn on ${name}`}
+              title={plugin.enabled ? "Turn off" : "Turn on"}
+              checked={plugin.enabled}
+              disabled={switching}
+              onCheckedChange={(checked) => void toggle(checked)}
+            />
+          </>
+        }
+      >
+        {plugin.description && <p>{plugin.description}</p>}
+        {plugin.error && (
+          <p className="flex items-center gap-1.5 text-destructive">
+            <CircleAlertIcon className="size-3.5 shrink-0" /> Cannot start: {plugin.error}
+          </p>
+        )}
+        {adds.length > 0 && <p className="text-muted-foreground">Adds: {adds.join(" · ")}</p>}
+        <p className="text-muted-foreground">May: {allowed.length > 0 ? allowed.join(" · ") : "nothing beyond logging"}</p>
+        {plugin.enabled && (plugin.settings ?? []).length > 0 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {(plugin.settings ?? []).map((field) => (
+              <PluginSettingField
+                key={field.id}
+                plugin={plugin}
+                field={field}
+                settings={props.settings}
+                providers={props.providers}
+                change={(value) => props.change(withPluginSetting(props.settings, plugin.id, field.id, value))}
+              />
+            ))}
+          </div>
+        )}
+      </FoldCard>
       <AlertDialog open={busy} onOpenChange={(open) => !open && setBusy(false)}>
         <AlertDialogContent className="data-[size=default]:sm:max-w-lg">
           <AlertDialogHeader>
@@ -436,21 +548,7 @@ function PluginCard(props: {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-      {plugin.enabled && (plugin.settings ?? []).length > 0 && (
-        <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          {(plugin.settings ?? []).map((field) => (
-            <PluginSettingField
-              key={field.id}
-              plugin={plugin}
-              field={field}
-              settings={props.settings}
-              providers={props.providers}
-              change={(value) => props.change(withPluginSetting(props.settings, plugin.id, field.id, value))}
-            />
-          ))}
-        </div>
-      )}
-    </article>
+    </>
   );
 }
 

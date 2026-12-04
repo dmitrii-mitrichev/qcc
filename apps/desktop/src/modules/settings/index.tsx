@@ -4,18 +4,11 @@ import { defaultLayout } from "../../state/blocks";
 import { store } from "../../state/store";
 import { zoomIn, zoomOut } from "../../state/zoom";
 import type { UiModule } from "../../ui/registry";
-import { LAYOUT_SECTION } from "./LayoutSettings";
 import { SettingsView } from "./SettingsView";
+import { LAYOUT_TAB, SETTINGS, openSettings } from "./tabs";
 import { getZoom, restoreZoom, setZoom } from "./zoom";
 
-export const SETTINGS = "settings";
-
-/** It may take a few frames for the screen to be drawn. */
-function showLayoutSection(tries = 10) {
-  const section = document.getElementById(LAYOUT_SECTION);
-  if (section) section.scrollIntoView({ block: "start" });
-  else if (tries > 0) requestAnimationFrame(() => showLayoutSection(tries - 1));
-}
+export { SETTINGS, openSettings } from "./tabs";
 
 export const settingsModule: UiModule = {
   id: "core.settings",
@@ -40,10 +33,7 @@ export const settingsModule: UiModule = {
     ui.command({
       id: "layout.edit",
       title: "Arrange blocks",
-      run: () => {
-        store().openView(SETTINGS);
-        showLayoutSection();
-      },
+      run: () => openSettings(LAYOUT_TAB),
     });
     ui.command({ id: "layout.reset", title: "Reset the layout of blocks", run: () => store().setBlockLayout(defaultLayout) });
   },
