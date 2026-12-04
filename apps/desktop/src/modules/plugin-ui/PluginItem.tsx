@@ -37,7 +37,7 @@ export function pluginItemRenderer(plugin: string) {
     if (tree !== null) {
       return (
         <div className="plugin-item">
-          <NodeView tree={tree} />
+          <NodeView tree={tree} plugin={plugin} />
         </div>
       );
     }

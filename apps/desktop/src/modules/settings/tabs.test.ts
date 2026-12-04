@@ -2,7 +2,19 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { Api } from "../../api/api";
 import { AppStore, provideStore } from "../../state/store";
-import { GENERAL_TAB, LAYOUT_TAB, SETTINGS, getSettingsTab, openSettings, selectSettingsTab, shownTab } from "./tabs";
+import {
+  GENERAL_TAB,
+  LAYOUT_TAB,
+  PLUGINS_TAB,
+  SETTINGS,
+  getSettingsTab,
+  isPluginCardOpen,
+  openPluginSettings,
+  openSettings,
+  selectSettingsTab,
+  setPluginCardOpen,
+  shownTab,
+} from "./tabs";
 
 function app(): AppStore {
   const api: Api = {
@@ -37,5 +49,17 @@ describe("settings tabs", () => {
   it("fall back to the first tab when the remembered one is gone", () => {
     expect(shownTab("secrets", ["general", "secrets"])).toBe("secrets");
     expect(shownTab("secrets", ["general", "layout"])).toBe("general");
+  });
+
+  it("open a plugin's settings on the Plugins tab with its card unfolded", () => {
+    const store = app();
+    expect(isPluginCardOpen("gitlab")).toBe(false);
+    openPluginSettings("gitlab");
+    expect(store.getState().view).toBe(SETTINGS);
+    expect(getSettingsTab()).toBe(PLUGINS_TAB);
+    expect(isPluginCardOpen("gitlab")).toBe(true);
+    expect(isPluginCardOpen("notify")).toBe(false);
+    setPluginCardOpen("gitlab", false);
+    expect(isPluginCardOpen("gitlab")).toBe(false);
   });
 });

@@ -52,7 +52,7 @@ export function PluginView({ plugin, view, thread }: { plugin: string; view: str
   return (
     <div className="plugin-view">
       {error && <div className="notice error">{error}</div>}
-      {tree === null && !error ? <p className="hint">Loading…</p> : <NodeView tree={tree} onAction={act} busy={busy} />}
+      {tree === null && !error ? <p className="hint">Loading…</p> : <NodeView tree={tree} onAction={act} busy={busy} plugin={plugin} />}
     </div>
   );
 }

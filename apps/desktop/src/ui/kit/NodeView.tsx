@@ -2,6 +2,7 @@
 // of an unknown type, or with fields of the wrong shape, is not drawn at all, so
 // nothing a plugin sends can put markup or code of its own on screen.
 
+import { SettingsIcon } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
 import { store } from "../../state/store";
@@ -51,11 +52,14 @@ function InputNode({ node, act, busy }: { node: Fields; act: NodeAction; busy: b
   );
 }
 
-function draw(value: unknown, act: NodeAction, busy: boolean, depth: number, key?: number): ReactNode {
+type Drawing = { act: NodeAction; busy: boolean; plugin?: string };
+
+function draw(value: unknown, drawing: Drawing, depth: number, key?: number): ReactNode {
   if (typeof value !== "object" || value === null || Array.isArray(value) || depth > MAX_DEPTH) return null;
+  const { act, busy } = drawing;
   const node = value as Fields;
   const children = () =>
-    Array.isArray(node.children) ? node.children.map((child, index) => draw(child, act, busy, depth + 1, index)) : null;
+    Array.isArray(node.children) ? node.children.map((child, index) => draw(child, drawing, depth + 1, index)) : null;
 
   switch (node.type) {
     case "stack":
@@ -187,6 +191,17 @@ function draw(value: unknown, act: NodeAction, busy: boolean, depth: number, key
         </Button>
       );
     }
+    case "settings": {
+      // The settings of the plugin that drew the view, and no other's.
+      const { plugin } = drawing;
+      const open = ui.getSnapshot().pluginSettingsOpener;
+      if (!plugin || !open) return null;
+      return (
+        <Button key={key} variant="outline" size="sm" className="self-start" onClick={() => open(plugin)}>
+          <SettingsIcon /> {str(node.label) ?? "Settings"}
+        </Button>
+      );
+    }
     case "switch": {
       const action = str(node.action);
       if (!action) return null;
@@ -211,6 +226,8 @@ function draw(value: unknown, act: NodeAction, busy: boolean, depth: number, key
 const noAction: NodeAction = () => {};
 
 /** A tree of UI nodes. `onAction` receives what buttons and inputs send. */
-export function NodeView(props: { tree: unknown; onAction?: NodeAction; busy?: boolean }) {
-  return <div className="pn">{draw(props.tree, props.onAction ?? noAction, props.busy ?? false, 0)}</div>;
+/** `plugin` is the plugin that drew the tree: a `settings` node opens its settings. */
+export function NodeView(props: { tree: unknown; onAction?: NodeAction; busy?: boolean; plugin?: string }) {
+  const drawing = { act: props.onAction ?? noAction, busy: props.busy ?? false, plugin: props.plugin };
+  return <div className="pn">{draw(props.tree, drawing, 0)}</div>;
 }

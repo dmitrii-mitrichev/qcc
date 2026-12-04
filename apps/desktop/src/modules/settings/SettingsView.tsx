@@ -26,6 +26,8 @@ import { store, useApp } from "../../state/store";
 import { MAX_ZOOM, MIN_ZOOM, formatZoom, zoomIn, zoomOut } from "../../state/zoom";
 import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
+import { RecordsSettingField } from "./RecordsSettingField";
+import { SecretSettingField } from "./SecretSettingField";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -45,7 +47,18 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EditorSetting } from "../open-in-editor/EditorSetting";
 import { LayoutSettings } from "./LayoutSettings";
-import { AGENTS_TAB, GENERAL_TAB, LAYOUT_TAB, PLUGINS_TAB, selectSettingsTab, shownTab, useSettingsTab } from "./tabs";
+import {
+  AGENTS_TAB,
+  GENERAL_TAB,
+  LAYOUT_TAB,
+  PLUGINS_TAB,
+  pluginCardId,
+  selectSettingsTab,
+  setPluginCardOpen,
+  shownTab,
+  usePluginCardOpen,
+  useSettingsTab,
+} from "./tabs";
 import { setZoom, useZoom } from "./zoom";
 
 function Setting(props: { title: string; hint: string; children: React.ReactNode }) {
@@ -82,9 +95,22 @@ function Pane(props: { title: string; hint?: string; children: React.ReactNode }
 }
 
 /** A card folded to its header; `actions` sit beside the header's toggle rather than inside it. */
-function FoldCard(props: { title: React.ReactNode; actions: React.ReactNode; children: React.ReactNode }) {
+/** Folded by default; `open` and `onOpenChange` let someone else unfold it. */
+function FoldCard(props: {
+  id?: string;
+  title: React.ReactNode;
+  actions: React.ReactNode;
+  children: React.ReactNode;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+}) {
   return (
-    <Collapsible render={<article />} className="@container rounded-lg border text-sm">
+    <Collapsible
+      render={<article id={props.id} />}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      className="@container scroll-mt-2 rounded-lg border text-sm"
+    >
       <header className="flex items-center gap-2 px-4 py-2.5">
         <CollapsibleTrigger className="group flex min-w-0 flex-1 items-center gap-2 overflow-hidden text-left">
           <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
@@ -444,6 +470,7 @@ function PluginCard(props: {
     (thread) => thread.status === "active" && plugin.providers.some((provider) => provider.id === thread.provider),
   ).length;
   const name = plugin.name ?? plugin.id;
+  const open = usePluginCardOpen(plugin.id);
   const toggle = async (enabled: boolean, force = false) => {
     setSwitching(true);
     const result = await store().setPluginEnabled(plugin.id, enabled, force);
@@ -477,6 +504,9 @@ function PluginCard(props: {
   return (
     <>
       <FoldCard
+        id={pluginCardId(plugin.id)}
+        open={open}
+        onOpenChange={(next) => setPluginCardOpen(plugin.id, next)}
         title={
           <>
             <span className={plugin.enabled ? "max-w-3/5 shrink-0 truncate font-semibold" : "max-w-3/5 shrink-0 truncate font-semibold text-muted-foreground"}>
@@ -643,9 +673,15 @@ function PluginSettingField(props: {
         />
       );
       break;
+    case "secret":
+      control = <SecretSettingField id={id} plugin={plugin} field={field} value={value} change={change} />;
+      break;
+    case "records":
+      control = <RecordsSettingField id={id} plugin={plugin} field={field} columns={kind.columns} value={value} change={change} />;
+      break;
   }
   return (
-    <Field>
+    <Field className={kind.type === "records" ? "sm:col-span-2" : undefined}>
       <FieldLabel htmlFor={id}>{field.label}</FieldLabel>
       {control}
       {field.description && <p className="text-xs text-muted-foreground">{field.description}</p>}

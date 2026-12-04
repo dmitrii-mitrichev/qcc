@@ -357,6 +357,9 @@ export function itemKey(item: Item): string {
 /** `line` is in the file as it is now; null opens the file itself. */
 export type ChangesOpener = (threadId: string, path: string, line: number | null) => void;
 
+/** Shows a plugin's own settings. */
+export type PluginSettingsOpener = (plugin: string) => void;
+
 type Snapshot = {
   blocks: readonly Block[];
   actions: readonly ThreadAction[];
@@ -374,6 +377,7 @@ type Snapshot = {
   projectSections: readonly ProjectSection[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
+  pluginSettingsOpener: PluginSettingsOpener | null;
 };
 
 const byOrder = <T extends { order: number; id: string }>(a: T, b: T) =>
@@ -397,6 +401,7 @@ export class UiRegistry {
     projectSections: [],
     dialog: null,
     changesOpener: null,
+    pluginSettingsOpener: null,
   };
   private listeners = new Set<() => void>();
   private active = new Map<string, () => void>();
@@ -555,6 +560,15 @@ export class UiRegistry {
     this.update({ changesOpener: open });
     return this.track(() => {
       if (this.snapshot.changesOpener === open) this.update({ changesOpener: previous });
+    });
+  }
+
+  /** The last registration wins. */
+  pluginSettingsOpener(open: PluginSettingsOpener): () => void {
+    const previous = this.snapshot.pluginSettingsOpener;
+    this.update({ pluginSettingsOpener: open });
+    return this.track(() => {
+      if (this.snapshot.pluginSettingsOpener === open) this.update({ pluginSettingsOpener: previous });
     });
   }
 

@@ -12,17 +12,22 @@ import { Input } from "@/components/ui/input";
 /**
  * Adds a secret, or with `existing` gives one a new value; the value is never read back. A new
  * secret goes to `scope` if given, else to the one picked in the dialog, which starts at `initial`.
+ * With `named`, the new secret's name is given too and only its value is asked for; `what` says
+ * what it is for the title ("token").
  */
 export function SecretDialog(props: {
   close: () => void;
   existing?: { name: string; scope: SecretScope };
+  named?: string;
+  what?: string;
   scope?: SecretScope;
   initial?: SecretScope;
 }) {
   const { close, existing } = props;
   const projects = useApp((state) => state.projects);
   const fixed = existing?.scope ?? props.scope;
-  const [name, setName] = useState(existing?.name ?? "");
+  const given = existing?.name ?? props.named;
+  const [name, setName] = useState(given ?? "");
   const start = fixed ?? props.initial;
   const [project, setProject] = useState<string | null>(start?.kind === "project" ? start.project : null);
   const [value, setValue] = useState("");
@@ -50,14 +55,20 @@ export function SecretDialog(props: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{existing ? `New value of ${existing.name}` : "New secret"}</DialogTitle>
+            <DialogTitle>
+              {existing
+                ? `New value of ${existing.name}`
+                : props.named
+                  ? `Set ${props.what ? `the ${props.what} ` : ""}${props.named}`
+                  : "New secret"}
+            </DialogTitle>
             <DialogDescription>
               The value goes to the daemon's secret store and is not shown again, here or to agents. Agents run commands
               with it through <code>qcc secret exec --env {name || "NAME"} -- &lt;command&gt;</code>.
             </DialogDescription>
           </DialogHeader>
           <FieldGroup className="gap-4">
-            {!existing && (
+            {!given && (
               <>
                 <Field data-invalid={nameProblem !== null}>
                   <FieldLabel htmlFor="secret-name">Name</FieldLabel>
@@ -100,6 +111,7 @@ export function SecretDialog(props: {
                 onChange={(event) => setValue(event.target.value)}
               />
               {existing && <FieldDescription>Replaces the value kept for {scopeLabel(existing.scope, projects)}.</FieldDescription>}
+              {!existing && given && fixed && <FieldDescription>Kept for {scopeLabel(fixed, projects)}.</FieldDescription>}
             </Field>
             {error && <FieldError>{error}</FieldError>}
           </FieldGroup>

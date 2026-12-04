@@ -5,7 +5,7 @@ import { store } from "../../state/store";
 import { zoomIn, zoomOut } from "../../state/zoom";
 import type { UiModule } from "../../ui/registry";
 import { SettingsView } from "./SettingsView";
-import { LAYOUT_TAB, SETTINGS, openSettings } from "./tabs";
+import { LAYOUT_TAB, SETTINGS, openPluginSettings, openSettings } from "./tabs";
 import { getZoom, restoreZoom, setZoom } from "./zoom";
 
 export { SETTINGS, openSettings } from "./tabs";
@@ -35,6 +35,7 @@ export const settingsModule: UiModule = {
       title: "Arrange blocks",
       run: () => openSettings(LAYOUT_TAB),
     });
+    ui.pluginSettingsOpener(openPluginSettings);
     ui.command({ id: "layout.reset", title: "Reset the layout of blocks", run: () => store().setBlockLayout(defaultLayout) });
   },
 };

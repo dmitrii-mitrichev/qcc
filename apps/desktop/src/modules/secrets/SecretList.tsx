@@ -62,7 +62,7 @@ export function AddSecret(props: { scope: SecretScope }) {
   );
 }
 
-function NewValue(props: { secret: SecretInfo }) {
+export function NewValue(props: { secret: SecretInfo }) {
   const { secret } = props;
   const [open, setOpen] = useState(false);
   return (
@@ -75,7 +75,7 @@ function NewValue(props: { secret: SecretInfo }) {
   );
 }
 
-function DeleteSecret(props: { secret: SecretInfo }) {
+export function DeleteSecret(props: { secret: SecretInfo }) {
   const { secret } = props;
   const [open, setOpen] = useState(false);
   return (
