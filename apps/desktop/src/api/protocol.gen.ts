@@ -2385,6 +2385,7 @@ export type Notifications = {
 	"projects.updated": ProjectsUpdatedNotification,
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
+	"secrets.updated": SecretsUpdatedNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,
 	"ui.changed": UiChangedNotification,

@@ -22,6 +22,7 @@ import { overviewModule } from "./overview";
 import { pluginCommandsModule } from "./plugin-commands";
 import { pluginUiModule } from "./plugin-ui";
 import { projectsModule } from "./projects";
+import { secretsModule } from "./secrets";
 import { settingsModule } from "./settings";
 import { skillsModule } from "./skills";
 import { tabsModule } from "./tabs";
@@ -60,5 +61,6 @@ export const builtinModules: UiModule[] = [
   metricsModule,
   limitsModule,
   notificationsModule,
+  secretsModule,
   settingsModule,
 ];

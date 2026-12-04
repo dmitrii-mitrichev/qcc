@@ -32,6 +32,9 @@ import type {
   ProviderLimitsError,
   SendMode,
   Settings,
+  SecretInfo,
+  SecretListResult,
+  SecretScope,
   SettingsResult,
   SkillStatus,
   Thread,
@@ -123,6 +126,8 @@ export type AppState = {
   projects: readonly Project[];
   /** Oldest first. */
   automations: readonly AutomationEntry[];
+  /** Names and scopes, never values, and where the daemon keeps the values. */
+  secrets: SecretListResult | null;
   settings: SettingsResult | null;
   seen: Seen;
   history: History;
@@ -176,6 +181,7 @@ export class AppStore {
     models: {},
     projects: [],
     automations: [],
+    secrets: null,
     settings: null,
     seen: readSeen() ?? {},
     history: startHistory,
@@ -260,7 +266,7 @@ export class AppStore {
     const watch = this.nextSubscription++;
     this.watch = watch;
     try {
-      const [list, plugins, projects, settings, skills, automations, limits] = await Promise.all([
+      const [list, plugins, projects, settings, skills, automations, limits, secrets] = await Promise.all([
         this.api.call("thread.watch", { subscription: watch }),
         this.api.call("plugin.list", {}),
         this.api.call("project.list", {}),
@@ -268,6 +274,7 @@ export class AppStore {
         this.api.call("skill.list", {}),
         this.api.call("automation.list", {}),
         this.api.call("provider.limits", {}),
+        this.api.call("secret.list", {}),
       ]);
       if (this.watch !== watch) return;
       this.mergeThreads(list.threads);
@@ -282,6 +289,7 @@ export class AppStore {
         settings,
         skills: skills.skills,
         automations: automations.automations,
+        secrets,
         limits: mergeLimits(this.state.limits, limits.limits),
       });
       this.setPlugins(plugins.plugins);
@@ -302,6 +310,9 @@ export class AppStore {
       if (notification.params.subscription === this.watch) this.pluginsChanged(notification.params.plugins);
     } else if (notification.method === "projects.updated") {
       if (notification.params.subscription === this.watch) this.set({ projects: notification.params.projects });
+    } else if (notification.method === "secrets.updated") {
+      const { subscription, backend, secrets } = notification.params;
+      if (subscription === this.watch) this.set({ secrets: { backend, secrets } });
     } else if (notification.method === "automations.updated") {
       if (notification.params.subscription === this.watch) this.set({ automations: notification.params.automations });
     } else if (notification.method === "limits.updated") {
@@ -884,6 +895,26 @@ export class AppStore {
         resolution,
       }),
     );
+  }
+
+  /** The value goes to the daemon's store and is not kept here. */
+  async answerSecret(threadId: ThreadId, interactionId: InteractionId, value: string | null) {
+    const done = await this.attempt(() =>
+      this.api.call("secret.answer", { thread_id: threadId, interaction_id: interactionId, value }),
+    );
+    return done !== null;
+  }
+
+  async setSecret(name: string, scope: SecretScope, value: string): Promise<SecretInfo | { error: string }> {
+    try {
+      return (await this.api.call("secret.set", { name, scope, value })).secret;
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  async deleteSecret(name: string, scope: SecretScope) {
+    return (await this.attempt(() => this.api.call("secret.delete", { name, scope }))) !== null;
   }
 
   async setMode(threadId: ThreadId, mode: PermissionMode | null) {

@@ -324,6 +324,15 @@ export type ComposerCompletion = {
 
 export type DialogRenderer = ComponentType<{ close: () => void }>;
 
+/** A part of the settings screen, among the built-in ones, ordered by `order`. */
+export type SettingsSection = {
+  id: string;
+  order: number;
+  title: string;
+  hint?: string;
+  render: ComponentType;
+};
+
 export type UiModule = {
   id: string;
   /** Whatever it returns undoes what it registered. */
@@ -350,6 +359,7 @@ type Snapshot = {
   tabKinds: ReadonlyMap<string, TabKind>;
   fileActions: readonly FileAction[];
   sourceDecorators: readonly SourceDecorator[];
+  settingsSections: readonly SettingsSection[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
 };
@@ -371,6 +381,7 @@ export class UiRegistry {
     tabKinds: new Map(),
     fileActions: [],
     sourceDecorators: [],
+    settingsSections: [],
     dialog: null,
     changesOpener: null,
   };
@@ -486,6 +497,15 @@ export class UiRegistry {
     });
     return this.track(() =>
       this.update({ completions: this.snapshot.completions.filter((other) => other !== source) }),
+    );
+  }
+
+  settingsSection(section: SettingsSection): () => void {
+    this.update({
+      settingsSections: [...this.snapshot.settingsSections.filter((other) => other.id !== section.id), section].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ settingsSections: this.snapshot.settingsSections.filter((other) => other !== section) }),
     );
   }
 

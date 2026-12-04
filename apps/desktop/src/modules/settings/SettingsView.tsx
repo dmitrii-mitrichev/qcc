@@ -24,6 +24,7 @@ import {
 import { store, useApp } from "../../state/store";
 import { MAX_ZOOM, MIN_ZOOM, formatZoom, zoomIn, zoomOut } from "../../state/zoom";
 import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
+import { useUi } from "../../ui/registry";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -73,6 +74,7 @@ export function SettingsView() {
   const loaded = useApp((state) => state.settings);
   const allPlugins = useApp((state) => state.allPlugins);
   const showExamples = useApp((state) => state.showExamples);
+  const sections = useUi((snapshot) => snapshot.settingsSections);
   const [draft, setDraft] = useState<Settings | null>(null);
   const [saving, setSaving] = useState(false);
   const settings = draft ?? loaded?.settings ?? {};
@@ -134,6 +136,11 @@ export function SettingsView() {
             <LayoutSettings />
           </Section>
         </div>
+        {sections.map((section) => (
+          <Section key={section.id} title={section.title} hint={section.hint}>
+            <section.render />
+          </Section>
+        ))}
         <Section
           title="Agents"
           hint="Where each agent's program is, and what its threads start with. Saved in the daemon, so the CLI uses them too."
