@@ -45,6 +45,11 @@ describe("selector groups", () => {
     expect(groups[1]!.items.map((item) => item.model)).not.toContain("gpt-next");
   });
 
+  it("does not offer typed text that a listed model matches", () => {
+    const groups = selectorGroups(providers, lists, { provider: "codex" }, "Hai");
+    expect(groups.flatMap((group) => group.items.map((item) => item.model))).not.toContain("Hai");
+  });
+
   it("an agent whose models are not asked for yet is loading", () => {
     const [, other] = selectorGroups(providers, { codex: lists.codex }, { provider: "codex" });
     expect(other).toMatchObject({ provider: "claude-code", loading: true });

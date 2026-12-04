@@ -24,9 +24,14 @@ export type SelectorGroup = {
 
 type Current = Pick<Thread, "provider" | "model">;
 
+function matches(model: ModelInfo, text: string): boolean {
+  return [model.id, model.name].some((field) => field.toLowerCase().includes(text));
+}
+
 /**
  * One group per agent, the thread's own first. `typed` (the search text) becomes a model id of
- * the thread's own agent, as the model picker allows; other agents list only what they offer.
+ * the thread's own agent, as the model picker allows, but only when no listed model matches it:
+ * otherwise it would outrank the real one. Other agents list only what they offer.
  */
 export function selectorGroups(
   providers: readonly { id: ProviderId; name: string }[],
@@ -34,13 +39,17 @@ export function selectorGroups(
   current: Current,
   typed = "",
 ): SelectorGroup[] {
+  const text = typed.trim().toLowerCase();
+  const listed = text !== "" && providers.some((provider) =>
+    (lists[provider.id]?.items ?? []).some((model) => matches(model, text)),
+  );
   const own = providers.filter((provider) => provider.id === current.provider);
   const others = providers.filter((provider) => provider.id !== current.provider);
   return [...own, ...others].map((provider) => {
     const list = lists[provider.id];
     const switches = provider.id !== current.provider;
     const chosen = switches ? null : (current.model ?? null);
-    const options = modelOptions(list?.items ?? [], chosen, switches ? "" : typed);
+    const options = modelOptions(list?.items ?? [], chosen, switches || listed ? "" : typed);
     return {
       provider: provider.id,
       name: provider.name,
