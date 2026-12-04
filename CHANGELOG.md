@@ -36,6 +36,10 @@ this release, and plugins built for API 0.3 have to be rebuilt.
 - Plugin settings of the `secret` and `records` kinds, and a settings UI node; a plugin's settings
   open from its view.
 - A timeline text size apart from the interface scale.
+- `install.sh` installs the desktop app too: on Linux x86_64 the AppImage unpacked to
+  `~/.local/lib/qcc-desktop` with a menu entry, on macOS `qcc.app` in `/Applications` (or
+  `~/Applications`) with the quarantine flag cleared. `QCC_NO_DESKTOP=1` or `--no-desktop` skips
+  it. Desktop bundles get a `.sha256` in the release, which the installer checks.
 
 ### Changed
 
@@ -53,6 +57,7 @@ this release, and plugins built for API 0.3 have to be rebuilt.
 - The project dialog scrolls instead of growing past the window.
 - Styled scrollbars, so the sidebar's no longer shows through menus.
 - The plugin host keeps thread changes from plugins without the `thread-events` permission.
+- The desktop app builds on macOS again: two of its files differed only in case.
 
 ## [0.1.0] - 2026-11-28
 
