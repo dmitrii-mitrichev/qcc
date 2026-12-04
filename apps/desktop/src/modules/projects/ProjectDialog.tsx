@@ -141,7 +141,7 @@ export function ProjectDialog(props: {
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{project ? project.name || "Project" : "New project"}</DialogTitle>
           <DialogDescription>
@@ -162,9 +162,7 @@ export function ProjectDialog(props: {
             <TabsContent value="general">{general}</TabsContent>
             {sections.map((section) => (
               <TabsContent key={section.id} value={section.id} className="flex flex-col gap-4">
-                <div className="max-h-[60vh] overflow-y-auto">
-                  <section.render project={project} />
-                </div>
+                <section.render project={project} />
                 <DialogFooter>
                   <Button type="button" variant="outline" onClick={close}>
                     Close
