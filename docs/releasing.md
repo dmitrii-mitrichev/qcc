@@ -5,20 +5,51 @@ Windows is not supported: `qccd` listens on a unix socket.
 
 ## Installing a release
 
-`install.sh` in the root of the repository installs the CLI and the daemon of the latest release:
+`install.sh` in the root of the repository installs the CLI, the daemon and the desktop app of the
+latest release, without root:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 ```
 
-It runs the shell installers that dist publishes with the release, one for `qcc-cli` and one for
-`qcc-daemon`, so both go to the same directory (`$XDG_BIN_HOME`, or `~/.local/bin`): `qccd` hands
-agents the `qcc` next to it. `QCC_VERSION=vX.Y.Z` installs that tag instead, pre-releases included
-(`curl ... | QCC_VERSION=v0.1.0 sh`). The installers' own settings pass through the environment:
-`QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for another directory,
+It first finds the tag of the release: `QCC_VERSION=vX.Y.Z` names it (pre-releases included,
+`curl ... | QCC_VERSION=v0.1.0 sh`), otherwise it is the `announcement_tag` of the latest release's
+`dist-manifest.json`. Everything else is downloaded from that tag, so the parts always come from one
+release, and the tag gives the version in the names of the desktop bundles.
+
+**CLI and daemon.** The script runs the shell installers that dist publishes with the release, one
+for `qcc-cli` and one for `qcc-daemon`, so both go to the same directory (`$XDG_BIN_HOME`, or
+`~/.local/bin`): `qccd` hands agents the `qcc` next to it. The installers' own settings pass
+through the environment: `QCC_CLI_INSTALL_DIR` and `QCC_DAEMON_INSTALL_DIR` for another directory,
 `QCC_CLI_NO_MODIFY_PATH=1` and `QCC_DAEMON_NO_MODIFY_PATH=1` to leave the shell profiles alone.
 
-The two installers can also be run by hand; install both:
+**Desktop app.** `QCC_NO_DESKTOP=1` or `sh -s -- --no-desktop` skips it;
+`QCC_DESKTOP_INSTALL_DIR` puts it elsewhere.
+
+- **Linux x86_64:** the script downloads `qcc_<version>_amd64.AppImage` and unpacks it with
+  `--appimage-extract` to `~/.local/lib/qcc-desktop`, so it runs without FUSE (libfuse2 is often
+  missing), and writes `qcc.desktop` to `${XDG_DATA_HOME:-~/.local/share}/applications`, which
+  starts `AppRun` of the unpacked image with its icon. Running the script again replaces both. The
+  app needs WebKitGTK 4.1 (Ubuntu 22.04 or newer, or an equivalent). `~/.local/lib/qcc` is a
+  different thing: the build `./dev app` installs.
+- **macOS:** the script downloads `qcc_<version>_aarch64.dmg` (Apple silicon) or
+  `qcc_<version>_x64.dmg` (Intel), attaches it with `hdiutil`, copies `qcc.app` to
+  `/Applications` (to `~/Applications` if `/Applications` is not writable), clears the quarantine
+  flag and detaches the image. The app is not signed or notarized; with the flag Gatekeeper would
+  call it damaged.
+- **Linux aarch64** has no desktop build: the script says so and installs only the CLI and the
+  daemon.
+
+A bundle is checked against `<bundle>.sha256` of the release (published by the desktop workflow),
+or its line in `sha256.sum`; without either the script warns that it is not verified.
+
+At the end the script asks the running daemon for its version (`qcc daemon status`). If a `qccd` of
+another release is running, it says so with its pid: that daemon runs the old code and may speak
+another protocol than the new CLI and app. The script does not stop it, since it runs your
+threads; stop it yourself when the agents are idle and start the new one (or open the app, which
+starts it).
+
+The dist installers can also be run by hand; install both:
 
 ```sh
 curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/latest/download/qcc-cli-installer.sh | sh
@@ -31,14 +62,13 @@ curl --proto '=https' --tlsv1.2 -LsSf https://github.com/quantk/qcc/releases/lat
 The same binaries are in the `qcc-cli-<target>.tar.xz` and `qcc-daemon-<target>.tar.xz` archives
 of the release, with a `.sha256` next to each.
 
-The desktop app carries its own `qccd` and `qcc`, so it works without the installers above:
+The desktop bundles can be installed by hand as well. They carry their own `qccd` and `qcc`:
 
 - **Linux:** `qcc_<version>_amd64.deb` (`sudo apt install ./qcc_<version>_amd64.deb`; it also puts
-  `qcc` and `qccd` in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it). The
-  bundles need WebKitGTK 4.1 (Ubuntu 22.04 or newer, or an equivalent).
+  `qcc` and `qccd` in `/usr/bin`) or `qcc_<version>_amd64.AppImage` (`chmod +x` and run it; this
+  needs FUSE 2).
 - **macOS:** `qcc_<version>_aarch64.dmg` for Apple silicon, `qcc_<version>_x64.dmg` for Intel.
-  The app is not signed or notarized, so Gatekeeper refuses to open it ("is damaged" or "cannot be
-  opened"). After copying it to Applications, clear the quarantine flag:
+  After copying the app to Applications, clear the quarantine flag:
 
   ```sh
   xattr -d com.apple.quarantine /Applications/qcc.app
@@ -143,7 +173,8 @@ The tag starts `.github/workflows/release.yml`:
   installers;
 - `.github/workflows/desktop.yml`, which the release workflow calls, builds the desktop bundles
   with `tauri-apps/tauri-action`, putting the `qccd` and `qcc` built by dist inside them as
-  sidecars (`apps/desktop/src-tauri/tauri.release.conf.json`);
+  sidecars (`apps/desktop/src-tauri/tauri.release.conf.json`), with a `.sha256` next to each
+  bundle for `install.sh`;
 - then one GitHub Release with all of it is created.
 
 On pull requests the workflow only runs `dist plan`.

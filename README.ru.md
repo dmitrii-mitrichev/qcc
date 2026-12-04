@@ -162,28 +162,22 @@ flowchart LR
 Релизы для Linux (x86_64, aarch64) и macOS (Apple silicon, Intel) — на
 [странице релизов](https://github.com/quantk/qcc/releases).
 
-**CLI и демон** (`qcc` и `qccd`, в `$XDG_BIN_HOME` или `~/.local/bin`):
+Одна команда ставит CLI и демон (`qcc` и `qccd`, в `$XDG_BIN_HOME` или `~/.local/bin`) и
+десктоп-приложение, без root:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 ```
 
-**Десктоп-приложение** со своими `qccd` и `qcc` — из
-[последнего релиза](https://github.com/quantk/qcc/releases/latest):
+На Linux x86_64 приложение встаёт в `~/.local/lib/qcc-desktop` с пунктом в меню приложений; ему
+нужен WebKitGTK 4.1 (Ubuntu 22.04 или новее). На macOS `qcc.app` копируется в `/Applications`, а
+если туда нельзя писать — в `~/Applications`. Для Linux aarch64 сборки приложения нет, там ставятся
+только CLI и демон. Без приложения — `sh -s -- --no-desktop` (или `QCC_NO_DESKTOP=1`), конкретный
+релиз — `QCC_VERSION=vX.Y.Z`.
 
-- **Linux:** `sudo apt install ./qcc_<version>_amd64.deb` (заодно кладёт `qcc` и `qccd` в
-  `/usr/bin`) или AppImage: `chmod +x qcc_<version>_amd64.AppImage` и запустить. Обоим нужен
-  WebKitGTK 4.1 (Ubuntu 22.04 или новее).
-- **macOS:** откройте `qcc_<version>_aarch64.dmg` (Apple silicon) или `qcc_<version>_x64.dmg`
-  (Intel) и перетащите qcc в Applications. Приложение не подписано, поэтому перед первым запуском
-  снимите флаг карантина:
-
-  ```sh
-  xattr -d com.apple.quarantine /Applications/qcc.app
-  ```
-
-Приложение и CLI берите из одного релиза: демон и клиент разных версий протокола не станут
-разговаривать друг с другом. Подробнее — в [Releases](docs/releasing.md#installing-a-release).
+Приложение запускает свой `qccd`, если демон не запущен. Приложение и CLI держите из одного
+релиза: демон и клиент разных версий протокола не станут разговаривать друг с другом. `.deb`,
+AppImage и `.dmg` можно поставить и вручную — см. [Releases](docs/releasing.md#installing-a-release).
 
 **Из исходников:** qcc разрабатывается на Linux. Всё собирается внутри Nix flake, и `./dev`
 заходит в него сам.

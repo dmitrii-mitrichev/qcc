@@ -162,28 +162,23 @@ branches on which agent it talks to, and the built-in plugins use the same publi
 Releases for Linux (x86_64, aarch64) and macOS (Apple silicon, Intel) are on the
 [releases page](https://github.com/quantk/qcc/releases).
 
-**The CLI and the daemon** (`qcc` and `qccd`, into `$XDG_BIN_HOME` or `~/.local/bin`):
+One command installs the CLI and the daemon (`qcc` and `qccd`, into `$XDG_BIN_HOME` or
+`~/.local/bin`) and the desktop app, without root:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 ```
 
-**The desktop app**, which carries its own `qccd` and `qcc`, from the
-[latest release](https://github.com/quantk/qcc/releases/latest):
+On Linux x86_64 the app goes to `~/.local/lib/qcc-desktop` with an entry in the applications menu;
+it needs WebKitGTK 4.1 (Ubuntu 22.04 or newer). On macOS `qcc.app` goes to `/Applications`, or
+`~/Applications` if that is not writable. Linux aarch64 has no app build and gets only the CLI and
+the daemon. Pass `sh -s -- --no-desktop` (or set `QCC_NO_DESKTOP=1`) to skip the app,
+`QCC_VERSION=vX.Y.Z` for a particular release.
 
-- **Linux:** `sudo apt install ./qcc_<version>_amd64.deb` (it also puts `qcc` and `qccd` in
-  `/usr/bin`), or the AppImage: `chmod +x qcc_<version>_amd64.AppImage` and run it. Both need
-  WebKitGTK 4.1 (Ubuntu 22.04 or newer).
-- **macOS:** open `qcc_<version>_aarch64.dmg` (Apple silicon) or `qcc_<version>_x64.dmg` (Intel)
-  and drag qcc to Applications. The app is not signed, so clear the quarantine flag before the
-  first start:
-
-  ```sh
-  xattr -d com.apple.quarantine /Applications/qcc.app
-  ```
-
-Keep the app and the CLI from the same release: a daemon and a client of different protocol
-versions refuse to talk to each other. More in [Releases](docs/releasing.md#installing-a-release).
+The app starts the `qccd` it carries when no daemon is running. Keep the app and the CLI from the
+same release: a daemon and a client of different protocol versions refuse to talk to each other.
+The `.deb`, AppImage and `.dmg` can also be installed by hand; see
+[Releases](docs/releasing.md#installing-a-release).
 
 **From source:** qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev`
 enters it by itself.
