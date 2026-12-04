@@ -1,3 +1,4 @@
+import { BotIcon } from "lucide-react";
 import { useState } from "react";
 
 import type { PermissionMode, Thread } from "../../api/protocol.gen";
@@ -7,7 +8,7 @@ import { Choice } from "../../ui/kit";
 import type { ThreadContext, UiModule, UiRegistry } from "../../ui/registry";
 import { archiveThread } from "../thread-menu/ArchiveDialog";
 import { Button } from "@/components/ui/button";
-import { AgentSwitch } from "./AgentSwitch";
+import { ModelChip, ModelPanel } from "./ModelSelect";
 
 function ModeSelect({ thread, provider, parent }: ThreadContext) {
   // A child may not run looser than its parent.
@@ -62,10 +63,16 @@ function ArchiveButton({ thread, ui }: { thread: Thread; ui: UiRegistry }) {
 export const threadControlsModule: UiModule = {
   id: "core.thread-controls",
   activate(ui) {
-    ui.threadAction({
-      id: "agent",
-      order: -10,
-      render: ({ thread }) => <AgentSwitch thread={thread} />,
+    ui.block({
+      id: "agent.model",
+      title: "Agent and model",
+      hint: "The agent, model and effort the thread goes on with",
+      scope: "thread",
+      placement: { slot: "thread.composer", order: -10 },
+      icon: BotIcon,
+      when: ({ thread }) => !thread.archived,
+      chip: ModelChip,
+      render: ModelPanel,
     });
     ui.threadAction({
       id: "permission-mode",

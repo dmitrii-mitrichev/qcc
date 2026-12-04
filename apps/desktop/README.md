@@ -118,7 +118,14 @@ buttons (`src/ui/views.ts`).
 A block beside the composer stands as a chip: its `summary` (a component given the
 same context as `render`, drawn inside the chip's button), or its icon and title when
 it has none; a click opens `render` in a popover. A summary that marks an element
-with `data-attention` tints the chip, for something that waits for the user. The
+with `data-attention` tints the chip, for something that waits for the user. A block
+with a `chip` component draws the whole chip itself instead (still inside the block's
+right-click menu): `modules/thread-controls` does so for **Agent and model** (block
+`agent.model`), whose trigger opens the AI Elements model selector
+(`components/ai-elements/model-selector.tsx`, vendored from registry.ai-sdk.dev without
+its models.dev logos, which the CSP blocks) as a dialog; its `render`, shown where the
+layout moves it to a tab or panel, is the same list inline. The groups and what a pick
+sends to `setAgent` are in `state/modelSelector.ts`. The
 timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only
@@ -338,8 +345,8 @@ it holds Changes and Files (below), Context and, from `modules/insights`, Activi
 their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
 calls by server, skills and programs used) and Thread (directory, environment, project,
 session, the parent, then the thread's MCP servers and skills with their switches, drawn by
-`ThreadMcp` and `ThreadSkills` of `modules/mcp` and `modules/skills`). What the header shows
-(agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
+`ThreadMcp` and `ThreadSkills` of `modules/mcp` and `modules/skills`). What the header and the
+`agent.model` chip beside the composer show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
 were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`) are listed in
 `RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
 one opens its successor. The numbers come from `state/stats.ts`, folded from the same events

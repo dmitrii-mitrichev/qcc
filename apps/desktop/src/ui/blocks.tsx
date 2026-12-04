@@ -121,6 +121,13 @@ export function BlockChips({ slot, context }: { slot: SlotId; context: ThreadCon
 }
 
 function BlockChip({ block, context }: { block: Block; context: ThreadContext }) {
+  if (block.scope === "thread" && block.chip) {
+    return (
+      <BlockMenu block={block} render={<span className="contents" />}>
+        <block.chip {...context} />
+      </BlockMenu>
+    );
+  }
   const Icon = block.icon ?? LayoutGridIcon;
   const face = !block.summary ? (
     <>

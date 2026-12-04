@@ -56,6 +56,8 @@ export type ThreadBlock = BlockBase & {
    * marked `data-attention` tints the chip, for something that waits for the user.
    */
   summary?: ComponentType<ThreadContext>;
+  /** Beside the composer, drawn instead of the chip and popover made from `summary` and `render`. */
+  chip?: ComponentType<ThreadContext>;
 };
 
 export type Block = AppBlock | ThreadBlock;
