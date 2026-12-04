@@ -8,7 +8,7 @@ import { Choice } from "../../ui/kit";
 import type { ThreadContext, UiModule, UiRegistry } from "../../ui/registry";
 import { archiveThread } from "../thread-menu/ArchiveDialog";
 import { Button } from "@/components/ui/button";
-import { ModelChip, ModelPanel } from "./ModelSelect";
+import { ArchivedAgent, ModelChip, ModelPanel } from "./ModelSelect";
 
 function ModeSelect({ thread, provider, parent }: ThreadContext) {
   // A child may not run looser than its parent.
@@ -73,6 +73,12 @@ export const threadControlsModule: UiModule = {
       when: ({ thread }) => !thread.archived,
       chip: ModelChip,
       render: ModelPanel,
+    });
+    ui.threadAction({
+      id: "archived-agent",
+      order: -10,
+      when: ({ thread }) => thread.archived === true,
+      render: ArchivedAgent,
     });
     ui.threadAction({
       id: "permission-mode",

@@ -129,8 +129,11 @@ right-click menu): `modules/thread-controls` does so for **Agent and model** (bl
 `agent.model`), whose trigger opens the AI Elements model selector
 (`components/ai-elements/model-selector.tsx`, vendored from registry.ai-sdk.dev without
 its models.dev logos, which the CSP blocks) as a dialog; its `render`, shown where the
-layout moves it to a tab or panel, is the same list inline. The groups and what a pick
-sends to `setAgent` are in `state/modelSelector.ts`. The
+layout moves it to a tab or panel, is the same list inline. The groups, which agents to ask
+for models (`providersToList`: the own one, then the ones seen or searched), the search filter
+and what a pick sends to `setAgent` are in `state/modelSelector.ts`; a pick of another agent is
+confirmed first. For archived threads the header action `archived-agent` shows the agent and
+model read-only. The
 timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only

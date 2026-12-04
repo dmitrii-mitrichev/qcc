@@ -1,8 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { Loader2Icon } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import type { Thread } from "../../api/protocol.gen";
-import { effortOptions } from "../../state/models";
-import { type SelectorGroup, type SelectorItem, agentChange, selectorGroups } from "../../state/modelSelector";
+import type { ProviderId, Thread } from "../../api/protocol.gen";
+import { effortOptions, modelLabel } from "../../state/models";
+import {
+  type AgentChange,
+  type SelectorGroup,
+  type SelectorItem,
+  agentChange,
+  modelFilter,
+  providersToList,
+  selectorGroups,
+} from "../../state/modelSelector";
 import { agentMark, findProvider, pickableProviders, providerName } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { Choice } from "../../ui/kit";
@@ -19,11 +28,9 @@ import {
   ModelSelectorName,
   ModelSelectorTrigger,
 } from "@/components/ai-elements/model-selector";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Command } from "@/components/ui/command";
-
-const SWITCH_NOTE =
-  "Another agent starts its own session in the same directory and is given the conversation so far.";
 
 function lockReason(thread: Thread): string | null {
   if (thread.archived) return "The agent of this archived thread";
@@ -48,6 +55,7 @@ export function ModelChip({ thread }: ThreadContext) {
   const allPlugins = useApp((state) => state.allPlugins);
   const list = useApp((state) => state.models[thread.provider]);
   const [open, setOpen] = useState(false);
+  const [confirming, setConfirming] = useState<AgentChange | null>(null);
   const locked = lockReason(thread);
 
   useEffect(() => {
@@ -62,7 +70,13 @@ export function ModelChip({ thread }: ThreadContext) {
 
   return (
     <span className="inline-flex items-center gap-1">
-      <ModelSelector open={open} onOpenChange={setOpen}>
+      <ModelSelector
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setConfirming(null);
+        }}
+      >
         <ModelSelectorTrigger
           disabled={locked !== null}
           render={
@@ -79,8 +93,20 @@ export function ModelChip({ thread }: ThreadContext) {
           <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
           <span className="truncate">{model}</span>
         </ModelSelectorTrigger>
-        <ModelSelectorContent title="Agent and model" showCloseButton={false} className="sm:max-w-md">
-          <SelectorBody thread={thread} onChosen={() => setOpen(false)} />
+        <ModelSelectorContent title="Agent and model" filter={modelFilter} showCloseButton={false} className="sm:max-w-md">
+          {confirming ? (
+            <SwitchConfirm
+              thread={thread}
+              change={confirming}
+              onDone={() => {
+                setConfirming(null);
+                setOpen(false);
+              }}
+              onCancel={() => setConfirming(null)}
+            />
+          ) : (
+            <SelectorBody thread={thread} onChosen={() => setOpen(false)} onSwitch={setConfirming} />
+          )}
         </ModelSelectorContent>
       </ModelSelector>
       <EffortChip thread={thread} locked={locked} />
@@ -88,31 +114,63 @@ export function ModelChip({ thread }: ThreadContext) {
   );
 }
 
+/**
+ * Archived threads have no composer, so the header says what they ran. Models are not listed for
+ * it: that could start the agent just to name one.
+ */
+export function ArchivedAgent({ thread }: ThreadContext) {
+  const allPlugins = useApp((state) => state.allPlugins);
+  const models = useApp((state) => state.models[thread.provider]?.items) ?? [];
+  const agent = providerName(allPlugins, thread.provider);
+  const model = thread.model ? modelLabel(models, thread.model) : "default model";
+  const label = [agent, model, thread.effort ? `${thread.effort} effort` : null].filter(Boolean).join(" · ");
+  return (
+    <Badge variant="outline" className="h-7 max-w-64 gap-1.5 text-muted-foreground" title={`Ran on ${label}`}>
+      <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
+      <span className="truncate">{label}</span>
+    </Badge>
+  );
+}
+
 /** The same list where the layout puts the block in a tab or panel instead of a chip. */
 export function ModelPanel({ thread }: ThreadContext) {
+  const [confirming, setConfirming] = useState<AgentChange | null>(null);
+  if (confirming) {
+    const done = () => setConfirming(null);
+    return <SwitchConfirm thread={thread} change={confirming} onDone={done} onCancel={done} />;
+  }
   return (
-    <Command className="h-auto rounded-none! bg-transparent p-0">
-      <SelectorBody thread={thread} />
+    <Command className="h-auto rounded-none! bg-transparent p-0" filter={modelFilter}>
+      <SelectorBody thread={thread} onSwitch={setConfirming} />
     </Command>
   );
 }
 
-function SelectorBody({ thread, onChosen }: { thread: Thread; onChosen?: () => void }) {
+/** A pick of another agent goes to `onSwitch` to be confirmed; one of the same agent applies at once. */
+function SelectorBody(props: { thread: Thread; onChosen?: () => void; onSwitch: (change: AgentChange) => void }) {
+  const { thread, onChosen } = props;
   const providers = useProviders(thread);
   const lists = useApp((state) => state.models);
   const [search, setSearch] = useState("");
+  const [seen, setSeen] = useState<ReadonlySet<ProviderId>>(new Set());
   const [saving, setSaving] = useState(false);
   const locked = lockReason(thread);
 
+  const toList = providersToList(providers, thread.provider, search, seen).join("\n");
   useEffect(() => {
-    for (const provider of providers) void store().loadModels(provider.id);
-  }, [providers]);
+    for (const provider of toList.split("\n")) void store().loadModels(provider);
+  }, [toList]);
 
   const groups = useMemo(() => selectorGroups(providers, lists, thread, search), [providers, lists, thread, search]);
+  const markSeen = useCallback(
+    (provider: ProviderId) => setSeen((current) => (current.has(provider) ? current : new Set(current).add(provider))),
+    [],
+  );
 
   const choose = async (item: SelectorItem) => {
     const change = agentChange(thread, item.provider, item.model, lists[item.provider]?.items ?? []);
     if (!change) return onChosen?.();
+    if (change.switches) return props.onSwitch(change);
     setSaving(true);
     const done = await store().setAgent(thread.id, change.provider, change.model, change.effort);
     setSaving(false);
@@ -125,7 +183,11 @@ function SelectorBody({ thread, onChosen }: { thread: Thread; onChosen?: () => v
       <ModelSelectorList className="max-h-[min(420px,60vh)]">
         <ModelSelectorEmpty>No such model.</ModelSelectorEmpty>
         {groups.map((group) => (
-          <ModelSelectorGroup key={group.provider} value={group.provider} heading={<GroupHeading group={group} />}>
+          <ModelSelectorGroup
+            key={group.provider}
+            value={group.provider}
+            heading={<GroupHeading group={group} onSeen={markSeen} />}
+          >
             {group.items.map((item) => (
               <ModelSelectorItem
                 key={item.key}
@@ -145,21 +207,102 @@ function SelectorBody({ thread, onChosen }: { thread: Thread; onChosen?: () => v
         ))}
       </ModelSelectorList>
       <p className="border-t px-3 py-2 text-xs text-muted-foreground">
-        {locked ?? (saving ? "Switching…" : SWITCH_NOTE)}
+        {locked ?? (saving ? "Applying…" : "Other agents are asked for their models when you search or scroll to them.")}
       </p>
     </>
   );
 }
 
-function GroupHeading({ group }: { group: SelectorGroup }) {
+function SwitchConfirm(props: { thread: Thread; change: AgentChange; onDone: () => void; onCancel: () => void }) {
+  const { thread, change } = props;
+  const [saving, setSaving] = useState(false);
+  const locked = lockReason(thread);
+  const switchAgent = async () => {
+    setSaving(true);
+    const done = await store().setAgent(thread.id, change.provider, change.model, change.effort);
+    setSaving(false);
+    if (done) props.onDone();
+  };
   const allPlugins = useApp((state) => state.allPlugins);
-  const state = group.error ? `could not list models: ${group.error}` : group.loading ? "asking the agent…" : null;
+  const ownModels = useApp((state) => state.models[thread.provider]?.items) ?? [];
+  const newModels = useApp((state) => state.models[change.provider]?.items) ?? [];
+  const from = providerName(allPlugins, thread.provider);
+  const to = providerName(allPlugins, change.provider);
+  const oldModel = `the current model (${thread.model ? modelLabel(ownModels, thread.model) : "agent default"})`;
+  const notKept = thread.effort
+    ? `${oldModel} and ${thread.effort} effort are not carried over`
+    : `${oldModel} is not carried over`;
   return (
-    <span className="flex items-center gap-1.5">
+    // Inside the command list, whose Enter would pick an item instead of pressing the focused
+    // button; Escape still has to reach the dialog.
+    <div
+      className="flex flex-col gap-3 p-4"
+      onKeyDown={(event) => {
+        if (event.key !== "Escape") event.stopPropagation();
+      }}
+    >
+      <h2 className="flex items-center gap-2 font-medium">
+        <AgentMarkView mark={agentMark(allPlugins, change.provider)} className="w-4" />
+        Switch this thread to {to}?
+      </h2>
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-muted-foreground">
+        <li>
+          {from}&apos;s session is released. {to} starts its own in the same directory and gets the conversation
+          so far with your next message.
+        </li>
+        <li>
+          It runs {modelLabel(newModels, change.model)} at its default effort; {notKept}.
+        </li>
+        <li>A permission mode {to} does not support goes back to its default.</li>
+      </ul>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" onClick={props.onCancel} disabled={saving}>
+          Cancel
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => void switchAgent()}
+          disabled={saving || locked !== null}
+          title={locked ?? undefined}
+          autoFocus
+        >
+          {saving ? "Switching…" : `Switch to ${to}`}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+function GroupHeading({ group, onSeen }: { group: SelectorGroup; onSeen: (provider: ProviderId) => void }) {
+  const allPlugins = useApp((state) => state.allPlugins);
+  const ref = useRef<HTMLSpanElement>(null);
+  const { asked, provider } = group;
+
+  useEffect(() => {
+    const element = ref.current;
+    if (asked || !element) return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) onSeen(provider);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [asked, provider, onSeen]);
+
+  const state = group.error
+    ? `could not list models: ${group.error}`
+    : group.loading
+      ? "asking the agent…"
+      : !asked
+        ? "models not listed yet"
+        : null;
+  return (
+    <span ref={ref} className="flex items-center gap-1.5">
       <AgentMarkView mark={agentMark(allPlugins, group.provider)} className="w-4" />
       <span>{group.name}</span>
       {group.switches && <span className="font-normal">· switches agent</span>}
       {state && <span className="truncate font-normal">· {state}</span>}
+      {group.loading && <Loader2Icon className="size-3 animate-spin" />}
     </span>
   );
 }
