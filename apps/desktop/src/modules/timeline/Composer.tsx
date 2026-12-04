@@ -32,6 +32,8 @@ import { ButtonGroup, ButtonGroupSeparator } from "@/components/ui/button-group"
 import {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuGroup,
+  DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuTrigger,
@@ -263,8 +265,8 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                   )}
                   <SendButton
                     busy={busy}
-                    canSteer={canSteer}
-                    delivery={delivery}
+                    steerable={steerable}
+                    preferred={preferred}
                     disabled={!canSend}
                     choose={choose}
                     input={input}
@@ -357,23 +359,26 @@ function ComposerStatus({ status, busy }: { status: string; busy: boolean }) {
 }
 
 /**
- * Sends with the current delivery. While a turn runs on an agent that can steer, an attached
- * chevron picks what Enter does (queue or steer); Alt+Enter does the other.
+ * Sends with the current delivery. For an agent that can steer, an attached chevron picks what
+ * Enter does while a turn runs (queue or steer), also beforehand; Alt+Enter does the other.
  */
 function SendButton(props: {
   busy: boolean;
-  canSteer: boolean;
-  delivery: SendMode;
+  steerable: boolean;
+  preferred: SendMode;
   disabled: boolean;
   choose: (mode: SendMode) => void;
   input: React.RefObject<HTMLTextAreaElement | null>;
 }) {
-  const { busy, canSteer, delivery } = props;
+  const { busy, steerable, preferred } = props;
+  const delivery: SendMode = steerable ? preferred : "queue";
   const current = DELIVERIES.find((entry) => entry.mode === delivery)!;
   const other = delivery === "steer" ? "queue" : "steer";
   const title = !busy
-    ? "Enter"
-    : canSteer
+    ? steerable
+      ? `Enter · while the agent works: ${current.title.toLowerCase()}`
+      : "Enter"
+    : steerable
       ? `${current.description} · Enter · Alt+Enter to ${other} instead`
       : "This agent cannot take a message in the middle of a turn, so it waits for the turn to end · Enter";
   const send = (
@@ -381,7 +386,7 @@ function SendButton(props: {
       {busy ? current.title : "Send"} <ArrowUpIcon />
     </InputGroupButton>
   );
-  if (!canSteer) return send;
+  if (!steerable) return send;
   return (
     <ButtonGroup>
       {send}
@@ -401,21 +406,24 @@ function SendButton(props: {
           <ChevronDownIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="end" className="w-auto min-w-64" finalFocus={props.input}>
-          <DropdownMenuRadioGroup
-            value={delivery}
-            onValueChange={(value: unknown) => {
-              if (value === "queue" || value === "steer") props.choose(value);
-            }}
-          >
-            {DELIVERIES.map((entry) => (
-              <DropdownMenuRadioItem key={entry.mode} value={entry.mode} closeOnClick>
-                <span className="flex flex-col">
-                  <span>{entry.title}</span>
-                  <span className="text-xs text-muted-foreground">{entry.description}</span>
-                </span>
-              </DropdownMenuRadioItem>
-            ))}
-          </DropdownMenuRadioGroup>
+          <DropdownMenuGroup>
+            <DropdownMenuLabel>While the agent works, Enter will</DropdownMenuLabel>
+            <DropdownMenuRadioGroup
+              value={delivery}
+              onValueChange={(value: unknown) => {
+                if (value === "queue" || value === "steer") props.choose(value);
+              }}
+            >
+              {DELIVERIES.map((entry) => (
+                <DropdownMenuRadioItem key={entry.mode} value={entry.mode} closeOnClick>
+                  <span className="flex flex-col">
+                    <span>{entry.title}</span>
+                    <span className="text-xs text-muted-foreground">{entry.description}</span>
+                  </span>
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuGroup>
         </DropdownMenuContent>
       </DropdownMenu>
     </ButtonGroup>
