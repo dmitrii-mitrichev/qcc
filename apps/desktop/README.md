@@ -97,7 +97,7 @@ works as a screen, a tab or a panel tab.
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A badge on a thread wherever it is listed (an overview card, a sidebar row) | `ui.threadBadge` | `modules/todos` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
-| An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects` |
+| An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects`, `modules/plugin-commands` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
 | How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |

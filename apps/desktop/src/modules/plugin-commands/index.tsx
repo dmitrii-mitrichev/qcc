@@ -1,13 +1,14 @@
 // Plugin commands (`qcc <plugin> <command>`) go into the palette; those acting on a
-// thread also into its header. Parameters are asked for in a dialog.
+// thread also into its context menu. Parameters are asked for in a dialog.
 
 import type { CommandContribution, CommandListResult, PluginInfo, ThreadId } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import type { UiModule, UiRegistry } from "../../ui/registry";
 import { CommandDialog } from "./CommandDialog";
-import { ThreadCommandMenu, commandKey } from "./ThreadCommandMenu";
 
 const COMMANDS = "plugins.commands";
+
+const commandKey = (command: CommandContribution) => `plugin:${command.plugin}/${command.id}`;
 
 export function openCommand(ui: UiRegistry, command: CommandContribution, threadId: ThreadId | null) {
   ui.showDialog(({ close }) => <CommandDialog command={command} threadId={threadId} close={close} />);
@@ -25,15 +26,14 @@ export function commandsModule({ commands }: CommandListResult): UiModule {
           run: () => openCommand(ui, command, store().getState().selected),
         });
       }
-      const forThreads = commands.filter((command) => command.thread);
-      if (forThreads.length > 0) {
-        ui.threadAction({
-          id: "plugin-commands",
-          order: 50,
-          when: ({ thread }) => !thread.archived,
-          render: ({ thread }) => (
-            <ThreadCommandMenu commands={forThreads} run={(command) => openCommand(ui, command, thread.id)} />
-          ),
+      for (const command of commands.filter((command) => command.thread)) {
+        ui.threadMenuItem({
+          id: commandKey(command),
+          title: command.title,
+          order: 44,
+          group: "plugin-commands",
+          when: (thread) => !thread.archived,
+          run: (thread) => openCommand(ui, command, thread.id),
         });
       }
     },

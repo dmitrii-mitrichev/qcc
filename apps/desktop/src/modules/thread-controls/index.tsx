@@ -1,36 +1,8 @@
 import { BotIcon, ShieldIcon } from "lucide-react";
-import { useState } from "react";
 
-import type { Thread } from "../../api/protocol.gen";
-import type { UiModule, UiRegistry } from "../../ui/registry";
-import { archiveThread } from "../thread-menu/ArchiveDialog";
-import { Button } from "@/components/ui/button";
+import type { UiModule } from "../../ui/registry";
 import { ArchivedAgent, ModelChip, ModelPanel } from "./ModelSelect";
 import { ModeChip, ModePanel, hasModes } from "./PermissionMode";
-
-function ArchiveButton({ thread, ui }: { thread: Thread; ui: UiRegistry }) {
-  const [working, setWorking] = useState(false);
-  const archive = async () => {
-    setWorking(true);
-    await archiveThread(ui, thread);
-    setWorking(false);
-  };
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      disabled={working || thread.status === "active"}
-      title={
-        thread.status === "active"
-          ? "Stop the running turn first"
-          : "Release the session and put the thread away, with the threads it started"
-      }
-      onClick={() => void archive()}
-    >
-      {working ? "Archiving…" : "Archive"}
-    </Button>
-  );
-}
 
 export const threadControlsModule: UiModule = {
   id: "core.thread-controls",
@@ -62,12 +34,6 @@ export const threadControlsModule: UiModule = {
       order: -10,
       when: ({ thread }) => thread.archived === true,
       render: ArchivedAgent,
-    });
-    ui.threadAction({
-      id: "archive",
-      order: 100,
-      when: ({ thread }) => !thread.archived,
-      render: ({ thread }) => <ArchiveButton thread={thread} ui={ui} />,
     });
   },
 };

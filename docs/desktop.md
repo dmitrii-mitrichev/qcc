@@ -484,8 +484,9 @@ are remembered, and the thread always stays visible.
 ### Thread menu
 
 Right-click a thread in the sidebar or a card in the overview: open, open in editor, rename
-(`qcc thread rename`), move to a project, mark as read or unread, copy the id or the path, stop the
-turn, archive. Modules add items through `ui.threadMenuItem`.
+(`qcc thread rename`), move to a project, mark as read or unread, copy the id or the path, plugin
+commands for the thread (such as handing it off or reviewing its work), stop the turn, archive.
+Modules add items through `ui.threadMenuItem`.
 
 ### New thread
 
@@ -668,7 +669,8 @@ remembered for all threads; filters are remembered per thread while the window i
 
 ### Plugin commands
 
-In the palette and in the "More…" menu of the thread header; a dialog asks for the parameters.
+In the palette; those acting on a thread also in its right-click menu (not for archived threads).
+A dialog asks for the parameters.
 
 ### Block layout
 
