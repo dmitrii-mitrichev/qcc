@@ -105,8 +105,14 @@ jobs:
           find "$bundle" -maxdepth 2 -type f \
             \( -name '*.deb' -o -name '*.AppImage' -o -name '*.dmg' \) \
             -exec cp {} desktop-artifacts/ \;
-          ls -l desktop-artifacts
           test -n "$(ls desktop-artifacts)"
+          # dist's sha256.sum covers only its own archives; install.sh checks the
+          # bundles against these, in the same format as dist's `.sha256` files.
+          cd desktop-artifacts
+          for bundle in *; do
+            shasum -a 256 -b "$bundle" > "$bundle.sha256"
+          done
+          ls -l
 
       - name: Upload the bundles
         uses: actions/upload-artifact@v7
