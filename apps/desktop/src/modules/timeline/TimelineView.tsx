@@ -378,7 +378,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
         role="region"
         aria-label="Timeline"
         tabIndex={0}
-        className="size-full min-h-0 min-w-0 scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content"
+        className="timeline-text size-full min-h-0 min-w-0 scrollbar-thin scrollbar-gutter-stable overflow-y-auto overscroll-contain contain-content"
         onScroll={measureBelow}
         onWheel={scrolling}
         onTouchMove={scrolling}

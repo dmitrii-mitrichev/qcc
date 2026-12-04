@@ -557,9 +557,14 @@ the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secret
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
 **Save** or **Discard** in the header.
 
-General: interface scale and whether to show example plugins (echo) under Appearance; the default
-agent and the editor under Behaviour. Interface scale: `Ctrl+Plus` / `Ctrl+Minus`, as in a browser,
-or the buttons here; it can be reset to 100% here or from the palette. Editor: what
+General: interface scale, timeline text size and whether to show example plugins (echo) under
+Appearance; the default agent and the editor under Behaviour. Interface scale is the whole window:
+`Ctrl+Plus` / `Ctrl+Minus`, as in a browser, or the buttons here; it can be reset to 100% here or
+from the palette. Timeline text size (85% to 150%) scales only the conversation — messages, replies,
+code blocks, tool steps — and the text typed in the message box, on top of the interface scale, so
+the timeline can be read larger while the sidebar and headers stay compact. Change it here or with
+"Larger timeline text", "Smaller timeline text" and "Reset timeline text size" in the palette. Both
+are kept in this window. Editor: what
 [Open in editor](#open-in-editor) runs.
 
 Agents: one folded card per agent. Its header shows the name, a short summary of what its new

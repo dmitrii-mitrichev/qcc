@@ -39,6 +39,15 @@ the ranges go into a named `Highlight`, and `::highlight(<name>)` rules at the e
 `styles.css` style it. The rendered markdown's nodes stay React's, so nothing has to be
 split or put back when the text or the notes change.
 
+The timeline has a text size of its own on top of the interface scale (the webview zoom):
+`--timeline-text` on the root element, set from Settings (`modules/settings/scales.ts`).
+Tailwind's sizes are in `rem` and would not follow a font size set on an element, so the
+`.timeline-text` scope in `theme.css` redefines the theme variables they read (`--spacing`,
+`--text-xs` … `--text-2xl`) and `--text-scale`, which the app's own pixel font sizes in
+`styles.css` multiply by (`calc(12.5px * var(--text-scale, 1))`). A new fixed size that should
+follow the timeline uses the same form; arbitrary `[13px]` values do not scale.
+`.timeline-text-input` scales only the text of the composer, not its frame.
+
 Run it with `./dev desktop` from the repository root; check it with
 `nix develop .#desktop -c ./scripts/check-desktop.sh`.
 

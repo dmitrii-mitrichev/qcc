@@ -23,7 +23,7 @@ import {
   withProvider,
 } from "../../state/settings";
 import { store, useApp } from "../../state/store";
-import { MAX_ZOOM, MIN_ZOOM, formatZoom, zoomIn, zoomOut } from "../../state/zoom";
+import { formatScale } from "../../state/scale";
 import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
 import { RecordsSettingField } from "./RecordsSettingField";
@@ -59,7 +59,7 @@ import {
   usePluginCardOpen,
   useSettingsTab,
 } from "./tabs";
-import { setZoom, useZoom } from "./zoom";
+import { type ScaleSetting, timelineText, zoom } from "./scales";
 
 function Setting(props: { title: string; hint: string; children: React.ReactNode }) {
   return (
@@ -205,7 +205,18 @@ export function SettingsView() {
         <TabsContent value={GENERAL_TAB} className="min-h-0 overflow-auto">
           <Pane title="General" hint="How the window looks and what qcc does by default.">
             <Group title="Appearance">
-              <ZoomSetting />
+              <ScaleControl
+                title="Interface scale"
+                hint="The whole window. Ctrl+Plus and Ctrl+Minus change it from anywhere, as in a browser."
+                name="interface scale"
+                setting={zoom}
+              />
+              <ScaleControl
+                title="Timeline text size"
+                hint="The conversation and the text of the message box, on top of the interface scale."
+                name="timeline text size"
+                setting={timelineText}
+              />
               <ExamplesSetting />
             </Group>
             <Group title="Behaviour">
@@ -292,20 +303,33 @@ function ExamplesSetting() {
   );
 }
 
-function ZoomSetting() {
-  const zoom = useZoom();
+function ScaleControl(props: { title: string; hint: string; name: string; setting: ScaleSetting }) {
+  const { setting } = props;
+  const value = setting.use();
   return (
-    <Setting title="Interface scale" hint="Ctrl+Plus and Ctrl+Minus change it from anywhere, as in a browser.">
-      <Button variant="outline" size="icon" aria-label="Zoom out" disabled={zoom <= MIN_ZOOM} onClick={() => setZoom(zoomOut(zoom))}>
+    <Setting title={props.title} hint={props.hint}>
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label={`Decrease ${props.name}`}
+        disabled={value <= setting.scale.min}
+        onClick={() => setting.set(setting.scale.down(value))}
+      >
         <MinusIcon />
       </Button>
       <output className="w-12 text-center text-sm tabular-nums" aria-live="polite">
-        {formatZoom(zoom)}
+        {formatScale(value)}
       </output>
-      <Button variant="outline" size="icon" aria-label="Zoom in" disabled={zoom >= MAX_ZOOM} onClick={() => setZoom(zoomIn(zoom))}>
+      <Button
+        variant="outline"
+        size="icon"
+        aria-label={`Increase ${props.name}`}
+        disabled={value >= setting.scale.max}
+        onClick={() => setting.set(setting.scale.up(value))}
+      >
         <PlusIcon />
       </Button>
-      <Button variant="ghost" disabled={zoom === 1} onClick={() => setZoom(1)}>
+      <Button variant="ghost" disabled={value === 1} onClick={() => setting.set(1)}>
         Reset
       </Button>
     </Setting>
