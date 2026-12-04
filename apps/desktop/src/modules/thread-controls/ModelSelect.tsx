@@ -8,11 +8,12 @@ import {
   type SelectorGroup,
   type SelectorItem,
   agentChange,
+  archivedSummary,
   modelFilter,
   providersToList,
   selectorGroups,
 } from "../../state/modelSelector";
-import { agentMark, findProvider, pickableProviders, providerName } from "../../state/selectors";
+import { agentMark, findProvider, modeLabel, pickableProviders, providerName } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { Choice } from "../../ui/kit";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
@@ -32,7 +33,11 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Command } from "@/components/ui/command";
 
-function lockReason(thread: Thread): string | null {
+/** A select drawn as a chip of the composer bar, beside the model selector's trigger. */
+export const CHIP_SELECT =
+  "h-6! gap-1 bg-card px-2 text-xs text-muted-foreground [&_svg:not([class*='size-'])]:size-3";
+
+export function lockReason(thread: Thread): string | null {
   if (thread.archived) return "The agent of this archived thread";
   if (thread.status === "active") return "Changes once the running turn ends";
   return null;
@@ -121,11 +126,14 @@ export function ModelChip({ thread }: ThreadContext) {
 export function ArchivedAgent({ thread }: ThreadContext) {
   const allPlugins = useApp((state) => state.allPlugins);
   const models = useApp((state) => state.models[thread.provider]?.items) ?? [];
-  const agent = providerName(allPlugins, thread.provider);
-  const model = thread.model ? modelLabel(models, thread.model) : "default model";
-  const label = [agent, model, thread.effort ? `${thread.effort} effort` : null].filter(Boolean).join(" · ");
+  const label = archivedSummary({
+    agent: providerName(allPlugins, thread.provider),
+    model: thread.model ? modelLabel(models, thread.model) : null,
+    effort: thread.effort,
+    mode: thread.permission_mode ? modeLabel[thread.permission_mode] : null,
+  });
   return (
-    <Badge variant="outline" className="h-7 max-w-64 gap-1.5 text-muted-foreground" title={`Ran on ${label}`}>
+    <Badge variant="outline" className="h-7 max-w-80 gap-1.5 text-muted-foreground" title={`Ran with ${label}`}>
       <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
       <span className="truncate">{label}</span>
     </Badge>
@@ -317,7 +325,7 @@ function EffortChip({ thread, locked }: { thread: Thread; locked: string | null 
     <Choice
       size="sm"
       aria-label="Effort"
-      className="h-6! gap-1 bg-card px-2 text-xs text-muted-foreground [&_svg:not([class*='size-'])]:size-3"
+      className={CHIP_SELECT}
       value={current}
       disabled={locked !== null}
       title={locked ?? "How hard the agent thinks, from the next message"}

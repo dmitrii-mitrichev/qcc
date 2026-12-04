@@ -117,8 +117,7 @@ like (Block layout below), for example among the screens.
 
 A timeline with streaming output, commands, diffs of edits and permission requests; a composer
 with the queue, steer and attachments (files and images: the paperclip, `Ctrl+V`, drag and drop);
-switching agent, model and effort from a chip beside the composer and the permission mode in the
-header; archiving with a confirmation if the worktree
+switching agent, model, effort and permission mode from chips beside the composer; archiving with a confirmation if the worktree
 has uncommitted work. Archiving a thread with threads under it asks first: the dialog lists every
 descendant that will be archived with it, marks the working ones (they are stopped) and the ones
 whose worktree has uncommitted work (it is discarded). An archive that takes longer than 300 ms
@@ -146,8 +145,12 @@ asks first: the new agent starts its own session in the same directory and is gi
 conversation so far, at the picked model and its default effort; the current model and effort
 are not carried over. Text that matches no model can be used as a model id of the thread's agent,
 once every agent has answered. Next to it, when the model takes levels, a second chip chooses the
-effort. Both are locked while a turn runs. An archived thread has no composer, so its header shows
-the agent, model and effort it ran with instead.
+effort, and after it a third the [permission mode](agents.md#permission-mode) ("Permission mode",
+also a block of its own), for agents that have modes. A thread started by another may not run
+looser than the thread that started it, so the stricter modes alone are offered there, and
+"Default permissions" (the agent's own configuration) only if the parent has no mode either. All
+of them are locked while a turn runs. An archived thread has no composer, so its header shows the
+agent, model, effort and permission mode (if one was set) it ran with instead.
 
 Typing `/` at the start of a message or after a space opens a list of skills over the composer:
 the qcc skills this thread's sessions get, marked `qcc`, and the ones its agent finds by itself,
@@ -428,7 +431,7 @@ to the agent.
 - "Thread": where the thread works (directory, environment, source, project), the agent's session
   id with a copy button, the thread that started it, and the thread's MCP servers and skills with
   switches for this thread alone (see [MCP servers](#mcp-servers) and [Skills](#skills)). The agent,
-  model and effort are beside the composer, the permissions in the thread header.
+  model, effort and permissions are beside the composer.
 - "Reviewers" (the `reviewers` plugin): **Run a review**, how each reviewer of the running round
   gets on, and the findings of every round with their status (open, sent, fixed, dismissed),
   grouped by reviewer or severity; `file:line` opens that line in Changes; findings are sent,

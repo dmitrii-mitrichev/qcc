@@ -46,7 +46,7 @@ qcc settings provider codex --effort medium       # the level for new threads of
 ```
 
 A child thread of the same agent inherits its parent's effort. In the app, effort is chosen next
-to the model: in the new thread dialog, in the agent button in the thread header, and in the
+to the model: in the new thread dialog, in the effort chip beside the composer, and in the
 agent's settings. The list of levels depends on the selected model. A level the new model does not
 know is reset to "default".
 
@@ -181,7 +181,8 @@ after the current turn.
 ## Permission mode
 
 A thread has a mode that qcc passes to the agent: `--permission-mode` on `thread spawn`, later
-`qcc thread mode <id> <mode>`.
+`qcc thread mode <id> <mode>`. In the app it is the permission mode chip beside the composer, locked
+while a turn runs.
 
 | Mode           | Meaning                                                              |
 | -------------- | -------------------------------------------------------------------- |

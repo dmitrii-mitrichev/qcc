@@ -132,8 +132,11 @@ its models.dev logos, which the CSP blocks) as a dialog; its `render`, shown whe
 layout moves it to a tab or panel, is the same list inline. The groups, which agents to ask
 for models (`providersToList`: the own one, then the ones seen or searched), the search filter
 and what a pick sends to `setAgent` are in `state/modelSelector.ts`; a pick of another agent is
-confirmed first. For archived threads the header action `archived-agent` shows the agent and
-model read-only. The
+confirmed first. Next to it stands the block `agent.permission-mode`
+(`PermissionMode.tsx`, also a `chip`): the modes `modeChoices` in `state/selectors.ts` allows,
+none looser than the parent's. For archived threads, which have no composer, the header action
+`archived-agent` shows the agent, model, effort and permission mode read-only
+(`archivedSummary`). The
 timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only
@@ -353,8 +356,8 @@ it holds Changes and Files (below), Context and, from `modules/insights`, Activi
 their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
 calls by server, skills and programs used) and Thread (directory, environment, project,
 session, the parent, then the thread's MCP servers and skills with their switches, drawn by
-`ThreadMcp` and `ThreadSkills` of `modules/mcp` and `modules/skills`). What the header and the
-`agent.model` chip beside the composer show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
+`ThreadMcp` and `ThreadSkills` of `modules/mcp` and `modules/skills`). What the composer's chips
+show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
 were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`) are listed in
 `RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
 one opens its successor. The numbers come from `state/stats.ts`, folded from the same events

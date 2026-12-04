@@ -117,3 +117,15 @@ export function modelFilter(value: string, search: string, keywords: readonly st
   const words = search.toLowerCase().split(/\s+/).filter(Boolean);
   return words.every((word) => text.includes(word)) ? 1 : 0;
 }
+
+/** The header's line for an archived thread, which has no composer to show it. */
+export function archivedSummary(parts: {
+  agent: string;
+  model: string | null;
+  effort?: string | null;
+  mode?: string | null;
+}): string {
+  return [parts.agent, parts.model ?? "default model", parts.effort && `${parts.effort} effort`, parts.mode]
+    .filter(Boolean)
+    .join(" · ");
+}

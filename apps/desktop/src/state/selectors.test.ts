@@ -4,6 +4,7 @@ import type { PluginInfo, Project, Thread } from "../api/protocol.gen";
 import {
   agentMark,
   allowedModes,
+  modeChoices,
   cardTime,
   changesShown,
   childrenOf,
@@ -134,6 +135,15 @@ describe("permission modes of a child", () => {
     expect(allowedModes(all, undefined)).toEqual({ modes: [...all], agentDefault: true });
     expect(allowedModes(all, parent("accept-edits"))).toEqual({ modes: ["ask", "accept-edits"], agentDefault: false });
     expect(allowedModes(all, parent())).toEqual({ modes: ["ask"], agentDefault: true });
+  });
+
+  it("are offered with the agent default only where it is allowed", () => {
+    expect(modeChoices(["ask", "full"], undefined)).toEqual([
+      { value: null, label: "Agent default" },
+      { value: "ask", label: "Ask every time" },
+      { value: "full", label: "Full access" },
+    ]);
+    expect(modeChoices(all, parent("accept-edits")).map((choice) => choice.value)).toEqual(["ask", "accept-edits"]);
   });
 });
 

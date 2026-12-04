@@ -178,6 +178,18 @@ export function allowedModes(
   };
 }
 
+/** `null` is the agent's own configuration, offered only where `allowedModes` allows it. */
+export function modeChoices(
+  modes: readonly PermissionMode[],
+  parent: Thread | undefined,
+): { value: PermissionMode | null; label: string }[] {
+  const allowed = allowedModes(modes, parent);
+  return [
+    ...(allowed.agentDefault ? [{ value: null, label: "Agent default" }] : []),
+    ...allowed.modes.map((mode) => ({ value: mode, label: modeLabel[mode] })),
+  ];
+}
+
 export type RowStatus = { text: string; tone: "waiting" | "failed" | "quiet" };
 
 export function rowStatus(thread: Thread, unread: boolean): RowStatus | null {

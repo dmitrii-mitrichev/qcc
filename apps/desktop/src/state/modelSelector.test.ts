@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { agentChange, modelFilter, providersToList, selectorGroups } from "./modelSelector";
+import { agentChange, archivedSummary, modelFilter, providersToList, selectorGroups } from "./modelSelector";
 
 const claude = [
   { id: "opus", name: "Opus", is_default: true, efforts: ["low", "high"] },
@@ -122,5 +122,14 @@ describe("model filter", () => {
     expect(modelFilter("opencode/openai/gpt-6.1-sol-healthcare", "sonnet")).toBe(0);
     expect(modelFilter("codex/gpt", "codex GPT", ["GPT"])).toBe(1);
     expect(modelFilter("codex/gpt", "codex opus")).toBe(0);
+  });
+});
+
+describe("archived summary", () => {
+  it("names what is set and leaves out what is not", () => {
+    expect(archivedSummary({ agent: "Codex", model: "GPT", effort: "high", mode: "Full access" })).toBe(
+      "Codex · GPT · high effort · Full access",
+    );
+    expect(archivedSummary({ agent: "Echo", model: null })).toBe("Echo · default model");
   });
 });
