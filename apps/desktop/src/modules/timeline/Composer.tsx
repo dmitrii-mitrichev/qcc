@@ -1,4 +1,4 @@
-import { ArrowUpIcon, CornerDownRightIcon, PaperclipIcon, PencilIcon, SquareIcon, XIcon } from "lucide-react";
+import { ArrowUpIcon, ChevronDownIcon, CornerDownRightIcon, PaperclipIcon, PencilIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { ProviderInfo, SendMode, Thread } from "../../api/protocol.gen";
@@ -21,7 +21,14 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } fro
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
 import { cn } from "@/lib/utils";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { ButtonGroup, ButtonGroupSeparator } from "@/components/ui/button-group";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 // What Enter does while the agent works (Alt+Enter does the other); shared by every thread.
 const DELIVERY = "qcc.composer.delivery";
@@ -29,6 +36,11 @@ const DELIVERY = "qcc.composer.delivery";
 function readDelivery(): SendMode {
   return readText(DELIVERY) === "steer" ? "steer" : "queue";
 }
+
+const DELIVERIES: { mode: SendMode; title: string; description: string }[] = [
+  { mode: "queue", title: "Queue", description: "Send it as its own turn once this one ends" },
+  { mode: "steer", title: "Steer", description: "Feed it into the turn that is running now" },
+];
 
 function statusText(thread: Thread): string {
   if ((thread.pending_interactions ?? []).length > 0) return "Waiting for your answer";
@@ -229,70 +241,28 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 <BlockChips slot="thread.composer" context={props.context} />
               </div>
               <div className="ml-auto flex min-w-0 flex-[0_1_auto] flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
-                {status && (
-                  <span className={cn("min-w-0 truncate", busy && "status-working")} title={status}>
-                    {status}
-                  </span>
-                )}
-                {busy && !steerable && (
-                  <span
-                    className="truncate"
-                    title="This agent cannot take a message in the middle of a turn, so messages wait for it to end"
-                  >
-                    Queue only
-                  </span>
-                )}
+                {status && <ComposerStatus status={status} busy={busy} />}
                 {used !== null && <ContextUsage used={used} limit={usage?.model_context_window ?? null} />}
-                <div className="flex min-w-0 flex-wrap items-center justify-end gap-2">
+                <div className="flex flex-none items-center gap-2">
                   {busy && (
                     <InputGroupButton
                       variant="destructive"
                       size="sm"
                       onClick={() => void store().stop(thread.id)}
+                      aria-label="Stop"
                       title="Interrupt the running turn"
                     >
-                      <SquareIcon /> <span className="@max-[26rem]/composer:sr-only">Stop</span>
+                      <SquareIcon /> <span className="@max-[46rem]/composer:sr-only">Stop</span>
                     </InputGroupButton>
                   )}
-                  <div className="flex flex-none items-center gap-2">
-                    {canSteer && (
-                      <ToggleGroup
-                        size="sm"
-                        variant="outline"
-                        spacing={0}
-                        aria-label="What Enter does while the agent works"
-                        value={[delivery]}
-                        onValueChange={(values: unknown[]) => {
-                          const next = values[0];
-                          if (next === "queue" || next === "steer") choose(next);
-                        }}
-                      >
-                        <ToggleGroupItem
-                          value="queue"
-                          className="data-pressed:bg-accent data-pressed:text-foreground"
-                          title="Send it as its own turn once this one ends"
-                        >
-                          Queue
-                        </ToggleGroupItem>
-                        <ToggleGroupItem
-                          value="steer"
-                          className="data-pressed:bg-accent data-pressed:text-foreground"
-                          title="Feed it into the turn that is running now"
-                        >
-                          Steer
-                        </ToggleGroupItem>
-                      </ToggleGroup>
-                    )}
-                    <InputGroupButton
-                      type="submit"
-                      variant="default"
-                      size="sm"
-                      disabled={!canSend}
-                      title={canSteer ? `Enter · Alt+Enter to ${other} instead` : "Enter"}
-                    >
-                      {!busy ? "Send" : delivery === "steer" ? "Steer" : "Queue"} <ArrowUpIcon />
-                    </InputGroupButton>
-                  </div>
+                  <SendButton
+                    busy={busy}
+                    canSteer={canSteer}
+                    delivery={delivery}
+                    disabled={!canSend}
+                    choose={choose}
+                    input={input}
+                  />
                 </div>
               </div>
             </InputGroupAddon>
@@ -371,5 +341,83 @@ function ContextUsage({ used, limit }: { used: number; limit: number | null }) {
         <Progress value={percent} aria-label="Context used" />
       </HoverCardContent>
     </HoverCard>
+  );
+}
+
+/** While the agent works and the bar is narrow, "Working…" folds into a pulsing dot. */
+function ComposerStatus({ status, busy }: { status: string; busy: boolean }) {
+  return (
+    <span className={cn("flex min-w-0 items-center", busy && "status-working")} title={status}>
+      {busy && (
+        <span aria-hidden className="hidden size-2 flex-none rounded-full bg-current @max-[40rem]/composer:block" />
+      )}
+      <span className={cn("min-w-0 truncate", busy && "@max-[40rem]/composer:sr-only")}>{status}</span>
+    </span>
+  );
+}
+
+/**
+ * Sends with the current delivery. While a turn runs on an agent that can steer, an attached
+ * chevron picks what Enter does (queue or steer); Alt+Enter does the other.
+ */
+function SendButton(props: {
+  busy: boolean;
+  canSteer: boolean;
+  delivery: SendMode;
+  disabled: boolean;
+  choose: (mode: SendMode) => void;
+  input: React.RefObject<HTMLTextAreaElement | null>;
+}) {
+  const { busy, canSteer, delivery } = props;
+  const current = DELIVERIES.find((entry) => entry.mode === delivery)!;
+  const other = delivery === "steer" ? "queue" : "steer";
+  const title = !busy
+    ? "Enter"
+    : canSteer
+      ? `${current.description} · Enter · Alt+Enter to ${other} instead`
+      : "This agent cannot take a message in the middle of a turn, so it waits for the turn to end · Enter";
+  const send = (
+    <InputGroupButton type="submit" variant="default" size="sm" disabled={props.disabled} title={title}>
+      {busy ? current.title : "Send"} <ArrowUpIcon />
+    </InputGroupButton>
+  );
+  if (!canSteer) return send;
+  return (
+    <ButtonGroup>
+      {send}
+      <ButtonGroupSeparator className="bg-primary-foreground/30" />
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={
+            <InputGroupButton
+              variant="default"
+              size="sm"
+              className="px-1"
+              aria-label="What Enter does while the agent works"
+              title="Queue or steer"
+            />
+          }
+        >
+          <ChevronDownIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top" align="end" className="w-auto min-w-64" finalFocus={props.input}>
+          <DropdownMenuRadioGroup
+            value={delivery}
+            onValueChange={(value: unknown) => {
+              if (value === "queue" || value === "steer") props.choose(value);
+            }}
+          >
+            {DELIVERIES.map((entry) => (
+              <DropdownMenuRadioItem key={entry.mode} value={entry.mode} closeOnClick>
+                <span className="flex flex-col">
+                  <span>{entry.title}</span>
+                  <span className="text-xs text-muted-foreground">{entry.description}</span>
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </ButtonGroup>
   );
 }

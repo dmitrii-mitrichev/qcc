@@ -233,11 +233,11 @@ queue is stored in the journal and survives a daemon restart. `qcc thread stop` 
 `qcc thread unqueue <thread-id> <queue-id>` takes one message back (the id is printed by
 `thread send --json`).
 
-In the app, while the agent is working, the composer has a **Queue / Steer** switch. It decides
-what Enter does (Alt+Enter does the other thing), and it is remembered. Queued messages are shown
+In the app, while the agent is working, the send button becomes **Queue** or **Steer**; the
+chevron attached to it picks which one Enter does (Alt+Enter does the other thing), and the choice is
+remembered. Queued messages are shown
 above the composer; each one can be mixed into the running turn ("Steer now"), returned to the
-composer for editing, or deleted. Agents without steer have no switch, and the status line says
-"Queue only".
+composer for editing, or deleted. Agents without steer have no chevron: the button only queues.
 
 ## New conversation and compaction
 
