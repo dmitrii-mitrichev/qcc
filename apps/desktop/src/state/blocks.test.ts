@@ -137,7 +137,8 @@ describe("block layout", () => {
     ).toEqual({ "plugin:notes/thread": { slot: null, order: 0 } });
     expect(currentBlockId("insights.details")).toBe("insights.thread");
     expect(currentBlockId("insights.usage")).toBe("context.window");
-    expect(currentBlockId("changes.panel")).toBe("changes.panel");
+    expect(currentBlockId("changes.panel")).toBe("changes");
+    expect(currentBlockId("files.tree")).toBe("files.tree");
   });
 
   it("finds where a dragged block lands among the others", () => {

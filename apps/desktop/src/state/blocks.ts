@@ -146,6 +146,7 @@ export const RETIRED_BLOCKS: Readonly<Record<string, string>> = {
   "insights.details": "insights.thread",
   "mcp.panel": "insights.thread",
   "skills.panel": "insights.thread",
+  "changes.panel": "changes",
 };
 
 /** Built-in blocks gone for good with nothing in their place; a stored layout drops them too. */

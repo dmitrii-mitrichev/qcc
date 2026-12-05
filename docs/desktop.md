@@ -268,7 +268,7 @@ library loads only when a diagram appears; HTML in labels and scripts are forbid
 
 The list of changed files and the combined diff: for a thread in a worktree, everything it did; for
 a thread in its own checkout, what is uncommitted relative to `HEAD`. Once a worktree thread has
-commits, a picker at the start of the header (on the tab and in the right panel) narrows the diff
+commits, a picker at the start of the header narrows the diff
 to the uncommitted work, to one commit, or to a run of them: shift-click a second row. The
 uncommitted work is a row too, so "this commit and everything after it" is one shift-click. When
 the agent amends or rebases away a commit you were looking at, the view goes back to all the
@@ -288,10 +288,10 @@ header says how many lines it hides; once a gap is shown whole it goes, and the 
 as one. The lines keep their numbers on both sides, can be commented on, and are found by the
 search below. The first click on a file reads it whole (the same read as **Show the whole file**,
 in the part of the work shown), so later steps cost nothing; what you expanded is kept while you
-show the file whole and back, and forgotten when the agent changes the file. The right panel and
-the Changes tab share it; a diff tab shows only the changes.
+show the file whole and back, and forgotten when the agent changes the file. A diff tab shows only
+the changes.
 
-**Ctrl+F** (**Cmd+F** on macOS) with the focus in Changes, on the tab or in the right panel,
+**Ctrl+F** (**Cmd+F** on macOS) with the focus in Changes
 opens a search bar over the diff. It finds the text, ignoring case, in the files' paths and in the
 lines the diffs show (added, deleted, context and expanded lines; not hunk headers), marks every
 match and says which of how many is current (`3 of 12`). **Enter** and the down arrow go to the
@@ -390,7 +390,7 @@ by being absolute or through a symbolic link.
 
 ### Line comments
 
-A button next to the line number in a diff (on the Changes tab and in the right panel) opens a
+A button next to the line number in a diff on the Changes tab opens a
 comment field; `Ctrl+Enter` saves. Comments are shown under their lines and follow them when the
 code moves. Those whose line is gone are shown above the file or above the diff. While there are
 comments, a bar stays above the diff however far you scroll: how many are open (or "Comment 2 of
@@ -409,8 +409,6 @@ to the agent.
 
 `Ctrl+B` or a button in the thread header. Tabs:
 
-- "Changes": the diff next to the timeline for a thread in a worktree or in its own git checkout,
-  re-read as the agent edits files and runs commands.
 - "Files": the tree of the thread's directory (see [Files](#files)).
 - "Context": the window fill and a bar of its parts (conversation, system prompt and tools, MCP,
   memory/skills/agents; the compaction buffer hatched), a list of parts with their share of the

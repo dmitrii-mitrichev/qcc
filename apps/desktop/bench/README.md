@@ -1,13 +1,13 @@
 # Benchmark of the Changes tab
 
-Renders `ChangesView` (or `ChangesPanel` with `?view=panel`) on a recorded large change,
+Renders `ChangesView` on a recorded large change,
 in a production build in headless Chrome, and prints what it measured as one JSON line.
 The daemon is mocked: it answers from the recorded data, `thread.diff` with `paths` after
 the delay a real daemon takes (20 ms, and 4 more per file).
 
 ```sh
 PATH=$PWD/../../target/release:$PATH bench/data.sh   # once: records bench/data (not committed)
-nix develop ../..#desktop -c bench/prod.sh            # build, serve, run the tab and the panel
+nix develop ../..#desktop -c bench/prod.sh            # build, serve, run the tab
 ```
 
 What the numbers mean:

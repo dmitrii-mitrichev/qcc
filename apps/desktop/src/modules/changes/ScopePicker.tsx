@@ -26,12 +26,10 @@ export function ScopePicker({
   scope,
   revisions,
   pick,
-  size = "sm",
 }: {
   scope: ChangeScope;
   revisions: readonly Revision[];
   pick: (scope: ChangeScope) => void;
-  size?: "sm" | "xs";
 }) {
   const [open, setOpen] = useState(false);
   const span = spanOfScope(scope, revisions);
@@ -57,7 +55,7 @@ export function ScopePicker({
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <Button variant="outline" size={size} className="max-w-72 min-w-0" title="Which changes to show">
+          <Button variant="outline" size="sm" className="max-w-72 min-w-0" title="Which changes to show">
             <span className="truncate">{scopeLabel(scope, revisions)}</span>
             <ChevronDownIcon />
           </Button>
