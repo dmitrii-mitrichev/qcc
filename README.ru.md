@@ -176,7 +176,7 @@ curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 
 Приложение запускает свой `qccd`, если демон не запущен. Приложение и CLI держите из одного
 релиза: демон и клиент разных версий протокола не станут разговаривать друг с другом. `.deb`,
-AppImage и `.dmg` можно поставить и вручную — см. [Releases](docs/releasing.md#installing-a-release).
+AppImage и `.dmg` можно поставить и вручную — см. [Installation](docs/installation.md#installing-a-release).
 
 **Из исходников:** qcc разрабатывается на Linux. Всё собирается внутри Nix flake, и `./dev`
 заходит в него сам.

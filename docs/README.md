@@ -1,5 +1,18 @@
 # qcc documentation
 
+The same pages, with search, are on the website: <https://qcc.quantick.dev>.
+
+Getting started:
+
+- [introduction.md](introduction.md) — what qcc is, what it does and how the pieces fit together.
+- [installation.md](installation.md) — the install script, the desktop bundles, building from
+  source, the agents, starting the daemon.
+- [quick-start.md](quick-start.md) — the first threads, from the app and from the CLI.
+- [concepts.md](concepts.md) — threads, turns, sessions, the timeline, providers, environments,
+  projects, parents and children, plugins.
+
+Guides and reference:
+
 - [agents.md](agents.md) — supported agents, models, effort, switching agents, settings, MCP
   servers, permission modes, queue and steer, reset and compaction, context breakdown, message
   notes, attachments, skills.
@@ -20,8 +33,9 @@
   intervals): new thread or one thread per automation, overlapping and missed runs, history.
 - [desktop.md](desktop.md) — running the desktop app (`./dev desktop`, `./dev app`) and what each
   screen, panel and shortcut does.
-- [releasing.md](releasing.md) — installing a release (shell installers, `.deb`, AppImage, `.dmg`)
-  and making one: the version, the tag, what the release workflow builds.
+- [cli.md](cli.md) — every `qcc` command and option, generated from the CLI itself.
+- [releasing.md](releasing.md) — making a release: the versions, the changelog, the tag, what the
+  release workflow builds.
 - [development.md](development.md) — dev commands, repository architecture, and recorded agent
   traffic for bridge tests.
 - [plugins.md](plugins.md) — writing a plugin: host limits, plugin UI, commands, skills, threads,

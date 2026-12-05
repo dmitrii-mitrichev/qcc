@@ -177,7 +177,7 @@ the daemon. Pass `sh -s -- --no-desktop` (or set `QCC_NO_DESKTOP=1`) to skip the
 The app starts the `qccd` it carries when no daemon is running. Keep the app and the CLI from the
 same release: a daemon and a client of different protocol versions refuse to talk to each other.
 The `.deb`, AppImage and `.dmg` can also be installed by hand; see
-[Releases](docs/releasing.md#installing-a-release).
+[Installation](docs/installation.md#installing-a-release).
 
 **From source:** qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev`
 enters it by itself.
