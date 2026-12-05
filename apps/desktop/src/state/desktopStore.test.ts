@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { Api, DaemonState, Notification } from "../api/api";
+import { type Api, ApiError, type DaemonState, type Notification } from "../api/api";
 import type { DesktopSettings } from "../api/protocol.gen";
 import { AppStore } from "./store";
 
@@ -36,6 +36,8 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     call: (async (method: string, params: unknown) => {
       calls.push({ method, params });
       if (method === "desktop.set") {
+        const next = (params as { settings: DesktopSettings }).settings;
+        if (next.editor?.includes("\n")) throw new ApiError(-32602, "the editor command must be one line");
         settings = (params as { settings: DesktopSettings }).settings;
         return { settings };
       }
@@ -177,5 +179,21 @@ describe("desktop settings kept by the daemon", () => {
     await settle();
     const methods = daemon.calls.map((call) => call.method);
     expect(methods.indexOf("desktop.publish")).toBeLessThan(methods.indexOf("desktop.get"));
+  });
+
+  it("lets the daemon's settings stand when it refuses what this window had", async () => {
+    storage.values.set("qcc.editor", "zed\n--wait");
+    const daemon = fakeDaemon({ zoom: 80 });
+    const store = new AppStore(daemon.api, (run) => run());
+    store.start();
+    daemon.connect();
+    await settle();
+    expect(store.getState().desktop).toEqual({ zoom: 80 });
+    expect(store.getState().error).toContain("one line");
+
+    // And it still follows changes and sends its own.
+    store.setDesktop({ zoom: 90 });
+    await settle();
+    expect(daemon.sets().at(-1)).toEqual({ zoom: 90 });
   });
 });

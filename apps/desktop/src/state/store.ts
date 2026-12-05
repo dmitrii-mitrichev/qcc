@@ -710,13 +710,23 @@ export class AppStore {
       const merged = reconcile(daemon, this.state.desktop, this.desktopPending, legacy);
       const sent = { ...merged.settings };
       let settings = daemon;
+      let refused = false;
       if (merged.push) {
         if (sent.layout && catalog) sent.layout = fittingLayout(sent.layout, catalog);
-        settings = (await this.api.call("desktop.set", { settings: sent })).settings;
+        try {
+          settings = (await this.api.call("desktop.set", { settings: sent })).settings;
+        } catch (error) {
+          if (!(error instanceof ApiError && error.code === codes.invalidParams)) throw error;
+          // What this window had does not fit the daemon: its settings stand.
+          refused = true;
+          this.fail(error);
+        }
         if (this.watch !== watch) return;
       }
       // A change made while this was on its way is still to be sent.
-      for (const key of [...this.desktopPending]) if (sameValue(this.state.desktop, sent, key)) this.desktopPending.delete(key);
+      for (const key of [...this.desktopPending]) {
+        if (refused || sameValue(this.state.desktop, sent, key)) this.desktopPending.delete(key);
+      }
       if (storage) dropLegacy(storage);
       this.desktopSynced = true;
       this.adoptDesktop(settings);
