@@ -61,6 +61,7 @@ WASM-плагинами.
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |
 | `scripts/` | проверки; `fixtures/` — запись и редактирование фикстур реальных агентов |
 | `docs/` | пользовательская документация (английский); `docs/images/` — скриншоты для README |
+| `site/` | сайт qcc.quantick.dev (Astro Starlight): лендинг + страницы из `docs/` (симлинк, не копия); `./dev site`, деплой `.github/workflows/site.yml`; см. «The website» в `docs/development.md` |
 
 ## Окружение и команды
 
@@ -86,6 +87,9 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vit
 
 ## Как вносить типичные изменения
 
+- **Команды и флаги CLI.** `docs/cli.md` генерируется из определений clap; после изменения
+  перегенерируйте: `QCC_UPDATE_DOCS=1 cargo test -p qcc-cli reference` (тест падает, если файл
+  устарел). Руками его не правьте.
 - **Метод протокола / тип ответа.** Правьте `crates/qcc-protocol`, затем перегенерируйте
   TypeScript: `QCC_UPDATE_TS=1 cargo test -p qcc-protocol --test typescript`. Файл
   `apps/desktop/src/api/protocol.gen.ts` коммитится; тест падает, если он устарел. Руками его
@@ -179,7 +183,9 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vit
 - Rust edition 2024, `unsafe_code = "forbid"`, clippy с `-D warnings`, формат — `rustfmt.toml`.
   Не оставляйте `dbg!` и `todo!`.
 - Комментарии и doc-комментарии в коде — на английском, полными предложениями, объясняют «почему».
-  Документация — на английском: `README.md`, `docs/`, `apps/desktop/README.md`. `README.ru.md` —
+  Документация — на английском: `README.md`, `docs/`, `apps/desktop/README.md`. Файлы `docs/` —
+  это и страницы сайта (`site/`): без frontmatter, первая строка — `# Заголовок`, ссылки между
+  ними — относительные `other.md#anchor`; новую страницу добавьте в сайдбар `site/astro.config.mjs`. `README.ru.md` —
   русская версия витрины `README.md`; меняя одну, меняйте и другую.
 - Сообщения коммитов — на английском, в повелительном наклонении или как короткое описание
   результата (`Stage 7: orchestration through the CLI, threads import and commands`). Один логический

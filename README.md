@@ -19,6 +19,7 @@
   <a href="#features">Features</a> ·
   <a href="#a-closer-look">Screenshots</a> ·
   <a href="#getting-started">Getting started</a> ·
+  <a href="https://qcc.quantick.dev">Website</a> ·
   <a href="docs/README.md">Documentation</a> ·
   <a href="README.ru.md">Русский</a>
 </p>
@@ -212,6 +213,10 @@ temporary daemon.
 | opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4     |
 
 ## Documentation
+
+The documentation is also on the website, with search: **[qcc.quantick.dev](https://qcc.quantick.dev)**.
+New here? Start with the [quick start](docs/quick-start.md) and the [concepts](docs/concepts.md);
+every command is in the [CLI reference](docs/cli.md).
 
 | | |
 | --- | --- |

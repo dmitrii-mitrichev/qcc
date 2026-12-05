@@ -84,3 +84,29 @@ python3 scripts/fixtures/redact.py claude RAW.ndjson plugins/provider-claude-cod
 # rewrite the golden timelines and look at the diff
 QCC_UPDATE_GOLDEN=1 cargo test -p provider-claude-code --test conformance
 ```
+
+## The website
+
+[qcc.quantick.dev](https://qcc.quantick.dev) is built from this repository: `site/` is an
+[Astro Starlight](https://starlight.astro.build) project, and its pages are the files of `docs/`.
+They are not copied: `site/src/content/docs` is a link to `docs/`, and `site/src/lib/docs.mjs`
+takes each page's title from its `# heading`, its description from the first paragraph, and turns
+links between the files (`agents.md#permission-mode`) into links between pages. A link to a file
+outside `docs/` goes to the file on GitHub. So write `docs/` for GitHub as before, without
+frontmatter; a new page also needs its place in the sidebar, in `site/astro.config.mjs`.
+`docs/README.md` is GitHub's index of the folder and is not a page; the landing page is
+`site/src/pages/index.astro`. `docs/cli.md` is generated from the CLI's definitions (see the top
+of the file); a test fails while it is out of date.
+
+```sh
+./dev site            # dev server with hot reload at http://localhost:4321 (nix develop .#site)
+./dev site build      # the site in site/dist, as CI builds it
+./dev site preview    # serve site/dist
+```
+
+The build fails on a link to a page or a heading that does not exist (starlight-links-validator).
+Search is Pagefind's index, made by the build, so it works in `build` + `preview`, not in `dev`.
+
+`.github/workflows/site.yml` builds the site on pull requests and pushes to `main` that touch
+`docs/`, `site/` or the workflow, and publishes `main` to GitHub Pages. `site/public/CNAME` holds
+the domain.

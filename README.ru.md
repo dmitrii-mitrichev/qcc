@@ -19,6 +19,7 @@
   <a href="#возможности">Возможности</a> ·
   <a href="#поближе">Скриншоты</a> ·
   <a href="#начало-работы">Начало работы</a> ·
+  <a href="https://qcc.quantick.dev">Сайт</a> ·
   <a href="docs/README.md">Документация</a> ·
   <a href="README.md">English</a>
 </p>
@@ -212,7 +213,9 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 
 ## Документация
 
-Подробная документация — на английском:
+Подробная документация — на английском, в том числе на сайте с поиском:
+**[qcc.quantick.dev](https://qcc.quantick.dev)**. Начните с [quick start](docs/quick-start.md) и
+[concepts](docs/concepts.md); все команды — в [CLI reference](docs/cli.md).
 
 | | |
 | --- | --- |
