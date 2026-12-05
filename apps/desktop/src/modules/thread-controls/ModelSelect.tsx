@@ -16,8 +16,7 @@ import {
 } from "../../state/modelSelector";
 import { agentMark, findProvider, modeLabel, pickableProviders, providerName } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { Choice } from "../../ui/kit";
-import { LevelBars, toneChip } from "../../ui/kit/Level";
+import { LevelSelect, effortMark } from "../../ui/kit";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
 import type { ThreadContext } from "../../ui/registry";
 import { rowRoom } from "../../util/flexRow";
@@ -35,7 +34,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Command } from "@/components/ui/command";
-import { cn } from "@/lib/utils";
 
 /**
  * A select drawn as a chip of the composer bar, beside the model selector's trigger; add a tone.
@@ -415,19 +413,15 @@ function EffortChip({ thread, locked }: { thread: Thread; locked: string | null 
   if (choices.length === 0) return null;
   const chosen = choices.find((choice) => choice.value === current);
   return (
-    <Choice
+    <LevelSelect
       size="sm"
       aria-label={chosen?.label ?? "Effort"}
-      className={cn(CHIP_SELECT, toneChip(chosen?.strength?.tone))}
+      className={CHIP_SELECT}
+      choices={choices}
+      mark={effortMark}
       value={current}
       disabled={locked !== null}
       title={locked ?? `${chosen?.label ?? "Effort"}: ${chosen?.detail ?? "how hard the agent thinks"}, from the next message`}
-      options={choices.map((choice) => ({
-        value: choice.value,
-        label: choice.label,
-        detail: choice.detail,
-        icon: <LevelBars strength={choice.strength} />,
-      }))}
       onChange={(effort) => {
         if (effort !== current) void store().setAgent(thread.id, thread.provider, thread.model ?? null, effort);
       }}

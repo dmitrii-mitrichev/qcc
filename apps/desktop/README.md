@@ -147,7 +147,9 @@ none looser than the parent's. For archived threads, which have no composer, the
 `archived-agent` shows the agent, model, effort and permission mode read-only
 (`archivedSummary`). How strong an effort level or a mode is (bars and a tone, ranked by place
 in the model's list of levels, not by name) is `state/levels.ts`; `ui/kit/Level.tsx` draws it
-(`LevelBars`, `ModeIcon`, the tone classes on theme variables), and a `Choice` option's
+(`LevelBars`, `ModeIcon`, the tone classes on theme variables). `ui/kit/LevelSelect.tsx` puts
+that into selects (`LevelSelect`, and on it `EffortPicker` and `ModePicker`), so the composer's
+chips and the new thread dialog draw levels alike. A `Choice` option's
 `detail` is the line under it in the list. The composer's bar is one line and a `composer`
 container: as it narrows, its chips and controls give up their words in steps (the order and the
 widths are in a comment in `modules/timeline/Composer.tsx`). The model chip drops the model's

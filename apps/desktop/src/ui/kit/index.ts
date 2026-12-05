@@ -8,7 +8,7 @@ export { Duration } from "./Duration";
 export { Choice, type ChoiceOption } from "./Choice";
 export { InteractionOutcome, InteractionPrompt } from "./InteractionPrompt";
 export { type NodeAction, NodeView } from "./NodeView";
-export { EffortPicker } from "./EffortPicker";
+export { EffortPicker, LevelSelect, ModePicker, effortMark, modeMark } from "./LevelSelect";
 export { ModelPicker } from "./ModelPicker";
 export { ThreadMenu } from "./ThreadMenu";
 export { EnvEditor } from "./EnvEditor";

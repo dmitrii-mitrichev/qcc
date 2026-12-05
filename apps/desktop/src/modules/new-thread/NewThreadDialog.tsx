@@ -2,7 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { useMemo, useRef, useState } from "react";
 
 import type { PermissionMode, ProjectId } from "../../api/protocol.gen";
-import { environmentsOf, modeLabel, pickableProviders } from "../../state/selectors";
+import { environmentsOf, pickableProviders } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { effortFor } from "../../state/models";
 import {
@@ -13,7 +13,7 @@ import {
   rememberNewThread,
   startingProvider,
 } from "../../state/newThread";
-import { Choice, EffortPicker, ModelPicker, ProjectIconView } from "../../ui/kit";
+import { Choice, EffortPicker, ModePicker, ModelPicker, ProjectIconView } from "../../ui/kit";
 import { tailPath } from "../../util/format";
 import { readJson, saveJson } from "../../util/storage";
 import { Button } from "@/components/ui/button";
@@ -106,7 +106,6 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
     { value: null, label: "Work in this directory" },
     ...environments.map((candidate) => ({ value: candidate.id, label: `${candidate.name} — a copy of its own` })),
   ];
-  const modeOptions = [{ value: null, label: "Agent default" }, ...modes.map((candidate) => ({ value: candidate, label: modeLabel[candidate] }))];
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -256,11 +255,12 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
               </Field>
               <Field>
                 <FieldLabel>Permissions</FieldLabel>
-                <Choice
+                <ModePicker
                   aria-label="Permissions"
                   className="w-full"
+                  modes={modes}
+                  defaultLabel="Agent default"
                   value={chosenMode}
-                  options={modeOptions}
                   disabled={modes.length === 0}
                   onChange={(value) => edit({ mode: value ?? "" })}
                 />
