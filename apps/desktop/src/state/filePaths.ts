@@ -1,7 +1,8 @@
 // Paths in what agents write become links to the file viewer only when they lead to a
 // file of the thread's working directory.
 
-export type FileRef = { path: string; line?: number; column?: number };
+/** `lines`: how many lines from `line` the reference covers (a read of part of a file). */
+export type FileRef = { path: string; line?: number; column?: number; lines?: number };
 
 export type FileRoots = {
   cwd: string;
@@ -132,5 +133,22 @@ export function toolFileRef(input: unknown): FileRef | null {
     (value): value is number => typeof value === "number" && Number.isInteger(value) && value > 0,
   );
   if (line !== undefined) ref.line = line;
+  // A limit counts lines only from an offset: on its own it may count anything (matches, results).
+  const lines = fields.limit;
+  if (line !== undefined && typeof lines === "number" && Number.isInteger(lines) && lines > 1) ref.lines = lines;
   return ref;
+}
+
+/** The place a read of part of a file covers: from `startLine` (1 if only limited), `lineCount` lines. */
+export function readPlace(startLine?: number | null, lineCount?: number | null): Pick<FileRef, "line" | "lines"> {
+  const count = lineCount && lineCount > 0 ? lineCount : undefined;
+  if (!startLine && !count) return {};
+  const line = startLine && startLine > 0 ? startLine : 1;
+  return count && count > 1 ? { line, lines: count } : { line };
+}
+
+/** `:120-159`, `:120`, or nothing for a whole file. */
+export function placeLabel(place: Pick<FileRef, "line" | "lines">): string {
+  if (place.line === undefined) return "";
+  return place.lines && place.lines > 1 ? `:${place.line}-${place.line + place.lines - 1}` : `:${place.line}`;
 }

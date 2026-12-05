@@ -384,7 +384,10 @@ Files open from:
   there (the app asks the daemon about the paths of a timeline together and remembers the
   answers; what was missing is asked again after the agent's turn). A step that works on a file
   (an edit, a read, a tool whose input names a file, such as `Read` or `Write`) has a file button
-  at the end of its line. Absolute paths inside the thread's directory count, and so do those
+  at the end of its line. A read's path is a link too, and a read of part of a file (Claude
+  Code's and opencode's `offset`/`limit`, Codex's `sed -n 'A,Bp'` or `head -n N`) shows those
+  lines after the path (`src/lib.rs:120-159`) and opens the file scrolled to them, marked. Codex
+  reads files with shell commands; a command that only reads one file is shown as a read. Absolute paths inside the thread's directory count, and so do those
   inside the folder a worktree was made from, which stand for the same file of the worktree;
   paths outside the directory are not opened;
 - the file button on a changed file in Changes.

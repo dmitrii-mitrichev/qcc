@@ -226,6 +226,13 @@ fn text_of(value: &Value) -> String {
     }
 }
 
+/// A positive whole number of lines; agents send them as numbers or, at times, strings.
+fn line_number(input: &Value, name: &str) -> Option<u32> {
+    let value = input.get(name)?;
+    let number = value.as_u64().or_else(|| value.as_str()?.trim().parse().ok())?;
+    u32::try_from(number).ok().filter(|number| *number > 0)
+}
+
 /// `output` is absent while the call is running.
 fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
     match name {
@@ -235,7 +242,11 @@ fn tool_shape(name: &str, input: &Value, output: Option<String>) -> ItemShape {
             output,
             exit_code: None,
         }),
-        "Read" => ItemShape::FileRead(str_field(input, "file_path").to_owned()),
+        "Read" => ItemShape::FileRead(FileReadItem {
+            path: str_field(input, "file_path").to_owned(),
+            start_line: line_number(input, "offset"),
+            line_count: line_number(input, "limit"),
+        }),
         "Write" | "Edit" | "MultiEdit" => ItemShape::FileChange(FileChangeItem {
             path: str_field(input, "file_path").to_owned(),
             diff: proposed_diff(name, input),
@@ -1285,6 +1296,23 @@ fn pairs(pairs: &[(String, String)]) -> serde_json::Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_keeps_the_lines_it_asked_for() {
+        let read = |input: Value| match tool_shape("Read", &input, None) {
+            ItemShape::FileRead(read) => (read.path, read.start_line, read.line_count),
+            _ => panic!("expected a read"),
+        };
+        assert_eq!(read(json!({"file_path": "/w/a.rs"})), ("/w/a.rs".into(), None, None));
+        assert_eq!(
+            read(json!({"file_path": "/w/a.rs", "offset": 120, "limit": 40})),
+            ("/w/a.rs".into(), Some(120), Some(40))
+        );
+        assert_eq!(
+            read(json!({"file_path": "/w/a.rs", "offset": "7", "limit": 0})),
+            ("/w/a.rs".into(), Some(7), None)
+        );
+    }
 
     fn result(extra: Value) -> String {
         let mut message = json!({

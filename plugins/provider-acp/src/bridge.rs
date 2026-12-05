@@ -143,6 +143,13 @@ fn first_str<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
     names.iter().find_map(|name| value.get(*name).and_then(Value::as_str))
 }
 
+/// A positive whole number of lines; agents send them as numbers or, at times, strings.
+fn line_number(input: &Value, name: &str) -> Option<u32> {
+    let value = input.get(name)?;
+    let number = value.as_u64().or_else(|| value.as_str()?.trim().parse().ok())?;
+    u32::try_from(number).ok().filter(|number| *number > 0)
+}
+
 impl Tool {
     /// Fold a `tool_call`, a `tool_call_update` or a permission request's `toolCall`.
     fn merge(&mut self, update: &Value) {
@@ -193,7 +200,12 @@ impl Tool {
                 path: path(),
                 diff: first_str(&self.input, &["diff"]).map(str::to_owned),
             }),
-            "read" => ItemShape::FileRead(path()),
+            // opencode's read tool counts `offset` from 1.
+            "read" => ItemShape::FileRead(FileReadItem {
+                path: path(),
+                start_line: line_number(&self.input, "offset"),
+                line_count: line_number(&self.input, "limit"),
+            }),
             "execute" => ItemShape::Command(CommandItem {
                 command: first_str(&self.input, &["command"]).unwrap_or(&self.title).to_owned(),
                 cwd: first_str(&self.input, &["cwd", "workdir"]).map(str::to_owned),
@@ -820,6 +832,18 @@ fn plan_entries(entries: &Value) -> Vec<Todo> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_read_keeps_the_lines_it_asked_for() {
+        let mut tool = Tool::default();
+        tool.merge(&json!({"kind": "read", "title": "a.rs", "status": "pending",
+            "rawInput": {"filePath": "/work/a.rs", "offset": 10, "limit": 5}}));
+        let ItemShape::FileRead(read) = tool.shape() else { panic!("expected a read") };
+        assert_eq!(
+            (read.path.as_str(), read.start_line, read.line_count),
+            ("/work/a.rs", Some(10), Some(5))
+        );
+    }
 
     #[test]
     fn a_task_for_a_sub_agent_is_a_sub_agent_s_call() {

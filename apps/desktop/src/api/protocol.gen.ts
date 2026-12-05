@@ -680,7 +680,11 @@ export type ItemId = string;
 /**  What an item is. Bridges send full shapes; the assembler never invents content. */
 export type ItemShape = { type: "agentMessage"; text: string } | { type: "reasoning"; text: string } | { type: "plan"; text: string } | 
 /**  The agent's task list as it stands now, whole: a later one replaces it. */
-{ type: "todos"; todos: Todo[] } | { type: "command"; command: string; cwd?: string | null; output?: string | null; exit_code?: number | null } | { type: "fileChange"; path: string; diff?: string | null } | { type: "fileRead"; path: string } | { type: "search"; query: string } | { type: "tool"; name: string; input?: Value; output?: string | null; 
+{ type: "todos"; todos: Todo[] } | { type: "command"; command: string; cwd?: string | null; output?: string | null; exit_code?: number | null } | { type: "fileChange"; path: string; diff?: string | null } | { type: "fileRead"; path: string; 
+/**  The first line read, counting from 1, when the read began past the start. */
+start_line?: number | null; 
+/**  How many lines the read asked for, when it was limited. */
+line_count?: number | null } | { type: "search"; query: string } | { type: "tool"; name: string; input?: Value; output?: string | null; 
 /**
  *  The MCP server the tool belongs to, for a tool of one: the bridge knows
  *  how its agent names them.

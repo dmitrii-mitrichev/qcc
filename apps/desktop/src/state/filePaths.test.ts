@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseFileRef, resolveFileRef, toThreadPath, toolFileRef } from "./filePaths";
+import { parseFileRef, placeLabel, readPlace, resolveFileRef, toThreadPath, toolFileRef } from "./filePaths";
 
 describe("paths in text", () => {
   it("reads a path and the place in it", () => {
@@ -85,7 +85,8 @@ describe("paths of a thread", () => {
   });
 
   it("finds the file a tool call works on", () => {
-    expect(toolFileRef({ file_path: "/w/a.rs", offset: 120, limit: 40 })).toEqual({ path: "/w/a.rs", line: 120 });
+    expect(toolFileRef({ file_path: "/w/a.rs", offset: 120, limit: 40 })).toEqual({ path: "/w/a.rs", line: 120, lines: 40 });
+    expect(toolFileRef({ path: "src/a.rs", limit: 40 })).toEqual({ path: "src/a.rs" });
     expect(toolFileRef({ filePath: "b.ts" })).toEqual({ path: "b.ts" });
     expect(toolFileRef({ notebook_path: "n.ipynb" })).toEqual({ path: "n.ipynb" });
     expect(toolFileRef({ path: "src/", pattern: "x" })).toBeNull();
@@ -93,5 +94,22 @@ describe("paths of a thread", () => {
     expect(toolFileRef("a.rs")).toBeNull();
     expect(toolFileRef(null)).toBeNull();
     expect(toolFileRef({ file_path: "My Documents/a.txt" })).toEqual({ path: "My Documents/a.txt" });
+  });
+});
+
+describe("the lines a read covers", () => {
+  it("starts at the first line read and counts the lines asked for", () => {
+    expect(readPlace(undefined, undefined)).toEqual({});
+    expect(readPlace(null, null)).toEqual({});
+    expect(readPlace(120, 40)).toEqual({ line: 120, lines: 40 });
+    expect(readPlace(120, null)).toEqual({ line: 120 });
+    expect(readPlace(null, 30)).toEqual({ line: 1, lines: 30 });
+    expect(readPlace(5, 1)).toEqual({ line: 5 });
+  });
+
+  it("is labelled the way places in paths are written", () => {
+    expect(placeLabel({})).toBe("");
+    expect(placeLabel({ line: 120 })).toBe(":120");
+    expect(placeLabel({ line: 120, lines: 40 })).toBe(":120-159");
   });
 });

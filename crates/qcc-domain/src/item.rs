@@ -36,6 +36,12 @@ pub enum ItemShape {
     },
     FileRead {
         path: String,
+        /// The first line read, counting from 1, when the read began past the start.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start_line: Option<u32>,
+        /// How many lines the read asked for, when it was limited.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        line_count: Option<u32>,
     },
     Search {
         query: String,

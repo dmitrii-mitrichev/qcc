@@ -98,7 +98,9 @@ fn shape(shape: wit::ItemShape) -> Result<ItemShape, String> {
             exit_code: c.exit_code,
         },
         wit::ItemShape::FileChange(c) => ItemShape::FileChange { path: c.path, diff: c.diff },
-        wit::ItemShape::FileRead(path) => ItemShape::FileRead { path },
+        wit::ItemShape::FileRead(r) => {
+            ItemShape::FileRead { path: r.path, start_line: r.start_line, line_count: r.line_count }
+        }
         wit::ItemShape::Search(query) => ItemShape::Search { query },
         wit::ItemShape::Tool(t) => ItemShape::Tool {
             name: t.name,

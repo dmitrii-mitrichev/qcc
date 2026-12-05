@@ -23,8 +23,8 @@
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"I’ll ask one sub-agent to read the README and report its answer."}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"Agent","input":{"agentPath":"/root/read_readme","model":"gpt-6.1-terra"},"subagent":{"description":"read readme"}}}
 {"type":"usage/updated","usage":{"total":{"input_tokens":19158,"output_tokens":91,"cached_input_tokens":0},"last":{"input_tokens":19158,"output_tokens":91,"cached_input_tokens":0},"model_context_window":475000,"context_used":19249}}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","parent":"item_2","type":"command","command":"/run/current-system/sw/bin/zsh -lc 'cat README.md'","cwd":"/work"}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_2","type":"command","command":"/run/current-system/sw/bin/zsh -lc 'cat README.md'","cwd":"/work","output":"# Demo\n\nThe answer is 42.\n","exit_code":0}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","parent":"item_2","type":"fileRead","path":"/work/README.md"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_2","type":"fileRead","path":"/work/README.md"}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","parent":"item_2","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_4","text":"The"}
 {"type":"item/text/delta","item_id":"item_4","text":" answer"}

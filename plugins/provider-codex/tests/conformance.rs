@@ -309,12 +309,12 @@ fn a_sub_agent_steps_under_the_item_that_started_it() {
         .iter()
         .filter(|item| item.parent.as_ref() == Some(&spawn.id))
         .map(|item| match &item.shape {
-            ItemShape::Command { .. } => "command",
+            ItemShape::FileRead { .. } => "read",
             ItemShape::AgentMessage { .. } => "message",
             _ => "other",
         })
         .collect();
-    assert_eq!(steps, ["command", "message"]);
+    assert_eq!(steps, ["read", "message"]);
     // The main agent's own answer comes after its sub-agent's turn ended, in its turn.
     assert_eq!(harness.agent_messages().last().map(String::as_str), Some("The answer is 42."));
     assert_eq!(harness.turn_statuses(), [(TurnStatus::Completed, None)]);
