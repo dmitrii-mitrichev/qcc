@@ -5,7 +5,14 @@ import type { PermissionMode, ProjectId } from "../../api/protocol.gen";
 import { environmentsOf, modeLabel, pickableProviders } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { effortFor } from "../../state/models";
-import { newThreadStart, readNewThreadMemory, rememberNewThread } from "../../state/newThread";
+import {
+  type AgentChoice,
+  agentChoice,
+  newThreadStart,
+  readNewThreadMemory,
+  rememberNewThread,
+  startingProvider,
+} from "../../state/newThread";
 import { Choice, EffortPicker, ModelPicker, ProjectIconView } from "../../ui/kit";
 import { tailPath } from "../../util/format";
 import { readJson, saveJson } from "../../util/storage";
@@ -33,7 +40,9 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   // Only a dialog opened from a project starts in one; see `newThreadStart`.
   const [initial] = useState(() => newThreadStart(last, preset, projects));
 
-  const [providerId, setProviderId] = useState(settings?.default_provider ?? last.provider ?? "");
+  // Until an agent is picked, the starting one is worked out on every render: the settings
+  // and the list of agents may arrive after the dialog opens.
+  const [picked, setPicked] = useState<string | null>(null);
   const [projectId, setProjectId] = useState<string | null>(initial.project);
   const project = projects.find((candidate) => candidate.id === projectId);
   // In a project, the directory is one of its folders unless asked otherwise.
@@ -42,15 +51,20 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   // A separate copy is decided per thread: it starts off and is not remembered.
   const [environment, setEnvironment] = useState("");
   const [base, setBase] = useState("");
-  // A model means something only to the agent it was chosen for.
-  const [model, setModel] = useState<string | null>(last.model || null);
-  const [effort, setEffort] = useState<string | null>(last.effort || null);
-  const [mode, setMode] = useState(last.mode ?? "");
+  // A model means something only to the agent it was chosen for, so choices are kept per agent.
+  const [edited, setEdited] = useState<Record<string, AgentChoice>>({});
   const [prompt, setPrompt] = useState("");
   const [starting, setStarting] = useState(false);
 
+  const providerId = picked ?? startingProvider(last, settings, providers);
   const provider = providers.find((candidate) => candidate.id === providerId) ?? providers[0];
   const modelList = useApp((state) => (provider ? state.models[provider.id] : undefined));
+  const { model, effort, mode } = provider
+    ? (edited[provider.id] ?? agentChoice(last, settings, provider.id, modelList))
+    : { model: null, effort: null, mode: "" };
+  const edit = (change: Partial<AgentChoice>) => {
+    if (provider) setEdited((all) => ({ ...all, [provider.id]: { model, effort, mode, ...change } }));
+  };
   const modes = provider?.capabilities.permission_modes ?? [];
   const chosenMode = modes.includes(mode as PermissionMode) ? (mode as PermissionMode) : null;
   const chosenEnvironment = environments.some((candidate) => candidate.id === environment) ? environment : "";
@@ -115,15 +129,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                 className="w-full"
                 value={provider?.id ?? null}
                 options={providerOptions}
-                onChange={(value) => {
-                  if ((value ?? "") !== provider?.id) {
-                    const defaults = value ? settings?.providers?.[value] : undefined;
-                    setModel(defaults?.model ?? null);
-                    setEffort(defaults?.effort ?? null);
-                    setMode(defaults?.permission_mode ?? "");
-                  }
-                  setProviderId(value ?? "");
-                }}
+                onChange={(value) => setPicked(value ?? "")}
               />
             </Field>
             {projects.length > 0 && (
@@ -235,10 +241,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   id="new-thread-model"
                   provider={provider?.id}
                   value={model}
-                  onChange={(next) => {
-                    setModel(next);
-                    setEffort((level) => effortFor(modelList?.items ?? [], next, level));
-                  }}
+                  onChange={(next) => edit({ model: next, effort: effortFor(modelList?.items ?? [], next, effort) })}
                 />
               </Field>
               <Field>
@@ -248,7 +251,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   provider={provider?.id}
                   model={model}
                   value={effort}
-                  onChange={setEffort}
+                  onChange={(next) => edit({ effort: next })}
                 />
               </Field>
               <Field>
@@ -259,7 +262,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   value={chosenMode}
                   options={modeOptions}
                   disabled={modes.length === 0}
-                  onChange={(value) => setMode(value ?? "")}
+                  onChange={(value) => edit({ mode: value ?? "" })}
                 />
               </Field>
             </div>

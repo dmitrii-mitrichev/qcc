@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import type { Project } from "../api/protocol.gen";
-import { newThreadStart, readNewThreadMemory, rememberNewThread } from "./newThread";
+import type { ModelInfo, Project, Settings } from "../api/protocol.gen";
+import { agentChoice, newThreadStart, readNewThreadMemory, rememberNewThread, startingProvider } from "./newThread";
 
 const app: Project = { id: "prj_app", name: "App", folders: ["/src/app", "/src/app-docs"], created_at: 0 };
 const site: Project = { id: "prj_site", name: "Site", folders: ["/src/site"], created_at: 0 };
@@ -35,14 +35,28 @@ describe("newThreadStart", () => {
 describe("rememberNewThread", () => {
   it("remembers the directory of a thread outside projects", () => {
     const next = rememberNewThread({ folders: { prj_app: "/src/app" } }, { ...started, project: undefined, cwd: "/tmp/x" });
-    expect(next).toEqual({ provider: "claude-code", mode: "", folders: { prj_app: "/src/app" }, cwd: "/tmp/x" });
+    expect(next).toEqual({
+      provider: "claude-code",
+      agents: { "claude-code": { model: null, effort: null, mode: "" } },
+      folders: { prj_app: "/src/app" },
+      cwd: "/tmp/x",
+    });
   });
 
   it("remembers a project folder for that project only", () => {
     const next = rememberNewThread({ cwd: "/tmp/x" }, { ...started, model: "haiku", project: app, cwd: "/src/app-docs" });
     expect(next.cwd).toBe("/tmp/x");
     expect(next.folders).toEqual({ prj_app: "/src/app-docs" });
-    expect(next.model).toBe("haiku");
+    expect(next.agents?.["claude-code"]?.model).toBe("haiku");
+  });
+
+  it("remembers the choice for its agent and keeps the others", () => {
+    const previous = { provider: "codex", agents: { codex: { model: "o3", effort: "high", mode: "plan" } } };
+    const next = rememberNewThread(previous, { ...started, model: "haiku", project: undefined, cwd: "/tmp" });
+    expect(next.agents).toEqual({
+      codex: { model: "o3", effort: "high", mode: "plan" },
+      "claude-code": { model: "haiku", effort: null, mode: "" },
+    });
   });
 
   it("does not remember another directory picked inside a project", () => {
@@ -71,7 +85,67 @@ describe("readNewThreadMemory", () => {
   });
 
   it("round-trips what it remembers", () => {
-    const memory = { provider: "codex", mode: "plan", cwd: "/tmp/x", folders: { prj_app: "/src/app" } };
-    expect(readNewThreadMemory(JSON.parse(JSON.stringify(memory)))).toEqual({ ...memory, model: undefined, effort: undefined });
+    const memory = {
+      provider: "codex",
+      agents: { codex: { model: "o3", effort: null, mode: "plan" } },
+      cwd: "/tmp/x",
+      folders: { prj_app: "/src/app" },
+    };
+    expect(readNewThreadMemory(JSON.parse(JSON.stringify(memory)))).toEqual(memory);
+  });
+
+  it("gives the old flat choice to the agent it was made for", () => {
+    const memory = readNewThreadMemory({ provider: "codex", model: "o3", effort: "high", mode: "plan" });
+    expect(memory.agents).toEqual({ codex: { model: "o3", effort: "high", mode: "plan" } });
+    expect(readNewThreadMemory({ provider: "codex" }).agents).toBeUndefined();
+    expect(readNewThreadMemory({ model: "o3" }).agents).toBeUndefined();
+  });
+});
+
+const settings = (value: Partial<Settings>) => value as Settings;
+const model = (id: string, efforts: string[] = [], is_default = false): ModelInfo =>
+  ({ id, name: id, is_default, efforts }) as ModelInfo;
+const listed = (...items: ModelInfo[]) => ({ loading: false, items, error: null });
+
+describe("startingProvider", () => {
+  const pickable = [{ id: "claude-code" }, { id: "codex" }];
+
+  it("prefers the default agent from the settings, then the last one used", () => {
+    const memory = { provider: "codex" };
+    expect(startingProvider(memory, settings({ default_provider: "claude-code" }), pickable)).toBe("claude-code");
+    expect(startingProvider(memory, undefined, pickable)).toBe("codex");
+  });
+
+  it("falls back to the first agent that can be picked", () => {
+    expect(startingProvider({ provider: "gone" }, undefined, pickable)).toBe("claude-code");
+    expect(startingProvider({}, undefined, [])).toBeUndefined();
+  });
+});
+
+describe("agentChoice", () => {
+  const memory = readNewThreadMemory({ provider: "codex", model: "gpt-5", effort: "high", mode: "plan" });
+
+  it("offers an agent the choice made for it, not one made for another agent", () => {
+    expect(agentChoice(memory, undefined, "codex", undefined)).toEqual({ model: "gpt-5", effort: "high", mode: "plan" });
+    expect(agentChoice(memory, undefined, "claude-code", undefined)).toEqual({ model: null, effort: null, mode: "" });
+  });
+
+  it("falls back to the agent's defaults from the settings", () => {
+    const defaults = settings({ providers: { "claude-code": { model: "haiku", effort: "low", permission_mode: "ask" } } });
+    expect(agentChoice(memory, defaults, "claude-code", undefined)).toEqual({ model: "haiku", effort: "low", mode: "ask" });
+  });
+
+  it("drops a remembered model the agent no longer lists", () => {
+    const models = listed(model("gpt-6", ["low", "high"], true));
+    expect(agentChoice(memory, undefined, "codex", models)).toEqual({ model: null, effort: "high", mode: "plan" });
+    const fewer = listed(model("gpt-6", ["low"], true));
+    expect(agentChoice(memory, undefined, "codex", fewer)).toEqual({ model: null, effort: null, mode: "plan" });
+  });
+
+  it("keeps a remembered model while the list is unknown, or when it is listed", () => {
+    const kept = { model: "gpt-5", effort: "high", mode: "plan" };
+    expect(agentChoice(memory, undefined, "codex", { loading: true, items: [], error: null })).toEqual(kept);
+    expect(agentChoice(memory, undefined, "codex", { loading: false, items: [], error: "offline" })).toEqual(kept);
+    expect(agentChoice(memory, undefined, "codex", listed(model("gpt-5")))).toEqual(kept);
   });
 });
