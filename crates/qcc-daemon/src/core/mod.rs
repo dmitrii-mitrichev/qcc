@@ -34,6 +34,7 @@ mod attachments;
 mod automations;
 mod comments;
 mod configuration;
+mod desktop;
 mod environments;
 mod extensions;
 mod files;
@@ -350,6 +351,7 @@ pub(crate) struct Core {
     /// Counts the timers set for automations; a tick of an earlier one is ignored.
     automation_timer: u64,
     settings: Settings,
+    desktop: desktop::Stored,
     programs: ProgramPaths,
     /// What each provider said it offers, until asked to look again.
     models: HashMap<ProviderId, Vec<ModelInfo>>,
@@ -415,7 +417,8 @@ impl Core {
     ) -> anyhow::Result<Self> {
         let store = Store::open(config.database())
             .with_context(|| format!("cannot open {}", config.database().display()))?;
-        let settings = settings::load(&config.settings());
+        let settings: Settings = settings::load(&config.settings());
+        let desktop: desktop::Stored = settings::load(&config.desktop());
         let programs = ProgramPaths::default();
         programs.set(settings.programs.iter().map(|(name, path)| (name.clone(), path.into())));
         let installed = plugins::install(config).context("cannot install plugins")?;
@@ -494,6 +497,7 @@ impl Core {
             automations,
             automation_timer: 0,
             settings,
+            desktop,
             programs,
             cli_dir,
             vault,

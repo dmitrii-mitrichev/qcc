@@ -42,6 +42,11 @@ export type AgentWait = {
 	every?: string | null,
 };
 
+/**  Which descendants the Agents list shows. */
+export type AgentsDepth = "direct" | "all";
+
+export type AgentsSort = "started" | "recent" | "status";
+
 /**  Where one thread of an archive is. */
 export type ArchiveProgress = {
 	thread_id: ThreadId,
@@ -251,6 +256,16 @@ export type AutomationsUpdatedNotification = {
 	subscription: number,
 	automations: AutomationEntry[],
 };
+
+/**  Where a block stands. `slot` null: hidden. */
+export type BlockPlacement = {
+	slot: DesktopSlot | null,
+	/**  Lower first within the slot. */
+	order: number,
+};
+
+/**  What a block shows: something of the app, or something of one thread. */
+export type BlockScope = "app" | "thread";
 
 /**  How a file differs from what an environment started from. */
 export type ChangeKind = "added" | "modified" | "deleted" | 
@@ -466,6 +481,77 @@ export type Delivery =
 "steered" | 
 /**  It waits for the running turn to end. */
 "queued";
+
+export type DesktopBlock = {
+	id: string,
+	title: string,
+	scope: BlockScope,
+	/**  Where it stands unless the layout says otherwise. */
+	placement: BlockPlacement,
+	hint?: string | null,
+	/**  The plugin that contributes it; absent for the app's own. */
+	plugin?: string | null,
+};
+
+/**  The blocks the app has, as it last published them. */
+export type DesktopCatalog = {
+	blocks: DesktopBlock[],
+};
+
+export type DesktopPublishParams = {
+	catalog: DesktopCatalog,
+};
+
+export type DesktopResult = {
+	settings: DesktopSettings,
+	/**  Absent until an app has published one. */
+	catalog?: DesktopCatalog | null,
+};
+
+export type DesktopSetParams = {
+	settings: DesktopSettings,
+};
+
+/**  Every field absent means the app's default; only what the user changed is kept. */
+export type DesktopSettings = {
+	/**
+	 *  Places chosen for blocks, by block id; a block not here stands where it
+	 *  says by default. Places of blocks the app does not have now are kept for
+	 *  when they come back.
+	 */
+	layout?: { [key in string]: BlockPlacement },
+	/**  In pixels. */
+	sidebar_width?: number | null,
+	/**  In pixels. */
+	side_panel_width?: number | null,
+	/**  The whole window's scale, in percent. */
+	zoom?: number | null,
+	/**  The timeline's text on top of `zoom`, in percent. */
+	timeline_text?: number | null,
+	/**
+	 *  The command that opens a file in the user's editor; `{file}`, `{line}` and
+	 *  `{column}` are filled in.
+	 */
+	editor?: string | null,
+	/**  Example plugins are listed with the rest. */
+	show_example_plugins?: boolean | null,
+	/**  The Files panel lists files git ignores. */
+	show_ignored_files?: boolean | null,
+	/**  What Enter does with a message while the agent works. */
+	delivery?: SendMode | null,
+	/**  The Agents list shows archived agents. */
+	agents_archived?: boolean | null,
+	agents_depth?: AgentsDepth | null,
+	agents_sort?: AgentsSort | null,
+};
+
+/**  The places of the window blocks stand in. */
+export type DesktopSlot = "views" | "views.foot" | "sidebar" | "thread.tabs" | "thread.panel" | "thread.dock" | "thread.composer";
+
+export type DesktopUpdatedNotification = {
+	subscription: number,
+	settings: DesktopSettings,
+};
 
 /**  Which side of a diff a line number counts on. */
 export type DiffSide = 
@@ -2403,6 +2489,9 @@ export type Methods = {
 	"provider.limits": { params: ProviderLimitsParams; result: ProviderLimitsResult },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
+	"desktop.get": { params: Empty; result: DesktopResult },
+	"desktop.set": { params: DesktopSetParams; result: DesktopResult },
+	"desktop.publish": { params: DesktopPublishParams; result: Empty },
 	"command.list": { params: Empty; result: CommandListResult },
 	"command.run": { params: CommandRunParams; result: CommandRunResult },
 	"ui.contributions": { params: Empty; result: UiContributionsResult },
@@ -2420,6 +2509,7 @@ export type Notifications = {
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
 	"secrets.updated": SecretsUpdatedNotification,
+	"desktop.updated": DesktopUpdatedNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,
 	"ui.changed": UiChangedNotification,

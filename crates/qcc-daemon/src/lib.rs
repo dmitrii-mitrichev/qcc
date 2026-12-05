@@ -60,6 +60,11 @@ impl Config {
         self.data_dir.join("settings.json")
     }
 
+    /// What the user chose for the desktop app, and the blocks it last published.
+    pub fn desktop(&self) -> PathBuf {
+        self.data_dir.join("desktop.json")
+    }
+
     /// Copies of the files attached to messages, a folder per thread.
     pub fn attachments_dir(&self) -> PathBuf {
         self.data_dir.join("attachments")

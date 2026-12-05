@@ -921,6 +921,116 @@ qcc settings provider [OPTIONS] <PROVIDER>
 - `--unset-env <NAME>` — Stop setting this variable. Repeatable.
 - `--hidden <HIDDEN>` — Leave the agent out of the app's pickers (true or false). One of `true`, `false`.
 
+## qcc desktop
+
+Show and change the desktop app's settings: which blocks stand in which slots, widths, zoom, editor and other preferences. Open windows follow at once.
+
+- [`qcc desktop show`](#qcc-desktop-show) — Print every setting: its value, or the app's default.
+- [`qcc desktop set`](#qcc-desktop-set) — Change a setting. Open windows follow at once.
+- [`qcc desktop unset`](#qcc-desktop-unset) — Go back to the app's default for a setting.
+- [`qcc desktop reset`](#qcc-desktop-reset) — Go back to the app's defaults for everything, the layout included.
+- [`qcc desktop layout`](#qcc-desktop-layout) — Which blocks stand in which slots, and moving them.
+
+### qcc desktop show
+
+Print every setting: its value, or the app's default.
+
+```sh
+qcc desktop show [OPTIONS]
+```
+
+### qcc desktop set
+
+Change a setting. Open windows follow at once.
+
+```sh
+qcc desktop set [OPTIONS] <KEY> <VALUE>
+```
+
+- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
+- `<VALUE>` — Percent for zoom and timeline-text (`125`, `125%`); pixels for widths; true or false for switches; queue or steer for delivery; direct or all for agents-depth; started, recent or status for agents-sort.
+
+### qcc desktop unset
+
+Go back to the app's default for a setting.
+
+```sh
+qcc desktop unset [OPTIONS] <KEY>
+```
+
+- `<KEY>` One of `zoom`, `timeline-text`, `sidebar-width`, `side-panel-width`, `editor`, `show-example-plugins`, `show-ignored-files`, `delivery`, `agents-archived`, `agents-depth`, `agents-sort`.
+
+### qcc desktop reset
+
+Go back to the app's defaults for everything, the layout included.
+
+```sh
+qcc desktop reset [OPTIONS]
+```
+
+### qcc desktop layout
+
+Which blocks stand in which slots, and moving them.
+
+- [`qcc desktop layout list`](#qcc-desktop-layout-list) — Every slot with its blocks in order, then the hidden ones.
+- [`qcc desktop layout move`](#qcc-desktop-layout-move) — Put a block into a slot: at the end, or at --position.
+- [`qcc desktop layout hide`](#qcc-desktop-layout-hide) — Take a block out of the window. It stays in the app's settings to put back.
+- [`qcc desktop layout show`](#qcc-desktop-layout-show) — Put a hidden block back where it stands by default.
+- [`qcc desktop layout reset`](#qcc-desktop-layout-reset) — Put a block back where it stands by default; without a block, the whole layout.
+
+#### qcc desktop layout list
+
+Every slot with its blocks in order, then the hidden ones.
+
+```sh
+qcc desktop layout list [OPTIONS]
+```
+
+#### qcc desktop layout move
+
+Put a block into a slot: at the end, or at --position.
+
+```sh
+qcc desktop layout move [OPTIONS] <BLOCK> <SLOT>
+```
+
+- `<BLOCK>` — The block's id or title (`metrics`, `Metrics`); `layout list` lists them.
+- `<SLOT>` — views, views.foot, sidebar, thread.tabs, thread.panel, thread.dock or thread.composer.
+- `--position <N>` — Where among the slot's blocks, 1 being the first. Default: the last.
+- `--force` — Place a block the app has not published (a plugin turned off).
+
+#### qcc desktop layout hide
+
+Take a block out of the window. It stays in the app's settings to put back.
+
+```sh
+qcc desktop layout hide [OPTIONS] <BLOCK>
+```
+
+- `<BLOCK>`
+- `--force`
+
+#### qcc desktop layout show
+
+Put a hidden block back where it stands by default.
+
+```sh
+qcc desktop layout show [OPTIONS] <BLOCK>
+```
+
+- `<BLOCK>`
+- `--force`
+
+#### qcc desktop layout reset
+
+Put a block back where it stands by default; without a block, the whole layout.
+
+```sh
+qcc desktop layout reset [OPTIONS] [BLOCK]
+```
+
+- `<BLOCK>`
+
 ## qcc mcp
 
 MCP servers every agent session gets on top of those of the agent's own configuration.

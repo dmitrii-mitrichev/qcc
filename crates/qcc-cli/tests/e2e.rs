@@ -4656,3 +4656,134 @@ fn secret_values_are_kept_out_of_the_timeline() {
     assert_eq!(tool["item"]["output"], "[secret:PASSPHRASE] ok");
     assert_eq!(daemon.thread(&id)["title"], "the key is [secret:PASSPHRASE] ok");
 }
+
+/// The desktop app publishes its blocks and watches; the CLI moves them and changes
+/// settings; the app hears of every change, and the settings outlive the daemon.
+#[test]
+fn desktop_settings_change_through_the_cli_and_reach_the_app() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+
+    // Before the app published anything, any id is taken as given.
+    let blind = daemon.qcc(&["desktop", "layout", "move", "whatever", "sidebar"]);
+    assert!(blind.ok, "{}", blind.stderr);
+    let listed = daemon.qcc(&["desktop", "layout", "list"]);
+    assert!(listed.stdout.contains("has not published"), "{}", listed.stdout);
+    assert!(listed.stdout.contains("whatever"), "{}", listed.stdout);
+    assert!(daemon.qcc(&["desktop", "layout", "reset"]).ok);
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (client, mut notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+        client.call_raw("thread.watch", json!({ "subscription": 3 })).await.unwrap();
+        let block = |id: &str, title: &str, scope: &str, slot: &str, order: i32| {
+            json!({ "id": id, "title": title, "scope": scope,
+                    "placement": { "slot": slot, "order": order } })
+        };
+        let catalog = json!({ "blocks": [
+            block("threads", "Threads", "app", "views", 0),
+            block("metrics", "Metrics", "app", "views", 10),
+            block("files", "Files", "thread", "thread.panel", 0),
+            block("changes", "Changes", "thread", "thread.panel", 10),
+        ]});
+        client.call_raw("desktop.publish", json!({ "catalog": catalog })).await.unwrap();
+
+        let moved = daemon.qcc(&["desktop", "layout", "move", "Metrics", "sidebar"]);
+        assert!(moved.ok, "{}", moved.stderr);
+        let settings = {
+            let notification = tokio::time::timeout(Duration::from_secs(10), notifications.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(notification.method, "desktop.updated");
+            assert_eq!(notification.params["subscription"], 3);
+            notification.params["settings"].clone()
+        };
+        assert_eq!(settings["layout"]["metrics"], json!({ "slot": "sidebar", "order": 0 }));
+
+        let first = daemon.qcc(&[
+            "desktop",
+            "layout",
+            "move",
+            "changes",
+            "thread.panel",
+            "--position",
+            "1",
+        ]);
+        assert!(first.ok, "{}", first.stderr);
+        let listed = daemon.qcc(&["desktop", "layout", "list", "--json"]).json();
+        assert_eq!(listed["published"], true);
+        let panel = listed["slots"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|slot| slot["slot"] == "thread.panel")
+            .unwrap();
+        let ids: Vec<&str> =
+            panel["blocks"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["changes", "files"]);
+
+        // What the app could not show is refused with a reason.
+        let refused = daemon.qcc(&["desktop", "layout", "move", "files", "sidebar"]);
+        assert!(!refused.ok);
+        assert!(refused.stderr.contains("thread"), "{}", refused.stderr);
+        let unknown = daemon.qcc(&["desktop", "layout", "move", "nope", "sidebar"]);
+        assert!(!unknown.ok);
+        assert!(unknown.stderr.contains("no block \"nope\""), "{}", unknown.stderr);
+        let slot = daemon.qcc(&["desktop", "layout", "move", "metrics", "nowhere"]);
+        assert!(!slot.ok);
+        assert!(slot.stderr.contains("thread.panel"), "{}", slot.stderr);
+        let direct = client
+            .call_raw(
+                "desktop.set",
+                json!({ "settings": { "layout": { "files": { "slot": "views", "order": 0 } } } }),
+            )
+            .await;
+        assert!(direct.is_err());
+        let zoom = daemon.qcc(&["desktop", "set", "zoom", "900"]);
+        assert!(!zoom.ok);
+        assert!(zoom.stderr.contains("out of bounds"), "{}", zoom.stderr);
+
+        let hidden = daemon.qcc(&["desktop", "layout", "hide", "threads"]);
+        assert!(hidden.ok, "{}", hidden.stderr);
+        assert!(daemon.qcc(&["desktop", "set", "zoom", "125%"]).ok);
+        assert!(daemon.qcc(&["desktop", "set", "delivery", "steer"]).ok);
+        assert!(daemon.qcc(&["desktop", "set", "show-ignored-files", "true"]).ok);
+        let mut last = Value::Null;
+        for _ in 0..5 {
+            let notification = tokio::time::timeout(Duration::from_secs(10), notifications.recv())
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(notification.method, "desktop.updated");
+            last = notification.params["settings"].clone();
+        }
+        assert_eq!(last["zoom"], 125);
+        assert_eq!(last["delivery"], "steer");
+        assert_eq!(last["show_ignored_files"], true);
+        assert_eq!(last["layout"]["threads"]["slot"], Value::Null);
+
+        let shown = daemon.qcc(&["desktop", "show"]);
+        assert!(shown.stdout.contains("zoom                   125%"), "{}", shown.stdout);
+        assert!(shown.stdout.contains("sidebar-width          280  (default)"), "{}", shown.stdout);
+    });
+
+    daemon.stop();
+    let daemon = Daemon::start(dir.path());
+    let kept = daemon.qcc(&["desktop", "show", "--json"]).json();
+    assert_eq!(kept["settings"]["zoom"], 125);
+    assert_eq!(kept["catalog"]["blocks"].as_array().unwrap().len(), 4);
+
+    assert!(daemon.qcc(&["desktop", "unset", "zoom"]).ok);
+    assert!(daemon.qcc(&["desktop", "layout", "show", "threads"]).ok);
+    assert!(daemon.qcc(&["desktop", "layout", "reset"]).ok);
+    let reset = daemon.qcc(&["desktop", "show", "--json"]).json();
+    assert_eq!(reset["settings"].get("zoom"), None);
+    assert_eq!(reset["settings"].get("layout"), None);
+    assert!(daemon.qcc(&["desktop", "reset"]).ok);
+    assert_eq!(daemon.qcc(&["desktop", "show", "--json"]).json()["settings"], json!({}));
+    daemon.stop();
+}

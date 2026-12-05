@@ -103,6 +103,9 @@ fn generate() -> String {
         .method::<ProviderRateLimits>()
         .method::<SettingsGet>()
         .method::<SettingsSet>()
+        .method::<DesktopGet>()
+        .method::<DesktopSet>()
+        .method::<DesktopPublish>()
         .method::<CommandList>()
         .method::<CommandRun>()
         .method::<UiContributions>()
@@ -118,6 +121,7 @@ fn generate() -> String {
         .register::<AutomationsUpdatedNotification>()
         .register::<CommentsUpdatedNotification>()
         .register::<SecretsUpdatedNotification>()
+        .register::<DesktopUpdatedNotification>()
         .register::<PluginsUpdatedNotification>()
         .register::<LimitsUpdatedNotification>()
         .register::<UiChangedNotification>()
@@ -144,6 +148,7 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{UI_CHANGED}\": UiChangedNotification,\n"));

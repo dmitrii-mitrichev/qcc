@@ -5,19 +5,20 @@ use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow, AutomationRuns,
     AutomationSetEnabled, AutomationUpdate, CommandList, CommandRun, CommentAdd, CommentDelete,
-    CommentList, CommentResolve, DaemonStatus, DaemonStatusResult, Empty, InteractionResolve,
-    PluginDisable, PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectList,
-    ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels, ProviderRateLimits,
-    ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet,
-    SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment, ThreadChanges,
-    ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams,
-    ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult, ThreadPaths,
-    ThreadReadFile, ThreadRename, ThreadReset, ThreadSearch, ThreadSend, ThreadSetAgent,
-    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
-    ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams,
-    ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
-    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
-    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult,
+    CommentList, CommentResolve, DaemonStatus, DaemonStatusResult, DesktopGet, DesktopPublish,
+    DesktopSet, Empty, InteractionResolve, PluginDisable, PluginEnable, PluginList, ProjectCreate,
+    ProjectDelete, ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
+    ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
+    SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment,
+    ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset, ThreadSearch, ThreadSend,
+    ThreadSetAgent, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill,
+    ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
+    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
+    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
+    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -64,6 +65,18 @@ impl Core {
                 responder.reply(result);
             }
             SettingsGet::NAME => responder.reply(Ok(self.settings_result())),
+            DesktopGet::NAME => {
+                let result = params::<DesktopGet>(raw).map(|Empty {}| self.desktop_get());
+                responder.reply(result);
+            }
+            DesktopSet::NAME => {
+                let result = params::<DesktopSet>(raw).and_then(|p| self.desktop_set(p));
+                responder.reply(result);
+            }
+            DesktopPublish::NAME => {
+                let result = params::<DesktopPublish>(raw).and_then(|p| self.desktop_publish(p));
+                responder.reply(result);
+            }
             SettingsSet::NAME => {
                 let result = params::<SettingsSet>(raw).and_then(|p| self.settings_set(p));
                 responder.reply(result);

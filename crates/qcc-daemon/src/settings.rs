@@ -2,26 +2,28 @@ use std::path::Path;
 
 use qcc_domain::McpTransport;
 use qcc_protocol::methods::Settings;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 /// Missing or unreadable settings are the defaults; a broken file is reported and
 /// left for the user to look at, not overwritten until they save again.
-pub(crate) fn load(path: &Path) -> Settings {
+pub(crate) fn load<T: DeserializeOwned + Default>(path: &Path) -> T {
     match std::fs::read_to_string(path) {
         Ok(text) => serde_json::from_str(&text).unwrap_or_else(|error| {
             tracing::warn!(path = %path.display(), %error, "settings are not valid; using the defaults");
-            Settings::default()
+            T::default()
         }),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Settings::default(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => T::default(),
         Err(error) => {
             tracing::warn!(path = %path.display(), %error, "cannot read the settings");
-            Settings::default()
+            T::default()
         }
     }
 }
 
 /// Written next to the old file and renamed over it, so a crash never leaves half
 /// a file. Only the user may read it: agents' variables are often API keys.
-pub(crate) fn save(path: &Path, settings: &Settings) -> std::io::Result<()> {
+pub(crate) fn save(path: &Path, settings: &impl Serialize) -> std::io::Result<()> {
     use std::io::Write as _;
     use std::os::unix::fs::OpenOptionsExt as _;
 
@@ -112,18 +114,18 @@ mod tests {
     fn settings_round_trip_and_survive_a_broken_file() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("settings.json");
-        assert_eq!(load(&path), Settings::default());
+        assert_eq!(load::<Settings>(&path), Settings::default());
 
         let mut settings = Settings::default();
         settings.programs.insert("claude".into(), "/opt/claude".into());
         save(&path, &settings).unwrap();
-        assert_eq!(load(&path), settings);
+        assert_eq!(load::<Settings>(&path), settings);
         use std::os::unix::fs::PermissionsExt as _;
         let mode = std::fs::metadata(&path).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
 
         std::fs::write(&path, "{ not json").unwrap();
-        assert_eq!(load(&path), Settings::default());
+        assert_eq!(load::<Settings>(&path), Settings::default());
     }
 
     #[test]

@@ -6,6 +6,7 @@
 
 mod automation;
 mod comment;
+mod desktop;
 mod mcp;
 mod progress;
 mod project;
@@ -37,6 +38,7 @@ use serde::Serialize;
 
 use automation::AutomationCommand;
 use comment::CommentCommand;
+use desktop::DesktopCommand;
 use mcp::McpCommand;
 use project::ProjectCommand;
 use secret::SecretCommand;
@@ -93,6 +95,10 @@ enum Command {
     /// environment of each agent.
     #[command(subcommand)]
     Settings(SettingsCommand),
+    /// Show and change the desktop app's settings: which blocks stand in which
+    /// slots, widths, zoom, editor and other preferences. Open windows follow at once.
+    #[command(subcommand)]
+    Desktop(DesktopCommand),
     /// MCP servers every agent session gets on top of those of the agent's own
     /// configuration.
     #[command(subcommand)]
@@ -275,6 +281,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Comment(command) => return comment::run(&client, command, json).await,
 
         Command::Settings(command) => return settings::run(&client, command, json).await,
+
+        Command::Desktop(command) => return desktop::run(&client, command, json).await,
 
         Command::Mcp(command) => return mcp::run(&client, command, json).await,
 
