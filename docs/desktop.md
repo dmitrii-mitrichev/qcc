@@ -414,7 +414,8 @@ to the agent.
 
 ### Right panel
 
-`Ctrl+B` or a button in the thread header. Tabs:
+`Ctrl+B` or a button in the thread header. The tabs are icons, with the name in the tooltip;
+plugin tabs share a puzzle icon, and a tab without an icon shows its name. Tabs:
 
 - "Files": the tree of the thread's directory (see [Files](#files)).
 - "Context": the window fill and a bar of its parts (conversation, system prompt and tools, MCP,

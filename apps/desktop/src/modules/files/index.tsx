@@ -1,4 +1,4 @@
-import { FileTextIcon } from "lucide-react";
+import { FileTextIcon, FolderTreeIcon } from "lucide-react";
 
 import { FILE_TAB } from "../../ui/kit";
 import { baseName } from "../../util/format";
@@ -23,6 +23,7 @@ export const filesModule: UiModule = {
       hint: "The files of the thread's directory",
       scope: "thread",
       placement: { slot: "thread.panel", order: 7 },
+      icon: FolderTreeIcon,
       // Nothing to show before a worktree is made, or once it is gone.
       when: ({ thread }) => thread.environment?.state !== "pending" && thread.environment?.state !== "removed",
       render: FileTree,

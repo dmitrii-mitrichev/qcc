@@ -1,6 +1,6 @@
 // An agent that delegates through qcc becomes the parent of what it starts.
 
-import { NetworkIcon } from "lucide-react";
+import { NetworkIcon, UsersIcon } from "lucide-react";
 
 import type { UiModule } from "../../ui/registry";
 import { ChildrenChip, ChildrenGlance } from "./ChildrenGlance";
@@ -21,6 +21,7 @@ export const lineageModule: UiModule = {
       hint: "The threads this one started",
       scope: "thread",
       placement: { slot: "thread.tabs", order: 5 },
+      icon: UsersIcon,
       when: ({ children }) => children.length > 0,
       render: ({ thread }) => <ChildrenView parent={thread} />,
     });

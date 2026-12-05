@@ -1,7 +1,7 @@
 // A thread in an environment shows what it changed there; a thread in a directory of its
 // own, what is uncommitted in it.
 
-import { FileDiffIcon } from "lucide-react";
+import { FileDiffIcon, GitCompareArrowsIcon } from "lucide-react";
 
 import { changesShown } from "../../state/selectors";
 import { store } from "../../state/store";
@@ -21,6 +21,7 @@ export const changesModule: UiModule = {
       hint: "The diff of the thread's work in full",
       scope: "thread",
       placement: { slot: "thread.tabs", order: 10 },
+      icon: GitCompareArrowsIcon,
       when: ({ thread }) => changesShown(thread, store().getState().allPlugins),
       render: ({ thread }) => <ChangesView thread={thread} />,
     });

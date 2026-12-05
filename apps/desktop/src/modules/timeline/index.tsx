@@ -1,3 +1,5 @@
+import { MessagesSquareIcon } from "lucide-react";
+
 import type { UiModule } from "../../ui/registry";
 import { Composer } from "./Composer";
 import { CORE_ITEM_TYPES, CoreItem } from "./items";
@@ -11,6 +13,7 @@ export const timelineModule: UiModule = {
       title: "Timeline",
       scope: "thread",
       placement: { slot: "thread.tabs", order: 0 },
+      icon: MessagesSquareIcon,
       render: (context) =>
         context.timeline ? (
           <>
