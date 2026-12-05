@@ -2,7 +2,7 @@ import { ArrowUpIcon, ChevronDownIcon, CornerDownRightIcon, PaperclipIcon, Penci
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import type { ProviderInfo, SendMode, Thread, UsageSnapshot } from "../../api/protocol.gen";
-import { store } from "../../state/store";
+import { store, useApp } from "../../state/store";
 import { contextUsed } from "../../state/stats";
 import { type QueuedMessage, type Timeline, queuedMessages } from "../../state/timeline";
 import { BlockChips, BlockStack } from "../../ui/blocks";
@@ -15,7 +15,6 @@ import { composeMessage } from "../../state/notes";
 import { clearNotes, useThreadNotes } from "./threadNotes";
 import { ComposerNotes } from "./Notes";
 import { useWholeChips } from "./wholeChips";
-import { readText, saveText } from "../../util/storage";
 import {
   Context,
   ContextCacheUsage,
@@ -40,12 +39,6 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 
-// What Enter does while the agent works (Alt+Enter does the other); shared by every thread.
-const DELIVERY = "qcc.composer.delivery";
-
-function readDelivery(): SendMode {
-  return readText(DELIVERY) === "steer" ? "steer" : "queue";
-}
 
 const DELIVERIES: { mode: SendMode; title: string; description: string }[] = [
   { mode: "queue", title: "Queue", description: "Send it as its own turn once this one ends" },
@@ -68,7 +61,8 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   const [text, setText] = useState(() => readDraft(thread.id));
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const [preferred, setPreferred] = useState<SendMode>(readDelivery);
+  // What Enter does while the agent works (Alt+Enter does the other); a setting for every thread.
+  const preferred: SendMode = useApp((state) => state.desktop.delivery ?? "queue");
   const busy = thread.status === "active";
   const steerable = provider?.capabilities.steer ?? false;
   const canSteer = busy && steerable;
@@ -132,8 +126,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   };
 
   const choose = (mode: SendMode) => {
-    setPreferred(mode);
-    saveText(DELIVERY, mode);
+    store().setDesktop({ delivery: mode === "queue" ? null : mode });
   };
 
   const edit = async (message: QueuedMessage) => {

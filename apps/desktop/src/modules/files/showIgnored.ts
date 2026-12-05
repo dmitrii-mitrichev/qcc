@@ -1,28 +1,15 @@
-// One choice for every thread, kept in this window's local storage.
+// One choice for every thread, a setting of the app.
 
-import { useSyncExternalStore } from "react";
-
-import { readJson, saveJson } from "../../util/storage";
-
-const STORAGE_KEY = "qcc.files.showIgnored";
-
-let current = readJson(STORAGE_KEY) === true;
-const listeners = new Set<() => void>();
+import { store, useApp } from "../../state/store";
 
 export function getShowIgnored(): boolean {
-  return current;
+  return store().getState().desktop.show_ignored_files ?? false;
 }
 
 export function setShowIgnored(show: boolean): void {
-  if (show === current) return;
-  current = show;
-  saveJson(STORAGE_KEY, show);
-  for (const listener of listeners) listener();
+  if (show !== getShowIgnored()) store().setDesktop({ show_ignored_files: show || null });
 }
 
 export function useShowIgnored(): boolean {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, getShowIgnored);
+  return useApp((state) => state.desktop.show_ignored_files ?? false);
 }

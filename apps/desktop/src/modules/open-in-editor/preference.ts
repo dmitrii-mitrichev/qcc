@@ -1,33 +1,15 @@
-import { useSyncExternalStore } from "react";
+import { store, useApp } from "../../state/store";
 
-import { loadEditor, saveEditor } from "../../state/editor";
-
-function storage(): Storage | undefined {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-}
-
-let current = loadEditor(storage());
-const listeners = new Set<() => void>();
-
+/** Empty means "find an editor". */
 export function getEditor(): string {
-  return current;
+  return store().getState().desktop.editor ?? "";
 }
 
 export function setEditor(command: string): void {
   const next = command.trim();
-  if (next === current) return;
-  current = next;
-  saveEditor(storage(), next);
-  for (const listener of listeners) listener();
+  if (next !== getEditor()) store().setDesktop({ editor: next || null });
 }
 
 export function useEditor(): string {
-  return useSyncExternalStore((listener) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  }, getEditor);
+  return useApp((state) => state.desktop.editor ?? "");
 }

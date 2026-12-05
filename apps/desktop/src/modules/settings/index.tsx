@@ -12,8 +12,8 @@ export { SETTINGS, openSettings } from "./tabs";
 export const settingsModule: UiModule = {
   id: "core.settings",
   activate(ui) {
-    zoom.restore();
-    timelineText.restore();
+    zoom.start();
+    timelineText.start();
     ui.block({
       id: SETTINGS,
       title: "Settings",

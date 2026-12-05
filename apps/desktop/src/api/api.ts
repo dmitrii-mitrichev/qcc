@@ -17,6 +17,7 @@ export type Notification = {
 
 export const codes = {
   notConnected: -1,
+  invalidParams: -32602,
   threadBusy: -32005,
   environmentError: -32006,
 } as const;

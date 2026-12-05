@@ -2,16 +2,12 @@
 // that arrives later (a plugin's, on the next connection) takes its own default place,
 // and a block that is gone for now keeps its place for when it comes back.
 
-export type Scope = "app" | "thread";
+import type { BlockScope, DesktopSlot } from "../api/protocol.gen";
 
-export type SlotId =
-  | "views"
-  | "views.foot"
-  | "sidebar"
-  | "thread.tabs"
-  | "thread.panel"
-  | "thread.dock"
-  | "thread.composer";
+export type Scope = BlockScope;
+
+/** The daemon checks places against the same slots (`qcc desktop layout`). */
+export type SlotId = DesktopSlot;
 
 export type SlotInfo = {
   id: SlotId;

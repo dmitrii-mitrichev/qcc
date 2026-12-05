@@ -1,16 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { formatScale } from "./scale";
+import { formatScale, fromPercent, toPercent } from "./scale";
 import { timelineTextScale, zoomScale } from "./zoom";
-
-function memoryStorage() {
-  const values = new Map<string, string>();
-  return {
-    values,
-    getItem: (key: string) => values.get(key) ?? null,
-    setItem: (key: string, value: string) => void values.set(key, value),
-  };
-}
 
 describe("zoom", () => {
   it("steps through the levels and stops at the ends", () => {
@@ -31,20 +22,13 @@ describe("zoom", () => {
     expect(formatScale(0.67)).toBe("67%");
   });
 
-  it("survives storage that is missing, broken or holds garbage", () => {
-    const storage = memoryStorage();
-    expect(zoomScale.load(storage)).toBe(1);
-    zoomScale.save(storage, 1.25);
-    expect(zoomScale.load(storage)).toBe(1.25);
-    storage.values.set("qcc.zoom", "lots");
-    expect(zoomScale.load(storage)).toBe(1);
-    expect(zoomScale.load(undefined)).toBe(1);
-    const throwing = {
-      getItem: () => {
-        throw new Error("denied");
-      },
-    };
-    expect(zoomScale.load(throwing)).toBe(1);
+  it("is kept in settings as whole percents", () => {
+    expect(toPercent(1.25)).toBe(125);
+    expect(toPercent(0.67)).toBe(67);
+    expect(toPercent(1)).toBeNull();
+    expect(fromPercent(zoomScale, 125)).toBe(1.25);
+    expect(fromPercent(zoomScale, null)).toBe(1);
+    expect(fromPercent(zoomScale, 900)).toBe(2);
   });
 });
 
@@ -66,13 +50,4 @@ describe("timeline text size", () => {
     expect(timelineTextScale.clamp(Number.POSITIVE_INFINITY)).toBe(1);
   });
 
-  it("is kept apart from the interface scale", () => {
-    const storage = memoryStorage();
-    zoomScale.save(storage, 1.5);
-    expect(timelineTextScale.load(storage)).toBe(1);
-    timelineTextScale.save(storage, 1.2);
-    expect(timelineTextScale.load(storage)).toBe(1.2);
-    expect(zoomScale.load(storage)).toBe(1.5);
-    expect(storage.values.get("qcc.timeline-text")).toBe("1.2");
-  });
 });

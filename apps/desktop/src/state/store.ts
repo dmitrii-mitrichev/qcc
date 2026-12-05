@@ -16,6 +16,7 @@ import type {
   CommentAddParams,
   CommentId,
   DeliverMode,
+  DesktopSettings,
   InteractionId,
   InteractionResolution,
   LineComment,
@@ -47,6 +48,19 @@ import type {
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
 import { type Layout, currentBlockId, parseLayout } from "./blocks";
+import {
+  type CatalogBlock,
+  type DesktopKey,
+  catalogOf,
+  dropLegacy,
+  fittingLayout,
+  readCache,
+  readLegacy,
+  reconcile,
+  sameValue,
+  saveCache,
+  withChanges,
+} from "./desktopSettings";
 import { type History, type Place, type TabPlace, amend, settle, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
 import { SIDEBAR, SIDE_PANEL_WIDTH, clampWidth } from "./layout";
@@ -55,19 +69,16 @@ import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
 import { type ArchivedShown, findProvider, toggleGroupArchived, projectGroupKey, visiblePlugins, withPlugin } from "./selectors";
 import { errorMessage } from "../util/format";
-import { readJson, readText, saveJson, saveText } from "../util/storage";
+import { readJson, saveJson } from "../util/storage";
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
 import { noteUiChange, type UiChanges } from "./uiChanges";
 import * as tabs from "./openTabs";
 
-const SHOW_EXAMPLES = "qcc.show-example-plugins";
 const SEEN = "qcc.seen";
 const COLLAPSED = "qcc.collapsed-families";
 const FOLDED_GROUPS = "qcc.collapsed-groups";
 const ARCHIVED_GROUPS = "qcc.archived-groups";
 const SIDE_PANEL = "qcc.side-panel";
-const SIDEBAR_WIDTH = "qcc.sidebar-width";
-const BLOCK_LAYOUT = "qcc.block-layout";
 const THREAD_TABS = "qcc.thread-tabs";
 
 export type SidePanel = { open: boolean; tab: string | null; width: number };
@@ -79,15 +90,45 @@ function panelFitsBeside(): boolean {
   return globalThis.matchMedia?.(SIDE_PANEL_BESIDE).matches ?? true;
 }
 
-function readSidePanel(): SidePanel {
+/** Whether it is open and on which tab is this window's; its width is a setting. */
+function readSidePanel(width: number): SidePanel {
   const saved = readJson(SIDE_PANEL);
   if (saved && typeof saved === "object") {
-    const { open, tab, width } = saved as Record<string, unknown>;
+    const { open, tab } = saved as Record<string, unknown>;
     // A tab that was retired opens the one that took its place.
-    return { open: open !== false, tab: typeof tab === "string" ? currentBlockId(tab) : null, width: clampWidth(width, SIDE_PANEL_WIDTH) };
+    return { open: open !== false, tab: typeof tab === "string" ? currentBlockId(tab) : null, width };
   }
-  return { open: true, tab: null, width: SIDE_PANEL_WIDTH.initial };
+  return { open: true, tab: null, width };
 }
+
+function localStore(): Storage | undefined {
+  try {
+    return globalThis.localStorage ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Until the daemon answers: its settings as last seen, or what an earlier version kept here. */
+function startingDesktop(): { settings: DesktopSettings; pending: Set<DesktopKey> } {
+  const storage = localStore();
+  if (!storage) return { settings: {}, pending: new Set() };
+  const cached = readCache(storage);
+  const { settings } = reconcile(cached.settings, cached.settings, new Set(), readLegacy(storage));
+  return { settings, pending: new Set(cached.pending) };
+}
+
+/** What the rest of the window reads, made from the settings. */
+function fromDesktop(desktop: DesktopSettings) {
+  return {
+    blockLayout: parseLayout(desktop.layout ?? null),
+    sidebarWidth: clampWidth(desktop.sidebar_width ?? null, SIDEBAR),
+    sidePanelWidth: clampWidth(desktop.side_panel_width ?? null, SIDE_PANEL_WIDTH),
+    showExamples: desktop.show_example_plugins ?? false,
+  };
+}
+
+const PUBLISH_DELAY_MS = 300;
 
 /** Null on the app's first run. */
 function readSeen(): Seen | null {
@@ -130,6 +171,9 @@ export type AppState = {
   /** Names and scopes, never values, and where the daemon keeps the values. */
   secrets: SecretListResult | null;
   settings: SettingsResult | null;
+  /** What the user chose for the app, kept by the daemon; `blockLayout`, `sidebarWidth`,
+   *  `sidePanel.width` and `showExamples` are read from it. */
+  desktop: DesktopSettings;
   seen: Seen;
   history: History;
   /** Threads whose children the sidebar folds under them. */
@@ -170,12 +214,14 @@ const defaultSchedule = (run: () => void) => {
 };
 
 export class AppStore {
+  private readonly starting = startingDesktop();
+  private readonly startingView = fromDesktop(this.starting.settings);
   private state: AppState = {
     daemon: { status: "connecting" },
     threads: {},
     plugins: [],
     allPlugins: [],
-    showExamples: readText(SHOW_EXAMPLES) === "1",
+    showExamples: this.startingView.showExamples,
     selected: null,
     view: null,
     timelines: {},
@@ -187,15 +233,16 @@ export class AppStore {
     automations: [],
     secrets: null,
     settings: null,
+    desktop: this.starting.settings,
     seen: readSeen() ?? {},
     history: startHistory,
     collapsed: readStringSet(COLLAPSED),
     foldedGroups: readStringSet(FOLDED_GROUPS),
     archivedShown: { all: false, groups: readStringSet(ARCHIVED_GROUPS) },
-    sidePanel: readSidePanel(),
+    sidePanel: readSidePanel(this.startingView.sidePanelWidth),
     threadTabs: tabs.parseTabs(readJson(THREAD_TABS)),
-    sidebarWidth: clampWidth(readJson(SIDEBAR_WIDTH), SIDEBAR),
-    blockLayout: parseLayout(readJson(BLOCK_LAYOUT)),
+    sidebarWidth: this.startingView.sidebarWidth,
+    blockLayout: this.startingView.blockLayout,
     sideOverlay: false,
     skills: [],
     agentSkills: {},
@@ -216,6 +263,13 @@ export class AppStore {
   private archiveRuns = new Map<number, ThreadId>();
   /** By path: attachments never change. */
   private attachmentUrls = new Map<string, Promise<string | null>>();
+  /** Settings changed here that the daemon has not confirmed yet. */
+  private desktopPending = this.starting.pending;
+  /** The daemon's settings were read on this connection: changes go to it from now on. */
+  private desktopSynced = false;
+  private catalog: string | null = null;
+  private publishedCatalog: string | null = null;
+  private publishTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(
     readonly api: Api,
@@ -261,6 +315,8 @@ export class AppStore {
       // Subscriptions die with the connection, and a daemon that comes back may have
       // other plugins.
       this.watch = null;
+      this.desktopSynced = false;
+      this.publishedCatalog = null;
       for (const entry of this.followed.values()) entry.live = null;
       this.set({ models: {}, agentSkills: {} });
       this.agentCatalogs.clear();
@@ -298,6 +354,7 @@ export class AppStore {
         limits: mergeLimits(this.state.limits, limits.limits),
       });
       this.setPlugins(plugins.plugins);
+      void this.syncDesktop(watch);
       // The daemon's remembered limits may be stale: refresh without holding up the rest.
       if (wantsRefresh(limitProviders(this.state.allPlugins), this.state.limits, Date.now())) {
         void this.refreshLimits();
@@ -315,6 +372,8 @@ export class AppStore {
       if (notification.params.subscription === this.watch) this.pluginsChanged(notification.params.plugins);
     } else if (notification.method === "projects.updated") {
       if (notification.params.subscription === this.watch) this.set({ projects: notification.params.projects });
+    } else if (notification.method === "desktop.updated") {
+      if (notification.params.subscription === this.watch && this.desktopSynced) this.adoptDesktop(notification.params.settings);
     } else if (notification.method === "secrets.updated") {
       const { subscription, backend, secrets } = notification.params;
       if (subscription === this.watch) this.set({ secrets: { backend, secrets } });
@@ -582,33 +641,133 @@ export class AppStore {
     }
   };
 
-  setShowExamples = (show: boolean) => {
-    saveText(SHOW_EXAMPLES, show ? "1" : "0");
-    this.set({ showExamples: show, plugins: visiblePlugins(this.state.allPlugins, show) });
+  /**
+   * Shown at once and sent to the daemon, which tells every window. `null` goes back to the
+   * default. While the daemon is away the change waits and is sent when it is back.
+   */
+  setDesktop = (patch: Partial<DesktopSettings>) => {
+    const next = withChanges(this.state.desktop, patch);
+    for (const key of Object.keys(patch) as DesktopKey[]) {
+      if (!sameValue(next, this.state.desktop, key)) this.desktopPending.add(key);
+    }
+    this.showDesktop(next);
+    void this.pushDesktop();
   };
 
+  /** The daemon's settings, with the changes it has not confirmed yet on top. */
+  private adoptDesktop(daemon: DesktopSettings) {
+    const mine: Partial<Record<DesktopKey, unknown>> = {};
+    for (const key of this.desktopPending) mine[key] = this.state.desktop[key] ?? null;
+    this.showDesktop(withChanges(daemon, mine as Partial<DesktopSettings>));
+  }
+
+  private showDesktop(desktop: DesktopSettings) {
+    const view = fromDesktop(desktop);
+    const { state } = this;
+    this.set({
+      desktop,
+      // The same objects while unchanged, so what reads them is not drawn again.
+      blockLayout: sameValue(desktop, state.desktop, "layout") ? state.blockLayout : view.blockLayout,
+      sidebarWidth: view.sidebarWidth,
+      sidePanel: view.sidePanelWidth === state.sidePanel.width ? state.sidePanel : { ...state.sidePanel, width: view.sidePanelWidth },
+      showExamples: view.showExamples,
+      plugins: view.showExamples === state.showExamples ? state.plugins : visiblePlugins(state.allPlugins, view.showExamples),
+    });
+    const storage = localStore();
+    if (storage) saveCache(storage, { settings: desktop, pending: [...this.desktopPending] });
+  }
+
+  private async pushDesktop() {
+    if (!this.desktopSynced || this.desktopPending.size === 0) return;
+    const sent = this.state.desktop;
+    const keys = [...this.desktopPending];
+    try {
+      const result = await this.api.call("desktop.set", { settings: sent });
+      for (const key of keys) if (sameValue(this.state.desktop, sent, key)) this.desktopPending.delete(key);
+      this.adoptDesktop(result.settings);
+    } catch (error) {
+      if (error instanceof ApiError && error.code === codes.notConnected) return;
+      // Refused: the daemon's settings stand.
+      for (const key of keys) this.desktopPending.delete(key);
+      this.fail(error);
+      const current = await this.attempt(() => this.api.call("desktop.get", {}));
+      if (current) this.adoptDesktop(current.settings);
+    }
+  }
+
+  /**
+   * On connecting: the blocks go first, so the daemon checks places against them; then the
+   * daemon's settings are read, with what changed here meanwhile and what an earlier version
+   * kept in local storage sent back once.
+   */
+  private async syncDesktop(watch: number) {
+    try {
+      await this.publishCatalog();
+      const { settings: daemon, catalog } = await this.api.call("desktop.get", {});
+      if (this.watch !== watch) return;
+      const storage = localStore();
+      const legacy = storage ? readLegacy(storage) : {};
+      const merged = reconcile(daemon, this.state.desktop, this.desktopPending, legacy);
+      const sent = { ...merged.settings };
+      let settings = daemon;
+      if (merged.push) {
+        if (sent.layout && catalog) sent.layout = fittingLayout(sent.layout, catalog);
+        settings = (await this.api.call("desktop.set", { settings: sent })).settings;
+        if (this.watch !== watch) return;
+      }
+      // A change made while this was on its way is still to be sent.
+      for (const key of [...this.desktopPending]) if (sameValue(this.state.desktop, sent, key)) this.desktopPending.delete(key);
+      if (storage) dropLegacy(storage);
+      this.desktopSynced = true;
+      this.adoptDesktop(settings);
+      void this.pushDesktop();
+    } catch (error) {
+      this.fail(error);
+    }
+  }
+
+  /** The app's blocks, for the CLI to name and check places against. Sent when they settle. */
+  publishBlocks = (blocks: readonly CatalogBlock[]) => {
+    this.catalog = JSON.stringify(catalogOf(blocks));
+    if (this.publishTimer !== null) clearTimeout(this.publishTimer);
+    this.publishTimer = setTimeout(() => {
+      this.publishTimer = null;
+      if (this.desktopSynced) void this.publishCatalog().catch((error: unknown) => this.fail(error));
+    }, PUBLISH_DELAY_MS);
+  };
+
+  private async publishCatalog() {
+    const catalog = this.catalog;
+    if (catalog === null || catalog === this.publishedCatalog) return;
+    await this.api.call("desktop.publish", { catalog: JSON.parse(catalog) });
+    this.publishedCatalog = catalog;
+  }
+
+  setShowExamples = (show: boolean) => this.setDesktop({ show_example_plugins: show || null });
+
   setSidePanel = (patch: Partial<SidePanel>) => {
-    const sidePanel = { ...this.state.sidePanel, ...patch };
-    saveJson(SIDE_PANEL, sidePanel);
+    const { width, ...rest } = patch;
+    const sidePanel = { ...this.state.sidePanel, ...rest };
+    saveJson(SIDE_PANEL, { open: sidePanel.open, tab: sidePanel.tab });
     this.set({ sidePanel });
+    if (width !== undefined) this.setSidePanelWidth(width);
   };
 
   /** A drag passes `save = false` and saves once, when it ends. */
   setSidebarWidth = (width: number, save = true) => {
     const sidebarWidth = clampWidth(width, SIDEBAR);
-    if (save) saveJson(SIDEBAR_WIDTH, sidebarWidth);
-    if (sidebarWidth !== this.state.sidebarWidth) this.set({ sidebarWidth });
+    if (save) this.setDesktop({ sidebar_width: sidebarWidth });
+    else if (sidebarWidth !== this.state.sidebarWidth) this.set({ sidebarWidth });
   };
 
   setBlockLayout = (blockLayout: Layout) => {
-    saveJson(BLOCK_LAYOUT, blockLayout);
-    this.set({ blockLayout });
+    this.setDesktop({ layout: blockLayout as DesktopSettings["layout"] });
   };
 
   setSidePanelWidth = (width: number, save = true) => {
-    const sidePanel = { ...this.state.sidePanel, width: clampWidth(width, SIDE_PANEL_WIDTH) };
-    if (save) saveJson(SIDE_PANEL, sidePanel);
-    if (sidePanel.width !== this.state.sidePanel.width) this.set({ sidePanel });
+    const clamped = clampWidth(width, SIDE_PANEL_WIDTH);
+    if (save) this.setDesktop({ side_panel_width: clamped });
+    else if (clamped !== this.state.sidePanel.width) this.set({ sidePanel: { ...this.state.sidePanel, width: clamped } });
   };
 
   private setThreadTabs(threadTabs: tabs.TabsByThread) {

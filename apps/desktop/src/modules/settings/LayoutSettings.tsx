@@ -1,4 +1,4 @@
-// Layout changes apply at once and are remembered by this window.
+// Layout changes apply at once and are kept by the daemon, so `qcc desktop layout` sees and changes the same layout.
 
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, RotateCcwIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";

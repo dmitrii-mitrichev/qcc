@@ -14,6 +14,10 @@ store.start();
 for (const module of builtinModules) ui.activate(module);
 // Open tabs of a kind no module draws any more are let go.
 store.dropUnknownTabKinds(ui.hasTabKind);
+// The daemon lists the blocks for `qcc desktop layout`, plugins' ones as they come and go.
+const publishBlocks = () => store.publishBlocks(ui.getSnapshot().blocks);
+publishBlocks();
+ui.subscribe(publishBlocks);
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

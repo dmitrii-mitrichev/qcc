@@ -15,8 +15,8 @@ import {
   childStateLabel,
   clearNarrowing,
   isNarrowed,
-  useChildFilter,
 } from "../../state/children";
+import { useChildFilter } from "./agentsView";
 import {
   activityText,
   attentionLabel,

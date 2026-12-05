@@ -155,8 +155,11 @@ describe("remembered filters", () => {
   });
 
   it("keeps the view for all threads and the narrowing per thread", () => {
-    const save = vi.fn();
-    const filters = new ChildFilters({ load: () => ({ sort: "status" }), save });
+    let saved: unknown = { sort: "status" };
+    const save = vi.fn((prefs: unknown) => {
+      saved = prefs;
+    });
+    const filters = new ChildFilters({ load: () => saved, save });
     expect(filters.get("p").sort).toBe("status");
     const before = filters.get("p");
     expect(filters.get("p")).toBe(before);
@@ -173,5 +176,9 @@ describe("remembered filters", () => {
     expect(save).toHaveBeenCalledWith({ archived: true, depth: "all", sort: "status" });
     expect(filters.get("p").archived).toBe(true);
     expect(filters.get("p").query).toBe("parser");
+
+    // Changed elsewhere (the CLI): the next read follows, the narrowing stays.
+    saved = { archived: false, depth: "direct", sort: "recent" };
+    expect(filters.get("p")).toMatchObject({ archived: false, depth: "direct", sort: "recent", query: "parser" });
   });
 });

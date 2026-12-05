@@ -1,10 +1,7 @@
 // Kept apart from the views so other counts (the composer's tally in `lineage.ts`) sort
 // threads into the same states the Agents tab does.
 
-import { useSyncExternalStore } from "react";
-
 import type { Thread } from "../api/protocol.gen";
-import { readJson, saveJson } from "../util/storage";
 
 /**
  * Finer than `attentionOf`: an idle thread whose last turn completed is done, one
@@ -186,13 +183,11 @@ export function childList(threads: readonly Thread[], id: string, filter: ChildF
   return list;
 }
 
-// How the list is viewed (archive, depth, order) persists across threads and restarts.
+// How the list is viewed (archive, depth, order) is a setting, the same for every thread.
 // What narrows it (states, providers, search) is kept per parent only while the window
 // lives, so a narrowing forgotten last week never hides agents from a new thread.
 
-const VIEW_KEY = "qcc.agents-view";
-
-type ViewPrefs = Pick<ChildFilter, "archived" | "depth" | "sort">;
+export type ViewPrefs = Pick<ChildFilter, "archived" | "depth" | "sort">;
 
 export function parseViewPrefs(saved: unknown): ViewPrefs {
   const { archived, depth, sort } = DEFAULT_CHILD_FILTER;
@@ -213,8 +208,17 @@ export class ChildFilters {
   private cache = new Map<string, ChildFilter>();
   private listeners = new Set<() => void>();
 
+  /** `load` is asked again on every read: the setting may change elsewhere. */
   constructor(private readonly persist: { load(): unknown; save(prefs: ViewPrefs): void }) {
     this.prefs = parseViewPrefs(persist.load());
+  }
+
+  private refresh() {
+    const prefs = parseViewPrefs(this.persist.load());
+    if (prefs.archived !== this.prefs.archived || prefs.depth !== this.prefs.depth || prefs.sort !== this.prefs.sort) {
+      this.prefs = prefs;
+      this.cache.clear();
+    }
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -224,6 +228,7 @@ export class ChildFilters {
 
   /** The same object until something changes, as `useSyncExternalStore` needs. */
   get(parent: string): ChildFilter {
+    this.refresh();
     let filter = this.cache.get(parent);
     if (!filter) {
       const narrowing = this.narrowing.get(parent) ?? { states: [], providers: [], query: "" };
@@ -245,14 +250,4 @@ export class ChildFilters {
     this.cache.delete(parent);
     for (const listener of this.listeners) listener();
   }
-}
-
-export const childFilters = new ChildFilters({
-  load: () => readJson(VIEW_KEY),
-  save: (prefs) => saveJson(VIEW_KEY, prefs),
-});
-
-export function useChildFilter(parent: string): [ChildFilter, (change: Partial<ChildFilter>) => void] {
-  const filter = useSyncExternalStore(childFilters.subscribe, () => childFilters.get(parent));
-  return [filter, (change) => childFilters.set(parent, change)];
 }

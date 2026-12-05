@@ -1,50 +1,43 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { useSyncExternalStore } from "react";
 
-import type { Scale } from "../../state/scale";
+import { type Scale, fromPercent, toPercent } from "../../state/scale";
+import { store, useApp } from "../../state/store";
 import { timelineTextScale, zoomScale } from "../../state/zoom";
 
-function storage(): Storage | undefined {
-  try {
-    return window.localStorage;
-  } catch {
-    return undefined;
-  }
-}
+type Key = "zoom" | "timeline_text";
 
 export interface ScaleSetting {
   readonly scale: Scale;
   get(): number;
   set(value: number): void;
-  /** Called once when the app starts. */
-  restore(): void;
+  /** Applies the setting now and whenever it changes, here or elsewhere (`qcc desktop set`). */
+  start(): void;
   use(): number;
 }
 
-function scaleSetting(scale: Scale, apply: (value: number) => void): ScaleSetting {
-  let current = scale.load(storage());
-  const listeners = new Set<() => void>();
-  const get = () => current;
+function scaleSetting(scale: Scale, key: Key, apply: (value: number) => void): ScaleSetting {
+  const get = () => fromPercent(scale, store().getState().desktop[key]);
   return {
     scale,
     get,
     set(value) {
       const next = scale.clamp(value);
-      if (next === current) return;
-      current = next;
-      scale.save(storage(), next);
-      apply(next);
-      for (const listener of listeners) listener();
+      if (next !== get()) store().setDesktop({ [key]: toPercent(next) });
     },
-    restore() {
-      if (current !== 1) apply(current);
+    start() {
+      let applied = 1;
+      const follow = () => {
+        const value = get();
+        if (value === applied) return;
+        applied = value;
+        apply(value);
+      };
+      follow();
+      store().subscribe(follow);
     },
     use() {
-      return useSyncExternalStore((listener) => {
-        listeners.add(listener);
-        return () => listeners.delete(listener);
-      }, get);
+      return useApp((state) => fromPercent(scale, state.desktop[key]));
     },
   };
 }
@@ -53,7 +46,7 @@ function scaleSetting(scale: Scale, apply: (value: number) => void): ScaleSettin
  * Scales the whole webview like a browser's zoom, plugin frames included. Outside Tauri
  * the root element is scaled instead.
  */
-export const zoom = scaleSetting(zoomScale, (value) => {
+export const zoom = scaleSetting(zoomScale, "zoom", (value) => {
   if (isTauri()) {
     getCurrentWebview()
       .setZoom(value)
@@ -64,6 +57,6 @@ export const zoom = scaleSetting(zoomScale, (value) => {
 });
 
 /** Read by the `timeline-text` styles in `theme.css`. */
-export const timelineText = scaleSetting(timelineTextScale, (value) => {
+export const timelineText = scaleSetting(timelineTextScale, "timeline_text", (value) => {
   document.documentElement.style.setProperty("--timeline-text", String(value));
 });
