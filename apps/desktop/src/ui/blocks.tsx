@@ -1,5 +1,5 @@
 import { LayoutGridIcon } from "lucide-react";
-import { type ReactElement, type ReactNode, useMemo } from "react";
+import { type ReactElement, type ReactNode, type Ref, useMemo } from "react";
 
 import { type SlotId, SLOTS, arrange, blocksIn, fits, moveBlock, placementOf } from "../state/blocks";
 import { store, useApp } from "../state/store";
@@ -106,13 +106,20 @@ export function BlockStack({ slot, context }: { slot: SlotId; context: ThreadCon
 
 /**
  * Each chip shows its block's `summary` (or icon and title) and opens its content in a
- * popover. A block with nothing to show for the thread takes no room.
+ * popover. A block with nothing to show for the thread takes no room. `className` replaces the
+ * layout of the row.
  */
-export function BlockChips({ slot, context }: { slot: SlotId; context: ThreadContext }) {
+export function BlockChips(props: {
+  slot: SlotId;
+  context: ThreadContext;
+  className?: string;
+  ref?: Ref<HTMLSpanElement>;
+}) {
+  const { slot, context } = props;
   const blocks = useSlot(slot).filter((block) => blockApplies(block, context));
   if (blocks.length === 0) return null;
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
+    <span ref={props.ref} data-slot="block-chips" className={props.className ?? "flex flex-wrap items-center gap-1.5"}>
       {blocks.map((block) => (
         <BlockChip key={block.id} block={block} context={context} />
       ))}

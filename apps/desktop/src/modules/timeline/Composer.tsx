@@ -14,6 +14,7 @@ import { listenComposer, readDraft, saveDraft } from "./composerInput";
 import { composeMessage } from "../../state/notes";
 import { clearNotes, useThreadNotes } from "./threadNotes";
 import { ComposerNotes } from "./Notes";
+import { useWholeChips } from "./wholeChips";
 import { readText, saveText } from "../../util/storage";
 import {
   Context,
@@ -84,6 +85,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
   const completionContext = useMemo(() => ({ thread, provider }), [thread, provider]);
   const completion = useCompletion({ text, setText, input, sources, context: completionContext });
   const completionId = useId();
+  const chips = useWholeChips();
 
   useEffect(() => {
     saveDraft(thread.id, text);
@@ -231,16 +233,15 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
             />
             {/* One line, always: the chips, then the status with the send controls. As the bar (the
                 `composer` container) narrows, the effort and mode chips drop their labels (700px),
-                then the model chip its name (560px), then the agents chip all but its total and
+                then the model chip its name (560px, or sooner when too little of it would show:
+                `useNameRoom`), then the agents chip all but its total and
                 who waits, the status its word and the context its percentage, or all of it
                 without a ring (520px), and last Send its word, the chips their chevrons, the
                 agents chip who waits (its tint stays) and the context its ring (400px; the Context
                 panel still has it). The queries are in px: under the webview's zoom, rem in them
                 scales. */}
             <InputGroupAddon align="block-end" className="@container/composer flex-nowrap gap-2">
-              {/* Clipped rather than run under Send when even the narrowest chips do not fit; the
-                  padding keeps the focus rings in. */}
-              <div className="-m-1 flex min-w-0 flex-1 items-center gap-x-3 overflow-hidden p-1 @max-[560px]/composer:gap-x-2">
+              <div className="flex min-w-0 flex-1 items-center gap-x-3 @max-[560px]/composer:gap-x-2">
                 <InputGroupButton
                   size="icon-xs"
                   variant="ghost"
@@ -256,7 +257,14 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                   <PaperclipIcon />
                 </InputGroupButton>
                 {files.dragging && <span className="truncate text-primary">Drop to attach</span>}
-                <BlockChips slot="thread.composer" context={props.context} />
+                {/* A chip that does not fit even so is hidden whole, never cut in the middle. The
+                    padding keeps the focus rings in. */}
+                <BlockChips
+                  ref={chips}
+                  slot="thread.composer"
+                  context={props.context}
+                  className="-m-1 flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden p-1 **:data-cut:invisible"
+                />
               </div>
               <div className="flex flex-none items-center gap-2">
                 <ComposerStatus status={status} />

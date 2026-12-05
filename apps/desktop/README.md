@@ -150,8 +150,10 @@ in the model's list of levels, not by name) is `state/levels.ts`; `ui/kit/Level.
 (`LevelBars`, `ModeIcon`, the tone classes on theme variables), and a `Choice` option's
 `detail` is the line under it in the list. The composer's bar is one line and a `composer`
 container: as it narrows, its chips and controls give up their words in steps (the order and the
-widths are in a comment in `modules/timeline/Composer.tsx`), and what still does not fit is
-clipped at the end of the chips, never pushed under Send. The
+widths are in a comment in `modules/timeline/Composer.tsx`). The model chip drops the model's
+name once it would show less than a few letters (`useNameRoom` in `ModelSelect.tsx`), and a chip
+that still does not fit is hidden whole, never cut or pushed under Send (`useWholeChips` in
+`modules/timeline/wholeChips.ts`). The
 timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only

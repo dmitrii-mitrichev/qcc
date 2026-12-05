@@ -138,10 +138,12 @@ permission mode as an icon of its own (an eye for read only, a hand for ask ever
 for accept edits, a checked shield for auto review, a crossed-out shield for full access) on a
 ramp from green to red, the riskier end tinted. "Default" stays grey; for effort it shows the
 level the model defaults to, when the model says. The bar under the message box stays one line;
-as it narrows, the effort and permission chips keep only their marks, then the model chip only the
-agent's, then the started-agents chip only its count, the status a dot and the context its ring;
-where it is narrowest the send button keeps only its arrow and the context goes (the Context
-panel still shows it). Their tooltips still name everything, and the send button and its
+as it narrows, the effort and permission chips keep only their marks, then the model's name is
+shortened and, once only a few letters of it would show, the model chip keeps only the agent's
+mark; then the started-agents chip keeps only its count, the status a dot and the context its
+ring; where it is narrowest the send button keeps only its arrow and the context goes (the Context
+panel still shows it). A chip that still does not fit is left out whole rather than cut. Their
+tooltips still name everything, and the send button and its
 delivery toggle are always there. An archived thread has no composer, so its header shows the
 agent, model, effort and permission mode (if one was set) it ran with instead.
 

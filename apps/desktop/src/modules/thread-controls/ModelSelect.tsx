@@ -1,5 +1,5 @@
 import { Loader2Icon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { ProviderId, Thread } from "../../api/protocol.gen";
 import { effortChoices } from "../../state/levels";
@@ -20,6 +20,7 @@ import { Choice } from "../../ui/kit";
 import { LevelBars, toneChip } from "../../ui/kit/Level";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
 import type { ThreadContext } from "../../ui/registry";
+import { rowRoom } from "../../util/flexRow";
 import {
   ModelSelector,
   ModelSelectorContent,
@@ -79,10 +80,13 @@ export function ModelChip({ thread }: ThreadContext) {
     ? (models.find((candidate) => candidate.id === thread.model)?.name ?? thread.model)
     : (models.find((candidate) => candidate.is_default)?.name ?? "default model");
   const agent = providerName(allPlugins, thread.provider);
+  const mark = useRef<HTMLSpanElement>(null);
+  const name = useRef<HTMLSpanElement>(null);
+  const named = useNameRoom(mark, name, model);
 
   return (
-    // `contents`: the trigger and the effort are items of the composer bar, so the model's name is
-    // what gives way where the bar is short of room.
+    // `contents`: the trigger and the effort are items of the composer bar's row of chips, so the
+    // model's name is what gives way where the row is short of room.
     <span className="contents">
       <ModelSelector
         open={open}
@@ -92,6 +96,8 @@ export function ModelChip({ thread }: ThreadContext) {
         }}
       >
         <ModelSelectorTrigger
+          // A new button for each look: WebKit keeps the old one's width when its content changes.
+          key={named ? "named" : "mark"}
           disabled={locked !== null}
           render={
             <Button
@@ -100,12 +106,18 @@ export function ModelChip({ thread }: ThreadContext) {
               size="xs"
               aria-label={`Agent and model: ${agent}, ${model}`}
               title={locked ?? `${agent} · ${model} — go on with another model or agent`}
-              className="max-w-56 min-w-9 shrink bg-card text-muted-foreground @max-[560px]/composer:max-w-none"
+              className="max-w-56 min-w-9 shrink bg-card text-muted-foreground"
             />
           }
         >
-          <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
-          <span className="truncate @max-[560px]/composer:hidden">{model}</span>
+          <span ref={mark} className="contents">
+            <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
+          </span>
+          {named && (
+            <span ref={name} className="truncate">
+              {model}
+            </span>
+          )}
         </ModelSelectorTrigger>
         <ModelSelectorContent title="Agent and model" filter={modelFilter} showCloseButton={false} className="sm:max-w-md">
           {confirming ? (
@@ -126,6 +138,77 @@ export function ModelChip({ thread }: ThreadContext) {
       <EffortChip thread={thread} locked={locked} />
     </span>
   );
+}
+
+/** Less room than this for the model's name, in its em, and the chip shows only the agent's mark. */
+const NAME_LEAST_EM = 4;
+
+/** A composer bar this narrow (in px, see `Composer`) leaves the model chip its mark alone. */
+const NAMELESS_BAR = 560;
+
+/**
+ * Whether the model's name has room for a few letters before its ellipsis. Cut shorter, or in a
+ * narrow composer bar, the chip drops it; it comes back once the end of the row of chips has that
+ * room free. At one width of the row it comes back at most once, so the chip cannot flip between
+ * the two.
+ */
+function useNameRoom(
+  mark: RefObject<HTMLSpanElement | null>,
+  name: RefObject<HTMLSpanElement | null>,
+  label: string,
+): boolean {
+  const [named, setNamed] = useState(true);
+  const droppedAt = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    droppedAt.current = null;
+  }, [label]);
+  useLayoutEffect(() => {
+    const row = mark.current?.closest<HTMLElement>("[data-slot=block-chips]");
+    if (!row) return;
+    const bar = row.closest<HTMLElement>("[data-slot=input-group-addon]");
+    const check = () => {
+      const least = parseFloat(getComputedStyle(row).fontSize) * NAME_LEAST_EM;
+      const width = row.clientWidth;
+      const narrow = bar !== null && contentWidth(bar) <= NAMELESS_BAR;
+      const element = name.current;
+      if (element) {
+        if (narrow) {
+          droppedAt.current = null;
+          setNamed(false);
+        } else if (element.scrollWidth > element.clientWidth && element.clientWidth < least) {
+          droppedAt.current = width;
+          setNamed(false);
+        }
+      } else if (!narrow && droppedAt.current !== width && rowRoom(row) >= least * 1.25) {
+        droppedAt.current = null;
+        setNamed(true);
+      }
+    };
+    const resizes = new ResizeObserver(check);
+    const watch = () => {
+      resizes.disconnect();
+      resizes.observe(row);
+      if (bar) resizes.observe(bar);
+      for (const box of row.querySelectorAll("button")) resizes.observe(box);
+    };
+    watch();
+    const changes = new MutationObserver(() => {
+      watch();
+      check();
+    });
+    changes.observe(row, { childList: true, subtree: true });
+    return () => {
+      resizes.disconnect();
+      changes.disconnect();
+    };
+  }, [mark, name, label, named]);
+  return named;
+}
+
+/** The width a container query of the element compares. */
+function contentWidth(element: HTMLElement): number {
+  const style = getComputedStyle(element);
+  return element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
 }
 
 /**
