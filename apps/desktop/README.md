@@ -369,13 +369,13 @@ a frame the shell already draws, not units the user would move.
 
 The side panel stays in view beside whichever thread tab is open, so it is the place
 for what is worth glancing at while reading the timeline. By default
-it holds Changes and Files (below), Context and, from `modules/insights`, Activity (turns and
+it holds Files, Context and, from `modules/insights`, Activity (turns and
 their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
 calls by server, skills and programs used) and Thread (directory, environment, project,
 session, the parent, then the thread's MCP servers and skills with their switches, drawn by
 `ThreadMcp` and `ThreadSkills` of `modules/mcp` and `modules/skills`). What the composer's chips
 show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
-were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`) are listed in
+were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`, `changes.panel`) are listed in
 `RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
 one opens its successor. The numbers come from `state/stats.ts`, folded from the same events
 as the timeline. `modules/context` adds Context (block `context.window`): how full the
@@ -385,16 +385,15 @@ spent over all its sessions; from `state/context.ts` — the agent's own breakdo
 reckoning from the usage reports marked as an estimate. Each part keeps one color group
 whatever else the window holds. The Metrics view adds up the same tool rows across threads
 from the daemon's `usage.tools` buckets (`modules/metrics/ToolsSection.tsx`).
-`modules/changes` adds a compact Changes there (block `changes.panel`; the full
-view is the `changes` tab): the diff of a thread's worktree, or of
+`modules/changes` adds the Changes tab (block `changes`, in the thread's tabs, not in the side
+panel): the diff of a thread's worktree, or of
 the uncommitted work in its own git checkout,
-read again whenever the agent settles an edit or a command, so it keeps up beside the
-timeline. Diffs (`ui/kit/DiffView`) are highlighted with shiki by the language the file
+read again whenever the agent settles an edit or a command, so it keeps up with the agent. Diffs (`ui/kit/DiffView`) are highlighted with shiki by the language the file
 name suggests (`state/languages.ts`); a view adds its own rows to a diff through a
 `DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines.
 
-Changes stay fast however much the agent changed. The tab and the panel share one reader
-per thread (`state/changes.ts`): it reads the list of files (`thread.changes`) and then
+Changes stay fast however much the agent changed. The tab, the diff tabs and the Files tree share
+one reader per thread (`state/changes.ts`): it reads the list of files (`thread.changes`) and then
 the diff of only the files in view, a batch at a time (`thread.diff` with `paths`), keeps
 what it read while the agent works and reads a file again only when it is back in view,
 keeping the very object on screen when nothing in it changed. Lockfiles, build output and

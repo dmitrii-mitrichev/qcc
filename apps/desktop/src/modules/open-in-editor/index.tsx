@@ -10,6 +10,7 @@ import { editorTarget } from "../../state/editor";
 import { store } from "../../state/store";
 import type { FileContext, ThreadContext, UiModule } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
+import { OpenWithAppButton } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
 import { getEditor, useEditor } from "./preference";
 
@@ -109,6 +110,7 @@ export const openInEditorModule: UiModule = {
       render: OpenInEditorButton,
     });
     ui.fileAction({ id: "open-in-editor", order: 100, render: OpenFileInEditorButton });
+    ui.fileAction({ id: "open-with-app", order: 110, render: OpenWithAppButton });
     ui.threadMenuItem({
       id: "open-in-editor",
       title: "Open in editor",

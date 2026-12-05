@@ -8,8 +8,6 @@ pnpm exec vite preview --config bench/vite.config.ts --outDir /tmp/qcc-bench/dis
 server=$!
 trap 'kill $server' EXIT
 sleep 2
-for view in tab panel; do
-  for data in ${DATASETS:-data}; do
-    echo "$view $data $(timeout 300 node bench/run.mjs "http://localhost:1489/bench/changes.html?view=$view&data=$data")"
-  done
+for data in ${DATASETS:-data}; do
+  echo "$data $(timeout 300 node bench/run.mjs "http://localhost:1489/bench/changes.html?data=$data")"
 done

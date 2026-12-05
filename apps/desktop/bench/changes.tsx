@@ -1,4 +1,4 @@
-// A benchmark of the Changes tab and panel on a recorded diff: not part of the app.
+// A benchmark of the Changes tab on a recorded diff: not part of the app.
 // Served by Vite and driven by bench/run.mjs in headless Chrome.
 import { Profiler, StrictMode, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -7,12 +7,10 @@ import { flushSync } from "react-dom";
 import type { Api } from "../src/api/api";
 import type { Thread } from "../src/api/protocol.gen";
 import { ChangesView } from "../src/modules/changes/ChangesView";
-import { ChangesPanel } from "../src/modules/changes/ChangesPanel";
 import { AppStore, provideStore } from "../src/state/store";
 import "../src/styles.css";
 
 const params = new URLSearchParams(location.search);
-const which = params.get("view") ?? "tab";
 const data = params.get("data") ?? "data";
 const results: Record<string, unknown> = {};
 (window as unknown as { results: typeof results }).results = results;
@@ -74,8 +72,8 @@ function Bench() {
   bump = () => setKey((k) => k + 1);
   return (
     <Profiler id="changes" onRender={onRender}>
-      <div key={key} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, overflow: which === "panel" ? "auto" : undefined }}>
-        {which === "panel" ? <ChangesPanel thread={thread} /> : <ChangesView thread={thread} />}
+      <div key={key} style={{ display: "flex", flexDirection: "column", flex: 1, minHeight: 0, }}>
+        <ChangesView thread={thread} />
       </div>
     </Profiler>
   );

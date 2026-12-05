@@ -123,6 +123,23 @@ async fn detect_editor() -> Option<String> {
     Some(found.display().to_string())
 }
 
+/// Hands the file or folder to the program the system associates with it (`xdg-open`,
+/// `open`, `ShellExecute`). Done here rather than through the opener plugin's JavaScript
+/// API, which would need a webview permission to open any path at all.
+#[tauri::command]
+async fn open_with_default_app(path: String) -> Result<(), String> {
+    let path = std::path::PathBuf::from(path);
+    if !path.is_absolute() {
+        return Err(format!("{} is not an absolute path", path.display()));
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri_plugin_opener::open_path(&path, None::<&str>)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+    .map_err(|error| error.to_string())
+}
+
 #[tauri::command]
 async fn directory_exists(path: String) -> bool {
     std::path::Path::new(&path).is_dir()
@@ -293,7 +310,8 @@ fn main() {
             show_notification,
             open_in_editor,
             detect_editor,
-            directory_exists
+            directory_exists,
+            open_with_default_app
         ])
         .run(tauri::generate_context!())
         .expect("the qcc desktop app runs");

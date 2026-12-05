@@ -157,9 +157,8 @@ export function CommentsBar(props: {
   review: Review;
   paths: readonly string[];
   go: (stop: CommentStop) => void;
-  compact?: boolean;
 }) {
-  const { thread, review, paths, go, compact = false } = props;
+  const { thread, review, paths, go } = props;
   const { send, sending, disabled } = useSendComments(thread, review);
   const stops = useMemo(() => commentStops(paths, review.comments, review.placement), [
     paths,
@@ -222,7 +221,7 @@ export function CommentsBar(props: {
   return (
     <div
       ref={ref}
-      className={`flex flex-none items-center gap-1 border-b bg-muted text-sm ${compact ? "py-1 pr-2 pl-4" : "px-5 py-1.5"}`}
+      className="flex flex-none items-center gap-1 border-b bg-muted px-5 py-1.5 text-sm"
     >
       <span className="min-w-0 flex-1 truncate" aria-live="polite">
         {label}

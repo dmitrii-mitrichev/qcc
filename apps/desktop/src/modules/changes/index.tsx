@@ -7,7 +7,6 @@ import { changesShown } from "../../state/selectors";
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
 import { baseName } from "../../util/format";
-import { ChangesPanel } from "./ChangesPanel";
 import { ChangesView } from "./ChangesView";
 import { DiffTab, type DiffTabParams } from "./DiffTab";
 import { DIFF_TAB } from "./FileHeadActions";
@@ -24,15 +23,6 @@ export const changesModule: UiModule = {
       placement: { slot: "thread.tabs", order: 10 },
       when: ({ thread }) => changesShown(thread, store().getState().allPlugins),
       render: ({ thread }) => <ChangesView thread={thread} />,
-    });
-    ui.block({
-      id: "changes.panel",
-      title: "Changes",
-      hint: "The files the thread changed, compact",
-      scope: "thread",
-      placement: { slot: "thread.panel", order: 5 },
-      when: ({ thread }) => changesShown(thread, store().getState().allPlugins),
-      render: ChangesPanel,
     });
     ui.tabKind<DiffTabParams>({
       kind: DIFF_TAB,
