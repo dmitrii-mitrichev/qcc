@@ -9,6 +9,8 @@ mod comment;
 mod mcp;
 mod progress;
 mod project;
+#[cfg(test)]
+mod reference;
 mod render;
 mod secret;
 mod settings;
