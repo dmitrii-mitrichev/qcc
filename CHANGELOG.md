@@ -4,6 +4,36 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.3.0] - 2026-12-05
+
+Protocol version 18, plugin API 0.9: a daemon, the CLI and the app of 0.2.0 do not talk to those of
+this release, and plugins built for API 0.7 have to be rebuilt.
+
+### Added
+
+- A website with the documentation and search: [qcc.quantick.dev](https://qcc.quantick.dev), with
+  new introduction, installation, quick start and concepts pages and a CLI reference generated from
+  the CLI's definitions.
+- A file read in the timeline opens in the viewer at the lines that were read: reads carry their
+  line range. Codex's reads of one file show as reads.
+- Open a file in the system's default app from Changes, the file tree and the viewer.
+- A project's archived threads are shown on their own in the sidebar, remembered per group.
+- Plugin views name their icon, which the side panel draws instead of the puzzle piece.
+
+### Changed
+
+- The side panel's tabs are icons with the name in a tooltip.
+- Changes is only a thread tab, no longer in the side panel.
+- The composer's bar stays on one line, shedding words and then whole chips as it narrows.
+- The new thread dialog keeps the model, effort and permissions per agent and draws effort and
+  permission mode like the composer's chips.
+- The link to the parent thread is an icon button with the parent's name in its tooltip.
+- A group's archived-threads toggle sits left of its other actions.
+
+### Removed
+
+- The Overview and Live screens: the sidebar already shows who waits, works or is done.
+
 ## [0.2.0] - 2026-12-04
 
 Protocol version 17, plugin API 0.7: a daemon, the CLI and the app of 0.1.0 do not talk to those of
