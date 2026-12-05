@@ -976,13 +976,6 @@ kbd {
   color: var(--text-muted);
 }
 
-.parent-link {
-  max-width: 220px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .children > .hint {
   padding: 0;
 }

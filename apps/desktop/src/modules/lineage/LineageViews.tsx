@@ -1,4 +1,4 @@
-import { ArchiveIcon, ArrowUpIcon, NetworkIcon, SearchIcon, SearchXIcon, XIcon } from "lucide-react";
+import { ArchiveIcon, CornerLeftUpIcon, NetworkIcon, SearchIcon, SearchXIcon, XIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
@@ -42,13 +42,13 @@ import { cn } from "@/lib/utils";
 export function ParentLink({ parent }: { parent: Thread }) {
   return (
     <Button
-      variant="outline"
-      size="sm"
-      className="parent-link"
+      variant="ghost"
+      size="icon-sm"
+      aria-label="Go to the parent thread"
       title={`Started by: ${parent.title ?? parent.id}`}
       onClick={() => store().select(parent.id)}
     >
-      <ArrowUpIcon /> {parent.title ?? "Parent thread"}
+      <CornerLeftUpIcon />
     </Button>
   );
 }

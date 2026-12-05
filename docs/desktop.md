@@ -670,8 +670,8 @@ onto the edge between threads — it goes next to them; onto a group header — 
 Moves are allowed within a group. If the daemon would not accept a move (the thread is freer than
 the new parent, or the target is its own descendant), a tooltip at the cursor says why before the
 button is released. A thread with children has an "Agents" tab (what each one is doing; their
-permission requests can be answered right there), and a child has a link to its parent in the
-header. Under the input field of such a thread there is a **Started agents** chip: how many
+permission requests can be answered right there), and a child has a button to its parent in the
+header (the parent's name is in its tooltip). Under the input field of such a thread there is a **Started agents** chip: how many
 children there are and how many of them are waiting for an answer (in blue, and the chip is
 highlighted), working, failed and finished. A click opens the list of children
 (those waiting first) with a jump to each and a link to the "Agents" tab. In the tab the children
