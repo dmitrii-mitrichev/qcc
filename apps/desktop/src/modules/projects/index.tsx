@@ -1,9 +1,10 @@
 // Projects are named sets of repositories and folders that threads are grouped by; the daemon keeps them.
 
-import { FolderPlusIcon, Settings2Icon } from "lucide-react";
+import { ArchiveIcon, FolderPlusIcon, Settings2Icon } from "lucide-react";
 
 import type { ThreadId } from "../../api/protocol.gen";
-import { baseName } from "../../util/format";
+import { baseName, plural } from "../../util/format";
+import { showsArchived } from "../../state/selectors";
 import { store } from "../../state/store";
 import { type UiModule, ui } from "../../ui/registry";
 import { MoveThreadDialog } from "./MoveThreadDialog";
@@ -40,6 +41,19 @@ export const projectsModule: UiModule = {
       run: (group) => {
         if (group.kind === "folder") openProject(undefined, { draft: { name: baseName(group.folder), folders: [group.folder] } });
       },
+    });
+    registry.groupAction({
+      id: "group-archived",
+      order: 40,
+      // With every group's archived threads shown, the global toggle is the one to use.
+      when: (group) => group.archived > 0 && !store().getState().archivedShown.all,
+      pressed: (group) => showsArchived(store().getState().archivedShown, group.key),
+      label: (group) =>
+        `${showsArchived(store().getState().archivedShown, group.key) ? "Hide" : "Show"} ${plural(group.archived, "archived thread")} here`,
+      title: "Show or hide the archived threads of this group only",
+      icon: ArchiveIcon,
+      onHover: true,
+      run: (group) => store().toggleArchivedInGroup(group.key),
     });
     registry.threadMenuItem({
       id: "move-to-project",

@@ -10,7 +10,7 @@ import {
   GitBranchIcon,
   PlusIcon,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import type { Thread } from "../api/protocol.gen";
 
@@ -69,7 +69,7 @@ export function Sidebar() {
   const viewId = useApp((state) => state.view) ?? (top[0] ?? bottom[0])?.id;
   // A view is current only while no thread covers it.
   const current = selected === null ? viewId : undefined;
-  const [showArchived, setShowArchived] = useState(false);
+  const archivedShown = useApp((state) => state.archivedShown);
   const now = useNow(30_000);
   const { drag, start, wasDragged } = useThreadDrag();
 
@@ -77,8 +77,8 @@ export function Sidebar() {
   const all = useMemo(() => Object.values(threads).filter((thread) => !thread.hidden), [threads]);
   const archivedCount = all.filter((thread) => thread.archived).length;
   const groups = useMemo(
-    () => threadGroups(all.filter((thread) => showArchived || !thread.archived), threads, projects),
-    [all, threads, projects, showArchived],
+    () => threadGroups(all, threads, projects, archivedShown),
+    [all, threads, projects, archivedShown],
   );
 
   const foldedGroups = useApp((state) => state.foldedGroups);
@@ -273,15 +273,15 @@ export function Sidebar() {
                       size="sm"
                       className="gap-1 px-2 text-muted-foreground tabular-nums aria-pressed:bg-card aria-pressed:text-foreground"
                       aria-label={`Show archived threads (${archivedCount})`}
-                      pressed={showArchived}
-                      onPressedChange={setShowArchived}
+                      pressed={archivedShown.all}
+                      onPressedChange={store().showAllArchived}
                     />
                   }
                 >
                   <ArchiveIcon />
                   {archivedCount}
                 </TooltipTrigger>
-                <TooltipContent side="top">{showArchived ? "Hide" : "Show"} archived threads</TooltipContent>
+                <TooltipContent side="top">{archivedShown.all ? "Hide" : "Show"} archived threads</TooltipContent>
               </Tooltip>
             )}
           </div>

@@ -53,7 +53,7 @@ import { SIDEBAR, SIDE_PANEL_WIDTH, clampWidth } from "./layout";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
-import { findProvider, projectGroupKey, visiblePlugins, withPlugin } from "./selectors";
+import { type ArchivedShown, findProvider, toggleGroupArchived, projectGroupKey, visiblePlugins, withPlugin } from "./selectors";
 import { errorMessage } from "../util/format";
 import { readJson, readText, saveJson, saveText } from "../util/storage";
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
@@ -64,6 +64,7 @@ const SHOW_EXAMPLES = "qcc.show-example-plugins";
 const SEEN = "qcc.seen";
 const COLLAPSED = "qcc.collapsed-families";
 const FOLDED_GROUPS = "qcc.collapsed-groups";
+const ARCHIVED_GROUPS = "qcc.archived-groups";
 const SIDE_PANEL = "qcc.side-panel";
 const SIDEBAR_WIDTH = "qcc.sidebar-width";
 const BLOCK_LAYOUT = "qcc.block-layout";
@@ -135,6 +136,9 @@ export type AppState = {
   collapsed: ReadonlySet<ThreadId>;
   /** `ThreadGroup.key`s of folded sidebar groups. */
   foldedGroups: ReadonlySet<string>;
+  /** Whether the sidebar lists archived threads: in every group (for this window only), or in
+   *  the groups picked by `ThreadGroup.key` (remembered). */
+  archivedShown: ArchivedShown;
   sidePanel: SidePanel;
   threadTabs: tabs.TabsByThread;
   sidebarWidth: number;
@@ -187,6 +191,7 @@ export class AppStore {
     history: startHistory,
     collapsed: readStringSet(COLLAPSED),
     foldedGroups: readStringSet(FOLDED_GROUPS),
+    archivedShown: { all: false, groups: readStringSet(ARCHIVED_GROUPS) },
     sidePanel: readSidePanel(),
     threadTabs: tabs.parseTabs(readJson(THREAD_TABS)),
     sidebarWidth: clampWidth(readJson(SIDEBAR_WIDTH), SIDEBAR),
@@ -721,6 +726,18 @@ export class AppStore {
     if (this.state.daemon.status === "connected") folded = pruneFolded(folded, groupKeys(this.state.threads, this.state.projects));
     saveJson(FOLDED_GROUPS, [...folded]);
     this.set({ foldedGroups: folded });
+  };
+
+  showAllArchived = (all: boolean) => {
+    this.set({ archivedShown: { ...this.state.archivedShown, all } });
+  };
+
+  toggleArchivedInGroup = (key: string) => {
+    // Until the daemon has said which groups exist, every one is kept.
+    const existing = this.state.daemon.status === "connected" ? groupKeys(this.state.threads, this.state.projects) : null;
+    const groups = toggleGroupArchived(this.state.archivedShown.groups, key, existing);
+    saveJson(ARCHIVED_GROUPS, [...groups]);
+    this.set({ archivedShown: { ...this.state.archivedShown, groups } });
   };
 
   select = (threadId: ThreadId | null) => {

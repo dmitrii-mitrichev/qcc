@@ -57,6 +57,9 @@ A thread whose agent [waits on something in the background](agents.md#background
 command it left running, a monitor, a sub-agent, a timer — shows an hourglass on its row, with how
 soon the next one fires (`⌛ 4m`) or, when none has a time, how many there are; hover it for the
 list. An idle thread with an hourglass is not done: its agent comes back on its own.
+Archived threads are hidden. The switch at the bottom of the sidebar shows them in every group
+until the app restarts; the archive button in a group's heading (on hover, while the group has
+archived threads) shows them in that project or folder only and is remembered.
 
 ### Metrics
 

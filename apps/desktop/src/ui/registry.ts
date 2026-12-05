@@ -289,6 +289,8 @@ export type GroupAction = {
   icon: ComponentType;
   /** Shown only while the pointer is over the group. */
   onHover?: boolean;
+  /** Makes it a toggle; a pressed one is always shown, unless the group is folded. */
+  pressed?: (group: ThreadGroup) => boolean;
   run: (group: ThreadGroup) => void;
 };
 

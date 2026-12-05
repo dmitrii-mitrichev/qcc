@@ -101,25 +101,30 @@ export function GroupSection({
         </h2>
         {actions
           .filter((action) => action.when?.(group) ?? true)
-          .map((action) => (
-            <Button
-              key={action.id}
-              variant="ghost"
-              size="icon-xs"
-              disabled={!connected}
-              // Folded, the summary needs the room: actions show only on hover.
-              className={cn(
-                folded
-                  ? "hidden group-has-[:focus-visible]/section:inline-flex group-hover/section:inline-flex"
-                  : action.onHover && "opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100",
-              )}
-              aria-label={action.label(group)}
-              title={action.title}
-              onClick={() => action.run(group)}
-            >
-              <action.icon />
-            </Button>
-          ))}
+          .map((action) => {
+            const pressed = action.pressed?.(group);
+            return (
+              <Button
+                key={action.id}
+                variant="ghost"
+                size="icon-xs"
+                disabled={!connected}
+                // Folded, the summary needs the room: actions show only on hover.
+                className={cn(
+                  folded
+                    ? "hidden group-has-[:focus-visible]/section:inline-flex group-hover/section:inline-flex"
+                    : action.onHover && !pressed && "opacity-0 group-hover/section:opacity-100 focus-visible:opacity-100",
+                  pressed && "bg-card text-foreground",
+                )}
+                aria-label={action.label(group)}
+                aria-pressed={pressed}
+                title={action.title}
+                onClick={() => action.run(group)}
+              >
+                <action.icon />
+              </Button>
+            );
+          })}
       </div>
       <CollapsibleContent
         className={cn(

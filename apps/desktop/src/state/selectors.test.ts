@@ -14,7 +14,9 @@ import {
   providerName,
   rootOf,
   rowStatus,
+  showsArchived,
   threadGroups,
+  toggleGroupArchived,
   threadProject,
   threadTitle,
   threadTree,
@@ -124,6 +126,64 @@ describe("sidebar groups", () => {
       ["folder:/old", ["lost"]],
       ["folder:/tmp/repo", ["loose"]],
     ]);
+  });
+
+  describe("archived threads", () => {
+    const threads = [
+      at("live", 10, { project: "shop" }),
+      at("old", 90, { project: "shop", archived: true }),
+      at("old-child", 95, { parent: "old", archived: true }),
+      at("other", 20, { project: "blog" }),
+      at("gone", 80, { project: "blog", archived: true }),
+      at("stale", 70, { cwd: "/stale", archived: true }),
+    ];
+    const all = Object.fromEntries(threads.map((t) => [t.id, t]));
+    const projects = [project("shop", 1), project("blog", 2)];
+    const shown = (all: boolean, ...groups: string[]) => ({ all, groups: new Set(groups) });
+    const listed = (archived: { all: boolean; groups: ReadonlySet<string> }) =>
+      threadGroups(threads, all, projects, archived).map((g) => [g.key, g.threads.map((t) => t.id), g.archived]);
+
+    it("are hidden everywhere unless shown, but always counted", () => {
+      expect(listed(shown(false))).toEqual([
+        ["project:blog", ["other"], 1],
+        ["project:shop", ["live"], 2],
+      ]);
+    });
+
+    it("are shown in every group by the global toggle", () => {
+      expect(listed(shown(true))).toEqual([
+        ["project:shop", ["live", "old", "old-child"], 2],
+        ["project:blog", ["other", "gone"], 1],
+        ["folder:/stale", ["stale"], 1],
+      ]);
+    });
+
+    it("are shown in a group of their own only for that group", () => {
+      expect(listed(shown(false, "project:shop"))).toEqual([
+        ["project:shop", ["live", "old", "old-child"], 2],
+        ["project:blog", ["other"], 1],
+      ]);
+      expect(listed(shown(false, "folder:/stale")).map(([key]) => key)).toEqual(["project:blog", "project:shop", "folder:/stale"]);
+    });
+
+    it("are all shown by default, so every group is known", () => {
+      expect(threadGroups(threads, all, projects).flatMap((g) => g.threads).length).toBe(threads.length);
+    });
+
+    it("are shown for a group by either toggle", () => {
+      expect(showsArchived(shown(false), "project:shop")).toBe(false);
+      expect(showsArchived(shown(false, "project:shop"), "project:shop")).toBe(true);
+      expect(showsArchived(shown(false, "project:shop"), "project:blog")).toBe(false);
+      expect(showsArchived(shown(true), "project:blog")).toBe(true);
+    });
+
+    it("toggle per group, forgetting groups that are gone", () => {
+      const on = toggleGroupArchived(new Set(["project:gone"]), "project:shop", null);
+      expect([...on]).toEqual(["project:gone", "project:shop"]);
+      const existing = new Set(["project:shop", "project:blog"]);
+      expect([...toggleGroupArchived(on, "project:blog", existing)]).toEqual(["project:shop", "project:blog"]);
+      expect([...toggleGroupArchived(on, "project:shop", existing)]).toEqual([]);
+    });
   });
 });
 

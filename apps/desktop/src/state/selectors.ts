@@ -84,9 +84,39 @@ function initial(word: string): string {
   return String.fromCodePoint(word.codePointAt(0) ?? 63);
 }
 
+type GroupBase = {
+  key: string;
+  /** Only those shown. */
+  threads: Thread[];
+  latest: number;
+  /** Shown or not. */
+  archived: number;
+};
+
 export type ThreadGroup =
-  | { kind: "project"; key: string; project: Project; threads: Thread[]; latest: number }
-  | { kind: "folder"; key: string; folder: string; threads: Thread[]; latest: number };
+  | (GroupBase & { kind: "project"; project: Project })
+  | (GroupBase & { kind: "folder"; folder: string });
+
+/** Which groups list their archived threads: every one, or those picked one by one. */
+export type ArchivedShown = { all: boolean; groups: ReadonlySet<string> };
+
+export const ALL_ARCHIVED: ArchivedShown = { all: true, groups: new Set() };
+
+/** Groups no longer in `existing` are forgotten; with it null, none is. */
+export function toggleGroupArchived(
+  groups: ReadonlySet<string>,
+  key: string,
+  existing: ReadonlySet<string> | null,
+): Set<string> {
+  const next = new Set(groups);
+  if (!next.delete(key)) next.add(key);
+  if (existing) for (const each of next) if (!existing.has(each)) next.delete(each);
+  return next;
+}
+
+export function showsArchived(shown: ArchivedShown, key: string): boolean {
+  return shown.all || shown.groups.has(key);
+}
 
 export function projectGroupKey(project: string): string {
   return `project:${project}`;
@@ -94,18 +124,19 @@ export function projectGroupKey(project: string): string {
 
 /**
  * A family stays together under its root's group, wherever its members work. Every
- * project is listed, even without threads.
+ * project is listed, even without threads; a folder only while it has a thread to show.
  */
 export function threadGroups(
   threads: readonly Thread[],
   all: Readonly<Record<string, Thread>>,
   projects: readonly Project[],
+  archived: ArchivedShown = ALL_ARCHIVED,
 ): ThreadGroup[] {
   const known = new Map(projects.map((project) => [project.id, project]));
   const groups = new Map<string, ThreadGroup>();
   for (const project of projects) {
     const key = projectGroupKey(project.id);
-    groups.set(key, { kind: "project", key, project, threads: [], latest: project.created_at });
+    groups.set(key, { kind: "project", key, project, threads: [], latest: project.created_at, archived: 0 });
   }
   for (const thread of threads) {
     const root = rootOf(thread, all);
@@ -113,13 +144,17 @@ export function threadGroups(
     const key = project ? projectGroupKey(project.id) : `folder:${folderOf(root)}`;
     let group = groups.get(key);
     if (!group) {
-      group = { kind: "folder", key, folder: folderOf(root), threads: [], latest: 0 };
+      group = { kind: "folder", key, folder: folderOf(root), threads: [], latest: 0, archived: 0 };
       groups.set(key, group);
     }
+    if (thread.archived) group.archived++;
+    if (thread.archived && !showsArchived(archived, key)) continue;
     group.threads.push(thread);
     group.latest = Math.max(group.latest, thread.updated_at);
   }
-  const ordered = [...groups.values()].sort((a, b) => b.latest - a.latest);
+  const ordered = [...groups.values()]
+    .filter((group) => group.kind === "project" || group.threads.length > 0)
+    .sort((a, b) => b.latest - a.latest);
   return [...ordered.filter((group) => group.kind === "project"), ...ordered.filter((group) => group.kind === "folder")];
 }
 
