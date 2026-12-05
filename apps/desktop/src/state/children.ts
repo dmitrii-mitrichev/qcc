@@ -203,15 +203,15 @@ export function parseViewPrefs(saved: unknown): ViewPrefs {
 type Narrowing = Pick<ChildFilter, "states" | "providers" | "query">;
 
 export class ChildFilters {
-  private prefs: ViewPrefs;
   private narrowing = new Map<string, Narrowing>();
   private cache = new Map<string, ChildFilter>();
   private listeners = new Set<() => void>();
 
-  /** `load` is asked again on every read: the setting may change elsewhere. */
-  constructor(private readonly persist: { load(): unknown; save(prefs: ViewPrefs): void }) {
-    this.prefs = parseViewPrefs(persist.load());
-  }
+  private prefs = parseViewPrefs(null);
+
+  /** `load` is asked on every read, not here: the setting may change elsewhere, and the
+   *  store it reads may not be set up yet when this is made. */
+  constructor(private readonly persist: { load(): unknown; save(prefs: ViewPrefs): void }) {}
 
   private refresh() {
     const prefs = parseViewPrefs(this.persist.load());
@@ -239,6 +239,7 @@ export class ChildFilters {
   }
 
   set(parent: string, change: Partial<ChildFilter>): void {
+    this.refresh();
     const next = { ...this.get(parent), ...change };
     const prefs: ViewPrefs = { archived: next.archived, depth: next.depth, sort: next.sort };
     if (prefs.archived !== this.prefs.archived || prefs.depth !== this.prefs.depth || prefs.sort !== this.prefs.sort) {
