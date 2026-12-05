@@ -35,7 +35,10 @@ type BlockBase = {
   placement: Placement;
   /** Tells it apart in the layout settings. */
   hint?: string;
-  /** Drawn where the block is a button rather than a tab, with the title as its tooltip. */
+  /**
+   * Drawn where the block is a button or a tab of the side panel, with the title as its tooltip;
+   * without one the title is shown instead.
+   */
   icon?: ComponentType<{ className?: string }>;
   /** Called as a React hook while the button is drawn, so it may read the store. */
   useBadge?: () => ViewBadge | null;

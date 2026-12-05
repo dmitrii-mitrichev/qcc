@@ -8,11 +8,14 @@ import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } fr
 import { SIDE_PANEL_BESIDE, store, useApp } from "../state/store";
 import { ResizeHandle, ThreadFiles } from "../ui/kit";
 import { BlockContent, BlockMenu, useSlot } from "../ui/blocks";
-import { type ThreadContext, blockApplies, useUi } from "../ui/registry";
+import { type Block, type ThreadContext, type ViewBadge, blockApplies, useUi } from "../ui/registry";
 import { tailPath } from "../util/format";
 import { type ShownTab, ThreadTabBar } from "./ThreadTabBar";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
 /** What fills it (tabs and header controls) is contributed. */
 export function ThreadView({ threadId }: { threadId: ThreadId }) {
@@ -142,13 +145,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
               {/* A narrow panel wraps its tabs onto more lines rather than hiding some. */}
               <TabsList variant="line" className="h-auto! min-h-10 max-w-full flex-wrap justify-start! gap-y-0 py-1">
                 {panels.map((candidate) => (
-                  <BlockMenu
-                    key={candidate.id}
-                    block={candidate}
-                    render={<TabsTrigger value={candidate.id} className="h-8 flex-none px-2 after:bg-primary" />}
-                  >
-                    {candidate.title}
-                  </BlockMenu>
+                  <PanelTab key={candidate.id} block={candidate} />
                 ))}
               </TabsList>
             </Tabs>
@@ -163,6 +160,68 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
       )}
     </div>
     </ThreadFiles>
+  );
+}
+
+/** A block with an icon shows only it, its title in the tooltip, so the tabs fit on one line. */
+function PanelTab({ block }: { block: Block }) {
+  return block.useBadge ? (
+    <CountedPanelTab block={block} useBadge={block.useBadge} />
+  ) : (
+    <PanelTabBody block={block} badge={null} />
+  );
+}
+
+/** Calls `useBadge` in a component of its own, as a hook may not be called conditionally. */
+function CountedPanelTab({ block, useBadge }: { block: Block; useBadge: () => ViewBadge | null }) {
+  return <PanelTabBody block={block} badge={useBadge()} />;
+}
+
+function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null }) {
+  const Icon = block.icon;
+  const counted = badge !== null && badge.count > 0;
+  const count = counted && (
+    <Badge
+      aria-hidden
+      className={cn(
+        "pointer-events-none h-4 min-w-4 px-1 text-[10px] tabular-nums",
+        Icon && "absolute -top-0.5 -right-1 ring-2 ring-muted",
+        badge.tone === "attention" && "bg-(--blue) text-background",
+      )}
+    >
+      {badge.count > 99 ? "99+" : badge.count}
+    </Badge>
+  );
+  if (!Icon) {
+    // Without an icon the title is the face; it may wrap the row, but stays readable.
+    return (
+      <BlockMenu block={block} render={<TabsTrigger value={block.id} className="h-8 flex-none gap-1 px-2 after:bg-primary" />}>
+        {block.title}
+        {count}
+      </BlockMenu>
+    );
+  }
+  return (
+    <BlockMenu block={block} render={<span className="contents" />}>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <TabsTrigger
+              value={block.id}
+              aria-label={badge ? `${block.title}: ${badge.label}` : block.title}
+              className="relative h-8 flex-none px-2 after:bg-primary"
+            />
+          }
+        >
+          <Icon />
+          {count}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" className="flex-col items-start gap-0.5">
+          <span>{block.title}</span>
+          {badge && <span className="opacity-70">{badge.label}</span>}
+        </TooltipContent>
+      </Tooltip>
+    </BlockMenu>
   );
 }
 
