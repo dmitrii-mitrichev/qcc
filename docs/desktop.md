@@ -373,7 +373,8 @@ Files open from:
   `node_modules` costs nothing until you open it; the `@` suggestions and the word search keep
   leaving ignored files out. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
   Changes) and so are the folders they are in. It is read again when the agent ends a turn and
-  by its button;
+  by its button. A right click on a file or folder opens it in the system's app (see
+  [Open in editor](#open-in-editor));
 - paths in the timeline: in an agent's markdown, a link to a local path, and inline code that
   names a file of the directory, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
   `src/lib.rs#L42` (with the line); inline code becomes a link only once the file is known to be
@@ -445,6 +446,13 @@ layout: the panel's tabs are blocks like everything else (see [Block layout](#bl
 
 The file viewer has the same button for its file: the editor opens the file, started in the
 file's folder.
+
+A file can also be opened in the program the system associates with it (`xdg-open` on Linux,
+`open` on macOS, the shell on Windows): the button with a window icon in the file viewer's header
+and next to each changed file in Changes (in the list and in its header), or **Open in the default
+app** in the menu a right click on a file of the Files tab opens. On a folder the item is **Open in
+the file manager**; outside any row it opens the thread's directory. The path is the file's in the
+thread's directory, so for a worktree thread it is the worktree's copy.
 
 The button left of the side panel's in the thread header (`Ctrl+Shift+E`, "Open in editor" in
 the thread menu, or the palette) opens the directory the thread works in: its `cwd`, which for a

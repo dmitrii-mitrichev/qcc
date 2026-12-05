@@ -1,14 +1,17 @@
 import { FileDiffIcon, FileTextIcon } from "lucide-react";
 
 import type { ChangedFile, Thread } from "../../api/protocol.gen";
-import { FILE_TAB } from "../../ui/kit";
+import { FILE_TAB, OpenWithAppButton } from "../../ui/kit";
 import { ui, useUi } from "../../ui/registry";
 import { Button } from "@/components/ui/button";
 
 /** A file itself opens in `FILE_TAB`, whoever draws it. */
 export const DIFF_TAB = "diff";
 
-/** Opening the file as it is now is offered only when some module draws files. */
+/**
+ * Opening the file as it is now is offered only when some module draws files; opening it in
+ * the system's app, only in the desktop app.
+ */
 export function FileHeadActions({
   thread,
   path,
@@ -50,6 +53,7 @@ export function FileHeadActions({
           <FileTextIcon />
         </Button>
       )}
+      <OpenWithAppButton thread={thread} path={path} disabled={gone} />
     </>
   );
 }

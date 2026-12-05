@@ -22,3 +22,4 @@ export { ItemMenu } from "./ItemMenu";
 export { AgentMarkView } from "./AgentMark";
 export { useChanges } from "./useChanges";
 export { ChangeKindMark, changeKindColor } from "./ChangeKindMark";
+export { OpenWithAppButton, canOpenWithApp, openWithApp, threadFilePath } from "./OpenWithApp";

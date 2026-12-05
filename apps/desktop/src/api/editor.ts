@@ -12,6 +12,11 @@ export function detectEditor(): Promise<string | null> {
   return invoke("detect_editor");
 }
 
+/** `path` is absolute; a folder opens in the file manager. */
+export function openWithDefaultApp(path: string): Promise<void> {
+  return invoke("open_with_default_app", { path });
+}
+
 export function directoryExists(path: string): Promise<boolean> {
   return invoke("directory_exists", { path });
 }

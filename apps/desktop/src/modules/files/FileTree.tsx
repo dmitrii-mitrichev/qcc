@@ -1,5 +1,5 @@
 import { ChevronRightIcon, EyeOffIcon, FileIcon, FolderIcon, FolderOpenIcon, RefreshCwIcon } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ChangeKind, Thread } from "../../api/protocol.gen";
 import {
@@ -17,11 +17,12 @@ import {
 import { openTabId, tabsOf } from "../../state/openTabs";
 import { changesShown } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { ChangeKindMark, FILE_TAB, changeKindColor, openFile, useChanges } from "../../ui/kit";
+import { ChangeKindMark, FILE_TAB, canOpenWithApp, changeKindColor, openFile, openWithApp, useChanges } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { setShowIgnored, useShowIgnored } from "./showIgnored";
 import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { Toggle } from "@/components/ui/toggle";
 import { cn } from "@/lib/utils";
 
@@ -156,6 +157,8 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
             <button
               type="button"
               data-slot="tree-row"
+              data-path={path}
+              data-dir={entry.dir || undefined}
               className={cn(
                 "flex w-full items-center gap-1.5 rounded-sm py-0.5 pr-2 text-left text-[13px] hover:bg-background",
                 shown && "bg-background font-medium",
@@ -212,10 +215,38 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
         {root?.state === "read" && root.entries.length === 0 ? (
           <p className="p-3 text-sm text-muted-foreground">The directory is empty.</p>
         ) : (
-          <ul className="flex flex-col">{rows.map(draw)}</ul>
+          <EntryMenu thread={thread}>
+            <ul className="flex flex-col">{rows.map(draw)}</ul>
+          </EntryMenu>
         )}
       </div>
     </div>
+  );
+}
+
+type MenuTarget = { path: string; dir: boolean };
+
+/**
+ * One menu for the whole list rather than one per row: the row right-clicked is read from
+ * its `data-path`. Outside any row it is for the directory itself.
+ */
+function EntryMenu({ thread, children }: { thread: Thread; children: ReactNode }) {
+  const [target, setTarget] = useState<MenuTarget>({ path: "", dir: true });
+  if (!canOpenWithApp) return children;
+  const pick = (event: MouseEvent) => {
+    const row = (event.target as Element).closest<HTMLElement>("[data-slot=tree-row]");
+    setTarget(row ? { path: row.dataset.path ?? "", dir: row.dataset.dir !== undefined } : { path: "", dir: true });
+  };
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<div className="min-h-full" onContextMenu={pick} />}>{children}</ContextMenuTrigger>
+      <ContextMenuContent className="min-w-52">
+        {!target.dir && <ContextMenuItem onClick={() => openFile(thread.id, { path: target.path })}>Open</ContextMenuItem>}
+        <ContextMenuItem onClick={() => openWithApp(thread, target.path)}>
+          {target.dir ? "Open in the file manager" : "Open in the default app"}
+        </ContextMenuItem>
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
