@@ -187,6 +187,10 @@ pub struct UiViewInfo {
     /// A page of the plugin's web bundle shown instead of UI nodes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web: Option<String>,
+    /// An icon of the app's set by its kebab-case name (`"git-merge"`). An app that
+    /// does not know the name, or gets none, draws its default plugin icon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

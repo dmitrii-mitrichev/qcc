@@ -706,6 +706,7 @@ impl Ui for Gitlab {
             placement: UiPlacement::ThreadPanel,
             scope: UiScope::AllThreads,
             web: None,
+            icon: Some("git-pull-request".into()),
         }]
     }
 

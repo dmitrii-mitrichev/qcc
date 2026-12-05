@@ -2465,6 +2465,7 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
                     "title": "Merge requests",
                     "placement": "threadPanel",
                     "scope": "allThreads",
+                    "icon": "git-pull-request",
                     "providers": [],
                 }, {
                     "plugin": "provider-echo",
@@ -2472,6 +2473,7 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
                     "title": "Echo",
                     "placement": "threadTab",
                     "scope": "ownThreads",
+                    "icon": "flask-conical",
                     "providers": ["echo"],
                 }, {
                     "plugin": "provider-echo",
@@ -2480,6 +2482,7 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
                     "placement": "threadTab",
                     "scope": "ownThreads",
                     "web": "index.html",
+                    "icon": "palette",
                     "providers": ["echo"],
                 }, {
                     "plugin": "reviewers",
@@ -2487,6 +2490,7 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
                     "title": "Reviewers",
                     "placement": "threadPanel",
                     "scope": "allThreads",
+                    "icon": "message-square-code",
                     "providers": [],
                 }],
                 "items": [{ "plugin": "provider-echo", "kind": "provider-echo/card" }],

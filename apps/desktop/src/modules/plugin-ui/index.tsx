@@ -1,11 +1,10 @@
 // Plugins describe their views as trees of UI nodes; each contribution becomes a block
 // like the built-in modules' blocks, so the user can move it to any slot that fits it.
 
-import { PuzzleIcon } from "lucide-react";
-
 import type { PluginInfo, Thread, UiContributionsResult } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import type { UiModule, UiRegistry } from "../../ui/registry";
+import { viewIcon } from "./icons";
 import { pluginItemRenderer } from "./PluginItem";
 import { PluginView } from "./PluginView";
 import { PluginWebView } from "./PluginWebView";
@@ -27,12 +26,13 @@ export function contributionsModule(contributions: UiContributionsResult): UiMod
             <PluginView plugin={view.plugin} view={view.id} thread={thread} />
           );
         const hint = `From the plugin ${view.plugin}`;
+        const icon = viewIcon(view.icon);
         if (view.placement === "app") {
           ui.block({
             id,
             title: view.title,
             hint,
-            icon: PuzzleIcon,
+            icon,
             scope: "app",
             placement: { slot: "views", order },
             render: () => <div className="plugin-screen">{draw()}</div>,
@@ -42,7 +42,7 @@ export function contributionsModule(contributions: UiContributionsResult): UiMod
             id,
             title: view.title,
             hint,
-            icon: PuzzleIcon,
+            icon,
             scope: "thread",
             placement: { slot: view.placement === "threadPanel" ? "thread.panel" : "thread.tabs", order },
             when: ({ thread }) => view.scope === "allThreads" || view.providers.includes(thread.provider),

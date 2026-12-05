@@ -44,7 +44,9 @@ pub use ids::{
 pub use interaction::{InteractionOption, InteractionRequest, InteractionResolution, OptionKind};
 pub use item::{Item, ItemShape, ItemStatus, SubAgent, Todo, TodoStatus};
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
-pub use project::{ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, project_of};
+pub use project::{
+    ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, is_icon_name, project_of,
+};
 pub use provider::{
     AgentCommand, AgentSkill, ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam,
     DeliverMode, EnvironmentChanges, EnvironmentInfo, ForkSupport, McpServer, McpServerStatus,

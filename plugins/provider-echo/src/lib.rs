@@ -1048,6 +1048,7 @@ impl Ui for Echo {
                 placement: UiPlacement::ThreadTab,
                 scope: UiScope::OwnThreads,
                 web: None,
+                icon: Some("flask-conical".into()),
             },
             UiViewInfo {
                 id: CANVAS_VIEW.into(),
@@ -1055,6 +1056,7 @@ impl Ui for Echo {
                 placement: UiPlacement::ThreadTab,
                 scope: UiScope::OwnThreads,
                 web: Some("index.html".into()),
+                icon: Some("palette".into()),
             },
         ]
     }

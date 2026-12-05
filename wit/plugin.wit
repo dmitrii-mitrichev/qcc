@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.8.0;
+package qcc:plugin@0.9.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -519,6 +519,11 @@ interface types {
     /// instead of UI nodes: `index.html`. It runs in a sandboxed frame with no
     /// network and reaches the plugin only by sending actions.
     web: option<string>,
+    /// The icon the app draws for the view, where it shows views as icons (the
+    /// thread's side panel): a name of a lucide icon in kebab-case, `git-merge`.
+    /// The app ships a fixed set of them (listed in the plugin guide); a name it
+    /// does not know, a malformed one or none gives the default puzzle icon.
+    icon: option<string>,
   }
 
   /// A named value a command takes. Every value is text.

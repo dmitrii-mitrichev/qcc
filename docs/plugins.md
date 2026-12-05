@@ -38,6 +38,8 @@ impl Ui for Notes {
             title: "Notes".into(),
             placement: UiPlacement::ThreadTab,   // App: a separate screen; ThreadPanel: the panel beside the thread
             scope: UiScope::AllThreads,          // or OwnThreads: only threads of its own providers
+            web: None,
+            icon: Some("notebook-pen".into()),   // see "View icons" below
         }]
     }
 
@@ -62,6 +64,20 @@ is drawn through `item_kinds` and `render_item`; a plugin cannot take over other
 working example is the "Echo" tab and the `/card` command in `plugins/provider-echo`. In the app,
 plugin contributions are registered in the same registry as the built-in modules
 (`apps/desktop/src/modules/plugin-ui`).
+
+### View icons
+
+Where the app shows views as icons (the tabs of the thread's side panel, with the title in a
+tooltip), it draws the view's `icon`: the kebab-case name of a [lucide](https://lucide.dev/icons/)
+icon. The app bundles only a set of them, so the name has to be one of: `activity`, `bell`,
+`book-open`, `bot`, `bug`, `chart-line`, `circle-check`, `clipboard-list`, `cloud`, `code`,
+`database`, `file-text`, `flask-conical`, `folder`, `git-branch`, `git-commit-horizontal`,
+`git-merge`, `git-pull-request`, `globe`, `key-round`, `layout-dashboard`, `list-checks`,
+`message-square`, `message-square-code`, `notebook-pen`, `package`, `palette`, `puzzle`, `rocket`,
+`search`, `server`, `settings`, `shield`, `sparkles`, `terminal`, `users`, `workflow`, `wrench`. A
+name outside the set, or no icon, gives the puzzle icon; a name that is not kebab-case is dropped by
+the daemon. The built-in plugins use `git-pull-request` (GitLab) and `message-square-code`
+(Reviewers).
 
 ## Commands, skills and threads
 

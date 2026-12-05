@@ -554,6 +554,7 @@ impl Ui for Reviewers {
             placement: UiPlacement::ThreadPanel,
             scope: UiScope::AllThreads,
             web: None,
+            icon: Some("message-square-code".into()),
         }]
     }
 

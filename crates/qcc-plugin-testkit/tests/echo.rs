@@ -35,6 +35,7 @@ fn declares_its_provider_and_its_ui() {
         panic!("unexpected contributions: {:?}", harness.handle().contributions());
     };
     assert_eq!((view.id.as_str(), view.title.as_str()), ("playground", "Echo"));
+    assert_eq!(view.icon.as_deref(), Some("flask-conical"));
     assert_eq!(canvas.web.as_deref(), Some("index.html"));
     assert_eq!(kind, "provider-echo/card");
     assert!(skill.on_request, "{skill:?}");

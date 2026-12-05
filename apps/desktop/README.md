@@ -504,7 +504,8 @@ Plugins of the daemon contribute through the same registry. `modules/plugin-ui` 
 block (an `app` view becomes a block of the screens, a `threadTab` a thread block
 offered for all threads or only for the plugin's own providers, a `threadPanel` the
 same in the panel beside the thread; the user can move
-either to any slot that fits it, like a built-in block) or the renderer of the plugin's
+either to any slot that fits it, like a built-in block; its icon is looked up by name in
+`modules/plugin-ui/icons.ts`, puzzle if unknown) or the renderer of the plugin's
 extension items. What a plugin draws is a tree of UI nodes;
 `ui/kit/NodeView.tsx` draws the closed set of node types with the app's own components
 and ignores everything else, so a plugin's view is data and never code.

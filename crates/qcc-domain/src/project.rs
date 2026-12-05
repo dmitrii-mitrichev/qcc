@@ -55,6 +55,16 @@ pub enum IconColor {
 }
 
 pub const ICON_NAME_MAX: usize = 48;
+
+/// Whether `name` is spelled as the app's icon set spells its names: lowercase
+/// kebab-case (`"rocket"`, `"gamepad-2"`) of at most [`ICON_NAME_MAX`] bytes.
+pub fn is_icon_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= ICON_NAME_MAX
+        && name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+}
 /// The most Unicode scalar values an emoji may have: enough for skin tones and
 /// joined sequences (a couple kissing is ten), not for a sentence.
 pub const ICON_EMOJI_MAX: usize = 16;
@@ -65,14 +75,7 @@ impl ProjectIcon {
     pub fn checked(self) -> Result<Self, String> {
         match self {
             Self::Lucide { name, color } => {
-                let well_formed = !name.is_empty()
-                    && name.len() <= ICON_NAME_MAX
-                    && name
-                        .bytes()
-                        .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-                    && !name.starts_with('-')
-                    && !name.ends_with('-');
-                if !well_formed {
+                if !is_icon_name(&name) {
                     return Err(format!(
                         "icon name {name:?} is not a kebab-case name of at most {ICON_NAME_MAX} characters"
                     ));

@@ -1,6 +1,5 @@
 //! Translation between the WIT types and the domain. The only place that knows both.
 
-use qcc_domain::plausible_icon;
 use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, SettingColumn,
     SettingColumnKind, SettingField, SettingKind,
@@ -17,6 +16,7 @@ use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 use qcc_domain::{LimitStatus, LimitWindow, RateLimits};
 use qcc_domain::{SubAgent, Todo, TodoStatus, WaitKind, WaitReport};
+use qcc_domain::{is_icon_name, plausible_icon};
 
 use crate::api::{
     Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
@@ -343,6 +343,8 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                 wit::UiScope::OwnThreads => UiScope::OwnThreads,
             },
             web: view.web,
+            // A name the app could never know is dropped here, so it sees only names.
+            icon: view.icon.filter(|icon| is_icon_name(icon)),
         }),
         wit::Contribution::UiItem(kind) => Contribution::UiItem(kind),
         wit::Contribution::Command(c) => Contribution::Command(CommandInfo {
@@ -990,5 +992,34 @@ fn wait(wait: wit::AgentWait) -> WaitReport {
         at: wait.at,
         after_ms: wait.after_ms,
         every: wait.every,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn view_icon(icon: Option<&str>) -> Option<String> {
+        let view = wit::UiViewInfo {
+            id: "mrs".into(),
+            title: "Merge requests".into(),
+            placement: wit::UiPlacement::ThreadPanel,
+            scope: wit::UiScope::AllThreads,
+            web: None,
+            icon: icon.map(Into::into),
+        };
+        match contribution(wit::Contribution::UiView(view)) {
+            Contribution::UiView(view) => view.icon,
+            other => panic!("not a view: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn a_view_keeps_only_an_icon_name() {
+        assert_eq!(view_icon(Some("git-merge")).as_deref(), Some("git-merge"));
+        assert_eq!(view_icon(None), None);
+        for bad in ["", "GitMerge", "<svg/>", "git merge", "-x"] {
+            assert_eq!(view_icon(Some(bad)), None, "{bad:?} is not a name");
+        }
     }
 }

@@ -2273,6 +2273,11 @@ export type UiViewInfo = {
 	scope: UiScope,
 	/**  A page of the plugin's web bundle shown instead of UI nodes. */
 	web?: string | null,
+	/**
+	 *  An icon of the app's set by its kebab-case name (`"git-merge"`). An app that
+	 *  does not know the name, or gets none, draws its default plugin icon.
+	 */
+	icon?: string | null,
 };
 
 /**  What one thread spent and how its turns went in one span of time. */

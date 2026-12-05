@@ -3,15 +3,16 @@ import { describe, expect, it } from "vitest";
 import type { Thread, UiContributionsResult } from "../../api/protocol.gen";
 import { blocksIn } from "../../state/blocks";
 import { UiRegistry, blockApplies } from "../../ui/registry";
+import { DEFAULT_VIEW_ICON, VIEW_ICONS } from "./icons";
 import { contributionsModule } from "./index";
 
 const contributions: UiContributionsResult = {
   views: [
     { plugin: "notes", id: "all", title: "Notes", placement: "app", scope: "allThreads", providers: [] },
     { plugin: "provider-echo", id: "playground", title: "Echo", placement: "threadTab", scope: "ownThreads", providers: ["echo"] },
-    { plugin: "notes", id: "thread", title: "Thread notes", placement: "threadTab", scope: "allThreads", providers: [] },
+    { plugin: "notes", id: "thread", title: "Thread notes", placement: "threadTab", scope: "allThreads", icon: "no-such-icon", providers: [] },
     { plugin: "notes", id: "board", title: "Board", placement: "app", scope: "allThreads", web: "index.html", providers: [] },
-    { plugin: "reviewers", id: "reviewers", title: "Reviewers", placement: "threadPanel", scope: "allThreads", providers: [] },
+    { plugin: "reviewers", id: "reviewers", title: "Reviewers", placement: "threadPanel", scope: "allThreads", icon: "message-square-code", providers: [] },
   ],
   items: [{ plugin: "provider-echo", kind: "provider-echo/card" }],
 };
@@ -36,6 +37,15 @@ describe("plugin contributions", () => {
         .map((tab) => tab.id);
     expect(shown("echo")).toEqual(["provider-echo/playground", "notes/thread"]);
     expect(shown("codex")).toEqual(["notes/thread"]);
+  });
+
+  it("are drawn with the icon they name, or the default one", () => {
+    const ui = new UiRegistry();
+    ui.activate(contributionsModule(contributions));
+    const icons = new Map(ui.getSnapshot().blocks.map((block) => [block.id, block.icon]));
+    expect(icons.get("reviewers/reviewers")).toBe(VIEW_ICONS["message-square-code"]);
+    expect(icons.get("notes/thread")).toBe(DEFAULT_VIEW_ICON);
+    expect(icons.get("notes/all")).toBe(DEFAULT_VIEW_ICON);
   });
 
   it("are replaced as a whole when the plugins change", () => {
