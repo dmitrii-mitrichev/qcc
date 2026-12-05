@@ -1,0 +1,261 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { Card, CardGrid, Code, LinkButton } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import logo from '../assets/logo.svg';
+import timeline from '../../../docs/images/timeline.png';
+import changes from '../../../docs/images/changes.png';
+import orchestration from '../../../docs/images/orchestration.png';
+import agentsTab from '../../../docs/images/agents.png';
+// As is: an optimised copy would lose the animation.
+import demo from '../../../docs/images/demo.gif?url';
+import { repoUrl } from '../lib/docs.mjs';
+
+const install = 'curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh';
+
+const features = [
+  {
+    title: 'One timeline for every agent',
+    icon: 'list-format',
+    text: 'Claude Code, Codex and opencode speak different protocols. qcc turns each into the same timeline: messages, commands with output, edits with diffs, tool and MCP calls, permission prompts and questions, and the task list ticked off as it goes.',
+  },
+  {
+    title: 'Many agents at once',
+    icon: 'laptop',
+    text: 'The sidebar shows who needs you, who is working and who is done, and which idle agents still wait on a background job or a timer. Metrics of tokens, turns and tools over time.',
+  },
+  {
+    title: 'Answer from anywhere',
+    icon: 'comment-alt',
+    text: "Approve a command or answer an agent's question from its thread, from the parent's view of the agents it started, or from the CLI.",
+  },
+  {
+    title: 'Isolated worktrees',
+    icon: 'seti:git',
+    text: 'A thread can get its own git worktree on its own branch. Review the changes, comment on lines like in a code review, then apply or merge the work into your checkout.',
+  },
+  {
+    title: 'Agents start agents',
+    icon: 'random',
+    text: "Agents delegate through the qcc CLI. Children inherit the parent's project, model and permission mode and never run with more freedom than the parent.",
+  },
+  {
+    title: 'Switch mid-thread',
+    icon: 'setting',
+    text: 'Change the model, effort, permission mode or even the agent between turns; the new agent gets the conversation so far. Queue a message or steer it into the running turn. Fork from any reply.',
+  },
+  {
+    title: 'Context you can see',
+    icon: 'magnifier',
+    text: 'How full the context window is, what fills it (system prompt, tools, MCP, memory, skills), and compaction on request. How much of the Claude and Codex subscription limits is left.',
+  },
+  {
+    title: 'Shared setup',
+    icon: 'puzzle',
+    text: "MCP servers, skills and per-agent settings live in the daemon and reach every agent, on top of each agent's own configuration. Secrets agents use without seeing them.",
+  },
+  {
+    title: 'Plugins all the way down',
+    icon: 'seti:wasm',
+    text: 'Providers, worktrees and orchestration are ordinary wasm32-wasip2 plugins with explicit permissions. Yours can add commands, skills, settings, screens and tabs.',
+  },
+];
+
+const shots = [
+  { image: timeline, title: 'Timeline', text: 'Commands, edits with highlighted diffs and the answer, with the Changes panel beside them.', alt: 'A thread: the agent runs the tests, edits the code and explains the fix; the Changes panel shows the diff' },
+  { image: changes, title: 'Review', text: "Comment on lines of a worktree's diff, send the comments to the agent, apply or merge.", alt: 'The Changes tab of a worktree thread with a review comment on a line' },
+  { image: orchestration, title: 'Orchestration', text: 'A lead agent delegated three tasks, waited for them and reports back. Children sit under it.', alt: 'A lead thread summarising the work of its three children, shown under it in the sidebar' },
+  { image: agentsTab, title: 'Agents', text: 'What each child of a thread is doing. Answer a permission prompt right from the card.', alt: 'The Agents tab of a lead thread: one child is done, one is working, one waits for permission to run a command' },
+];
+
+const agents = [
+  { name: 'Claude Code', provider: 'claude-code', through: 'claude -p, stream-json' },
+  { name: 'Codex', provider: 'codex', through: 'codex app-server' },
+  { name: 'opencode', provider: 'opencode', through: 'opencode acp' },
+];
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'A control center for coding agents',
+    description:
+      'Run Claude Code, Codex and opencode side by side. Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.',
+    template: 'splash',
+    hero: {
+      title: 'A control center for coding agents',
+      tagline:
+        'Run Claude Code, Codex and opencode side by side. Watch every agent in one place, answer whichever one needs you, and let agents delegate to agents.',
+      image: { file: logo, alt: '' },
+      actions: [
+        { text: 'Install', link: '/installation/', icon: 'right-arrow' },
+        { text: 'Read the docs', link: '/introduction/', variant: 'secondary' },
+        { text: 'GitHub', link: repoUrl, variant: 'minimal', icon: 'github', attrs: { rel: 'me' } },
+      ],
+    },
+  }}
+>
+  <figure class="demo not-content">
+    <div class="window">
+      <div class="window-bar" aria-hidden="true"><span></span><span></span><span></span></div>
+      <img
+        src={demo}
+        width="1440"
+        height="900"
+        loading="eager"
+        alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work"
+      />
+    </div>
+    <figcaption>
+      A lead agent hands three tasks to children in their own worktrees. One waits for permission to
+      run its tests, answered from the lead's Agents tab, and the lead reports back.
+    </figcaption>
+  </figure>
+
+  <section class="install">
+    <p>Linux and macOS. One command installs the CLI, the daemon and the desktop app, without root:</p>
+    <Code code={install} lang="sh" />
+  </section>
+
+  <h2>What it does</h2>
+  <p class="lead">
+    qcc has no agent loop of its own. The real agent CLIs do the work; qcc runs their sessions as
+    threads, keeps every thread's timeline in a journal, isolates threads in git worktrees, lets
+    agents start other agents, and is extended with WebAssembly plugins.
+  </p>
+  <CardGrid>
+    {features.map((feature) => (
+      <Card title={feature.title} icon={feature.icon}>
+        {feature.text}
+      </Card>
+    ))}
+  </CardGrid>
+
+  <h2>A closer look</h2>
+  <div class="shots not-content">
+    {shots.map((shot) => (
+      <figure>
+        <Image src={shot.image} alt={shot.alt} widths={[640, 1000, 1400]} sizes="(min-width: 50rem) 36rem, 100vw" />
+        <figcaption><strong>{shot.title}</strong> {shot.text}</figcaption>
+      </figure>
+    ))}
+  </div>
+
+  <h2>How it fits together</h2>
+  <CardGrid>
+    <Card title="qccd, the daemon" icon="seti:db">
+      Holds the threads, the SQLite event journal and the plugin host. Agents keep working when the
+      app is closed.
+    </Card>
+    <Card title="qcc, the CLI" icon="seti:shell">
+      Every command has <code>--json</code>. Agents use the same CLI to start other agents and wait
+      for them.
+    </Card>
+    <Card title="The desktop app" icon="laptop">
+      Tauri and React: a control panel over the same daemon, with screens and tabs that plugins can
+      add to.
+    </Card>
+    <Card title="Plugins" icon="puzzle">
+      Bridges to the agents, git worktrees, orchestration, reviewers, notifications and GitLab, all
+      on the same public API as yours.
+    </Card>
+  </CardGrid>
+  <p>
+    The rule behind it: <em>the bridge knows the dialect, the core knows the timeline.</em> The core
+    never branches on which agent it talks to.
+  </p>
+
+  <table>
+    <thead>
+      <tr><th>Agent</th><th>Provider</th><th>Through</th></tr>
+    </thead>
+    <tbody>
+      {agents.map((agent) => (
+        <tr><td>{agent.name}</td><td><code>{agent.provider}</code></td><td><code>{agent.through}</code></td></tr>
+      ))}
+    </tbody>
+  </table>
+
+  <div class="cta not-content">
+    <LinkButton href="/quick-start/" icon="right-arrow">Quick start</LinkButton>
+    <LinkButton href="/concepts/" variant="secondary">Concepts</LinkButton>
+    <LinkButton href="/cli/" variant="secondary">CLI reference</LinkButton>
+  </div>
+</StarlightPage>
+
+<style>
+  .demo {
+    margin: 0 auto 2rem;
+    max-width: 72rem;
+  }
+  .window {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.9rem;
+    overflow: hidden;
+    background: #15171c;
+    box-shadow:
+      0 30px 80px -30px rgb(234 169 83 / 0.35),
+      0 10px 30px -10px rgb(0 0 0 / 0.5);
+  }
+  .window-bar {
+    display: flex;
+    gap: 0.4rem;
+    padding: 0.6rem 0.8rem;
+    border-bottom: 1px solid #2c313c;
+    background: #1d212a;
+  }
+  .window-bar span {
+    width: 0.7rem;
+    height: 0.7rem;
+    border-radius: 50%;
+    background: #2c313c;
+  }
+  .window img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  figcaption {
+    margin-top: 0.75rem;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+    text-align: center;
+  }
+  .install {
+    max-width: 48rem;
+    margin: 0 auto;
+    text-align: center;
+  }
+  .lead {
+    font-size: var(--sl-text-lg);
+    color: var(--sl-color-gray-2);
+  }
+  .shots {
+    display: grid;
+    gap: 1.5rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+    margin-top: 1rem;
+  }
+  .shots figure {
+    margin: 0;
+  }
+  .shots img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+    border: 1px solid var(--sl-color-gray-5);
+  }
+  .shots figcaption {
+    text-align: left;
+  }
+  .shots figcaption strong {
+    color: var(--sl-color-white);
+  }
+  .cta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    justify-content: center;
+    margin-top: 3rem;
+  }
+</style>

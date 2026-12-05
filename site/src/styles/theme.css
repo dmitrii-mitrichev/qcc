@@ -1,0 +1,48 @@
+/* The palette of the desktop app and the README banner: amber on blue-grey. */
+:root {
+  --sl-font: 'Inter Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --sl-color-accent-low: #3a2d18;
+  --sl-color-accent: #eaa953;
+  --sl-color-accent-high: #f6d7a6;
+  --sl-color-white: #f2f3f6;
+  --sl-color-gray-1: #e2e4e9;
+  --sl-color-gray-2: #c4c8d2;
+  --sl-color-gray-3: #a3a9b8;
+  --sl-color-gray-4: #6b7282;
+  --sl-color-gray-5: #2c313c;
+  --sl-color-gray-6: #1d212a;
+  --sl-color-black: #15171c;
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #fbe7c8;
+  --sl-color-accent: #a35f0c;
+  --sl-color-accent-high: #57320a;
+  --sl-color-white: #15171c;
+  --sl-color-gray-1: #1d212a;
+  --sl-color-gray-2: #2c313c;
+  --sl-color-gray-3: #4a5161;
+  --sl-color-gray-4: #6b7282;
+  --sl-color-gray-5: #a3a9b8;
+  --sl-color-gray-6: #e2e4e9;
+  --sl-color-gray-7: #f3f4f7;
+  --sl-color-black: #ffffff;
+}
+
+/* Screenshots of the app read as pictures, not as part of the page. */
+.sl-markdown-content img {
+  border-radius: 0.75rem;
+  border: 1px solid var(--sl-color-gray-5);
+}
+
+.sl-markdown-content table {
+  font-size: var(--sl-text-sm);
+}
+
+.hero > img {
+  max-width: min(14rem, 50vw);
+  justify-self: center;
+  filter: drop-shadow(0 20px 50px rgb(234 169 83 / 0.3));
+}

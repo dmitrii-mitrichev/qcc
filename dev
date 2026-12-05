@@ -11,6 +11,7 @@
 #   ./dev check       fmt, clippy and all tests
 #   ./dev test [ARGS] cargo test --workspace --exclude qcc-desktop [ARGS]
 #   ./dev clean       remove ./.dev (the dev daemon's journal and plugins)
+#   ./dev site [CMD]  the website in site/: dev (the default), build or preview
 #
 # Every command that builds also restarts a dev daemon left running from an older
 # build; if agents are working in it, it asks first.
@@ -21,6 +22,11 @@ cd "$(dirname "$0")"
 if [[ "${1:-}" == desktop || "${1:-}" == app ]] && [[ -z "${QCC_DESKTOP_SHELL:-}" ]] \
   && command -v nix >/dev/null; then
   exec nix develop .#desktop --command env QCC_DESKTOP_SHELL=1 "$0" "$@"
+fi
+
+# The website needs only Node, from a shell of its own.
+if [[ "${1:-}" == site ]] && [[ -z "${QCC_SITE_SHELL:-}" ]] && command -v nix >/dev/null; then
+  exec nix develop .#site --command env QCC_SITE_SHELL=1 "$0" "$@"
 fi
 
 if [[ -z "${IN_NIX_SHELL:-}" ]] && command -v nix >/dev/null; then
@@ -225,6 +231,11 @@ case "$command" in
   test)
     exec cargo test --workspace --exclude qcc-desktop "$@"
     ;;
+  site)
+    cd site
+    pnpm install --frozen-lockfile
+    exec pnpm run "${1:-dev}" "${@:2}"
+    ;;
   clean)
     if qcc daemon status >/dev/null 2>&1; then
       echo "the dev daemon is running; stop it first" >&2
@@ -233,7 +244,7 @@ case "$command" in
     rm -rf "$QCC_DATA_DIR"
     ;;
   *)
-    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' >&2
+    sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//' >&2
     exit 2
     ;;
 esac

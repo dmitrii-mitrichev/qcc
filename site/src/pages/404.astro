@@ -1,0 +1,30 @@
+---
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro';
+import { LinkButton } from '@astrojs/starlight/components';
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'Page not found',
+    template: 'splash',
+    editUrl: false,
+    pagefind: false,
+    hero: {
+      title: 'Page not found',
+      tagline: 'There is no page at this address. Search the docs, or start from the introduction.',
+    },
+  }}
+>
+  <div class="actions not-content">
+    <LinkButton href="/introduction/" icon="right-arrow">Introduction</LinkButton>
+    <LinkButton href="/" variant="secondary">Home</LinkButton>
+  </div>
+</StarlightPage>
+
+<style>
+  .actions {
+    display: flex;
+    gap: 1rem;
+    justify-content: center;
+  }
+</style>

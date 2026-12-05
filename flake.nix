@@ -61,6 +61,14 @@
           ];
         in
         {
+          # The website in site/: Node and pnpm, nothing of Rust. `nix develop .#site`.
+          site = pkgs.mkShell {
+            packages = [
+              pkgs.nodejs
+              pkgs.pnpm
+            ];
+          };
+
           # The daemon, the CLI and the plugins. No GUI dependencies.
           default = pkgs.mkShell { packages = core; };
 
