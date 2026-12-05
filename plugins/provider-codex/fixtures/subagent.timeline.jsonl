@@ -34,7 +34,7 @@
 {"type":"item/text/delta","item_id":"item_4","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","parent":"item_2","type":"agentMessage","text":"The answer is 42."}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"Agent","input":{"agentPath":"/root/read_readme","model":"gpt-6.1-terra"},"output":"The answer is 42.","subagent":{"description":"read readme"}}}
-{"type":"usage/updated","usage":{"total":{"input_tokens":38429,"output_tokens":112,"cached_input_tokens":18944},"last":{"input_tokens":19271,"output_tokens":21,"cached_input_tokens":18944},"model_context_window":475000,"context_used":19292}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":19485,"output_tokens":112,"cached_input_tokens":18944},"last":{"input_tokens":327,"output_tokens":21,"cached_input_tokens":18944},"model_context_window":475000,"context_used":19292}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_5","text":"The"}
 {"type":"item/text/delta","item_id":"item_5","text":" answer"}
@@ -43,6 +43,6 @@
 {"type":"item/text/delta","item_id":"item_5","text":"42"}
 {"type":"item/text/delta","item_id":"item_5","text":"."}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"completed","type":"agentMessage","text":"The answer is 42."}}
-{"type":"usage/updated","usage":{"total":{"input_tokens":57788,"output_tokens":122,"cached_input_tokens":38016},"last":{"input_tokens":19359,"output_tokens":10,"cached_input_tokens":19072},"model_context_window":475000,"context_used":19369}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":19772,"output_tokens":122,"cached_input_tokens":38016},"last":{"input_tokens":287,"output_tokens":10,"cached_input_tokens":19072},"model_context_window":475000,"context_used":19369}}
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"01a23d2e-9938-7fe2-a2f3-33f51348ac46"}
 {"type":"thread/status","status":"idle"}

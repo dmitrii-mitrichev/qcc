@@ -2156,7 +2156,7 @@ export type ThreadUpdatedNotification = {
  *  worth seeing without reading its timeline. Part of the thread's projection.
  */
 export type ThreadUsage = {
-	/**  Tokens every session of the thread spent, in the providers' own counts. */
+	/**  Tokens every session of the thread spent. */
 	spent: TokenUsage,
 	/**
 	 *  The current session's total as last reported, which the next report counts
@@ -2215,7 +2215,12 @@ export type Todo = {
  */
 export type TodoStatus = "pending" | "inProgress" | "completed";
 
-/**  Token counts with the provider's own semantics; the core never re-derives them. */
+/**
+ *  Token counts, the same for every provider: `input_tokens` is the input read
+ *  fresh, and `cached_input_tokens` the input served from or written to the cache,
+ *  which `input_tokens` does not include. A bridge whose agent counts the cache as
+ *  part of the input takes it out, so counts of different agents add up.
+ */
 export type TokenUsage = {
 	input_tokens: number,
 	output_tokens: number,

@@ -551,7 +551,15 @@ impl Bridge {
         }
         if let Some(usage) = result.get("usage") {
             let tokens = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
-            let cached = usage.get("cachedReadTokens").and_then(Value::as_u64);
+            // ACP counts the cache apart from the input, as qcc does; writes to it
+            // count as cached input, as they do for Claude.
+            let cached = match (
+                usage.get("cachedReadTokens").and_then(Value::as_u64),
+                usage.get("cachedWriteTokens").and_then(Value::as_u64),
+            ) {
+                (None, None) => None,
+                (read, write) => Some(read.unwrap_or(0) + write.unwrap_or(0)),
+            };
             let last = TokenUsage {
                 input_tokens: tokens("inputTokens"),
                 output_tokens: tokens("outputTokens"),
@@ -1092,6 +1100,16 @@ mod tests {
         // The message goes on as a new stream, not as the end of the old one.
         let more = bridge.on_line(&chunk("agent_message_chunk", "done"));
         assert!(matches!(&more.deltas[..], [Delta::ItemTextDelta(_)]), "{:?}", more.deltas);
+    }
+
+    #[test]
+    fn reads_and_writes_of_the_cache_are_cached_input() {
+        let mut bridge = running();
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":1,"cachedReadTokens":2,"cachedWriteTokens":3}}}"#);
+        let Some(Delta::Usage(usage)) = done.deltas.first() else { panic!("{:?}", done.deltas) };
+        let expected =
+            TokenUsage { input_tokens: 5, output_tokens: 1, cached_input_tokens: Some(5) };
+        assert_eq!((usage.total, usage.last), (expected, expected));
     }
 
     #[test]

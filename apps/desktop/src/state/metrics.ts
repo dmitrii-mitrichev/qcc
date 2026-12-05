@@ -38,8 +38,8 @@ export function addBucket(totals: Totals, bucket: UsageBucket): void {
 }
 
 /**
- * Cached input is left out: some agents count it as part of the input, others apart
- * from it, so adding it would count some agents' tokens twice.
+ * Cached input is left out: it is read again on every request and costs a fraction of
+ * fresh input, so it would drown out what the agents actually spent.
  */
 export const tokensOf = (totals: Totals): number => totals.input + totals.output;
 

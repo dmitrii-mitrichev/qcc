@@ -24,6 +24,10 @@ interface types {
   // A provider bridge parses its agent's dialect into these semantic deltas. It never
   // mints timeline ids and never tracks the timeline: the core's assembler does.
 
+  /// Token counts, the same for every agent: `input-tokens` is the input read fresh,
+  /// `cached-input-tokens` the input read from or written to the cache, and the one
+  /// does not include the other. A bridge whose agent counts the cache within the
+  /// input takes it out.
   record token-usage {
     input-tokens: u64,
     output-tokens: u64,
@@ -36,9 +40,8 @@ interface types {
     last: token-usage,
     model-context-window: option<u64>,
     /// Tokens the context holds now, when the agent says or the bridge can tell.
-    /// Token counts differ in meaning between agents (whether cached input is part
-    /// of input, whether a report covers one request or several), so only the
-    /// bridge knows how full the context is.
+    /// Agents differ in what their reports cover (one request or several), so only
+    /// the bridge knows how full the context is.
     context-used: option<u64>,
   }
 

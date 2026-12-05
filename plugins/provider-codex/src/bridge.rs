@@ -763,19 +763,28 @@ impl Bridge {
             }
             "thread/tokenUsage/updated" => {
                 let usage = &params["tokenUsage"];
-                let breakdown = |part: &Value| TokenUsage {
-                    input_tokens: part.get("inputTokens").and_then(Value::as_u64).unwrap_or(0),
-                    output_tokens: part.get("outputTokens").and_then(Value::as_u64).unwrap_or(0),
-                    cached_input_tokens: part.get("cachedInputTokens").and_then(Value::as_u64),
+                // Codex keeps exact cumulative totals. Its input includes the cached
+                // input, as OpenAI counts it; qcc counts the two apart.
+                let breakdown = |part: &Value| {
+                    let cached = part.get("cachedInputTokens").and_then(Value::as_u64);
+                    let input = part.get("inputTokens").and_then(Value::as_u64).unwrap_or(0);
+                    TokenUsage {
+                        input_tokens: input.saturating_sub(cached.unwrap_or(0)),
+                        output_tokens: part
+                            .get("outputTokens")
+                            .and_then(Value::as_u64)
+                            .unwrap_or(0),
+                        cached_input_tokens: cached,
+                    }
                 };
-                // Codex keeps exact cumulative totals; both go through as reported.
                 let last = breakdown(&usage["last"]);
-                // Codex itself counts the context as the last request's total (cached input is
-                // part of the input).
-                let context_used = usage["last"]
-                    .get("totalTokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(last.input_tokens + last.output_tokens);
+                // Codex itself counts the context as the last request's total.
+                let context_used =
+                    usage["last"].get("totalTokens").and_then(Value::as_u64).unwrap_or(
+                        last.input_tokens
+                            + last.cached_input_tokens.unwrap_or(0)
+                            + last.output_tokens,
+                    );
                 deltas.push(Delta::Usage(UsageSnapshot {
                     total: breakdown(&usage["total"]),
                     last,
@@ -1081,6 +1090,50 @@ mod tests {
         bridge.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
         assert_eq!(bridge.prompt("go").deltas, [Delta::TurnOpen]);
         bridge
+    }
+
+    #[test]
+    fn usage_counts_cached_input_apart_from_the_input() {
+        let mut bridge = started();
+        let part = |input: u64, cached: Option<u64>, output: u64, total: Option<u64>| {
+            let mut part = json!({"inputTokens": input, "outputTokens": output});
+            if let Some(cached) = cached {
+                part["cachedInputTokens"] = json!(cached);
+            }
+            if let Some(total) = total {
+                part["totalTokens"] = json!(total);
+            }
+            part
+        };
+        let usage = |bridge: &mut Bridge, total: Value, last: Value| {
+            let params = json!({"threadId": "th",
+                "tokenUsage": {"total": total, "last": last, "modelContextWindow": 1000}});
+            let deltas = bridge.on_line(&notify("thread/tokenUsage/updated", params)).deltas;
+            match deltas.as_slice() {
+                [Delta::Usage(usage)] => *usage,
+                other => panic!("expected one usage report, got {other:?}"),
+            }
+        };
+        let tokens = |input: u64, output: u64, cached: Option<u64>| TokenUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+        };
+
+        let report = usage(
+            &mut bridge,
+            part(22_284, Some(12_160), 5, Some(22_289)),
+            part(300, Some(200), 7, Some(307)),
+        );
+        assert_eq!(report.total, tokens(10_124, 5, Some(12_160)));
+        assert_eq!(report.last, tokens(100, 7, Some(200)));
+        assert_eq!(report.context_used, Some(307));
+
+        // Without its total, the context is the last request's input, cached or not, and output.
+        let report = usage(&mut bridge, part(30, None, 1, None), part(30, Some(50), 1, None));
+        assert_eq!(report.total, tokens(30, 1, None));
+        assert_eq!(report.last, tokens(0, 1, Some(50)));
+        assert_eq!(report.context_used, Some(51));
     }
 
     #[test]

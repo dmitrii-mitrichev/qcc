@@ -2,7 +2,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::thread::TurnStatus;
 
-/// Token counts with the provider's own semantics; the core never re-derives them.
+/// Token counts, the same for every provider: `input_tokens` is the input read
+/// fresh, and `cached_input_tokens` the input served from or written to the cache,
+/// which `input_tokens` does not include. A bridge whose agent counts the cache as
+/// part of the input takes it out, so counts of different agents add up.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct TokenUsage {
     pub input_tokens: u64,
@@ -63,7 +66,7 @@ impl TokenUsage {
 /// worth seeing without reading its timeline. Part of the thread's projection.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadUsage {
-    /// Tokens every session of the thread spent, in the providers' own counts.
+    /// Tokens every session of the thread spent.
     pub spent: TokenUsage,
     /// The current session's total as last reported, which the next report counts
     /// on from.

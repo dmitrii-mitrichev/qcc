@@ -10,6 +10,6 @@
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_1","text":"awake"}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"agentMessage","text":"awake"}}
-{"type":"usage/updated","usage":{"total":{"input_tokens":36098,"output_tokens":24,"cached_input_tokens":17920},"last":{"input_tokens":18070,"output_tokens":5,"cached_input_tokens":17920},"model_context_window":475000,"context_used":18075}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":18178,"output_tokens":24,"cached_input_tokens":17920},"last":{"input_tokens":150,"output_tokens":5,"cached_input_tokens":17920},"model_context_window":475000,"context_used":18075}}
 {"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"01a23cfe-d826-7ab3-a712-193d5e8d3496"}
 {"type":"thread/status","status":"idle"}

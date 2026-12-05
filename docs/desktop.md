@@ -67,15 +67,15 @@ Spending and turns of all agents over time (the daemon method `usage.history`, b
 selected range (7/30/90 days or all time, days in local time) it shows tokens (input + output),
 turns, the share of failed turns and working time. Below: a chart of tokens by day, split by
 project, agent or model; a table by group (input, cached, output, turns, failure share, average
-turn, working time); and the threads that spent the most. Cached is shown separately: for some
-agents it is already included in input. Cost in money is not computed yet. Below them is "What
-agents used": which tools, MCP tools (with totals per server), skills and programs (by the first
-word of the command) the agents called in the range — how many times, in how many threads, the
-failure share, the user's refusals, average and longest time (the `usage.tools` method, by hour
-from the journal). Everything is for all threads or for one group (a project, agent, model). MCP
-calls and skill use are marked by the provider's bridge (the `mcp_server` and `skill` fields of a
-tool item): Claude Code by the `mcp__<server>__<tool>` name and the `Skill` tool, Codex by
-`mcpToolCall`; opencode does not distinguish them yet.
+turn, working time); and the threads that spent the most. Input is the input read fresh, cached
+input is counted apart from it for every agent and left out of the token totals. Cost in money is
+not computed yet. Below them is "What agents used": which tools, MCP tools (with totals per server),
+skills and programs (by the first word of the command) the agents called in the range — how many
+times, in how many threads, the failure share, the user's refusals, average and longest time (the
+`usage.tools` method, by hour from the journal). Everything is for all threads or for one group (a
+project, agent, model). MCP calls and skill use are marked by the provider's bridge (the
+`mcp_server` and `skill` fields of a tool item): Claude Code by the `mcp__<server>__<tool>` name and
+the `Skill` tool, Codex by `mcpToolCall`; opencode does not distinguish them yet.
 
 ### Usage limits
 
