@@ -4,6 +4,28 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.4.0] - 2026-12-05
+
+Protocol version 19: a daemon, the CLI and the app of 0.3.0 do not talk to those of this release.
+The plugin API stays at 0.9, but `input-tokens` of `token-usage` no longer includes cached input:
+a bridge whose agent counts the cache within the input takes it out.
+
+### Added
+
+- `qcc desktop`: see and change the app's settings and block layout from the command line
+  (`qcc desktop layout list|move|hide|show|reset`, `qcc desktop set|unset|show|reset`).
+- The bundled `desktop` plugin gives agents the `qcc-desktop` skill, so they can rearrange the app
+  when asked.
+
+### Changed
+
+- The app's settings (block layout, panel widths, interface scale and timeline text size, the
+  editor, showing example plugins and ignored files, what Enter does while an agent works, the
+  Agents view) are kept by the daemon in `<data>/desktop.json` instead of the window; every open
+  window follows a change at once. Settings kept by the window before are moved over once.
+- Token usage counts cached input apart from input for every agent; Codex's reports have the cache
+  taken out of input, and the usage already recorded from Codex is migrated the same way.
+
 ## [0.3.0] - 2026-12-05
 
 Protocol version 18, plugin API 0.9: a daemon, the CLI and the app of 0.2.0 do not talk to those of
