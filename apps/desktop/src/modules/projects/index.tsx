@@ -44,7 +44,7 @@ export const projectsModule: UiModule = {
     });
     registry.groupAction({
       id: "group-archived",
-      order: 40,
+      order: 5,
       // With every group's archived threads shown, the global toggle is the one to use.
       when: (group) => group.archived > 0 && !store().getState().archivedShown.all,
       pressed: (group) => showsArchived(store().getState().archivedShown, group.key),
