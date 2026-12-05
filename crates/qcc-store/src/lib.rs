@@ -34,9 +34,17 @@ pub enum StoreError {
 
 pub type Result<T> = std::result::Result<T, StoreError>;
 
-/// Ordered schema migrations; `PRAGMA user_version` is the count applied.
-const MIGRATIONS: &[&str] = &[
-    "
+/// One step of [`MIGRATIONS`]: a schema change, or a change to stored data that
+/// needs more than SQL.
+enum Migration {
+    Sql(&'static str),
+    Data(fn(&Transaction<'_>) -> Result<()>),
+}
+
+/// Ordered migrations; `PRAGMA user_version` is the count applied.
+const MIGRATIONS: &[Migration] = &[
+    Migration::Sql(
+        "
     CREATE TABLE threads (
         id          TEXT PRIMARY KEY,
         created_at  INTEGER NOT NULL,
@@ -51,20 +59,26 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (thread_id, seq)
     ) STRICT, WITHOUT ROWID;
 ",
-    "
+    ),
+    Migration::Sql(
+        "
     CREATE TABLE projects (
         id          TEXT PRIMARY KEY,
         created_at  INTEGER NOT NULL,
         data        TEXT NOT NULL
     ) STRICT;
 ",
-    "
+    ),
+    Migration::Sql(
+        "
     CREATE TABLE meta (
         key         TEXT PRIMARY KEY,
         value       INTEGER NOT NULL
     ) STRICT;
 ",
-    "
+    ),
+    Migration::Sql(
+        "
     CREATE TABLE comments (
         id          TEXT PRIMARY KEY,
         thread_id   TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE,
@@ -74,7 +88,9 @@ const MIGRATIONS: &[&str] = &[
 
     CREATE INDEX comments_by_thread ON comments (thread_id, created_at);
 ",
-    "
+    ),
+    Migration::Sql(
+        "
     CREATE TABLE automations (
         id          TEXT PRIMARY KEY,
         created_at  INTEGER NOT NULL,
@@ -89,12 +105,16 @@ const MIGRATIONS: &[&str] = &[
 
     CREATE INDEX automation_runs_by_automation ON automation_runs (automation_id, id);
 ",
-    "
+    ),
+    Migration::Sql(
+        "
     CREATE TABLE provider_limits (
         provider    TEXT PRIMARY KEY,
         data        TEXT NOT NULL
     ) STRICT;
 ",
+    ),
+    Migration::Data(codex_input_without_cache),
 ];
 
 pub const AUTOMATION_RUNS_KEPT: usize = 100;
@@ -132,7 +152,10 @@ impl Store {
         }
         for (index, migration) in MIGRATIONS.iter().enumerate().skip(version as usize) {
             let tx = conn.transaction()?;
-            tx.execute_batch(migration)?;
+            match migration {
+                Migration::Sql(sql) => tx.execute_batch(sql)?,
+                Migration::Data(migrate) => migrate(&tx)?,
+            }
             tx.pragma_update(None, "user_version", index as u32 + 1)?;
             tx.commit()?;
         }
@@ -595,6 +618,52 @@ fn encode(value: &impl serde::Serialize) -> Result<String> {
 
 fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).map_err(StoreError::Corrupt)
+}
+
+/// Codex used to report its input with the cached input in it, as OpenAI counts it,
+/// where every other agent counts the cache apart. Its stored reports are brought to
+/// the common count, and the projections, folded from them, folded again.
+///
+/// The provider is followed through each thread's journal: a thread can change agents.
+fn codex_input_without_cache(tx: &Transaction<'_>) -> Result<()> {
+    let rows: Vec<(String, i64, String)> = {
+        let mut statement = tx.prepare(
+            "SELECT thread_id, seq, payload FROM events \
+             WHERE json_extract(payload, '$.type') IN \
+                   ('thread/created', 'thread/agent', 'usage/updated') \
+             ORDER BY thread_id, seq",
+        )?;
+        statement
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<rusqlite::Result<_>>()?
+    };
+    let mut update =
+        tx.prepare("UPDATE events SET payload = ?3 WHERE thread_id = ?1 AND seq = ?2")?;
+    let mut thread = String::new();
+    let mut codex = false;
+    for (thread_id, seq, payload) in rows {
+        if thread_id != thread {
+            codex = false;
+            thread.clone_from(&thread_id);
+        }
+        let mut payload: serde_json::Value = decode(&payload)?;
+        match payload["type"].as_str() {
+            Some("thread/created") => codex = payload["thread"]["provider"] == "codex",
+            Some("thread/agent") => codex = payload["provider"] == "codex",
+            Some("usage/updated") if codex => {
+                for part in ["total", "last"] {
+                    let tokens = &mut payload["usage"][part];
+                    let cached = tokens["cached_input_tokens"].as_u64().unwrap_or(0);
+                    if let Some(input) = tokens["input_tokens"].as_u64() {
+                        tokens["input_tokens"] = input.saturating_sub(cached).into();
+                    }
+                }
+                update.execute(params![thread_id, seq, encode(&payload)?])?;
+            }
+            _ => {}
+        }
+    }
+    rebuild_projections(tx)
 }
 
 fn rebuild_projections(tx: &Transaction<'_>) -> Result<()> {
@@ -1137,5 +1206,98 @@ mod tests {
         for id in ["a", "b"] {
             assert_eq!(store.thread(&id.into()).unwrap().as_ref(), supervisor.thread(&id.into()));
         }
+    }
+    #[test]
+    fn codex_input_is_counted_without_its_cache_once() {
+        use qcc_domain::{TokenUsage, UsageSnapshot};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("qcc.db");
+        let tokens = |input, output, cached| TokenUsage {
+            input_tokens: input,
+            output_tokens: output,
+            cached_input_tokens: cached,
+        };
+        let report = |total: TokenUsage, last: TokenUsage| Delta::Usage {
+            usage: UsageSnapshot { total, last, model_context_window: None, context_used: None },
+        };
+        let mut supervisor = Supervisor::new(|| Box::new(SequentialMint::default()));
+        let mut journal = Vec::new();
+        for (id, provider) in [("codex", "codex"), ("claude", "claude-code"), ("switch", "codex")] {
+            let thread = NewThread { provider: provider.into(), ..new_thread(id) };
+            journal.extend(supervisor.create(thread, 1).unwrap());
+        }
+        for id in ["codex", "claude", "switch"] {
+            let engine = supervisor.engine(&id.into()).unwrap();
+            journal.extend(engine.apply_deltas(
+                [
+                    report(tokens(100, 5, Some(60)), tokens(100, 5, Some(60))),
+                    report(tokens(300, 9, Some(250)), tokens(200, 4, Some(190))),
+                ],
+                10,
+            ));
+        }
+        // A thread that went on with Claude: its reports from then on are Claude's.
+        let engine = supervisor.engine(&"switch".into()).unwrap();
+        journal.extend(engine.set_agent("claude-code".into(), None, None, 20));
+        journal.extend(
+            engine.apply_deltas([report(tokens(50, 2, Some(30)), tokens(50, 2, Some(30)))], 30),
+        );
+        let store = Store::open(&path).unwrap();
+        store.append(&journal).unwrap();
+        // As a build before the migration left it.
+        store.lock().pragma_update(None, "user_version", MIGRATIONS.len() as u32 - 1).unwrap();
+        drop(store);
+
+        let reports = |store: &Store, id: &str| -> Vec<(TokenUsage, TokenUsage)> {
+            store
+                .events(&id.into(), 0)
+                .unwrap()
+                .into_iter()
+                .filter_map(|event| match event.payload {
+                    EventPayload::UsageUpdated { usage } => Some((usage.total, usage.last)),
+                    _ => None,
+                })
+                .collect()
+        };
+        let check = |store: &Store| {
+            assert_eq!(
+                reports(store, "codex"),
+                [
+                    (tokens(40, 5, Some(60)), tokens(40, 5, Some(60))),
+                    (tokens(50, 9, Some(250)), tokens(10, 4, Some(190))),
+                ]
+            );
+            assert_eq!(
+                reports(store, "claude"),
+                [
+                    (tokens(100, 5, Some(60)), tokens(100, 5, Some(60))),
+                    (tokens(300, 9, Some(250)), tokens(200, 4, Some(190))),
+                ]
+            );
+            assert_eq!(
+                reports(store, "switch")[2],
+                (tokens(50, 2, Some(30)), tokens(50, 2, Some(30)))
+            );
+
+            let codex = store.thread(&"codex".into()).unwrap().unwrap().usage;
+            assert_eq!(
+                (codex.spent, codex.session),
+                (tokens(50, 9, Some(250)), tokens(50, 9, Some(250)))
+            );
+            let claude = store.thread(&"claude".into()).unwrap().unwrap().usage;
+            assert_eq!(claude.spent, tokens(300, 9, Some(250)));
+            let switch = store.thread(&"switch".into()).unwrap().unwrap().usage;
+            assert_eq!(switch.spent, tokens(100, 11, Some(280)));
+            let history: u64 =
+                store.usage_history().unwrap().iter().map(|b| b.spent.input_tokens).sum();
+            assert_eq!(history, 50 + 300 + 100);
+        };
+
+        let store = Store::open(&path).unwrap();
+        check(&store);
+        drop(store);
+        // Opened again, the migration is not applied again.
+        let store = Store::open(&path).unwrap();
+        check(&store);
     }
 }
