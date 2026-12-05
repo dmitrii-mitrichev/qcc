@@ -19,8 +19,9 @@ import { SourceLines } from "./SourceLines";
 /**
  * `column` (1-based, in characters; only with `line`) puts the caret there once the file
  * is read, delivered to the source decorators as a click so the word there is marked.
+ * `lines` (only with `line`) marks that many lines from `line`: the part of a file an agent read.
  */
-export type FileTabParams = { path: string; line?: number; column?: number };
+export type FileTabParams = { path: string; line?: number; column?: number; lines?: number };
 
 type Read =
   | { state: "reading"; previous?: Loaded }
@@ -188,6 +189,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           size={shown.size}
           path={path}
           line={line}
+          lines={params.lines}
           opened={tab.opened}
           focus={caret}
           source={asSource}
@@ -208,6 +210,7 @@ function Content(props: {
   size: number;
   path: string;
   line: number | undefined;
+  lines: number | undefined;
   opened: number;
   focus: boolean;
   source: boolean;
@@ -249,6 +252,7 @@ function Content(props: {
         <SourceLines
           document={props.document}
           line={props.line}
+          lines={props.lines}
           opened={props.opened}
           focus={props.focus}
           surface={props.surface}

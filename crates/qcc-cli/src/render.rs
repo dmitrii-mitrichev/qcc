@@ -454,6 +454,16 @@ fn indent(text: &str) -> String {
     text.lines().map(|line| format!("  {line}")).collect::<Vec<_>>().join("\n")
 }
 
+/// `:12-41` for a limited read, `:12` for one that only began past the start.
+fn line_span(start_line: Option<u32>, line_count: Option<u32>) -> String {
+    let start = start_line.unwrap_or(1);
+    match line_count {
+        Some(count) if count > 1 => format!(":{start}-{}", start + count - 1),
+        _ if start_line.is_some() || line_count.is_some() => format!(":{start}"),
+        _ => String::new(),
+    }
+}
+
 fn todo_count(todos: &[Todo]) -> String {
     let done = todos.iter().filter(|todo| todo.status == TodoStatus::Completed).count();
     format!("{done}/{}", todos.len())
@@ -496,7 +506,9 @@ fn item(item: &Item) -> Option<String> {
             }
         }
         ItemShape::FileChange { path, .. } => format!("[edit] {path}{suffix}"),
-        ItemShape::FileRead { path } => format!("[read] {path}{suffix}"),
+        ItemShape::FileRead { path, start_line, line_count } => {
+            format!("[read] {path}{}{suffix}", line_span(*start_line, *line_count))
+        }
         ItemShape::Search { query } => format!("[search] {query}{suffix}"),
         ItemShape::Tool { subagent: Some(subagent), output, .. } => {
             let mut head = format!("[agent] {}{suffix}", subagent_title(subagent));

@@ -155,7 +155,7 @@ impl ThreadActivity {
             ItemShape::Todos { todos } => (ActivityKind::Todos, todos_line(todos)),
             ItemShape::Command { command, .. } => (ActivityKind::Command, first_line(command)),
             ItemShape::FileChange { path, .. } => (ActivityKind::FileChange, first_line(path)),
-            ItemShape::FileRead { path } => (ActivityKind::FileRead, first_line(path)),
+            ItemShape::FileRead { path, .. } => (ActivityKind::FileRead, first_line(path)),
             ItemShape::Search { query } => (ActivityKind::Search, first_line(query)),
             ItemShape::Tool { name, .. } => (ActivityKind::Tool, first_line(name)),
             ItemShape::Extension { kind, .. } => (ActivityKind::Extension, first_line(kind)),

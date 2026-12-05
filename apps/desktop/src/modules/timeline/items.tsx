@@ -1,13 +1,16 @@
 import { FilePenIcon, FileTextIcon, ListTodoIcon, SearchIcon, WrenchIcon } from "lucide-react";
 
+import type { ItemStatus, Thread } from "../../api/protocol.gen";
 import { parseDiff } from "../../state/diff";
-import { toolFileRef } from "../../state/filePaths";
+import type { Timing } from "../../state/durations";
+import { type FileRef, placeLabel, readPlace, toolFileRef } from "../../state/filePaths";
 import { relativePath } from "../../util/format";
 import {
   CommandTrace,
   CopyButton,
   DiffView,
   Duration,
+  FileLink,
   ItemMenu,
   ItemTrace,
   Markdown,
@@ -15,6 +18,7 @@ import {
   ReasoningTrace,
   StatusMark,
   ToolTrace,
+  useThreadFile,
 } from "../../ui/kit";
 import type { ItemRendererProps } from "../../ui/registry";
 import { NotedText } from "./NoteMarks";
@@ -36,6 +40,40 @@ function summarize(value: unknown): string {
   if (value === null || value === undefined) return "";
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.length > 120 ? `${text.slice(0, 120)}…` : text;
+}
+
+/** The path opens the file at the lines read, when it is one of the thread's. */
+function FileReadTrace(props: {
+  path: string;
+  place: Pick<FileRef, "line" | "lines">;
+  thread: Thread;
+  status: ItemStatus;
+  timing?: Timing;
+}) {
+  const { path, place, thread } = props;
+  const file = useThreadFile(path);
+  const label = `${relativePath(path, thread.cwd)}${placeLabel(place)}`;
+  return (
+    <ToolTrace
+      icon={<FileTextIcon />}
+      title={
+        <>
+          Read{" "}
+          {file === null ? (
+            label
+          ) : (
+            <FileLink target={{ path: file, ...place }} className="underline-offset-2 hover:underline">
+              {label}
+            </FileLink>
+          )}
+        </>
+      }
+      hint={path}
+      status={props.status}
+      timing={props.timing}
+      actions={<OpenFileButton path={path} line={place.line} lines={place.lines} />}
+    />
+  );
 }
 
 /** Registered per type, so any one can be replaced. */
@@ -130,13 +168,12 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
     }
     case "fileRead":
       return (
-        <ToolTrace
-          icon={<FileTextIcon />}
-          title={`Read ${relativePath(item.path, thread.cwd)}`}
-          hint={item.path}
+        <FileReadTrace
+          path={item.path}
+          place={readPlace(item.start_line, item.line_count)}
+          thread={thread}
           status={item.status}
           timing={timing}
-          actions={<OpenFileButton path={item.path} />}
         />
       );
     case "search":
@@ -160,7 +197,7 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           input={item.input}
           output={item.output}
           timing={timing}
-          actions={file && <OpenFileButton path={file.path} line={file.line} />}
+          actions={file && <OpenFileButton path={file.path} line={file.line} lines={file.lines} />}
         />
       );
     }

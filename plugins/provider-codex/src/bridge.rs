@@ -158,8 +158,45 @@ fn join(values: &Value) -> String {
     values.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join("\n")
 }
 
+/// The file a command only reads, by Codex's own parse of it (`commandActions`): it
+/// is shown as a read, the way Codex shows it, so the file can be opened.
+fn command_read(item: &Value) -> Option<ItemShape> {
+    let [action] = item.get("commandActions")?.as_array()?.as_slice() else { return None };
+    if str_field(action, "type") != "read" {
+        return None;
+    }
+    let path = action.get("path").and_then(Value::as_str).filter(|path| !path.is_empty())?;
+    let (start_line, line_count) = read_span(str_field(action, "command"));
+    Some(ItemShape::FileRead(FileReadItem { path: path.to_owned(), start_line, line_count }))
+}
+
+/// The lines `sed -n 'A,Bp'` and `head -n N` print; none for other ways to read.
+fn read_span(command: &str) -> (Option<u32>, Option<u32>) {
+    let words: Vec<&str> = command
+        .split_whitespace()
+        .map(|word| word.trim_matches(|c| c == '\'' || c == '"'))
+        .collect();
+    match words.as_slice() {
+        ["sed", "-n", range, ..] => {
+            let Some((first, last)) = range.strip_suffix('p').and_then(|r| r.split_once(','))
+            else {
+                return (None, None);
+            };
+            match (first.parse::<u32>(), last.parse::<u32>()) {
+                (Ok(first), Ok(last)) if first >= 1 && last >= first => {
+                    (Some(first), Some(last - first + 1))
+                }
+                _ => (None, None),
+            }
+        }
+        ["head", "-n", count, ..] => (None, count.parse().ok().filter(|count| *count > 0)),
+        _ => (None, None),
+    }
+}
+
 fn tool_shape(item: &Value) -> Option<ItemShape> {
     Some(match str_field(item, "type") {
+        "commandExecution" if let Some(read) = command_read(item) => read,
         "commandExecution" => ItemShape::Command(CommandItem {
             command: str_field(item, "command").to_owned(),
             cwd: item.get("cwd").and_then(Value::as_str).map(str::to_owned),
@@ -982,6 +1019,39 @@ fn mcp_servers(servers: &[McpServer]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn read_of(command: &str, actions: Value) -> Option<(String, Option<u32>, Option<u32>)> {
+        let item =
+            json!({"type": "commandExecution", "command": command, "commandActions": actions});
+        match tool_shape(&item)? {
+            ItemShape::FileRead(read) => Some((read.path, read.start_line, read.line_count)),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn a_command_that_only_reads_a_file_is_a_read_of_its_lines() {
+        let read = |command: &str| {
+            read_of(
+                command,
+                json!([{"type": "read", "command": command, "name": "a.rs", "path": "/work/a.rs"}]),
+            )
+        };
+        assert_eq!(read("cat a.rs"), Some(("/work/a.rs".into(), None, None)));
+        assert_eq!(read("sed -n '20,59p' a.rs"), Some(("/work/a.rs".into(), Some(20), Some(40))));
+        assert_eq!(read("head -n 30 a.rs"), Some(("/work/a.rs".into(), None, Some(30))));
+        assert_eq!(read("sed -n '9,2p' a.rs"), Some(("/work/a.rs".into(), None, None)));
+    }
+
+    #[test]
+    fn a_command_that_does_more_than_read_one_file_stays_a_command() {
+        let read =
+            json!({"type": "read", "command": "cat a.rs", "name": "a.rs", "path": "/work/a.rs"});
+        let other = json!({"type": "unknown", "command": "touch b"});
+        assert_eq!(read_of("cat a.rs; touch b", json!([read.clone(), other])), None);
+        assert_eq!(read_of("cat a.rs a.rs", json!([read.clone(), read])), None);
+        assert_eq!(read_of("touch b", json!([{"type": "unknown", "command": "touch b"}])), None);
+    }
 
     fn config() -> Config {
         Config { cwd: "/work".into(), ..Config::default() }

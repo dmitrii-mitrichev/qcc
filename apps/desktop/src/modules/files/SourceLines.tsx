@@ -42,12 +42,15 @@ type Highlighter = NonNullable<Awaited<ReturnType<typeof loadHighlighter>>>;
 export function SourceLines({
   document,
   line,
+  lines: marked = 1,
   opened,
   focus = false,
   surface,
 }: {
   document: SourceDocument;
   line?: number;
+  /** How many lines from `line` are marked. */
+  lines?: number;
   opened: number;
   /** So keys go to the decorators at once. */
   focus?: boolean;
@@ -66,13 +69,18 @@ export function SourceLines({
   // Lines are positioned absolutely, so the widest sets the scroll width.
   const widest = useMemo(() => lines.reduce((most, text) => Math.max(most, text.length), 0), [lines]);
   const target = line !== undefined ? Math.min(Math.max(line, 1), lines.length) : undefined;
+  const last = target !== undefined ? Math.min(target + Math.max(marked, 1) - 1, lines.length) : undefined;
+  const isMarked = (number: number) => target !== undefined && last !== undefined && number >= target && number <= last;
 
   // Asked for again (`opened`) at the same line, it scrolls there again.
   useEffect(() => {
-    if (target === undefined) return;
-    virtualizer.scrollToIndex(target - 1, { align: "center" });
+    if (target === undefined || last === undefined) return;
+    const rows = Math.floor((scroller.current?.clientHeight ?? 0) / LINE_HEIGHT);
+    // Lines that fit are centred together; more start at the top, where reading starts.
+    if (last - target + 1 < rows) virtualizer.scrollToIndex(Math.floor((target + last) / 2) - 1, { align: "center" });
+    else virtualizer.scrollToIndex(target - 1, { align: "start" });
     if (focus) scroller.current?.focus({ preventScroll: true });
-  }, [target, opened, focus, virtualizer]);
+  }, [target, last, opened, focus, virtualizer]);
 
   const { sessions } = surface;
   useEffect(() => {
@@ -118,13 +126,13 @@ export function SourceLines({
                 key={item.key}
                 data-source-doc={id}
                 data-source-line={number}
-                className={`absolute left-0 flex w-full whitespace-pre ${number === target ? "bg-(--brand)/15" : ""}`}
+                className={`absolute left-0 flex w-full whitespace-pre ${isMarked(number) ? "bg-(--brand)/15" : ""}`}
                 style={{ top: item.start, height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}
               >
                 <span
                   className="sticky left-0 flex-none bg-background pr-3 pl-3 text-right text-muted-foreground/70 select-none"
                   // Opaque over code scrolled under it, and marked like the rest of its line.
-                  style={{ width: `${width + 3}ch`, ...(number === target ? MARKED_GUTTER : {}) }}
+                  style={{ width: `${width + 3}ch`, ...(isMarked(number) ? MARKED_GUTTER : {}) }}
                 >
                   {number}
                 </span>

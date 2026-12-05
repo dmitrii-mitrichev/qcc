@@ -7,7 +7,7 @@ import { type ReactNode, createContext, useContext, useEffect, useMemo, useSyncE
 
 import type { Thread } from "../../api/protocol.gen";
 import { type Existence, FileExistence } from "../../state/fileExistence";
-import { type FileRef, type FileRoots, resolveFileRef, toThreadPath } from "../../state/filePaths";
+import { type FileRef, type FileRoots, placeLabel, resolveFileRef, toThreadPath } from "../../state/filePaths";
 import { store } from "../../state/store";
 import { ui, useUi } from "../registry";
 import { Button } from "@/components/ui/button";
@@ -56,9 +56,10 @@ function useFilesDrawn(): boolean {
 
 /** Says whether anyone draws files. */
 export function openFile(threadId: string, ref: FileRef): boolean {
-  const params: { path: string; line?: number; column?: number } = { path: ref.path };
+  const params: { path: string; line?: number; column?: number; lines?: number } = { path: ref.path };
   if (ref.line !== undefined) params.line = ref.line;
   if (ref.line !== undefined && ref.column !== undefined) params.column = ref.column;
+  if (ref.line !== undefined && ref.lines !== undefined && ref.lines > 1) params.lines = ref.lines;
   return ui.openTab(threadId, { kind: FILE_TAB, params });
 }
 
@@ -84,9 +85,19 @@ export function useFileRef(text: string, exists: boolean): FileRef | null {
   return ref;
 }
 
+/**
+ * A path an agent used, as a file of the thread (relative to its directory), or null
+ * outside a thread, outside its directory, or with no module drawing files.
+ */
+export function useThreadFile(path: string): string | null {
+  const scope = useContext(FileScope);
+  const drawn = useFilesDrawn();
+  return scope && drawn ? toThreadPath(path, scope.roots) : null;
+}
+
 export function FileLink({ target, children, className }: { target: FileRef; children: ReactNode; className?: string }) {
   const scope = useContext(FileScope);
-  const where = target.line ? `${target.path}:${target.line}` : target.path;
+  const where = `${target.path}${placeLabel(target)}`;
   return (
     <a
       href={`#${where}`}
@@ -104,12 +115,12 @@ export function FileLink({ target, children, className }: { target: FileRef; chi
 }
 
 /** Nothing when the path is outside the thread's directory or no module draws files. */
-export function OpenFileButton({ path, line }: { path: string; line?: number }) {
+export function OpenFileButton({ path, line, lines }: { path: string; line?: number; lines?: number }) {
   const scope = useContext(FileScope);
-  const drawn = useFilesDrawn();
-  const relative = scope && drawn ? toThreadPath(path, scope.roots) : null;
+  const relative = useThreadFile(path);
   if (!scope || relative === null) return null;
-  const where = line ? `${relative}:${line}` : relative;
+  const target: FileRef = { path: relative, ...(line ? { line } : {}), ...(line && lines ? { lines } : {}) };
+  const where = `${relative}${placeLabel(target)}`;
   return (
     <Button
       variant="ghost"
@@ -119,7 +130,7 @@ export function OpenFileButton({ path, line }: { path: string; line?: number }) 
       aria-label={`Open ${where}`}
       onClick={(event) => {
         event.stopPropagation();
-        openFile(scope.threadId, line ? { path: relative, line } : { path: relative });
+        openFile(scope.threadId, target);
       }}
     >
       <FileTextIcon />

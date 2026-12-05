@@ -504,7 +504,7 @@ fn steps(harness: &Harness) -> Vec<(String, Option<String>)> {
         .map(|item| {
             let kind = match &item.shape {
                 ItemShape::Tool { name, .. } => name.clone(),
-                ItemShape::FileRead { path } => format!("read {path}"),
+                ItemShape::FileRead { path, .. } => format!("read {path}"),
                 ItemShape::Command { command, .. } => format!("run {command}"),
                 ItemShape::AgentMessage { text } => format!("say {text}"),
                 ItemShape::Reasoning { .. } => "think".to_owned(),
