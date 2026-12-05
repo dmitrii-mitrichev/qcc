@@ -24,9 +24,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/live.gif" alt="The Live screen: a lead agent starts three children in their own git worktrees, another agent fixes a bug, a third one waits for permission to run the tests" width="100%">
+  <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, shown under it in the sidebar" width="100%">
   <br>
-  <sub><i>Real Claude Code sessions on the Live screen: a lead agent starts three children in their own worktrees, another one fixes a bug, a third waits for your permission.</i></sub>
+  <sub><i>A lead agent delegated three tasks to children in their own worktrees, waited for them and reports back. The children sit under it in the sidebar.</i></sub>
 </p>
 
 ---
@@ -47,14 +47,13 @@ agents start other agents, and is extended with WebAssembly plugins.
     </td>
     <td width="33%" valign="top">
       <h3>🛰️ Many agents at once</h3>
-      An overview of who needs you, who is working and who is done, and which idle agents still
-      wait on a background job or a timer. A Live wall of running agents. Metrics of tokens, turns
-      and tools over time.
+      The sidebar shows who needs you, who is working and who is done, and which idle agents still
+      wait on a background job or a timer. Metrics of tokens, turns and tools over time.
     </td>
     <td width="33%" valign="top">
       <h3>✋ Answer from anywhere</h3>
-      Approve a command or answer an agent's question from the thread, the overview card, the Live
-      tile or the CLI.
+      Approve a command or answer an agent's question from its thread, from the parent's view of
+      the agents it started, or from the CLI.
     </td>
   </tr>
   <tr>
@@ -98,16 +97,6 @@ agents start other agents, and is extended with WebAssembly plugins.
 ## A closer look
 
 <table>
-  <tr>
-    <td width="50%" valign="top">
-      <img src="docs/images/overview.png" alt="Overview: threads that need you, with an Allow/Deny prompt right on the card">
-      <p align="center"><b>Overview</b><br><sub>Who needs you, who works, who is done. Answer a permission prompt right from the card.</sub></p>
-    </td>
-    <td width="50%" valign="top">
-      <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, shown under it in the sidebar">
-      <p align="center"><b>Orchestration</b><br><sub>A lead agent delegated three tasks, waited for them and reports back. Children sit under it.</sub></p>
-    </td>
-  </tr>
   <tr>
     <td width="50%" valign="top">
       <img src="docs/images/timeline.png" alt="A thread: the agent runs the tests, edits the code and explains the fix; the Changes panel shows the diff">

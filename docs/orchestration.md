@@ -43,7 +43,7 @@ qcc thread show <id> --last 20           # the last lines of the timeline, not a
 ```
 
 **A service thread.** `thread spawn --hidden` (or `hidden` in a plugin's `threads.spawn`) is a
-thread for a plugin's own needs. The app does not show it in the sidebar or the overview, and
+thread for a plugin's own needs. The app does not show it in the sidebar, and
 `thread list` shows it only with `--hidden`; it is addressed by id. A plugin that did not give a
 `cwd` in `threads.spawn` gets its own directory for the thread, `<data>/plugin-data/<id>/threads`.
 

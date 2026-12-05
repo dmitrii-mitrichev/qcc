@@ -23,8 +23,7 @@ export const settingsModule: UiModule = {
       render: SettingsView,
     });
     ui.command({ id: "view.settings", title: "Open settings", shortcut: "Ctrl+,", run: () => store().openView(SETTINGS) });
-    // Browser shortcuts. Ctrl+0 already opens the overview, so resetting the scale is
-    // left to the palette and the settings screen.
+    // Browser shortcuts. Resetting the scale is left to the palette and the settings screen.
     ui.command({ id: "zoom.in", title: "Zoom in", shortcut: "Ctrl+Plus", run: () => zoom.set(zoom.scale.up(zoom.get())) });
     ui.command({ id: "zoom.out", title: "Zoom out", shortcut: "Ctrl+Minus", run: () => zoom.set(zoom.scale.down(zoom.get())) });
     ui.command({ id: "zoom.reset", title: "Reset zoom to 100%", run: () => zoom.set(1) });

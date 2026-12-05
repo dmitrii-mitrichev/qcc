@@ -10,7 +10,6 @@ import { forkModule } from "./fork";
 import { insightsModule } from "./insights";
 import { lineageModule } from "./lineage";
 import { limitsModule } from "./limits";
-import { liveModule } from "./live";
 import { mcpModule } from "./mcp";
 import { mentionsModule } from "./mentions";
 import { metricsModule } from "./metrics";
@@ -18,7 +17,6 @@ import { navigationModule } from "./navigation";
 import { newThreadModule } from "./new-thread";
 import { notificationsModule } from "./notifications";
 import { openInEditorModule } from "./open-in-editor";
-import { overviewModule } from "./overview";
 import { pluginCommandsModule } from "./plugin-commands";
 import { pluginUiModule } from "./plugin-ui";
 import { projectsModule } from "./projects";
@@ -33,8 +31,6 @@ import { todosModule } from "./todos";
 import { waitsModule } from "./waits";
 
 export const builtinModules: UiModule[] = [
-  overviewModule,
-  liveModule,
   timelineModule,
   todosModule,
   waitsModule,

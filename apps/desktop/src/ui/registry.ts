@@ -94,7 +94,7 @@ export type ViewBadge = {
   label: string;
 };
 
-/** Shown wherever a thread is listed (overview card, sidebar row); keep it small. */
+/** Shown on a thread's row in the sidebar; keep it small. */
 export type ThreadBadge = {
   id: string;
   order: number;

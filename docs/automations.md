@@ -57,7 +57,7 @@ branch for every run). Model and effort left unset mean the defaults set for the
 A thread an automation started is named after it and carries its id: `qcc thread show` prints
 "started by automation aut_…", the JSON has `"automation": "aut_…"`, and the desktop app links the
 thread to the automation. The thread is the user's own like any other: it belongs to the project
-of its directory, shows in the overview, and can be answered, continued, archived or delivered.
+of its directory, shows in the sidebar, and can be answered, continued, archived or delivered.
 
 An agent may make automations through the CLI, as the `qcc-orchestration` skill tells it to when
 the user asks for regular work. Like a thread started with `thread spawn --root`, a run is a thread

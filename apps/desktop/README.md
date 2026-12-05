@@ -100,11 +100,11 @@ works as a screen, a tab or a panel tab.
 
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
-| A block: a screen, a sidebar section, a thread tab, a side panel tab, a panel over the composer or a chip beside it | `ui.block` | `modules/overview`, `modules/live`, `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
+| A block: a screen, a sidebar section, a thread tab, a side panel tab, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
 | A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
-| A badge on a thread wherever it is listed (an overview card, a sidebar row) | `ui.threadBadge` | `modules/todos` |
+| A badge on a thread's row in the sidebar | `ui.threadBadge` | `modules/todos` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
 | An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects`, `modules/plugin-commands` |
 | A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
@@ -123,7 +123,7 @@ section's id, or one of `GENERAL_TAB`, `AGENTS_TAB`, `PLUGINS_TAB`, `LAYOUT_TAB`
 
 A screen is a button in the sidebar, so a block gives an `icon` (a lucide component;
 plugin blocks get a generic one) and may give `useBadge`, a count on the button (a
-hook, called while the button is drawn; see `modules/live`). Whether a screen's
+hook, called while the button is drawn). Whether a screen's
 button stands in the top row or at the foot with setup and preferences is not a
 property of the block but its slot, `views` or `views.foot`, so the user can move it.
 The navigation module binds `Alt+1`…`Alt+9` to the screens in the order of their
@@ -154,7 +154,7 @@ timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only
 for a thread that started others: how many it started, with how many wait for the
-user (blue, and the chip is tinted, as on the Live button), work, failed or are done
+user (blue, and the chip is tinted), work, failed or are done
 (`state/lineage.ts`). Its popover lists them, the ones that want the user first, each
 leading to its thread, and leads to the full **Agents** tab where their questions can
 be answered. A block can be brought into view where the layout put it with

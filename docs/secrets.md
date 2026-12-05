@@ -94,10 +94,10 @@ does not log it and the journal never sees it.
 `qcc secret ask NAME --prompt "<what it is for and where to get it>" [--project P | --global]`,
 run inside an agent's thread (or with `--thread <id>`):
 
-- The thread waits on a request, like a question to the user: it is "waiting" in the overview, the
-  sidebar and `qcc thread list --state waiting`, and the notifications plugin says so.
+- The thread waits on a request, like a question to the user: it is "waiting" in the sidebar and
+  `qcc thread list --state waiting`, and the notifications plugin says so.
 - The app shows a card with the agent's prompt, the scope, a password field and **Save** and
-  **Decline** (in the timeline, the overview, the Live wall and the lineage view). From a
+  **Decline** (in the timeline and the lineage view). From a
   terminal: `qcc secret answer <thread> <interaction>` reads the value like `set` does;
   `--decline` refuses. `qcc interaction resolve … --cancel` declines too, but a value cannot be
   given through `interaction resolve`, whose answer the timeline records.

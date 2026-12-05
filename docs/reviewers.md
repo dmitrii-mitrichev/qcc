@@ -100,8 +100,8 @@ Whatever the trigger, a round starts only if:
 
 ## Reviewers
 
-Each profile of a round is a service thread under the reviewed one (hidden: not in the sidebar,
-the overview or `qcc thread list` without `--hidden`; the panel opens it), in its directory, in the
+Each profile of a round is a service thread under the reviewed one (hidden: not in the sidebar
+or `qcc thread list` without `--hidden`; the panel opens it), in its directory, in the
 **`read-only`** permission mode (see [Permission mode](agents.md#permission-mode)): it reads and
 looks around, nothing that changes a file runs, and it never stops to ask you. Claude Code, Codex
 and opencode can run that way. An agent that cannot runs its reviewer in `ask` mode instead, and

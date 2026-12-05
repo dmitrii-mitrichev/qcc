@@ -33,50 +33,30 @@ The app is a control panel: you see all agents at once and can answer each of th
 ### Screens
 
 Screens open with icon buttons in the sidebar (the name and the shortcut are in the tooltip).
-Above the threads are the places where you watch agents (overview, Live, Metrics, plugin screens);
-at the bottom is configuration (Automations, MCP servers, Skills, Settings) and the archived threads switch.
-`Alt+1` … `Alt+9` open screens in the order of the buttons, `Ctrl+,` opens the settings. The Live
-button shows how many agents are working or waiting for you; it is blue if someone is waiting.
+Above the threads are the places where you watch agents (Metrics, plugin screens); at the bottom is
+configuration (Automations, MCP servers, Skills, Settings) and the archived threads switch.
+`Alt+1` … `Alt+9` open screens in the order of the buttons, `Ctrl+,` opens the settings. With no
+thread open the app shows the first screen in the list, Metrics unless you rearranged them.
 
-### Overview
+### Thread list
 
-Three columns: who is waiting for you (a question, a permission request, a failure, or a new answer
-you have not opened yet), who is working (what it is doing and how long the turn has been running),
-and who has finished (the last reply). A permission request can be answered right from the card. A
-thread with an unread answer is highlighted in the sidebar too; it becomes read when you open it.
-Under its title a sidebar row shows the agent as a short mark, its logo or else the initials of
-its name (the full name on hover), and the project the thread works on: the last folder of its
-directory, or of the checkout a worktree is made from, with a branch icon for a worktree; hover it
-for the full path. While the thread waits for you, has a new reply, failed or is working, the
-status follows the project after a dot (`· Needs your answer`, `· Run cargo test`); hover it for
-the whole text. Where the row is narrow, what the agent is doing is cut first and the project keeps
-its part of the row, while a question or a failure, shown in color, takes most of the row before it
-is cut.
-Threads started by other agents never count as unread: their answers are collected by the parent
-agent.
-A thread whose agent keeps a [task list](agents.md#task-list) shows how far it got (a checklist icon and `3/7`) on its
-card and at the end of its sidebar row; hover it for what the agent works on. A list the agent has
+The sidebar lists every thread. Under its title a row shows the agent as a short mark, its logo or
+else the initials of its name (the full name on hover), and the project the thread works on: the
+last folder of its directory, or of the checkout a worktree is made from, with a branch icon for a
+worktree; hover it for the full path. While the thread waits for you, has a new reply, failed or
+is working, the status follows the project after a dot (`· Needs your answer`, `· Run cargo test`);
+hover it for the whole text. Where the row is narrow, what the agent is doing is cut first and the
+project keeps its part of the row, while a question or a failure, shown in color, takes most of the
+row before it is cut. A thread with an unread answer is highlighted; it becomes read when you open
+it. Threads started by other agents never count as unread: their answers are collected by the
+parent agent.
+A thread whose agent keeps a [task list](agents.md#task-list) shows how far it got (a checklist
+icon and `3/7`) at the end of its row; hover it for what the agent works on. A list the agent has
 finished is no longer shown once its turn is over.
 A thread whose agent [waits on something in the background](agents.md#background-waits) — a
-command it left running, a monitor, a sub-agent, a timer — shows an hourglass on its card and
-sidebar row, with how soon the next one fires (`⌛ 4m`) or, when none has a time, how many there
-are; hover it for the list. An idle thread with an hourglass is not done: its agent comes back on
-its own.
-
-### Live
-
-`Ctrl+Shift+L`. A wall of tiles for all agents that are working, waiting for you, or finished a
-turn within the last 10 minutes (up to 24 tiles). Order: first those waiting for you, then the
-working ones (the one working longest first), then the recently finished. A tile shows the turn
-time, project, agent, model, tokens spent, context fill, and the agent's latest steps as they
-appear: commands with the tail of their output, edits, reads, tools, the answer being written. The
-steps sit in a box of limited height that always shows the latest one; a click on the tile opens
-the whole timeline. A question or permission request can be answered right from the tile.
-
-The switch in the header sets how big the tiles are, and the choice is remembered. Compact (the
-default) fits a dozen agents or more on a screen: as many columns as the window width allows, the
-last 5 steps with a line of output each. Detailed shows wider tiles with the last 10 steps and
-three lines of output.
+command it left running, a monitor, a sub-agent, a timer — shows an hourglass on its row, with how
+soon the next one fires (`⌛ 4m`) or, when none has a time, how many there are; hover it for the
+list. An idle thread with an hourglass is not done: its agent comes back on its own.
 
 ### Metrics
 
@@ -448,8 +428,8 @@ to the agent.
   grouped by reviewer or severity; `file:line` opens that line in Changes; findings are sent,
   dismissed and restored here. Below, how the thread is reviewed: profiles, agent, model and
   effort, delivery, trigger, delay, rounds at most, and the rounds' history (see
-  [Reviewers](reviewers.md)). Reviewers themselves are service threads, kept out of the sidebar
-  and the overview; "reasoning" opens one.
+  [Reviewers](reviewers.md)). Reviewers themselves are service threads, kept out of the sidebar;
+  "reasoning" opens one.
 - "Merge requests" (the `gitlab` plugin): the merge requests of the thread's branch in GitLab, with
   their state, pipeline, mergeability, approvals and unresolved threads; a title opens the merge
   request in the browser, **Refresh** asks GitLab again. Without a token or a GitLab remote it
@@ -494,7 +474,7 @@ are remembered, and the thread always stays visible.
 
 ### Thread menu
 
-Right-click a thread in the sidebar or a card in the overview: open, open in editor, rename
+Right-click a thread in the sidebar: open, open in editor, rename
 (`qcc thread rename`), move to a project, mark as read or unread, copy the id or the path, plugin
 commands for the thread (such as handing it off or reviewing its work), stop the turn, archive.
 Modules add items through `ui.threadMenuItem`.
@@ -520,7 +500,7 @@ A project can have an icon: the button left of its name in the project dialog op
 about sixty icons, a palette to color them (the shades follow the light or dark theme) and a field
 for an emoji instead; "Default" goes back to the folder icon. The icon is shown in the sidebar,
 in the project lists of the new thread and "Move to project" dialogs, and, once one is chosen,
-next to the project's name on overview cards, Live tiles and in a thread's details. To create a project: "+ Project" or the palette; to move a thread:
+next to the project's name in a thread's details. To create a project: "+ Project" or the palette; to move a thread:
 the palette, "Move this thread to a project…".
 
 A project, or a folder of threads outside projects, folds with a click on its heading (or `Enter`
@@ -529,11 +509,11 @@ its heading). `Alt`+click folds or unfolds every group, as does the button next 
 Folds are remembered between launches. A folded heading sums up what is hidden: a blue pill with
 the number of threads waiting for your answer, red for failed ones, orange for working ones, grey
 for threads with a new reply, and how many threads there are. The thread you have open stays in
-sight under the heading of its folded group, so going to a thread from the overview or a
+sight under the heading of its folded group, so going to a thread from a link or a
 notification does not undo a fold; moving a thread into a folded project unfolds it. While the list scrolls,
 the heading of the group in view stays at the top.
 
-`Ctrl+K` opens the command palette, `Ctrl+0` the overview.
+`Ctrl+K` opens the command palette.
 
 ### Back and forward
 
@@ -609,7 +589,7 @@ thread's project".
 
 When an agent asks for a secret (`qcc secret ask`), the thread waits like for a question, and the
 request is a card with the agent's explanation, the scope it will be stored in, a password field,
-**Save** and **Decline** — in the timeline, on the overview card, the Live tile and in the lineage
+**Save** and **Decline** — in the timeline and in the lineage
 view. Once answered, the timeline keeps one line: "Secret NAME stored", "declined" or "not
 answered".
 
@@ -675,7 +655,7 @@ button is released. A thread with children has an "Agents" tab (what each one is
 permission requests can be answered right there), and a child has a link to its parent in the
 header. Under the input field of such a thread there is a **Started agents** chip: how many
 children there are and how many of them are waiting for an answer (in blue, and the chip is
-highlighted like the Live button), working, failed and finished. A click opens the list of children
+highlighted), working, failed and finished. A click opens the list of children
 (those waiting first) with a jump to each and a link to the "Agents" tab. In the tab the children
 are shown as a tree (grandchildren under their parent; "Direct" keeps only direct children);
 archived ones are hidden behind a switch with their count. Filters by status (Waiting, Failed,
@@ -695,8 +675,8 @@ Screens, thread tabs, right panel tabs and plugin tabs are blocks, and you decid
 goes. Slots: the screen buttons at the top of the sidebar and at its foot (MCP, Skills, Settings),
 sections at the bottom of the sidebar (collapsible), thread tabs, right panel tabs, panels over the
 input field (the task list stands there), and chips under the input field (a block there is a chip that opens it in a popover). A block that needs a thread
-(the timeline, Changes, Context…) can be placed only in thread slots; the rest (Live, Metrics, plugin
-screens…) can go anywhere, for example Live as a sidebar section or Metrics as a thread tab. To
+(the timeline, Changes, Context…) can be placed only in thread slots; the rest (Metrics, plugin
+screens…) can go anywhere, for example Metrics as a sidebar section or a thread tab. To
 change the layout: Settings → Layout (drag by the handle, arrows, slot choice, "Hidden",
 "Reset layout"), or right-click a screen button, a tab or a sidebar section ("Move to…", "Hide",
 "Arrange blocks…"). The palette has "Open settings" (`Ctrl+,`), "Arrange blocks" and "Reset the

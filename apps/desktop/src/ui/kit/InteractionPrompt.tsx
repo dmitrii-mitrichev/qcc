@@ -61,7 +61,7 @@ function QuestionPrompt(props: Props & { request: Exclude<InteractionRequest, { 
       });
   };
 
-  // The blue border is the overview's color for "needs you".
+  // The blue border is the sidebar's color for "waiting for you".
   return (
     <Item
       variant="outline"

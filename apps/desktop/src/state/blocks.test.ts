@@ -14,8 +14,8 @@ import {
 } from "./blocks";
 
 const blocks: BlockInfo[] = [
-  { id: "overview", scope: "app", placement: { slot: "views", order: 0 } },
-  { id: "live", scope: "app", placement: { slot: "views", order: 5 } },
+  { id: "home", scope: "app", placement: { slot: "views", order: 0 } },
+  { id: "wall", scope: "app", placement: { slot: "views", order: 5 } },
   { id: "timeline", scope: "thread", placement: { slot: "thread.tabs", order: 0 } },
   { id: "changes", scope: "thread", placement: { slot: "thread.tabs", order: 10 } },
   { id: "usage", scope: "thread", placement: { slot: "thread.panel", order: 0 } },
@@ -28,7 +28,7 @@ const ids = (list: readonly BlockInfo[]) => list.map((block) => block.id);
 describe("block layout", () => {
   it("puts every block in its default place without a layout", () => {
     const { slots, hidden } = arrange(blocks, {});
-    expect(ids(slots.views)).toEqual(["overview", "live"]);
+    expect(ids(slots.views)).toEqual(["home", "wall"]);
     expect(ids(slots["thread.tabs"])).toEqual(["timeline", "changes"]);
     expect(ids(slots["thread.panel"])).toEqual(["usage", "details"]);
     expect(ids(slots.sidebar)).toEqual([]);
@@ -52,20 +52,20 @@ describe("block layout", () => {
   });
 
   it("reorders within a slot", () => {
-    const layout = moveBlock(blocks, {}, "live", "views", 0);
-    expect(ids(blocksIn(blocks, layout, "views"))).toEqual(["live", "overview"]);
-    const back = moveBlock(blocks, layout, "live", "views", 5);
-    expect(ids(blocksIn(blocks, back, "views"))).toEqual(["overview", "live"]);
+    const layout = moveBlock(blocks, {}, "wall", "views", 0);
+    expect(ids(blocksIn(blocks, layout, "views"))).toEqual(["wall", "home"]);
+    const back = moveBlock(blocks, layout, "wall", "views", 5);
+    expect(ids(blocksIn(blocks, back, "views"))).toEqual(["home", "wall"]);
   });
 
   it("appends when no position is given", () => {
-    const layout = moveBlock(blocks, {}, "overview", "thread.tabs");
-    expect(ids(blocksIn(blocks, layout, "thread.tabs"))).toEqual(["timeline", "changes", "overview"]);
+    const layout = moveBlock(blocks, {}, "home", "thread.tabs");
+    expect(ids(blocksIn(blocks, layout, "thread.tabs"))).toEqual(["timeline", "changes", "home"]);
   });
 
   it("hides a block and shows it again", () => {
-    const hidden = moveBlock(blocks, {}, "live", null);
-    expect(ids(arrange(blocks, hidden).hidden)).toEqual(["extra", "live"]);
+    const hidden = moveBlock(blocks, {}, "wall", null);
+    expect(ids(arrange(blocks, hidden).hidden)).toEqual(["extra", "wall"]);
     const shown = moveBlock(blocks, hidden, "extra", "sidebar");
     expect(ids(blocksIn(blocks, shown, "sidebar"))).toEqual(["extra"]);
   });
@@ -82,17 +82,17 @@ describe("block layout", () => {
   });
 
   it("stores only what differs from the defaults and keeps places of blocks not here now", () => {
-    const layout = moveBlock(blocks, { "plugin/board": { slot: "sidebar", order: 0 } }, "live", "views", 1);
-    // `overview` stays at its default order, so nothing is written for it.
-    expect(layout).toEqual({ "plugin/board": { slot: "sidebar", order: 0 }, live: { slot: "views", order: 10 } });
+    const layout = moveBlock(blocks, { "plugin/board": { slot: "sidebar", order: 0 } }, "wall", "views", 1);
+    // `home` stays at its default order, so nothing is written for it.
+    expect(layout).toEqual({ "plugin/board": { slot: "sidebar", order: 0 }, wall: { slot: "views", order: 10 } });
     const later = [...blocks, { id: "plugin/board", scope: "app", placement: { slot: "views", order: 100 } } as BlockInfo];
     expect(ids(blocksIn(later, layout, "sidebar"))).toEqual(["plugin/board"]);
   });
 
   it("puts a block that arrives later at its default place among the user's order", () => {
-    const layout = moveBlock(blocks, {}, "live", "views", 0);
+    const layout = moveBlock(blocks, {}, "wall", "views", 0);
     const later = [...blocks, { id: "metrics", scope: "app", placement: { slot: "views", order: 20 } } as BlockInfo];
-    expect(ids(blocksIn(later, layout, "views"))).toEqual(["live", "overview", "metrics"]);
+    expect(ids(blocksIn(later, layout, "views"))).toEqual(["wall", "home", "metrics"]);
   });
 
   it("loads a layout that names blocks no module offers any more", () => {
@@ -130,6 +130,8 @@ describe("block layout", () => {
       parseLayout({
         "insights.usage": { slot: null, order: 0 },
         "mcp.panel": { slot: "thread.tabs", order: 4 },
+        overview: { slot: "views", order: 0 },
+        live: { slot: "sidebar", order: 3 },
         "plugin:notes/thread": { slot: null, order: 0 },
       }),
     ).toEqual({ "plugin:notes/thread": { slot: null, order: 0 } });

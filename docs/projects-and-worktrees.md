@@ -3,7 +3,7 @@
 ## Projects
 
 A project is a name and several repositories or folders. Threads are grouped by project: in the
-app's sidebar, in the overview, and in `qcc thread list --json` (the `project` field).
+app's sidebar and in `qcc thread list --json` (the `project` field).
 
 ```sh
 qcc project create Shop --folder ~/src/shop-api --folder ~/src/shop-web

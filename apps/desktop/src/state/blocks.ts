@@ -148,6 +148,9 @@ export const RETIRED_BLOCKS: Readonly<Record<string, string>> = {
   "skills.panel": "insights.thread",
 };
 
+/** Built-in blocks gone for good with nothing in their place; a stored layout drops them too. */
+const REMOVED_BLOCKS: ReadonlySet<string> = new Set(["overview", "live"]);
+
 export function currentBlockId(id: string): string {
   return Object.hasOwn(RETIRED_BLOCKS, id) ? RETIRED_BLOCKS[id]! : id;
 }
@@ -157,7 +160,7 @@ export function parseLayout(value: unknown): Layout {
   if (!value || typeof value !== "object" || Array.isArray(value)) return defaultLayout;
   const layout: Record<string, Placement> = {};
   for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (!entry || typeof entry !== "object" || Object.hasOwn(RETIRED_BLOCKS, id)) continue;
+    if (!entry || typeof entry !== "object" || Object.hasOwn(RETIRED_BLOCKS, id) || REMOVED_BLOCKS.has(id)) continue;
     const { slot, order } = entry as Record<string, unknown>;
     if (typeof order !== "number" || !Number.isFinite(order)) continue;
     if (slot === null || (typeof slot === "string" && SLOT_IDS.has(slot))) {
