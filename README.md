@@ -24,9 +24,9 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, shown under it in the sidebar" width="100%">
+  <img src="docs/images/demo.gif" alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work" width="100%">
   <br>
-  <sub><i>A lead agent delegated three tasks to children in their own worktrees, waited for them and reports back. The children sit under it in the sidebar.</i></sub>
+  <sub><i>A lead agent hands three tasks to children in their own worktrees. They work side by side under it in the sidebar; one waits for permission to run its tests, answered from the lead's Agents tab, and the lead reports back.</i></sub>
 </p>
 
 ---
@@ -105,6 +105,16 @@ agents start other agents, and is extended with WebAssembly plugins.
     <td width="50%" valign="top">
       <img src="docs/images/changes.png" alt="The Changes tab of a worktree thread with a review comment on a line">
       <p align="center"><b>Review</b><br><sub>Comment on lines of a worktree's diff, send the comments to the agent, apply or merge.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, shown under it in the sidebar">
+      <p align="center"><b>Orchestration</b><br><sub>A lead agent delegated three tasks, waited for them and reports back. Children sit under it.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/agents.png" alt="The Agents tab of a lead thread: one child is done, one is working, one waits for permission to run a command, with Allow and Deny right on its card">
+      <p align="center"><b>Agents</b><br><sub>What each child of a thread is doing. Answer a permission prompt right from the card.</sub></p>
     </td>
   </tr>
 </table>
