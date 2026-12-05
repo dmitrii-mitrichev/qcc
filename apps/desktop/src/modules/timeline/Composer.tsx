@@ -229,15 +229,22 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 void send(event.altKey && canSteer ? other : delivery);
               }}
             />
-            {/* Two groups: the chips, then the status with the send controls. When they do not fit
-                on one line the second goes whole onto its own line, at the right. The chips compact
-                where even their own line is narrow (the `composer` container); its queries are in
-                px: under the webview's zoom, rem in them scales. */}
-            <InputGroupAddon align="block-end" className="@container/composer flex-wrap gap-x-3 gap-y-1.5">
-              <div className="flex min-w-0 flex-[1_1_auto] flex-wrap items-center gap-x-3 gap-y-1.5">
+            {/* One line, always: the chips, then the status with the send controls. As the bar (the
+                `composer` container) narrows, the effort and mode chips drop their labels (700px),
+                then the model chip its name (560px), then the agents chip all but its total and
+                who waits, the status its word and the context its percentage, or all of it
+                without a ring (520px), and last Send its word, the chips their chevrons, the
+                agents chip who waits (its tint stays) and the context its ring (400px; the Context
+                panel still has it). The queries are in px: under the webview's zoom, rem in them
+                scales. */}
+            <InputGroupAddon align="block-end" className="@container/composer flex-nowrap gap-2">
+              {/* Clipped rather than run under Send when even the narrowest chips do not fit; the
+                  padding keeps the focus rings in. */}
+              <div className="-m-1 flex min-w-0 flex-1 items-center gap-x-3 overflow-hidden p-1 @max-[560px]/composer:gap-x-2">
                 <InputGroupButton
                   size="icon-xs"
                   variant="ghost"
+                  className="flex-none"
                   onClick={() => void files.pick().then(() => input.current?.focus())}
                   aria-label="Attach files"
                   title={
@@ -248,10 +255,10 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
                 >
                   <PaperclipIcon />
                 </InputGroupButton>
-                {files.dragging && <span className="text-primary">Drop to attach</span>}
+                {files.dragging && <span className="truncate text-primary">Drop to attach</span>}
                 <BlockChips slot="thread.composer" context={props.context} />
               </div>
-              <div className="ml-auto flex min-w-0 flex-[0_1_auto] flex-wrap items-center justify-end gap-x-2 gap-y-1.5">
+              <div className="flex flex-none items-center gap-2">
                 <ComposerStatus status={status} />
                 {usage && used !== null && <ContextUsage used={used} usage={usage} />}
                 <div className="flex flex-none items-center gap-2">
@@ -333,7 +340,13 @@ function ContextUsage({ used, usage }: { used: number; usage: UsageSnapshot }) {
   const breakdown = last.input_tokens + (last.cached_input_tokens ?? 0) + last.output_tokens > 0;
   return (
     <Context usedTokens={used} maxTokens={usage.model_context_window ?? null} usage={last}>
-      <ContextTrigger className="flex-none" />
+      <ContextTrigger
+        className={cn(
+          "flex-none @max-[400px]/composer:hidden",
+          "@max-[520px]/composer:**:data-[slot=context-share]:hidden",
+          "@max-[520px]/composer:has-data-[slot=context-tokens]:hidden",
+        )}
+      />
       <ContextContent>
         <ContextContentHeader />
         {breakdown && (
@@ -352,15 +365,18 @@ function ContextUsage({ used, usage }: { used: number; usage: UsageSnapshot }) {
 /** The live region stays mounted, so screen readers hear each status as it changes. */
 function ComposerStatus({ status }: { status: Status | null }) {
   return (
-    <span role="status" aria-live="polite" className="flex min-w-0 items-center" title={status?.text}>
+    <span role="status" aria-live="polite" className="flex items-center" title={status?.text}>
       {status && <span className="sr-only">{status.text}</span>}
       {status?.label === null && (
         <span aria-hidden className="status-working size-2 flex-none rounded-full bg-current" />
       )}
       {status?.label && (
-        <span aria-hidden className="min-w-0 truncate">
-          {status.label}
-        </span>
+        <>
+          <span aria-hidden className="max-w-36 truncate @max-[520px]/composer:hidden">
+            {status.label}
+          </span>
+          <span aria-hidden className="hidden size-2 flex-none rounded-full bg-current @max-[520px]/composer:block" />
+        </>
       )}
     </span>
   );
@@ -390,8 +406,15 @@ function SendButton(props: {
       ? `${current.description} · Enter · Alt+Enter to ${other} instead`
       : "This agent cannot take a message in the middle of a turn, so it waits for the turn to end · Enter";
   const send = (
-    <InputGroupButton type="submit" variant="default" size="sm" disabled={props.disabled} title={title}>
-      {busy ? current.title : "Send"} <ArrowUpIcon />
+    <InputGroupButton
+      type="submit"
+      variant="default"
+      size="sm"
+      disabled={props.disabled}
+      title={title}
+      aria-label={busy ? current.title : "Send"}
+    >
+      <span className="@max-[400px]/composer:hidden">{busy ? current.title : "Send"}</span> <ArrowUpIcon />
     </InputGroupButton>
   );
   if (!steerable) return send;

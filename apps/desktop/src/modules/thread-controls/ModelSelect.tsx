@@ -38,10 +38,11 @@ import { cn } from "@/lib/utils";
 
 /**
  * A select drawn as a chip of the composer bar, beside the model selector's trigger; add a tone.
- * Where the bar is narrow only its mark shows: the tooltip and the open list still name it.
+ * Where the bar is narrow only its mark shows: the tooltip and the open list still name it. These
+ * labels go first, before the model's name (`ModelChip`); where it is narrowest the chevron goes too.
  */
 export const CHIP_SELECT =
-  "h-6! gap-1 bg-card px-2 text-xs [&_svg:not([class*='size-'])]:size-3 @max-[480px]/composer:**:data-[slot=choice-label]:hidden";
+  "h-6! flex-none gap-1 bg-card px-2 text-xs [&_svg:not([class*='size-'])]:size-3 @max-[700px]/composer:**:data-[slot=choice-label]:hidden @max-[400px]/composer:[&>svg]:hidden";
 
 export function lockReason(thread: Thread): string | null {
   if (thread.archived) return "The agent of this archived thread";
@@ -80,7 +81,9 @@ export function ModelChip({ thread }: ThreadContext) {
   const agent = providerName(allPlugins, thread.provider);
 
   return (
-    <span className="inline-flex items-center gap-1">
+    // `contents`: the trigger and the effort are items of the composer bar, so the model's name is
+    // what gives way where the bar is short of room.
+    <span className="contents">
       <ModelSelector
         open={open}
         onOpenChange={(next) => {
@@ -97,12 +100,12 @@ export function ModelChip({ thread }: ThreadContext) {
               size="xs"
               aria-label={`Agent and model: ${agent}, ${model}`}
               title={locked ?? `${agent} · ${model} — go on with another model or agent`}
-              className="max-w-56 bg-card text-muted-foreground @max-[480px]/composer:max-w-28"
+              className="max-w-56 min-w-9 shrink bg-card text-muted-foreground @max-[560px]/composer:max-w-none"
             />
           }
         >
           <AgentMarkView mark={agentMark(allPlugins, thread.provider)} className="w-4" />
-          <span className="truncate">{model}</span>
+          <span className="truncate @max-[560px]/composer:hidden">{model}</span>
         </ModelSelectorTrigger>
         <ModelSelectorContent title="Agent and model" filter={modelFilter} showCloseButton={false} className="sm:max-w-md">
           {confirming ? (
@@ -331,7 +334,7 @@ function EffortChip({ thread, locked }: { thread: Thread; locked: string | null 
   return (
     <Choice
       size="sm"
-      aria-label="Effort"
+      aria-label={chosen?.label ?? "Effort"}
       className={cn(CHIP_SELECT, toneChip(chosen?.strength?.tone))}
       value={current}
       disabled={locked !== null}

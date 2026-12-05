@@ -112,7 +112,7 @@ export function BlockChips({ slot, context }: { slot: SlotId; context: ThreadCon
   const blocks = useSlot(slot).filter((block) => blockApplies(block, context));
   if (blocks.length === 0) return null;
   return (
-    <span className="flex flex-wrap items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-1.5">
       {blocks.map((block) => (
         <BlockChip key={block.id} block={block} context={context} />
       ))}

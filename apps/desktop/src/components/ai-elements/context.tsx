@@ -78,7 +78,11 @@ const ContextIcon = ({ share }: { share: number }) => {
 
 export type ContextTriggerProps = ComponentProps<typeof Button>;
 
-/** The percentage with a ring, or only the tokens when the limit is unknown. */
+/**
+ * The percentage with a ring, or only the tokens when the limit is unknown. For a caller short of
+ * room the label is `data-slot="context-share"` (beside the ring, which can stand alone) or
+ * `"context-tokens"` (the whole of the trigger).
+ */
 export const ContextTrigger = ({ className, ...props }: ContextTriggerProps) => {
   const value = useContextValue();
   const share = usedShare(value);
@@ -98,7 +102,7 @@ export const ContextTrigger = ({ className, ...props }: ContextTriggerProps) => 
         />
       }
     >
-      <span>{label}</span>
+      <span data-slot={share === null ? "context-tokens" : "context-share"}>{label}</span>
       {share !== null && <ContextIcon share={share} />}
     </HoverCardTrigger>
   );

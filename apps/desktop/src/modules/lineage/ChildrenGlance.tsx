@@ -23,7 +23,14 @@ export function ChildrenChip({ children }: { children: readonly Thread[] }) {
       {tallyParts(tally).map((part) => (
         <span
           key={part.key}
-          className={cn("flex items-center gap-1", part.key === "waiting" && "font-medium text-(--blue)")}
+          className={cn(
+            "flex items-center gap-1",
+            // Where the composer bar is narrow the total stays, and what waits for the user
+            // until the tint of the chip alone has to say it.
+            part.key === "waiting"
+              ? "font-medium text-(--blue) @max-[400px]/composer:hidden"
+              : "@max-[520px]/composer:hidden",
+          )}
           data-attention={part.key === "waiting" ? "" : undefined}
         >
           <span className={`dot ${part.key === "working" ? "active" : part.key === "done" ? "idle" : part.key}`} />

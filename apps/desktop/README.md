@@ -148,8 +148,10 @@ none looser than the parent's. For archived threads, which have no composer, the
 (`archivedSummary`). How strong an effort level or a mode is (bars and a tone, ranked by place
 in the model's list of levels, not by name) is `state/levels.ts`; `ui/kit/Level.tsx` draws it
 (`LevelBars`, `ModeIcon`, the tone classes on theme variables), and a `Choice` option's
-`detail` is the line under it in the list. The composer's bar is a `composer` container: the
-chips drop their labels under 30rem and Stop its word under 26rem. The
+`detail` is the line under it in the list. The composer's bar is one line and a `composer`
+container: as it narrows, its chips and controls give up their words in steps (the order and the
+widths are in a comment in `modules/timeline/Composer.tsx`), and what still does not fit is
+clipped at the end of the chips, never pushed under Send. The
 timeline module draws this slot under its message box (`BlockChips` from
 `ui/blocks.tsx`), so the chips are there wherever the timeline is. By default
 `modules/lineage` puts **Started agents** there (block `agents.glance`), shown only

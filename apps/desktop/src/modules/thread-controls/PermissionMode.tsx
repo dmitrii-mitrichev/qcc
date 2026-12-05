@@ -23,7 +23,7 @@ function ModeSelect({ thread, provider, parent, chip }: ThreadContext & { chip: 
   return (
     <Choice
       size="sm"
-      aria-label="Permission mode"
+      aria-label={chosen ? `Permission mode: ${chosen.label}` : "Permission mode"}
       className={chip ? cn(CHIP_SELECT, toneChip(chosen?.strength?.tone)) : undefined}
       value={current}
       disabled={active}
