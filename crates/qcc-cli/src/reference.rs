@@ -48,7 +48,7 @@ fn render_command(out: &mut String, command: &Command, parents: &[&str], level: 
     path.push(command.get_name());
     let name = path.join(" ");
     let hashes = "#".repeat(level);
-    let _ = writeln!(out, "\n{hashes} `{name}`\n");
+    let _ = writeln!(out, "\n{hashes} {name}\n");
     if let Some(about) = command.get_long_about().or(command.get_about()) {
         let _ = writeln!(out, "{}\n", markdown(&about.to_string()));
     }
@@ -114,7 +114,7 @@ fn render_command(out: &mut String, command: &Command, parents: &[&str], level: 
     }
 }
 
-/// The heading id GitHub and the website give `### \`qcc thread spawn\``.
+/// The heading id GitHub and the website give `### qcc thread spawn`.
 fn anchor(parent: &str, sub: &Command) -> String {
     format!("{parent} {}", sub.get_name()).replace(' ', "-")
 }

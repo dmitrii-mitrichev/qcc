@@ -17,13 +17,13 @@ Plugins add commands of their own, run as `qcc <plugin> <command> [--thread <id>
 [--<param> <value>]…`; `qcc command list` shows what is installed. The bundled ones are described
 with their plugins, for example [`handoff` and `review`](orchestration.md#the-orchestration-plugin).
 
-## `qcc daemon`
+## qcc daemon
 
 Inspect the daemon.
 
 - [`qcc daemon status`](#qcc-daemon-status) — Show whether the daemon is running and where it lives.
 
-### `qcc daemon status`
+### qcc daemon status
 
 Show whether the daemon is running and where it lives.
 
@@ -31,7 +31,7 @@ Show whether the daemon is running and where it lives.
 qcc daemon status [OPTIONS]
 ```
 
-## `qcc thread`
+## qcc thread
 
 Create, drive and inspect threads.
 
@@ -65,7 +65,7 @@ Create, drive and inspect threads.
 - [`qcc thread show`](#qcc-thread-show) — Show a thread and its timeline.
 - [`qcc thread events`](#qcc-thread-events) — Print a thread's events.
 
-### `qcc thread spawn`
+### qcc thread spawn
 
 Start a new thread with a provider.
 
@@ -93,7 +93,7 @@ qcc thread spawn [OPTIONS]
 - `--without-skill <NAME>` — Leave out a skill every session gets. Repeatable.
 - `--follow` — Stream the thread's events until the first turn settles.
 
-### `qcc thread send`
+### qcc thread send
 
 Send a message to a thread. While a turn is running the message is queued behind it, or fed into it with --steer.
 
@@ -109,7 +109,7 @@ qcc thread send [OPTIONS] <THREAD> <TEXT>
 - `--attach <FILE>` — Attach a file to the message: qcc keeps a copy, and the agent looks at an image or reads the file. Repeatable.
 - `--follow` — Stream the thread's events until the turn that takes this message settles.
 
-### `qcc thread mode`
+### qcc thread mode
 
 Change a thread's permission mode: read-only, ask, accept-edits, auto, full, or `default` for the agent's own configuration.
 
@@ -120,7 +120,7 @@ qcc thread mode [OPTIONS] <THREAD> <MODE>
 - `<THREAD>`
 - `<MODE>`
 
-### `qcc thread skills`
+### qcc thread skills
 
 The skills a thread's sessions get; with --on and --off, turn skills on or off for this thread alone. Off takes effect with its next session; on is told to a running session with the next message.
 
@@ -132,7 +132,7 @@ qcc thread skills [OPTIONS] <THREAD>
 - `--on <NAME>` — Turn this skill on in the thread. Repeatable.
 - `--off <NAME>` — Turn this skill off in the thread. Repeatable.
 
-### `qcc thread mcp`
+### qcc thread mcp
 
 The MCP servers of a thread's session and the ones it keeps off; with --off and --on, turn servers set up in qcc (`qcc mcp list`) off or on for this thread alone, not the threads it starts. The agent's own servers are shown, not switched.
 
@@ -144,7 +144,7 @@ qcc thread mcp [OPTIONS] <THREAD>
 - `--off <NAME>` — Keep this server off in the thread. Repeatable.
 - `--on <NAME>` — Turn this server on again. Repeatable.
 
-### `qcc thread rename`
+### qcc thread rename
 
 Name a thread.
 
@@ -155,7 +155,7 @@ qcc thread rename [OPTIONS] <THREAD> <TITLE>
 - `<THREAD>`
 - `<TITLE>`
 
-### `qcc thread reset`
+### qcc thread reset
 
 Start the conversation afresh in the same thread: the next message starts a new session. What came before stays in the timeline as an earlier conversation.
 
@@ -165,7 +165,7 @@ qcc thread reset [OPTIONS] <THREAD>
 
 - `<THREAD>`
 
-### `qcc thread turns`
+### qcc thread turns
 
 List the turns of a thread that ended, numbered, and whether the thread can be forked from each one.
 
@@ -175,7 +175,7 @@ qcc thread turns [OPTIONS] <THREAD>
 
 - `<THREAD>`
 
-### `qcc thread fork`
+### qcc thread fork
 
 Fork a thread from the end of one of its turns: a new thread whose agent goes on from there with the conversation up to it. The thread itself is left as it is. Only the conversation is forked; the files are as they are now.
 
@@ -190,7 +190,7 @@ qcc thread fork [OPTIONS] <THREAD> [TURN]
 - `--prompt <PROMPT>` — The fork's first message.
 - `--follow` — Stream the fork's events until its first turn settles.
 
-### `qcc thread context`
+### qcc thread context
 
 Show what the agent's context window holds, part by part, as it last said; for agents that do not break it down, only how full it is.
 
@@ -200,7 +200,7 @@ qcc thread context [OPTIONS] <THREAD>
 
 - `<THREAD>`
 
-### `qcc thread compact`
+### qcc thread compact
 
 Ask the agent to compact its context: to sum up the conversation so far and go on from the summary. Only for agents that can (`qcc plugin list`).
 
@@ -211,7 +211,7 @@ qcc thread compact [OPTIONS] <THREAD>
 - `<THREAD>`
 - `--follow` — Stream the thread's events until the compaction settles.
 
-### `qcc thread deliver`
+### qcc thread deliver
 
 Bring what a thread did in its worktree back to the directory it was made from: as uncommitted changes, or with --merge as a merge of its branch.
 
@@ -222,7 +222,7 @@ qcc thread deliver [OPTIONS] <THREAD>
 - `<THREAD>`
 - `--merge`
 
-### `qcc thread isolate`
+### qcc thread isolate
 
 Move a thread that works in its directory into a worktree of its own, between turns. With --carry its uncommitted changes go along and leave the directory.
 
@@ -237,7 +237,7 @@ qcc thread isolate [OPTIONS] <THREAD>
 - `--branch <NAME>` — What the environment calls the thread's branch, e.g. `feature/BGT-123` [default: qcc/&lt;thread id&gt;]. A branch that exists already, locally or on a remote, is refused without --reuse-branch. Archiving the thread keeps a branch named here unless nothing was committed on it.
 - `--reuse-branch` — Continue on --branch if it exists already: the local branch, or else the one fetched from a remote. Changes are then counted from where the branch stood.
 
-### `qcc thread project`
+### qcc thread project
 
 Put a thread into a project (id or name), or take it out with `none`.
 
@@ -248,7 +248,7 @@ qcc thread project [OPTIONS] <THREAD> <PROJECT>
 - `<THREAD>`
 - `<PROJECT>`
 
-### `qcc thread parent`
+### qcc thread parent
 
 Place a thread under another thread, or let it stand on its own with `none`.
 
@@ -259,7 +259,7 @@ qcc thread parent [OPTIONS] <THREAD> <PARENT>
 - `<THREAD>`
 - `<PARENT>`
 
-### `qcc thread unqueue`
+### qcc thread unqueue
 
 Take a queued message back before it is delivered and print it. The id is the `queue_id` that `thread send --json` printed.
 
@@ -270,7 +270,7 @@ qcc thread unqueue [OPTIONS] <THREAD> <QUEUE_ID>
 - `<THREAD>`
 - `<QUEUE_ID>`
 
-### `qcc thread agent`
+### qcc thread agent
 
 Go on with another agent, model or effort. Another agent starts a new session and is told the conversation so far; `qcc provider models` lists the models and their effort levels.
 
@@ -283,7 +283,7 @@ qcc thread agent [OPTIONS] <THREAD> <PROVIDER>
 - `--model <MODEL>` — Absent: the agent's default model.
 - `--effort <LEVEL>` — Absent: the agent's default effort.
 
-### `qcc thread stop`
+### qcc thread stop
 
 Interrupt the running turn of a thread.
 
@@ -294,7 +294,7 @@ qcc thread stop [OPTIONS] <THREAD>
 - `<THREAD>`
 - `--release` — Also release the provider session.
 
-### `qcc thread wait`
+### qcc thread wait
 
 Wait until threads settle (idle, failed or archived) and print each one's state and last message. Exit code 0: every last turn completed; 1: one failed or was interrupted; 124: the timeout ran out first.
 
@@ -306,7 +306,7 @@ qcc thread wait [OPTIONS] <THREADS>...
 - `--any` — Return when any of them settles.
 - `--timeout <SECONDS>` — Give up after this many seconds.
 
-### `qcc thread list`
+### qcc thread list
 
 List threads, oldest first, children under their parents.
 
@@ -319,7 +319,7 @@ qcc thread list [OPTIONS]
 - `--state <STATE>` — Only threads in this state: working, waiting (for the user), idle, failed or archived.
 - `--hidden` — Include hidden threads, which plugins keep for their own use.
 
-### `qcc thread changes`
+### qcc thread changes
 
 List the files a thread changed in its environment, and the commits it made there.
 
@@ -332,7 +332,7 @@ qcc thread changes [OPTIONS] <THREAD>
 - `--from <COMMIT>` — Only the changes after this commit, as `qcc thread changes` lists them; after the base when only `--to` is given.
 - `--to <COMMIT>` — Only the changes up to this commit, included; up to the directory as it is now, uncommitted work too, when only `--from` is given.
 
-### `qcc thread paths`
+### qcc thread paths
 
 Find files and folders in a thread's working directory by a fuzzy query, as the app's composer does after `@`: best first, one path a line, a folder with `/` at its end.
 
@@ -344,7 +344,7 @@ qcc thread paths [OPTIONS] <THREAD> [QUERY]
 - `<QUERY>` — Characters of the path, in order; every path, shortest first, without it.
 - `--limit <LIMIT>` — At most this many paths.
 
-### `qcc thread cat`
+### qcc thread cat
 
 Print a text file of a thread's working directory, as the app's viewer reads it. Paths are relative to that directory and may not lead out of it.
 
@@ -356,7 +356,7 @@ qcc thread cat [OPTIONS] <THREAD> <PATH>
 - `<PATH>`
 - `--max-bytes <MAX_BYTES>` — Refuse text longer than this many bytes (2 MiB by default).
 
-### `qcc thread ls`
+### qcc thread ls
 
 List a folder of a thread's working directory as the app's file tree does: what git ignores is left out, folders first with `/` at their end.
 
@@ -368,7 +368,7 @@ qcc thread ls [OPTIONS] <THREAD> [PATH]
 - `<PATH>` — Relative to the working directory; the directory itself without it.
 - `--ignored` — List what git ignores too (all but `.git`), marked `(ignored)`.
 
-### `qcc thread search`
+### qcc thread search
 
 Find a word in the files of a thread's working directory, as the app's viewer looks up where a name is used: one match a line, as `path:line:column: text`. The query is literal text, not a pattern; what git ignores, binary files and files over 2 MiB are left out.
 
@@ -382,7 +382,7 @@ qcc thread search [OPTIONS] <THREAD> <QUERY>
 - `-i, --ignore-case` — Let letters match in either case.
 - `--limit <LIMIT>` — At most this many matches (500 by default, up to 5000).
 
-### `qcc thread diff`
+### qcc thread diff
 
 Print everything a thread changed in its environment as a unified diff.
 
@@ -397,7 +397,7 @@ qcc thread diff [OPTIONS] <THREAD> [PATHS]...
 - `--to <COMMIT>` — Only the changes up to this commit, included; up to the directory as it is now, uncommitted work too, when only `--from` is given.
 - `--full` — Show each changed file whole, its unchanged lines as context, not just a few lines around each change.
 
-### `qcc thread archive`
+### qcc thread archive
 
 Put a thread away: release its session and remove its environment. The timeline stays readable. The threads started under it go too, at any depth, deepest first; those still working are stopped. One that refuses (uncommitted work without --force) stays, and so do the threads above it; the rest go.
 
@@ -409,7 +409,7 @@ qcc thread archive [OPTIONS] <THREAD>
 - `--force` — Remove the environments even if uncommitted work is lost.
 - `--no-descendants` — Archive only this thread and leave the threads under it as they are.
 
-### `qcc thread show`
+### qcc thread show
 
 Show a thread and its timeline.
 
@@ -420,7 +420,7 @@ qcc thread show [OPTIONS] <THREAD>
 - `<THREAD>`
 - `--last <N>` — Only the last N lines of the timeline (with --json, its last N events).
 
-### `qcc thread events`
+### qcc thread events
 
 Print a thread's events.
 
@@ -432,7 +432,7 @@ qcc thread events [OPTIONS] <THREAD>
 - `--after <AFTER>` — Only events after this sequence number. Default: `0`.
 - `--follow` — Keep printing events as they are appended.
 
-## `qcc comment`
+## qcc comment
 
 Comments on lines of a thread's changes: left by the user, dealt with by the agent.
 
@@ -442,7 +442,7 @@ Comments on lines of a thread's changes: left by the user, dealt with by the age
 - [`qcc comment reopen`](#qcc-comment-reopen) — Open resolved comments again.
 - [`qcc comment delete`](#qcc-comment-delete) — Take a comment back.
 
-### `qcc comment list`
+### qcc comment list
 
 The open comments on a thread's changes.
 
@@ -453,7 +453,7 @@ qcc comment list [OPTIONS]
 - `--thread <THREAD>` — The thread [default: $QCC_THREAD_ID, set inside agent sessions]. Environment: `QCC_THREAD_ID`.
 - `--all` — Resolved comments too.
 
-### `qcc comment add`
+### qcc comment add
 
 Leave a comment on a line of a thread's changes.
 
@@ -467,7 +467,7 @@ qcc comment add [OPTIONS] <PATH> <LINE> <TEXT>
 - `<TEXT>`
 - `--old` — The line number counts in the code before the change: a removed line.
 
-### `qcc comment resolve`
+### qcc comment resolve
 
 Mark comments dealt with.
 
@@ -478,7 +478,7 @@ qcc comment resolve [OPTIONS] <IDS>...
 - `<IDS>`
 - `--note <NOTE>` — What was done about them.
 
-### `qcc comment reopen`
+### qcc comment reopen
 
 Open resolved comments again.
 
@@ -488,7 +488,7 @@ qcc comment reopen [OPTIONS] <IDS>...
 
 - `<IDS>`
 
-### `qcc comment delete`
+### qcc comment delete
 
 Take a comment back.
 
@@ -498,13 +498,13 @@ qcc comment delete [OPTIONS] <ID>
 
 - `<ID>`
 
-## `qcc interaction`
+## qcc interaction
 
 Answer approvals and questions agents are waiting on.
 
 - [`qcc interaction resolve`](#qcc-interaction-resolve) — Answer a pending approval or question.
 
-### `qcc interaction resolve`
+### qcc interaction resolve
 
 Answer a pending approval or question.
 
@@ -518,7 +518,7 @@ qcc interaction resolve [OPTIONS] <--option <OPTION>|--text <TEXT>|--cancel> <TH
 - `--text <TEXT>` — Answer with free text.
 - `--cancel` — Decline to answer.
 
-## `qcc secret`
+## qcc secret
 
 Secrets agents use without seeing them: store, list, run a command with them, ask the user for one.
 
@@ -529,7 +529,7 @@ Secrets agents use without seeing them: store, list, run a command with them, as
 - [`qcc secret ask`](#qcc-secret-ask) — From an agent's thread: ask the user for a secret. The thread waits until the user stores a value in the app (or with `qcc secret answer`) or declines. Exits non-zero unless it was stored.
 - [`qcc secret answer`](#qcc-secret-answer) — Answer a thread's request for a secret: the value is read like `set` reads it.
 
-### `qcc secret list`
+### qcc secret list
 
 The secrets (never their values) and where the values are kept. Inside an agent's thread: the global ones and those of the thread's project.
 
@@ -540,7 +540,7 @@ qcc secret list [OPTIONS]
 - `--project <PROJECT>` — A project's secret (by id or name) [default: the project of $QCC_THREAD_ID].
 - `--global` — A global secret, for every project.
 
-### `qcc secret set`
+### qcc secret set
 
 Store a secret, or replace its value. The value is read from stdin, or asked for without echo on a terminal; one trailing newline is dropped.
 
@@ -552,7 +552,7 @@ qcc secret set [OPTIONS] <NAME>
 - `--project <PROJECT>` — A project's secret (by id or name) [default: the project of $QCC_THREAD_ID].
 - `--global` — A global secret, for every project.
 
-### `qcc secret remove`
+### qcc secret remove
 
 Delete a secret.
 
@@ -564,7 +564,7 @@ qcc secret remove [OPTIONS] <NAME>
 - `--project <PROJECT>` — A project's secret (by id or name) [default: the project of $QCC_THREAD_ID].
 - `--global` — A global secret, for every project.
 
-### `qcc secret exec`
+### qcc secret exec
 
 Run a command with secrets in its environment. Its stdout and stderr come back with those values replaced by `[secret:NAME]`; the exit code is the command's.
 
@@ -577,7 +577,7 @@ qcc secret exec [OPTIONS] --env <NAMES> -- <COMMAND>...
 - `--global` — A global secret, for every project.
 - `<COMMAND>` — The command and its arguments, after `--`.
 
-### `qcc secret ask`
+### qcc secret ask
 
 From an agent's thread: ask the user for a secret. The thread waits until the user stores a value in the app (or with `qcc secret answer`) or declines. Exits non-zero unless it was stored.
 
@@ -591,7 +591,7 @@ qcc secret ask [OPTIONS] --prompt <PROMPT> <NAME>
 - `--global` — A global secret, for every project.
 - `--thread <THREAD>` — The thread that asks [default: $QCC_THREAD_ID].
 
-### `qcc secret answer`
+### qcc secret answer
 
 Answer a thread's request for a secret: the value is read like `set` reads it.
 
@@ -603,7 +603,7 @@ qcc secret answer [OPTIONS] <THREAD> <INTERACTION>
 - `<INTERACTION>`
 - `--decline` — Refuse to give the secret.
 
-## `qcc plugin`
+## qcc plugin
 
 Inspect plugins.
 
@@ -613,7 +613,7 @@ Inspect plugins.
 - [`qcc plugin settings`](#qcc-plugin-settings) — A plugin's own settings and their values.
 - [`qcc plugin set`](#qcc-plugin-set) — Set one of a plugin's own settings; without a value, go back to its default.
 
-### `qcc plugin list`
+### qcc plugin list
 
 List installed plugins, whether each is on, and what it contributes.
 
@@ -621,7 +621,7 @@ List installed plugins, whether each is on, and what it contributes.
 qcc plugin list [OPTIONS]
 ```
 
-### `qcc plugin enable`
+### qcc plugin enable
 
 Turn a plugin on and start it, now and on later starts of the daemon.
 
@@ -631,7 +631,7 @@ qcc plugin enable [OPTIONS] <PLUGIN>
 
 - `<PLUGIN>`
 
-### `qcc plugin disable`
+### qcc plugin disable
 
 Turn a plugin off and stop it, now and on later starts of the daemon. Its agents, environments, commands and skills go away; threads made with them stay readable.
 
@@ -642,7 +642,7 @@ qcc plugin disable [OPTIONS] <PLUGIN>
 - `<PLUGIN>`
 - `--force` — Even while its agents are working: their turns are cut short.
 
-### `qcc plugin settings`
+### qcc plugin settings
 
 A plugin's own settings and their values.
 
@@ -652,7 +652,7 @@ qcc plugin settings [OPTIONS] <PLUGIN>
 
 - `<PLUGIN>`
 
-### `qcc plugin set`
+### qcc plugin set
 
 Set one of a plugin's own settings; without a value, go back to its default.
 
@@ -664,7 +664,7 @@ qcc plugin set [OPTIONS] <PLUGIN> <SETTING> [VALUE]
 - `<SETTING>`
 - `<VALUE>`
 
-## `qcc project`
+## qcc project
 
 Group threads by project: named sets of repositories and folders.
 
@@ -676,7 +676,7 @@ Group threads by project: named sets of repositories and folders.
 - [`qcc project icon`](#qcc-project-icon) — Set the icon the app draws for a project: a name from the app's icon set (`rocket`, `gamepad-2`), an emoji, or `none` for the default.
 - [`qcc project delete`](#qcc-project-delete) — Delete a project. Its threads stay, outside any project.
 
-### `qcc project list`
+### qcc project list
 
 List projects and their folders.
 
@@ -684,7 +684,7 @@ List projects and their folders.
 qcc project list [OPTIONS]
 ```
 
-### `qcc project create`
+### qcc project create
 
 Make a project. Threads outside any project that work in its folders join it.
 
@@ -697,7 +697,7 @@ qcc project create [OPTIONS] --folder <FOLDERS> <NAME>
 - `--icon <ICON>` — An icon of the app's set by name (`rocket`, `gamepad-2`) or an emoji.
 - `--color <COLOR>` — The color of a named icon: brand, red, orange, yellow, green, teal, blue, violet, pink or gray.
 
-### `qcc project add-folder`
+### qcc project add-folder
 
 Add a folder to a project.
 
@@ -708,7 +708,7 @@ qcc project add-folder [OPTIONS] <PROJECT> <FOLDER>
 - `<PROJECT>`
 - `<FOLDER>`
 
-### `qcc project remove-folder`
+### qcc project remove-folder
 
 Take a folder out of a project.
 
@@ -719,7 +719,7 @@ qcc project remove-folder [OPTIONS] <PROJECT> <FOLDER>
 - `<PROJECT>`
 - `<FOLDER>`
 
-### `qcc project rename`
+### qcc project rename
 
 ```sh
 qcc project rename [OPTIONS] <PROJECT> <NAME>
@@ -728,7 +728,7 @@ qcc project rename [OPTIONS] <PROJECT> <NAME>
 - `<PROJECT>`
 - `<NAME>`
 
-### `qcc project icon`
+### qcc project icon
 
 Set the icon the app draws for a project: a name from the app's icon set (`rocket`, `gamepad-2`), an emoji, or `none` for the default.
 
@@ -740,7 +740,7 @@ qcc project icon [OPTIONS] <PROJECT> <ICON>
 - `<ICON>`
 - `--color <COLOR>` — The color of a named icon: brand, red, orange, yellow, green, teal, blue, violet, pink or gray.
 
-### `qcc project delete`
+### qcc project delete
 
 Delete a project. Its threads stay, outside any project.
 
@@ -750,7 +750,7 @@ qcc project delete [OPTIONS] <PROJECT>
 
 - `<PROJECT>`
 
-## `qcc automation`
+## qcc automation
 
 Prompts the daemon sends an agent on a schedule: every hour, every weekday at nine, ….
 
@@ -763,7 +763,7 @@ Prompts the daemon sends an agent on a schedule: every hour, every weekday at ni
 - [`qcc automation remove`](#qcc-automation-remove) — Delete an automation and its history. The threads it started stay.
 - [`qcc automation run`](#qcc-automation-run) — Run an automation now, whether it is on or not. Its schedule goes on as before.
 
-### `qcc automation list`
+### qcc automation list
 
 List automations, when each runs next and how its last run went.
 
@@ -771,7 +771,7 @@ List automations, when each runs next and how its last run went.
 qcc automation list [OPTIONS]
 ```
 
-### `qcc automation add`
+### qcc automation add
 
 Make an automation: on its schedule the daemon starts a thread with the prompt.
 
@@ -793,7 +793,7 @@ qcc automation add [OPTIONS] <NAME>
 - `--catch-up <BOOL>` — Make up for a run missed while the daemon was not running, once [default: no; `--catch-up false` turns it off]. One of `true`, `false`.
 - `--disabled` — Make it switched off (`add`).
 
-### `qcc automation show`
+### qcc automation show
 
 An automation's settings and its latest runs.
 
@@ -804,7 +804,7 @@ qcc automation show [OPTIONS] <AUTOMATION>
 - `<AUTOMATION>`
 - `--runs <RUNS>` — How many runs to show. Default: `10`.
 
-### `qcc automation edit`
+### qcc automation edit
 
 Change an automation; what is not given stays as it is.
 
@@ -827,7 +827,7 @@ qcc automation edit [OPTIONS] <AUTOMATION>
 - `--catch-up <BOOL>` — Make up for a run missed while the daemon was not running, once [default: no; `--catch-up false` turns it off]. One of `true`, `false`.
 - `--disabled` — Make it switched off (`add`).
 
-### `qcc automation enable`
+### qcc automation enable
 
 Switch an automation on: its schedule counts from now.
 
@@ -837,7 +837,7 @@ qcc automation enable [OPTIONS] <AUTOMATION>
 
 - `<AUTOMATION>`
 
-### `qcc automation disable`
+### qcc automation disable
 
 Switch an automation off; it can still be run by hand.
 
@@ -847,7 +847,7 @@ qcc automation disable [OPTIONS] <AUTOMATION>
 
 - `<AUTOMATION>`
 
-### `qcc automation remove`
+### qcc automation remove
 
 Delete an automation and its history. The threads it started stay.
 
@@ -857,7 +857,7 @@ qcc automation remove [OPTIONS] <AUTOMATION>
 
 - `<AUTOMATION>`
 
-### `qcc automation run`
+### qcc automation run
 
 Run an automation now, whether it is on or not. Its schedule goes on as before.
 
@@ -867,7 +867,7 @@ qcc automation run [OPTIONS] <AUTOMATION>
 
 - `<AUTOMATION>`
 
-## `qcc settings`
+## qcc settings
 
 Show and change the daemon's settings: paths of agent programs, defaults and environment of each agent.
 
@@ -876,7 +876,7 @@ Show and change the daemon's settings: paths of agent programs, defaults and env
 - [`qcc settings default-provider`](#qcc-settings-default-provider) — The agent new threads get when none is named; `none` to unset.
 - [`qcc settings provider`](#qcc-settings-provider) — Defaults and environment of one agent's threads.
 
-### `qcc settings show`
+### qcc settings show
 
 Print the settings and which file each agent program is.
 
@@ -884,7 +884,7 @@ Print the settings and which file each agent program is.
 qcc settings show [OPTIONS]
 ```
 
-### `qcc settings program`
+### qcc settings program
 
 Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`); without a path, go back to looking it up on PATH.
 
@@ -895,7 +895,7 @@ qcc settings program [OPTIONS] <NAME> [PATH]
 - `<NAME>`
 - `<PATH>`
 
-### `qcc settings default-provider`
+### qcc settings default-provider
 
 The agent new threads get when none is named; `none` to unset.
 
@@ -905,7 +905,7 @@ qcc settings default-provider [OPTIONS] <PROVIDER>
 
 - `<PROVIDER>`
 
-### `qcc settings provider`
+### qcc settings provider
 
 Defaults and environment of one agent's threads.
 
@@ -921,7 +921,7 @@ qcc settings provider [OPTIONS] <PROVIDER>
 - `--unset-env <NAME>` — Stop setting this variable. Repeatable.
 - `--hidden <HIDDEN>` — Leave the agent out of the app's pickers (true or false). One of `true`, `false`.
 
-## `qcc mcp`
+## qcc mcp
 
 MCP servers every agent session gets on top of those of the agent's own configuration.
 
@@ -931,7 +931,7 @@ MCP servers every agent session gets on top of those of the agent's own configur
 - [`qcc mcp enable`](#qcc-mcp-enable) — Give agents a server that was turned off.
 - [`qcc mcp disable`](#qcc-mcp-disable) — Keep a server in the settings but give it to no session.
 
-### `qcc mcp list`
+### qcc mcp list
 
 The MCP servers qcc gives agents, and whether each is on.
 
@@ -939,7 +939,7 @@ The MCP servers qcc gives agents, and whether each is on.
 qcc mcp list [OPTIONS]
 ```
 
-### `qcc mcp add`
+### qcc mcp add
 
 Add an MCP server, or replace the one of that name. Either a program the agent starts (`qcc mcp add docs -- npx -y docs-mcp`) or an HTTP server (`qcc mcp add docs --url https://…/mcp`). Sessions started from now on get it.
 
@@ -953,7 +953,7 @@ qcc mcp add [OPTIONS] <NAME> [-- <COMMAND>...]
 - `--env <NAME=VALUE>` — A variable the server program sees: NAME=VALUE. Repeatable.
 - `<COMMAND>` — The program to start and its arguments, after `--`.
 
-### `qcc mcp remove`
+### qcc mcp remove
 
 Remove an MCP server.
 
@@ -963,7 +963,7 @@ qcc mcp remove [OPTIONS] <NAME>
 
 - `<NAME>`
 
-### `qcc mcp enable`
+### qcc mcp enable
 
 Give agents a server that was turned off.
 
@@ -973,7 +973,7 @@ qcc mcp enable [OPTIONS] <NAME>
 
 - `<NAME>`
 
-### `qcc mcp disable`
+### qcc mcp disable
 
 Keep a server in the settings but give it to no session.
 
@@ -983,7 +983,7 @@ qcc mcp disable [OPTIONS] <NAME>
 
 - `<NAME>`
 
-## `qcc skill`
+## qcc skill
 
 Skills plugins offer agents: instructions an agent reads when a task needs them.
 
@@ -991,7 +991,7 @@ Skills plugins offer agents: instructions an agent reads when a task needs them.
 - [`qcc skill enable`](#qcc-skill-enable) — Give agents a skill that was turned off. Sessions started from now on get it.
 - [`qcc skill disable`](#qcc-skill-disable) — Give a skill to no session, whatever a thread asks.
 
-### `qcc skill list`
+### qcc skill list
 
 The skills plugins offer, and whether each is on. One offered on request reaches only the threads that ask for it (`thread spawn --skill`).
 
@@ -999,7 +999,7 @@ The skills plugins offer, and whether each is on. One offered on request reaches
 qcc skill list [OPTIONS]
 ```
 
-### `qcc skill enable`
+### qcc skill enable
 
 Give agents a skill that was turned off. Sessions started from now on get it.
 
@@ -1009,7 +1009,7 @@ qcc skill enable [OPTIONS] <NAME>
 
 - `<NAME>`
 
-### `qcc skill disable`
+### qcc skill disable
 
 Give a skill to no session, whatever a thread asks.
 
@@ -1019,7 +1019,7 @@ qcc skill disable [OPTIONS] <NAME>
 
 - `<NAME>`
 
-## `qcc provider`
+## qcc provider
 
 Inspect agent providers.
 
@@ -1028,7 +1028,7 @@ Inspect agent providers.
 - [`qcc provider commands`](#qcc-provider-commands) — The slash commands a provider's agent runs when a message sent through qcc starts with `/name`: built-in, the user's and the project's.
 - [`qcc provider limits`](#qcc-provider-limits) — How much of the subscription's usage limits each provider's account has spent (the 5-hour and weekly windows) and when they start over, as the agents last reported. Asks the agents when nothing is known yet.
 
-### `qcc provider models`
+### qcc provider models
 
 The models a provider's agent offers, for `thread spawn --model`.
 
@@ -1039,7 +1039,7 @@ qcc provider models [OPTIONS] <PROVIDER>
 - `<PROVIDER>`
 - `--refresh` — Ask the agent again instead of using what the daemon remembers.
 
-### `qcc provider skills`
+### qcc provider skills
 
 The skills a provider's agent finds by itself (its own folders, its plugins), as the agent reports them. qcc shows them; the agent's configuration decides.
 
@@ -1051,7 +1051,7 @@ qcc provider skills [OPTIONS] <PROVIDER>
 - `--refresh` — Ask the agent again instead of using what the daemon remembers.
 - `--thread <THREAD>` — Ask about this thread's working directory: the project's own skills are found there.
 
-### `qcc provider commands`
+### qcc provider commands
 
 The slash commands a provider's agent runs when a message sent through qcc starts with `/name`: built-in, the user's and the project's.
 
@@ -1063,7 +1063,7 @@ qcc provider commands [OPTIONS] <PROVIDER>
 - `--refresh` — Ask the agent again instead of using what the daemon remembers.
 - `--thread <THREAD>` — Ask about this thread's working directory: the project's own commands are found there.
 
-### `qcc provider limits`
+### qcc provider limits
 
 How much of the subscription's usage limits each provider's account has spent (the 5-hour and weekly windows) and when they start over, as the agents last reported. Asks the agents when nothing is known yet.
 
@@ -1074,13 +1074,13 @@ qcc provider limits [OPTIONS] [PROVIDER]
 - `<PROVIDER>` — Only this provider.
 - `--refresh` — Ask the agents now (without a prompt) instead of using what the daemon remembers.
 
-## `qcc command`
+## qcc command
 
 List the commands plugins contribute.
 
 - [`qcc command list`](#qcc-command-list) — List every plugin command and how to run it.
 
-### `qcc command list`
+### qcc command list
 
 List every plugin command and how to run it.
 
