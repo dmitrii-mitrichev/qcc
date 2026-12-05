@@ -78,11 +78,29 @@ A block goes into any slot that gives what it needs: an app's block anywhere, a
 thread's block only beside a thread. Each block names its default `placement` (a slot
 and an order, or no slot: offered but hidden); the user's **layout** moves, orders and
 hides blocks over those defaults. The layout keeps only what the user changed, by
-block id, in the window's storage (`qcc.block-layout`), so a block that comes later (a
-plugin's, on the next connection) takes its default place, and one that is gone for now
-keeps its place for when it comes back. The logic is pure and tested in
-`state/blocks.ts`; `ui/blocks.tsx` has the hooks the shell draws slots with
-(`useSlot`) and `placeBlock`.
+block id, so a block that comes later (a plugin's, on the next connection) takes its
+default place, and one that is gone for now keeps its place for when it comes back. The
+logic is pure and tested in `state/blocks.ts`; `ui/blocks.tsx` has the hooks the shell
+draws slots with (`useSlot`) and `placeBlock`. The slot ids are the protocol's
+`DesktopSlot`: the daemon and `qcc desktop layout` check places against the same set
+(`crates/qcc-protocol/src/desktop.rs` mirrors `arrange` and `moveBlock`).
+
+### Settings in the daemon
+
+The layout and the other preferences (widths, scales, editor, example plugins, ignored
+files, delivery, the Agents view) are `DesktopSettings`, kept by the daemon
+(`desktop.get`, `desktop.set`) so the CLI can change them. The store holds them as
+`desktop` and derives `blockLayout`, `sidebarWidth`, `sidePanel.width` and
+`showExamples` from it; change them with `store().setDesktop(patch)` (`null` is the
+default), which shows the change at once and sends it. `desktop.updated` from the daemon
+replaces them, with changes not yet confirmed kept on top. Logic lives in
+`state/desktopSettings.ts`: the one-time move of values an earlier version kept in local
+storage, how they meet the daemon's on connecting, and the local copy used to draw the
+window before the daemon answers. `main.tsx` publishes the registry's blocks
+(`store.publishBlocks` → `desktop.publish`) so the CLI knows their ids, scopes and
+default places. A new preference goes into `DesktopSettings` in the protocol, a key of
+`qcc desktop set`, and the store; what is this window's state (open tabs, folds, what
+was read) stays in local storage.
 
 The user changes the layout in Settings → Layout (drag a block by its handle, or use
 its arrows and its slot menu; Reset layout puts everything back), or by right-clicking

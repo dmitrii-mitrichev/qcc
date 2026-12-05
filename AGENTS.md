@@ -54,6 +54,7 @@ WASM-плагинами.
 | `plugins/orchestration` | skill `qcc-orchestration` и команды `handoff`/`review` |
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
 | `plugins/secrets` | skill `qcc-secrets`: как агентам пользоваться секретами (`qcc secret`), не видя значений |
+| `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`) |
 | `plugins/reviewers` | ревьюеры: другие агенты смотрят изменения треда и оставляют замечания комментариями к строкам |
 | `plugins/gitlab` | merge request'ы ветки треда в правой панели; токен из секретов (`secrets`), API через `http` |
 | `wit/plugin.wit` | контракт плагинов |

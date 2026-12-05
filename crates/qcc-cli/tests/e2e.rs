@@ -840,6 +840,7 @@ fn plugins_and_daemon_are_listed() {
     assert_eq!(
         ids,
         [
+            "desktop",
             "env-git-worktree",
             "gitlab",
             "notify",
@@ -852,22 +853,22 @@ fn plugins_and_daemon_are_listed() {
             "secrets"
         ]
     );
-    assert_eq!(plugins["plugins"][0]["environments"][0]["id"], "git-worktree");
-    let gitlab = &plugins["plugins"][1];
+    assert_eq!(plugins["plugins"][1]["environments"][0]["id"], "git-worktree");
+    let gitlab = &plugins["plugins"][2];
     assert_eq!(gitlab["permissions"]["secrets"], serde_json::json!(["GITLAB_*"]));
     assert_eq!(gitlab["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
-    let notify = &plugins["plugins"][2];
+    let notify = &plugins["plugins"][3];
     assert_eq!(notify["permissions"]["thread_events"], true);
     assert_eq!(notify["permissions"]["notifications"], true);
     assert_eq!(notify["permissions"]["threads"], false);
-    let orchestration = &plugins["plugins"][3];
+    let orchestration = &plugins["plugins"][4];
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][7];
+    let echo = &plugins["plugins"][8];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
-    assert!(plugins["plugins"][0].get("example").is_none());
+    assert!(plugins["plugins"][1].get("example").is_none());
     assert_eq!(echo["providers"][0]["id"], "echo");
     assert_eq!(echo["providers"][0]["capabilities"]["resume"], true);
     assert_eq!(echo["permissions"]["process"][0], "echo");
@@ -2752,7 +2753,10 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     let listed = daemon.qcc(&["skill", "list", "--json"]).json();
     let names: Vec<&str> =
         listed.as_array().unwrap().iter().map(|skill| skill["name"].as_str().unwrap()).collect();
-    assert_eq!(names, ["echo-demo", "qcc-orchestration", "qcc-reviewers", "qcc-secrets"]);
+    assert_eq!(
+        names,
+        ["echo-demo", "qcc-desktop", "qcc-orchestration", "qcc-reviewers", "qcc-secrets"]
+    );
     assert_eq!(listed[0]["on_request"], true);
 
     // A skill offered on request reaches only a thread that asks for it, and one

@@ -1,0 +1,17 @@
+[package]
+name = "desktop"
+description = "Teaches agents to look at and rearrange the qcc desktop app through the CLI"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+qcc-plugin-sdk.workspace = true
+
+# Generated component glue needs `unsafe`, which the workspace lints forbid.
+[lints]

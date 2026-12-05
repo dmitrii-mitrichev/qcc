@@ -372,7 +372,7 @@ Files open from:
 - the **Files** tab of the right panel: the directory as git sees it (what `.gitignore` leaves
   out, `.git`, `node_modules`, `target` and the like are not listed), a folder read when it is
   unfolded. Its eye button shows the ignored files as well, dimmed (all but `.git`); the
-  choice is remembered for every thread. Only the folders you unfold are read, so a huge
+  choice is a setting for every thread (`qcc desktop set show-ignored-files true`). Only the folders you unfold are read, so a huge
   `node_modules` costs nothing until you open it; the `@` suggestions and the word search keep
   leaving ignored files out. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
   Changes) and so are the folders they are in. It is read again when the agent ends a turn and
@@ -469,7 +469,8 @@ the worktree is not made yet or could not be made, once it is removed, and when 
 gone from the disk. If the editor cannot be started or exits with an error at once, the app says
 so with what it printed.
 
-The editor is the "Editor" command in Settings, kept in this window like the interface scale:
+The editor is the "Editor" command in Settings, kept by the daemon like the interface scale
+(`qcc desktop set editor …`):
 `code`, `zed`, `idea --new-window`, or a full path. Quotes and backslashes group words as in a
 shell. The directory is passed as the last argument, or in place of `{path}` wherever the command
 has it (`--folder={path}`). With the field empty the app takes the first of `code`, `cursor`,
@@ -488,7 +489,8 @@ in its PATH, in the thread's directory, apart from the app: closing the app leav
 
 The left (thread list) and right panels can be resized by dragging their edge with the mouse (or
 with the arrow keys when the edge has focus); a double click restores the original width. Widths
-are remembered, and the thread always stays visible.
+are kept by the daemon (`qcc desktop set sidebar-width 320`, `side-panel-width`), and the thread
+always stays visible.
 
 ### Thread menu
 
@@ -563,8 +565,8 @@ Appearance; the default agent and the editor under Behaviour. Interface scale is
 from the palette. Timeline text size (85% to 150%) scales only the conversation — messages, replies,
 code blocks, tool steps — and the text typed in the message box, on top of the interface scale, so
 the timeline can be read larger while the sidebar and headers stay compact. Change it here or with
-"Larger timeline text", "Smaller timeline text" and "Reset timeline text size" in the palette. Both
-are kept in this window. Editor: what
+"Larger timeline text", "Smaller timeline text" and "Reset timeline text size" in the palette, or
+with `qcc desktop set zoom 125` and `qcc desktop set timeline-text 110`. Editor: what
 [Open in editor](#open-in-editor) runs.
 
 Agents: one folded card per agent. Its header shows the name, a short summary of what its new
@@ -678,8 +680,8 @@ highlighted), working, failed and finished. A click opens the list of children
 are shown as a tree (grandchildren under their parent; "Direct" keeps only direct children);
 archived ones are hidden behind a switch with their count. Filters by status (Waiting, Failed,
 Working, Idle, Done) and agent, search by title, sort order (as started, recent, by status). If only
-a grandchild matches, its parent stays as a faded path row. The view (archive, depth, order) is
-remembered for all threads; filters are remembered per thread while the window is open.
+a grandchild matches, its parent stays as a faded path row. The view (archive, depth, order) is a
+setting for all threads (`qcc desktop set agents-sort recent`); filters are remembered per thread while the window is open.
 
 ### Plugin commands
 
@@ -696,10 +698,41 @@ input field (the task list stands there), and chips under the input field (a blo
 (the timeline, Changes, Context…) can be placed only in thread slots; the rest (Metrics, plugin
 screens…) can go anywhere, for example Metrics as a sidebar section or a thread tab. To
 change the layout: Settings → Layout (drag by the handle, arrows, slot choice, "Hidden",
-"Reset layout"), or right-click a screen button, a tab or a sidebar section ("Move to…", "Hide",
-"Arrange blocks…"). The palette has "Open settings" (`Ctrl+,`), "Arrange blocks" and "Reset the
-layout of blocks". The layout is stored in the app itself. Only your changes are remembered, so new
-blocks (from a plugin that connected later) take their default places.
+"Reset layout"), right-click a screen button, a tab or a sidebar section ("Move to…", "Hide",
+"Arrange blocks…"), or use `qcc desktop layout` (below). The palette has "Open settings" (`Ctrl+,`),
+"Arrange blocks" and "Reset the layout of blocks". Only your changes are remembered, so new blocks
+(from a plugin that connected later) take their default places.
+
+### Settings kept by the daemon
+
+What you choose for the app is kept by the daemon in `<data>/desktop.json`, not in the window: the
+block layout, the widths of the sidebar and the side panel, the interface scale and timeline text
+size, the editor, whether to show example plugins and ignored files, what Enter does while an agent
+works (queue or steer) and how the Agents list is viewed (archived, depth, order). So the
+[`qcc desktop`](cli.md#qcc-desktop) commands, and agents through them (the bundled `desktop` plugin
+gives them the `qcc-desktop` skill), can see and change them, and every open window follows a change
+at once, without a restart:
+
+```sh
+qcc desktop layout list                      # slots with their blocks, then the hidden ones
+qcc desktop layout move Metrics sidebar      # by id or title; --position 1 puts it first
+qcc desktop layout hide files                # layout show / layout reset [block] bring it back
+qcc desktop set zoom 125%                    # show, set, unset, reset for the rest
+```
+
+On connecting, the app tells the daemon which blocks it has (its own and plugins' views, with their
+default places), so the CLI knows the ids, refuses a block it does not know (`--force` places one
+anyway, say a plugin's that is off now) and a thread's block in an app slot. Until the app has
+connected once, `qcc desktop layout` takes any id as given.
+
+What is not a setting stays in the window: open thread tabs, what was read, folded groups and
+families, which groups show archived threads, whether the side panel is open and on which tab,
+whether the task list is unfolded and what the new thread dialog remembers.
+
+The app keeps a copy of the daemon's settings to draw the window as it was before the daemon
+answers, and while it is away; a change made then is sent when the daemon is back. Settings an
+earlier version kept in the window are moved to the daemon once, where it has none, and then
+dropped from the window.
 
 ## Backend and protocol types
 

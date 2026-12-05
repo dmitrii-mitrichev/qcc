@@ -95,7 +95,9 @@ this is `plugins/orchestration` (see [Orchestration](orchestration.md)).
 
 `plugins/secrets` is the smallest example of a skill: it has only the `skills` permission and
 offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) commands. A plugin
-that needs a value itself asks for it with the `secrets` import, below.
+that needs a value itself asks for it with the `secrets` import, below. `plugins/desktop` is built the
+same way: its `qcc-desktop` skill teaches agents to rearrange the app with
+[`qcc desktop`](desktop.md#settings-kept-by-the-daemon).
 
 A few more imports serve plugins that work alongside the user's threads (an example of all of them
 is `plugins/reviewers`, see [Reviewers](reviewers.md)):
