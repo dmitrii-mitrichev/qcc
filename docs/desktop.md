@@ -705,10 +705,17 @@ Settings → Remote access turns on the daemon's gateway for a phone's browser i
 code to scan and the link, once — and lists the paired devices, when and from where each last
 connected, with **Revoke**. The tab warns that the traffic is plain HTTP. The palette has "Remote
 access". The same app then runs in the phone's browser, in one column on a narrow screen; what it
-leaves out there and how it is kept safe is in [Remote access](remote-access.md). There the buttons
-at the foot of the thread list carry their names, a press and hold on a thread opens its menu (on
-a group's heading, the group's actions), and the header keeps one line: the screens' buttons stand
-in it and New thread is a `+`.
+leaves out there and how it is kept safe is in [Remote access](remote-access.md). There a bar of
+tabs at the bottom stays under the thread list and every screen: Threads, then the screens at
+the sidebar's foot (Automations, MCP servers, Skills, Settings, in the layout's order), the current
+one in the accent color. Five fit; when the layout or plugins put more screens there, the fifth tab
+is More with the rest. Pressing the current tab again draws its screen afresh, at its top and out of
+what was opened in it (a search, a filter); on Threads it scrolls the list to the top. Inside a
+thread the bar gives way to the message box: the Threads button at the top, or the system's back
+(Android's back, Safari's swipe from the left edge), returns to the list. The archived threads are
+a row at the end of the list ("Archived · 3") and are found by the search; Metrics and the other
+screens of the top row are buttons in the header, which keeps one line (New thread is a `+`). A
+press and hold on a thread opens its menu, on a group's heading the group's actions.
 
 ### Automations
 

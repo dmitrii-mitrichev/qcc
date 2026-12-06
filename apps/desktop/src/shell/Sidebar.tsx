@@ -225,16 +225,30 @@ export function Sidebar() {
               })}
             </>
           )}
+          {narrow && archivedCount > 0 && !searching && (
+            <button
+              type="button"
+              className="mt-2 flex min-h-touch w-full items-center gap-item rounded-control border-0 bg-transparent px-3 text-left text-meta text-muted-foreground hover:bg-card"
+              aria-pressed={archivedShown.all}
+              onClick={() => store().showAllArchived(!archivedShown.all)}
+            >
+              <ArchiveIcon aria-hidden className="size-4 text-faint" />
+              <span className="flex-1">
+                {archivedShown.all ? "Hide archived" : "Archived"} · {archivedCount}
+              </span>
+            </button>
+          )}
         </nav>
         <SidebarBlocks />
         {footItems.map((item) => (
           <item.render key={item.id} />
         ))}
-        {(bottom.length > 0 || archivedCount > 0) && (
-          <div className="flex items-center gap-1 border-t border-border px-3 py-1.5 narrow:px-gutter">
-            <nav className="flex flex-1 flex-wrap items-center gap-1 narrow:justify-around" aria-label="Setup">
+        {/* On a phone these screens are the bottom tabs (`PhoneTabs`), and the archive a row of the list. */}
+        {!narrow && (bottom.length > 0 || archivedCount > 0) && (
+          <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
+            <nav className="flex flex-1 flex-wrap items-center gap-1" aria-label="Setup">
               {bottom.map((view) => (
-                <ViewButton key={view.id} view={view} current={view.id === current} side="top" labelled={narrow} />
+                <ViewButton key={view.id} view={view} current={view.id === current} side="top" />
               ))}
             </nav>
             {archivedCount > 0 && (
@@ -350,18 +364,18 @@ function SearchResults({
 }
 
 /** A view that counts something reads its count here, so only its own button redraws when it changes. */
-function ViewButton({ view, current, side, labelled = false }: { view: AppBlock; current: boolean; side: "top" | "bottom"; labelled?: boolean }) {
+function ViewButton({ view, current, side }: { view: AppBlock; current: boolean; side: "top" | "bottom" }) {
   return view.useBadge ? (
-    <CountedViewButton view={view} useBadge={view.useBadge} current={current} side={side} labelled={labelled} />
+    <CountedViewButton view={view} useBadge={view.useBadge} current={current} side={side} />
   ) : (
-    <ViewButtonBody view={view} badge={null} current={current} side={side} labelled={labelled} />
+    <ViewButtonBody view={view} badge={null} current={current} side={side} />
   );
 }
 
 function CountedViewButton({
   useBadge,
   ...props
-}: { view: AppBlock; useBadge: () => ViewBadge | null; current: boolean; side: "top" | "bottom"; labelled: boolean }) {
+}: { view: AppBlock; useBadge: () => ViewBadge | null; current: boolean; side: "top" | "bottom" }) {
   return <ViewButtonBody {...props} badge={useBadge()} />;
 }
 
@@ -370,14 +384,11 @@ function ViewButtonBody({
   badge,
   current,
   side,
-  labelled,
 }: {
   view: AppBlock;
   badge: ViewBadge | null;
   current: boolean;
   side: "top" | "bottom";
-  /** On a phone's bar the name stands under the icon: there is no hover to tell it. */
-  labelled: boolean;
 }) {
   const shortcut = useUi((snapshot) => snapshot.commands.find((command) => command.id === openViewCommand(view.id))?.shortcut);
   const Icon = view.icon ?? AppWindowIcon;
@@ -394,14 +405,12 @@ function ViewButtonBody({
               className={cn(
                 "relative text-muted-foreground hover:bg-card hover:text-foreground",
                 current && "border-border bg-card text-foreground shadow-xs",
-                labelled && "h-auto w-auto min-w-14 flex-col gap-0.5 px-1.5 py-1 text-[11px] leading-tight font-normal",
               )}
               onClick={() => store().openView(view.id)}
             />
           }
         >
           <Icon />
-          {labelled && <span className="max-w-20 truncate">{view.title}</span>}
           {badge && badge.count > 0 && (
             <Badge
               aria-hidden

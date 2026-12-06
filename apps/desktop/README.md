@@ -582,7 +582,11 @@ the daemon state says the page is not paired) and the "This device" tab. In test
 false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugin-ui/index.test.ts`).
 
 Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
-one column: the sidebar, or what was opened from it with a button back. Above both stand the
+one column: the sidebar, or what was opened from it with a button back. Under the list and the screens (not a thread) `shell/PhoneTabs.tsx` draws the bottom tabs:
+Threads and the `views.foot` slot, with More for what passes five; which tab is lit and what a
+press does is `state/phoneTabs.ts`. A press on the shown screen's tab remounts it (its `key`), so a
+screen that keeps what it opened inside in React state returns to its root. A thread opened there
+pushes an entry of the browser's history, so the system's back returns to the list. Above both stand the
 registry's `narrowBarItem`s (the activity line of `modules/thread-list`), the phone's counterpart
 of `sidebarFootItem`. It switches to the opened
 side on every `visits` tick of the store, which counts each going somewhere (also to the thread

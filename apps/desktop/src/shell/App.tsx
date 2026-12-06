@@ -1,14 +1,16 @@
 import { ArrowLeftIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { DaemonState } from "../api/api";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW } from "../state/layout";
+import { type PhoneScreen, type TabPress, activeTab, phoneTabs, showsTabs } from "../state/phoneTabs";
 import { store, useApp } from "../state/store";
 import { useSlot } from "../ui/blocks";
 import { matchesShortcut, ui, useUi } from "../ui/registry";
 import { isAppBlock } from "../ui/views";
 import { CommandPalette } from "./CommandPalette";
+import { PhoneTabs } from "./PhoneTabs";
 import { Sidebar } from "./Sidebar";
 import { ThreadView } from "./ThreadView";
 import { Button } from "@/components/ui/button";
@@ -44,11 +46,28 @@ export function App() {
   const viewId = useApp((state) => state.view);
   // A screen opened by name (a command, a link) shows even when the user moved its block
   // out of the screens' list; only blocks that need nothing can fill the window.
-  const View = (blocks.filter(isAppBlock).find((block) => block.id === viewId) ?? views.find(isAppBlock) ?? foot.find(isAppBlock))?.render;
+  const shownView = blocks.filter(isAppBlock).find((block) => block.id === viewId) ?? views.find(isAppBlock) ?? foot.find(isAppBlock);
+  const View = shownView?.render;
   const [palette, setPalette] = useState(false);
   const sidebarWidth = useApp((state) => state.sidebarWidth);
   const narrow = useMediaQuery(NARROW);
   const listShown = useListShown(selected === null);
+  const footViews = useMemo(() => foot.filter(isAppBlock), [foot]);
+  const tabs = useMemo(() => phoneTabs(footViews.map((view) => view.id)), [footViews]);
+  const screen: PhoneScreen = listShown.shown
+    ? { kind: "list" }
+    : selected
+      ? { kind: "thread", id: selected }
+      : { kind: "view", id: shownView?.id ?? "" };
+  // Pressing the tab of the screen shown draws it afresh: out of what it opened inside, at its top.
+  const [resets, setResets] = useState(0);
+  useBackToList(narrow && screen.kind === "thread", listShown.show);
+  const pressTab = (press: TabPress) => {
+    if (press.kind === "list") listShown.show();
+    else if (press.kind === "list-top") document.querySelector(".thread-list")?.scrollTo({ top: 0, behavior: "smooth" });
+    else if (press.kind === "open") store().openView(press.id);
+    else if (press.kind === "reset") setResets((count) => count + 1);
+  };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -75,7 +94,7 @@ export function App() {
   const content = selected ? (
     <ThreadView key={selected} threadId={selected} />
   ) : View ? (
-    <View />
+    <View key={narrow ? `${shownView?.id}:${resets}` : undefined} />
   ) : (
     <div className="empty">Pick a thread on the left.</div>
   );
@@ -90,19 +109,24 @@ export function App() {
           {narrowBar.map((item) => (
             <item.render key={item.id} />
           ))}
-          {listShown.shown ? (
+          {screen.kind === "list" ? (
             <div className="flex min-h-0 flex-1 flex-col *:flex-1 *:border-r-0">
               <Sidebar />
             </div>
-          ) : (
+          ) : screen.kind === "thread" ? (
             <>
               <div className="flex items-center border-b px-1 py-1">
-                <Button variant="ghost" size="sm" onClick={listShown.show}>
+                <Button variant="ghost" size="sm" onClick={leaveThread(listShown.show)}>
                   <ArrowLeftIcon /> Threads
                 </Button>
               </div>
               {content}
             </>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col">{content}</div>
+          )}
+          {showsTabs(screen) && (
+            <PhoneTabs views={footViews} tabs={tabs} active={activeTab(screen, tabs)} onPress={pressTab} />
           )}
         </main>
       ) : (
@@ -149,5 +173,34 @@ function useListShown(initially: boolean): { shown: boolean; show: () => void } 
     seen.current = visits;
     setShown(false);
   }, [visits]);
-  return { shown, show: () => setShown(true) };
+  const show = useCallback(() => setShown(true), []);
+  return { shown, show };
+}
+
+/** Marks the history entry pushed for a thread opened on a phone. */
+const THREAD_ENTRY = "qcc.phone-thread";
+
+/**
+ * A thread opened on a phone gets an entry of the browser's history, so the system's back
+ * (Android's button and gesture, Safari's swipe from the left edge) leaves the thread for
+ * the list instead of leaving the app.
+ */
+function useBackToList(inThread: boolean, showList: () => void) {
+  useEffect(() => {
+    if (!inThread) return;
+    if ((history.state as Record<string, unknown> | null)?.[THREAD_ENTRY] !== true) {
+      history.pushState({ ...(history.state as object | null), [THREAD_ENTRY]: true }, "");
+    }
+    const onPop = () => showList();
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, [inThread, showList]);
+}
+
+/** The header's back button goes through the same entry, so the history keeps no stale one. */
+function leaveThread(showList: () => void) {
+  return () => {
+    if ((history.state as Record<string, unknown> | null)?.[THREAD_ENTRY] === true) history.back();
+    else showList();
+  };
 }
