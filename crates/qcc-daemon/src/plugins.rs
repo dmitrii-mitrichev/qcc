@@ -394,6 +394,7 @@ mod tests {
             socket: data.join("qcc.sock"),
             cache_dir: data.join("cache"),
             secrets_backend: crate::SecretsBackend::File,
+            web_dir: None,
         }
     }
 
