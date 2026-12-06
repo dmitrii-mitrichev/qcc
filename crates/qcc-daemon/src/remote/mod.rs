@@ -116,11 +116,30 @@ impl Drop for Running {
 pub(crate) type EnableReply = Box<dyn FnOnce(Result<RemoteStatusResult, RpcError>) + Send>;
 
 /// The settings a `remote.enable` asks for, checked.
-pub(crate) struct Wanted {
+struct Wanted {
     listen: Option<String>,
     address: SocketAddr,
     access: gateway::Access,
 }
+
+/// A move to an address the old listener was in the way of, waiting for it to go.
+pub(crate) struct Rebind {
+    generation: u64,
+    wanted: Wanted,
+    old_address: SocketAddr,
+    reply: EnableReply,
+    attempts_left: u32,
+}
+
+impl Rebind {
+    fn send(self, commands: &UnboundedSender<Command>) {
+        let rebound = move |core: &mut crate::core::Core| core.remote_rebound(self);
+        let _ = commands.send(Command::Continue(Box::new(rebound)));
+    }
+}
+
+const REBIND_ATTEMPTS: u32 = 20;
+const REBIND_PAUSE: Duration = Duration::from_millis(50);
 
 /// Why the gateway did not listen.
 struct ListenError {
@@ -230,39 +249,48 @@ impl Remote {
         let old_address = old.address;
         let task = old.shut_down();
         self.generation += 1;
-        let generation = self.generation;
+        let rebind = Rebind {
+            generation: self.generation,
+            wanted,
+            old_address,
+            reply,
+            attempts_left: REBIND_ATTEMPTS,
+        };
         let commands = self.commands.clone();
         tokio::spawn(async move {
             if let Some(task) = task {
                 let _ = task.await;
             }
-            let rebind = move |core: &mut crate::core::Core| {
-                core.remote_rebound(generation, wanted, old_address, reply);
-            };
-            let _ = commands.send(Command::Continue(Box::new(rebind)));
+            rebind.send(&commands);
         });
     }
 
-    pub(crate) fn rebound(
-        &mut self,
-        generation: u64,
-        wanted: Wanted,
-        old_address: SocketAddr,
-        reply: EnableReply,
-    ) {
-        if generation != self.generation {
+    pub(crate) fn rebound(&mut self, mut rebind: Rebind) {
+        if rebind.generation != self.generation {
             let message = "remote access was changed again meanwhile";
-            return reply(Err(RpcError::new(codes::INTERNAL_ERROR, message)));
+            return (rebind.reply)(Err(RpcError::new(codes::INTERNAL_ERROR, message)));
         }
-        let error = match self.listen(wanted.address, wanted.access.clone()) {
+        let error = match self.listen(rebind.wanted.address, rebind.wanted.access.clone()) {
             Ok(running) => {
                 self.error = None;
                 self.running = Some(running);
-                return reply(self.enabled(wanted));
+                return (rebind.reply)(self.enabled(rebind.wanted));
+            }
+            // A process the daemon started may hold a copy of the old listener for the
+            // moment between its fork and its exec.
+            Err(error) if error.in_use && rebind.attempts_left > 0 => {
+                rebind.attempts_left -= 1;
+                let commands = self.commands.clone();
+                tokio::spawn(async move {
+                    tokio::time::sleep(REBIND_PAUSE).await;
+                    rebind.send(&commands);
+                });
+                return;
             }
             Err(error) => error.message,
         };
         // The settings stored are still the old ones: go back to them.
+        let old_address = rebind.old_address;
         let message = match self.listen(old_address, self.access()) {
             Ok(running) => {
                 self.running = Some(running);
@@ -273,7 +301,7 @@ impl Remote {
                 format!("{error}; and cannot listen on {old_address} again: {}", back.message)
             }
         };
-        reply(Err(RpcError::new(codes::INTERNAL_ERROR, message)))
+        (rebind.reply)(Err(RpcError::new(codes::INTERNAL_ERROR, message)))
     }
 
     fn wanted(&self, params: RemoteEnableParams) -> Result<Wanted, RpcError> {

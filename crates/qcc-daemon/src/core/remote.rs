@@ -1,6 +1,6 @@
 //! `remote.*`: the network gateway, run by [`crate::remote`].
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::IpAddr;
 
 use qcc_protocol::Method;
 use qcc_protocol::jsonrpc::RpcError;
@@ -68,14 +68,8 @@ impl Core {
         self.connection_devices.insert(connection, device);
     }
 
-    pub(crate) fn remote_rebound(
-        &mut self,
-        generation: u64,
-        wanted: crate::remote::Wanted,
-        old_address: SocketAddr,
-        reply: crate::remote::EnableReply,
-    ) {
-        self.remote.rebound(generation, wanted, old_address, reply);
+    pub(crate) fn remote_rebound(&mut self, rebind: crate::remote::Rebind) {
+        self.remote.rebound(rebind);
     }
 
     pub(crate) fn remote_retry(&mut self, generation: u64) {
