@@ -4,7 +4,9 @@ import { useMemo } from "react";
 import type { Thread } from "../../api/protocol.gen";
 import { tallyChildren, tallyLabel, tallyParts } from "../../state/lineage";
 import { attentionLabel, attentionOf, cardTime, threadTitle } from "../../state/selectors";
+import { childStateTone } from "../../state/status";
 import { store } from "../../state/store";
+import { StatusDot } from "../../ui/kit";
 import { showThreadBlock, useBlockSlot } from "../../ui/blocks";
 import { useNow } from "../../util/useNow";
 import { Button } from "@/components/ui/button";
@@ -33,7 +35,7 @@ export function ChildrenChip({ children }: { children: readonly Thread[] }) {
           )}
           data-attention={part.key === "waiting" ? "" : undefined}
         >
-          <span className={`dot ${part.key === "working" ? "active" : part.key === "done" ? "idle" : part.key}`} />
+          <StatusDot tone={childStateTone[part.key]} />
           {part.count}
         </span>
       ))}

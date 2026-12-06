@@ -39,7 +39,7 @@ function TodoMark({ status }: { status: Todo["status"] }) {
     case "inProgress":
       return <CircleDotIcon className={cn(className, "text-primary")} aria-label="In progress" />;
     case "pending":
-      return <CircleIcon className={cn(className, "text-muted-foreground/60")} aria-label="To do" />;
+      return <CircleIcon className={cn(className, "text-faint")} aria-label="To do" />;
   }
 }
 
@@ -99,7 +99,7 @@ export function TodoBadge({ thread }: { thread: Thread }) {
     <span
       className={cn(
         "inline-flex items-center gap-0.5 text-xs tabular-nums text-muted-foreground",
-        progress.finished && "text-muted-foreground/60",
+        progress.finished && "text-faint",
       )}
       title={`Tasks: ${progressText(progress)} done · ${progressLine(progress)}`}
     >

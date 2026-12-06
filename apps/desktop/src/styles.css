@@ -12,7 +12,9 @@
   --raised: #ffffff;
   --border: #e0dcd3;
   --text: #1f2228;
-  --text-muted: #6c7180;
+  /* Both keep 4.5:1 (WCAG AA) on --bg, --panel and --raised; faint is the dimmer of the two. */
+  --text-muted: #5f6472;
+  --text-faint: #686d7b;
   --brand: #a85f0c;
   --brand-bg: #f7e7cf;
   --on-brand: #ffffff;
@@ -45,7 +47,8 @@
     --raised: #20242d;
     --border: #2c313c;
     --text: #e2e4e9;
-    --text-muted: #8a90a0;
+    --text-muted: #979dad;
+    --text-faint: #8a90a0;
     --brand: #eaa953;
     --brand-bg: #3a2d18;
     --on-brand: #1b1509;
@@ -84,6 +87,12 @@ body {
   color: var(--text);
   font: 14px/1.5 var(--sans);
   overflow: hidden;
+}
+
+@media (max-width: 720px) {
+  body {
+    font-size: 15px;
+  }
 }
 
 code,
@@ -699,12 +708,11 @@ textarea {
 }
 
 .diff-lines .no {
-  color: var(--text-muted);
+  color: var(--text-faint);
   text-align: right;
   user-select: none;
   width: 1%;
   min-width: 34px;
-  opacity: 0.7;
 }
 
 .diff-lines .sign {

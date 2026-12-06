@@ -241,7 +241,7 @@ function Marker(props: {
           aria-label={sent ? "Show the sent note" : "Edit the note"}
           className={cn(
             "absolute size-5",
-            sent ? "text-muted-foreground/70 hover:text-muted-foreground" : "text-primary hover:text-primary",
+            sent ? "text-faint hover:text-muted-foreground" : "text-primary hover:text-primary",
           )}
           style={props.style}
         />

@@ -219,7 +219,7 @@ const UsageFileView = memo(function UsageFileView({
               onClick={() => go(line)}
             >
               <span
-                className="flex-none pr-3 pl-3 text-right text-muted-foreground/70 select-none"
+                className="flex-none pr-3 pl-3 text-right text-faint select-none"
                 style={{ width: `${width + 3}ch` }}
               >
                 {line.line}

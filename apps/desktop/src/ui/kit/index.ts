@@ -3,7 +3,7 @@ export { type DiffAddon, DiffStat, DiffView, diffDocument, diffDocumentId } from
 export { Markdown } from "./Markdown";
 export { FILE_TAB, FileBase, FileLink, OpenFileButton, ThreadFiles, openFile, useFileRef, useThreadFile } from "./FileLinks";
 export { CommandTrace, DataTrace, ItemTrace, ReasoningTrace, ToolTrace } from "./AgentTrace";
-export { StatusMark } from "./StatusMark";
+export { StatusBadge, StatusDot, StatusMark } from "./StatusMark";
 export { Duration } from "./Duration";
 export { Choice, type ChoiceOption } from "./Choice";
 export { InteractionOutcome, InteractionPrompt } from "./InteractionPrompt";

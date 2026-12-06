@@ -5,7 +5,7 @@ import { environmentsOf } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 
 export function IsolateDialog({ thread, close }: { thread: Thread; close: () => void }) {
   const plugins = useApp((state) => state.allPlugins);
@@ -20,15 +20,15 @@ export function IsolateDialog({ thread, close }: { thread: Thread; close: () => 
     if (done) close();
   };
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Move into a worktree</DialogTitle>
-          <DialogDescription>
+    <Sheet open onOpenChange={(open) => !open && close()}>
+      <SheetContent className="sm:max-w-lg">
+        <SheetHeader>
+          <SheetTitle>Move into a worktree</SheetTitle>
+          <SheetDescription>
             The thread goes on in a git worktree of its own, on a new branch from the current commit of {thread.cwd}.
             Its agent starts a new session there and is told the conversation so far. Your checkout is free again.
-          </DialogDescription>
-        </DialogHeader>
+          </SheetDescription>
+        </SheetHeader>
         <label className="flex items-start gap-2.5 text-sm">
           <Checkbox checked={carry} onCheckedChange={(checked) => setCarry(checked)} className="mt-0.5" />
           <span>
@@ -39,15 +39,15 @@ export function IsolateDialog({ thread, close }: { thread: Thread; close: () => 
             </span>
           </span>
         </label>
-        <DialogFooter>
+        <SheetFooter>
           <Button variant="outline" onClick={close}>
             Cancel
           </Button>
           <Button disabled={working || !environment} onClick={() => void move()}>
             {working ? "Moving…" : "Move"}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </SheetFooter>
+      </SheetContent>
+    </Sheet>
   );
 }

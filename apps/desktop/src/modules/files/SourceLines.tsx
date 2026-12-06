@@ -130,7 +130,7 @@ export function SourceLines({
                 style={{ top: item.start, height: LINE_HEIGHT, lineHeight: `${LINE_HEIGHT}px` }}
               >
                 <span
-                  className="sticky left-0 flex-none bg-background pr-3 pl-3 text-right text-muted-foreground/70 select-none"
+                  className="sticky left-0 flex-none bg-background pr-3 pl-3 text-right text-faint select-none"
                   // Opaque over code scrolled under it, and marked like the rest of its line.
                   style={{ width: `${width + 3}ch`, ...(isMarked(number) ? MARKED_GUTTER : {}) }}
                 >

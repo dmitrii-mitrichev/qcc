@@ -27,7 +27,8 @@ import {
   threadTitle,
 } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { Choice, InteractionPrompt } from "../../ui/kit";
+import { childStateTone } from "../../state/status";
+import { Choice, InteractionPrompt, StatusDot } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Badge } from "@/components/ui/badge";
@@ -66,14 +67,6 @@ export function childStatus(thread: Thread): string {
 }
 
 /** Same as the sidebar rows' dots. */
-const STATE_DOT: Record<ChildState, string> = {
-  waiting: "waiting",
-  working: "active",
-  failed: "failed",
-  idle: "idle",
-  done: "idle",
-};
-
 export function ChildrenView({ parent }: { parent: Thread }) {
   const threads = useApp((state) => state.threads);
   const [filter, change] = useChildFilter(parent.id);
@@ -167,7 +160,7 @@ function Toolbar({
               value={state}
               className="gap-1.5 tabular-nums data-pressed:bg-accent data-pressed:text-foreground"
             >
-              <span className={`dot ${STATE_DOT[state]}`} />
+              <StatusDot tone={childStateTone[state]} />
               {childStateLabel[state]}
               <span className="text-muted-foreground">{list.states[state]}</span>
             </ToggleGroupItem>

@@ -1,26 +1,14 @@
-import { CircleAlertIcon, CircleCheckIcon, CircleOffIcon, KeyRoundIcon, LoaderCircleIcon } from "lucide-react";
-
 import type { McpState } from "../../api/protocol.gen";
 import { mcpStateLabel } from "../../state/mcp";
-
-const icons: Record<McpState, React.ReactNode> = {
-  starting: <LoaderCircleIcon className="size-3.5 animate-spin text-muted-foreground" />,
-  ready: <CircleCheckIcon className="size-3.5 text-(--green)" />,
-  failed: <CircleAlertIcon className="size-3.5 text-destructive" />,
-  "needs-auth": <KeyRoundIcon className="size-3.5 text-(--blue)" />,
-  disabled: <CircleOffIcon className="size-3.5 text-muted-foreground" />,
-};
+import { mcpStateTone } from "../../state/status";
+import { StatusBadge, StatusDot } from "../../ui/kit/StatusMark";
 
 export function McpStateMark({ state, bare, suffix }: { state: McpState; bare?: boolean; suffix?: string }) {
+  if (bare) return <StatusDot tone={mcpStateTone[state]} title={mcpStateLabel[state]} />;
   return (
-    <span className="inline-flex items-center gap-1 text-xs whitespace-nowrap" title={mcpStateLabel[state]}>
-      {icons[state]}
-      {!bare && (
-        <span>
-          {mcpStateLabel[state]}
-          {suffix}
-        </span>
-      )}
-    </span>
+    <StatusBadge tone={mcpStateTone[state]} className="text-xs" title={mcpStateLabel[state]}>
+      {mcpStateLabel[state]}
+      {suffix}
+    </StatusBadge>
   );
 }

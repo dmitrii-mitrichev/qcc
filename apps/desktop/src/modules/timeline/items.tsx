@@ -96,7 +96,7 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
               <Duration
                 timing={turn}
                 running={false}
-                className="text-xs text-muted-foreground/70 tabular-nums"
+                className="text-xs text-faint tabular-nums"
               />
               {/* Flush buttons: each one's padding is the space around its icon, so all gaps
                   come out equal. A 20px box keeps the hover fill close to the 16px duration line. */}

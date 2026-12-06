@@ -54,6 +54,37 @@ Tailwind's sizes are in `rem` and would not follow a font size set on an element
 follow the timeline uses the same form; arbitrary `[13px]` values do not scale.
 `.timeline-text-input` scales only the text of the composer, not its frame.
 
+### Design tokens and primitives
+
+The scales are in `theme.css`; use them rather than new numbers. The window and a phone share
+the same components: only the layout differs, through the `narrow:` variant (below 720px, the
+same width as `NARROW` in `state/layout.ts`).
+
+| Scale | Tokens (Tailwind classes) |
+| --- | --- |
+| Spacing | Tailwind's 4px step; `px-gutter` (16px, a screen's edge on a phone), `gap-item` (8px, between controls), `gap-group` (12px, between groups) |
+| Corners | `rounded-control` (8px: buttons, fields), `rounded-card` (12px), `rounded-sheet` (16px: dialogs, sheets) |
+| Text | `text-sm` is the main text: 14px, 15px on a phone (the body too); `text-meta` (= `text-xs`, 12px) for metadata; fields are 16px on a phone, or a phone's Safari zooms in on focus |
+| Color of secondary text | `text-muted-foreground` (`--text-muted`), and `text-faint` (`--text-faint`) for line numbers, counters and quiet icons; both keep 4.5:1 on `--bg`, `--panel` and `--raised` in both schemes. Do not dim them further with `/70` |
+| Touch | `touch-hit` gives a small control a 44px (`--touch-target`) tap area on a phone without growing it: every icon `Button` has it; `data-touch-hit="off"` opts out where the area would cover something else (a diff's line). `min-h-touch` for rows |
+| Motion | `duration-(--motion-fast)` (120ms: hovers, popups) and `duration-(--motion-base)` (200ms: sheets), `ease-standard` |
+
+`Button` variants: `default` is the primary action (brand color), `outline` the secondary (a
+border), `ghost` for toolbars and icons; `secondary` (filled panel) and `destructive` are rarer.
+
+`components/ui/sheet.tsx` is a dialog that adapts: a centered `Dialog` on a wide screen, a bottom
+sheet on a phone's (full width, a handle, up to 90% of the height, content that scrolls under a
+footer that stays, closed by a swipe down, a tap outside or Esc, room for the home indicator).
+Its parts are `Dialog`'s under other names (`Sheet`, `SheetContent`, `SheetHeader`, `SheetTitle`,
+`SheetDescription`, `SheetFooter`, `SheetClose`), so a dialog moves to it by renaming; prefer it
+for new dialogs. `modules/thread-menu`'s Rename and Isolate dialogs use it.
+
+A status is drawn with `StatusBadge` (a dot and a label) or `StatusDot` (the dot alone, named by
+its `title`) from `ui/kit`, in one of five tones (`StatusTone` in `state/status.ts`): `running`
+(brand, pulsing), `ready` (green: ready, done), `failed` (red), `waiting` (blue: needs the user)
+and `muted` (idle, off, archived). `state/status.ts` maps the app's states to tones
+(`attentionTone`, `childStateTone`, `mcpStateTone`).
+
 Run it with `./dev desktop` from the repository root; check it with
 `nix develop .#desktop -c ./scripts/check-desktop.sh`.
 

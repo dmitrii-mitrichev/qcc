@@ -29,6 +29,14 @@
   --input: var(--border);
   --ring: var(--brand);
   --radius: 0.5rem;
+
+  /*
+   * The design scales (see "Design tokens" in README.md). Spacing steps are Tailwind's own
+   * (`--spacing`, 4px); these name the ones layouts agree on.
+   */
+  --touch-target: 44px;
+  --motion-fast: 120ms;
+  --motion-base: 200ms;
 }
 
 @theme inline {
@@ -62,7 +70,36 @@
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-xl: calc(var(--radius) * 1.5);
+  --radius-control: var(--radius);
+  --radius-card: calc(var(--radius) * 1.5);
+  --radius-sheet: calc(var(--radius) * 2);
+  --spacing-gutter: 1rem;
+  --spacing-item: 0.5rem;
+  --spacing-group: 0.75rem;
+  --spacing-touch: var(--touch-target);
+  --text-meta: var(--text-xs);
+  --text-meta--line-height: var(--text-xs--line-height);
+  --ease-standard: cubic-bezier(0.2, 0, 0, 1);
+  --color-faint: var(--text-faint);
+  --color-info: var(--blue);
+}
+
+/* A phone's screen: the same width as `NARROW` in `state/layout.ts`. */
+@custom-variant narrow (@media (max-width: 720px));
+
+/*
+ * On a narrow screen a small icon button answers taps in a 44px square around it, without
+ * growing: an invisible `::after` centered on it. The button must be positioned (`Button` is).
+ */
+@utility touch-hit {
+  @variant narrow {
+    &:not([data-touch-hit="off"])::after {
+      content: "";
+      position: absolute;
+      inset: min(0px, calc((100% - var(--touch-target)) / 2));
+    }
+  }
 }
 
 @layer base {
@@ -114,6 +151,18 @@
     --text-xl: calc(1.25rem * var(--text-scale));
     --text-2xl: calc(1.5rem * var(--text-scale));
     font-size: calc(14px * var(--text-scale));
+  }
+
+  /* A phone is read at arm's length: the main text size grows to 15px there. */
+  @media (max-width: 720px) {
+    :root {
+      --text-sm: 0.9375rem;
+    }
+
+    .timeline-text {
+      --text-sm: calc(0.9375rem * var(--text-scale));
+      font-size: calc(15px * var(--text-scale));
+    }
   }
 
   /* Only the typed text; the message box keeps its frame and buttons. */

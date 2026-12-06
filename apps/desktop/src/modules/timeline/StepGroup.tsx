@@ -19,7 +19,7 @@ export function StepGroupTrace(props: { group: StepGroup; step: (entry: ItemEntr
       title={
         <>
           {title}
-          {detail && <span className="text-muted-foreground/70"> · {detail}</span>}
+          {detail && <span className="text-faint"> · {detail}</span>}
         </>
       }
       hint={detail ? `${title} · ${detail}` : title}

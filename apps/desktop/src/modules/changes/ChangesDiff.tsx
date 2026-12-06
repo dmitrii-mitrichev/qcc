@@ -776,6 +776,7 @@ const LineRow = memo(function LineRow({
                 <Button
                   variant="ghost"
                   size="icon-xs"
+                  data-touch-hit="off"
                   className="absolute top-0 left-0.5 size-[1.45em] bg-muted opacity-0 group-hover/line:opacity-100 focus-visible:opacity-100"
                   title="Comment on this line"
                   aria-label="Comment on this line"
