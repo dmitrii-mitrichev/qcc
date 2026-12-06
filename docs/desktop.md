@@ -717,6 +717,13 @@ Working, Idle, Done) and agent, search by title, sort order (as started, recent,
 a grandchild matches, its parent stays as a faded path row. The view (archive, depth, order) is a
 setting for all threads (`qcc desktop set agents-sort recent`); filters are remembered per thread while the window is open.
 
+A thread id in the timeline (`thr_` and its 32 hex digits, as `qcc thread spawn` prints it or
+`qcc thread list` lists them) is a link to that thread: in an agent's text, in inline code and
+code blocks, and in a command's or tool's output. Its tooltip names the thread and its state; in
+text a status dot stands before it (not in code, where it would shift the columns). Only threads
+the app knows become links: an id of another daemon, of a deleted thread or a shortened one
+stays plain text. Ids in links and in paths (`…/thr_…/a.png`) are left as they are.
+
 ### Plugin commands
 
 In the palette; those acting on a thread also in its right-click menu (not for archived threads).

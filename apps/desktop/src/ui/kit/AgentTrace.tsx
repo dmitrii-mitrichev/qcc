@@ -6,10 +6,12 @@ import { type MouseEvent, type ReactNode, useMemo, useRef } from "react";
 import type { ItemStatus } from "../../api/protocol.gen";
 import { type Timing, durationLabel, timingHint } from "../../state/durations";
 import { previewText } from "../../state/preview";
+import { hasThreadId } from "../../state/threadRefs";
 import { Duration } from "./Duration";
 import { useKeepInPlace } from "./KeepInPlace";
 import { Markdown } from "./Markdown";
 import { useRemembered } from "./Remembered";
+import { linkThreadIds } from "./ThreadRef";
 import { Button } from "@/components/ui/button";
 import { CodeBlock, CodeBlockContent, CodeBlockFooter, CodeBlockLine } from "@/components/ui/code-block";
 import {
@@ -121,7 +123,9 @@ const PREVIEW = { lines: 12, chars: 1600 };
 function Code(props: { text: string; language: string; failed?: boolean; name: string }) {
   const [all, setAll] = useRemembered(`code-all:${props.name}`, false);
   const preview = useMemo(() => previewText(props.text, PREVIEW), [props.text]);
-  const lines = useHighlightedCode(all || !preview.clipped ? props.text : preview.text, props.language);
+  const highlighted = useHighlightedCode(all || !preview.clipped ? props.text : preview.text, props.language);
+  const mentions = useMemo(() => hasThreadId(props.text), [props.text]);
+  const lines = useMemo(() => (mentions ? highlighted.map(linkThreadIds) : highlighted), [mentions, highlighted]);
   const keep = useKeepInPlace();
   const block = useRef<HTMLDivElement>(null);
   const toggle = (event: MouseEvent<HTMLButtonElement>) => {

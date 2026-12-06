@@ -4,14 +4,19 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { native } from "../../api/platform";
+import { THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
 import { FileLink, useFileRef } from "./FileLinks";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { ThreadRef } from "./ThreadRef";
 
 const InBlock = createContext(false);
 
 /** Inside a link already: code there is not made a link of its own. */
 const InLink = createContext(false);
+
+/** Code keeps its columns: a thread's status mark would shift them. */
+const InCode = createContext(false);
 
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
 
@@ -69,6 +74,12 @@ const components: Components = {
       </a>
     );
   },
+  span: function Span({ node, children, ...props }) {
+    const inCode = useContext(InCode);
+    const thread = node?.properties?.[THREAD_REF_PROPERTY];
+    if (typeof thread === "string") return <ThreadRef id={thread} dot={!inCode} />;
+    return <span {...props}>{children}</span>;
+  },
   img({ alt, src }) {
     return <span className="md-image">[image: {alt || src}]</span>;
   },
@@ -88,9 +99,11 @@ const components: Components = {
   code: function Code({ className, children }) {
     const block = useContext(InBlock);
     if (isMermaid(className)) return <MermaidDiagram source={String(children).replace(/\n$/, "")} />;
+    const text = typeof children === "string" ? children : null;
+    children = <InCode.Provider value={true}>{children}</InCode.Provider>;
     if (block) return <code className={className}>{children}</code>;
     return (
-      <InlineCode className={className} text={typeof children === "string" ? children : null}>
+      <InlineCode className={className} text={text}>
         {children}
       </InlineCode>
     );
@@ -103,11 +116,12 @@ function isMermaid(className: unknown): boolean {
 }
 
 const plugins = [remarkGfm];
+const rehypePlugins = [rehypeThreadRefs];
 
 export const Markdown = memo(function Markdown({ text }: { text: string }) {
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} components={components}>
+      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components}>
         {text}
       </ReactMarkdown>
     </div>
