@@ -24,6 +24,7 @@ import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle }
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import { QuestionsPrompt } from "./QuestionsPrompt";
 import { SecretPrompt } from "./SecretPrompt";
+import { cn } from "cn";
 
 function optionVariant(option: InteractionOption) {
   return option.kind === "allow" ? "default" : option.kind === "deny" ? "destructive" : "outline";
@@ -146,7 +147,7 @@ export function InteractionOutcome(props: { request: InteractionRequest; resolut
       <TraceLine status={denied ? "error" : undefined}>
         <TraceIcon>{icon}</TraceIcon>
         <TraceTitle title={requestTitle(request)}>{requestTitle(request)}</TraceTitle>
-        <TraceDescription className="max-w-1/2 truncate" title={answer}>
+        <TraceDescription className={cn("truncate", request.type === "questions" ? "max-w-3/4" : "max-w-1/2")} title={answer}>
           {answer}
         </TraceDescription>
       </TraceLine>

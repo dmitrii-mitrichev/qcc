@@ -98,14 +98,18 @@ export function QuestionsPrompt({ threadId, id, questions }: Props) {
     else submit();
   };
 
+  // Keys go to the card, not to the control last clicked or a field that is gone.
+  const refocus = () => card.current?.focus({ preventScroll: true });
+
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (sent || event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.target === field.current) {
       if (event.key === "Enter") {
         event.preventDefault();
+        refocus();
         confirm();
       } else if (event.key === "Escape") {
-        card.current?.focus();
+        refocus();
       }
       return;
     }
@@ -130,9 +134,6 @@ export function QuestionsPrompt({ threadId, id, questions }: Props) {
         break;
     }
   };
-
-  // Keys go to the card, not to the control last clicked.
-  const refocus = () => card.current?.focus({ preventScroll: true });
 
   return (
     <Item
@@ -218,7 +219,7 @@ export function QuestionsPrompt({ threadId, id, questions }: Props) {
               <Kbd>←→</Kbd> question
             </>
           )}
-          <Kbd>Enter</Kbd> {several ? "next" : "send"}
+          <Kbd>Enter</Kbd> {several && !reviewing ? "next" : "send"}
         </span>
         {several && !reviewing ? (
           <Button size="sm" variant="outline" disabled={sent} onClick={() => goTo(step + 1)}>
@@ -369,7 +370,7 @@ function Review(props: { questions: Question[]; given: Draft[]; onOpen: (step: n
           <button
             key={at}
             type="button"
-            className="flex items-baseline gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-muted"
+            className="flex items-baseline gap-2 rounded-md border-0 bg-transparent px-2 py-1 text-left text-sm hover:bg-muted"
             onClick={() => props.onOpen(at)}
           >
             <span className="shrink-0 font-medium">{questionName(question)}</span>
