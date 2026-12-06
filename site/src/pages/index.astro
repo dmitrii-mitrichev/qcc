@@ -7,6 +7,8 @@ import timeline from '../../../docs/images/timeline.png';
 import changes from '../../../docs/images/changes.png';
 import orchestration from '../../../docs/images/orchestration.png';
 import agentsTab from '../../../docs/images/agents.png';
+import mcp from '../../../docs/images/mcp.png';
+import skills from '../../../docs/images/skills.png';
 // As is: an optimised copy would lose the animation.
 import demo from '../../../docs/images/demo.gif?url';
 import { repoUrl } from '../lib/docs.mjs';
@@ -23,12 +25,12 @@ const features = [
   {
     title: 'Many agents at once',
     icon: 'laptop',
-    text: 'The sidebar shows who needs you, who is working and who is done, and which idle agents still wait on a background job or a timer. Metrics of tokens, turns and tools over time.',
+    text: 'The thread list shows who needs you, who is working and who is done, and which idle agents still wait on a background job or a timer. Search it, filter it by state, pin what matters. Metrics of tokens, turns and tools over time.',
   },
   {
     title: 'Answer from anywhere',
     icon: 'comment-alt',
-    text: "Approve a command or answer an agent's question from its thread, from the parent's view of the agents it started, or from the CLI.",
+    text: "Approve a command or answer an agent's question from its thread, from the parent's view of the agents it started, from the CLI, or from your phone's browser at home.",
   },
   {
     title: 'Isolated worktrees',
@@ -48,7 +50,7 @@ const features = [
   {
     title: 'Context you can see',
     icon: 'magnifier',
-    text: 'How full the context window is, what fills it (system prompt, tools, MCP, memory, skills), and compaction on request. How much of the Claude and Codex subscription limits is left.',
+    text: 'How full the context window is, what fills it (system prompt, tools, MCP, memory, skills), how it grew request by request, and compaction on request. How much of the Claude and Codex subscription limits is left.',
   },
   {
     title: 'Shared setup',
@@ -63,10 +65,12 @@ const features = [
 ];
 
 const shots = [
-  { image: timeline, title: 'Timeline', text: 'Commands, edits with highlighted diffs and the answer, with the Changes panel beside them.', alt: 'A thread: the agent runs the tests, edits the code and explains the fix; the Changes panel shows the diff' },
+  { image: timeline, title: 'Timeline', text: 'Commands, edits with highlighted diffs and the answer. Beside them, the context window: what fills it and how it grew request by request.', alt: 'A thread in a worktree: the agent edits the code, runs the tests and explains the fix; the right panel shows how full the context window is, what fills it and the size of each request' },
   { image: changes, title: 'Review', text: "Comment on lines of a worktree's diff, send the comments to the agent, apply or merge.", alt: 'The Changes tab of a worktree thread with a review comment on a line' },
-  { image: orchestration, title: 'Orchestration', text: 'A lead agent delegated three tasks, waited for them and reports back. Children sit under it.', alt: 'A lead thread summarising the work of its three children, shown under it in the sidebar' },
+  { image: orchestration, title: 'Orchestration', text: 'A lead agent delegated three tasks, waited for them and reports back. Each child is a chip that opens its thread.', alt: 'A lead thread summarising the work of its three children, each named by a chip with its status, and the children under it in the sidebar' },
   { image: agentsTab, title: 'Agents', text: 'What each child of a thread is doing. Answer a permission prompt right from the card.', alt: 'The Agents tab of a lead thread: one child is done, one is working, one waits for permission to run a command' },
+  { image: mcp, title: 'MCP servers', text: "Servers qcc gives every agent, each with a switch, next to the agents' own, with their state across threads.", alt: "The MCP servers screen: counters of ready, needing sign-in and disabled servers, the servers qcc gives every agent with a switch each, and a server from the agent's own configuration" },
+  { image: skills, title: 'Skills', text: "qcc's skills and each agent's own in one list. Open one to read its text, source and files.", alt: "The Skills screen: Claude Code's installed skills in a list and one skill's text open beside it" },
 ];
 
 const agents = [
@@ -103,7 +107,7 @@ const agents = [
         width="1440"
         height="900"
         loading="eager"
-        alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work"
+        alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work, naming each child by a chip that opens its thread"
       />
     </div>
     <figcaption>
