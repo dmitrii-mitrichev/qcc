@@ -719,8 +719,9 @@ setting for all threads (`qcc desktop set agents-sort recent`); filters are reme
 
 A thread id in the timeline (`thr_` and its 32 hex digits, as `qcc thread spawn` prints it or
 `qcc thread list` lists them) is a link to that thread: in an agent's text, in inline code and
-code blocks, and in a command's or tool's output. Its tooltip names the thread and its state; in
-text a status dot stands before it (not in code, where it would shift the columns). Only threads
+code blocks, and in a command's or tool's output. In text it is drawn as a chip with the thread's
+status dot and title (cut with an ellipsis when long); the id itself is in its tooltip. In code and
+output the id stays as written, underlined, so the columns around it do not move. Only threads
 the app knows become links: an id of another daemon, of a deleted thread or a shortened one
 stays plain text. Ids in links and in paths (`…/thr_…/a.png`) are left as they are.
 
