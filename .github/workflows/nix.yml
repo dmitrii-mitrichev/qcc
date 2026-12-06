@@ -1,0 +1,47 @@
+# Builds the Nix packages of flake.nix, so that a hash gone stale (the pnpm
+# dependencies of the desktop app follow apps/desktop/pnpm-lock.yaml) fails here
+# and not on a user's machine. See "Nix packages" in docs/development.md.
+name: Nix
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "site/**"
+      - "*.md"
+  pull_request:
+    paths-ignore:
+      - "docs/**"
+      - "site/**"
+      - "*.md"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nix-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: cachix/install-nix-action@v31
+
+      - name: Check the flake
+        run: nix flake check
+
+      - name: Build the CLI, the daemon and the desktop app
+        run: nix build -L .#qcc .#desktop
+
+      - name: Run them
+        run: |
+          ./result/bin/qcc --version
+          ./result-1/bin/qcc --version
+          test -x ./result-1/bin/qcc-desktop
