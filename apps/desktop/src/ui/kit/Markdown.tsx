@@ -77,7 +77,7 @@ const components: Components = {
   span: function Span({ node, children, ...props }) {
     const inCode = useContext(InCode);
     const thread = node?.properties?.[THREAD_REF_PROPERTY];
-    if (typeof thread === "string") return <ThreadRef id={thread} dot={!inCode} />;
+    if (typeof thread === "string") return <ThreadRef id={thread} variant={inCode ? "code" : "chip"} />;
     return <span {...props}>{children}</span>;
   },
   img({ alt, src }) {
