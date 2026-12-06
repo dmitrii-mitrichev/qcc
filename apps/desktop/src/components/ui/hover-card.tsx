@@ -3,6 +3,8 @@
 import { PreviewCard as PreviewCardPrimitive } from "@base-ui/react/preview-card"
 import { cn } from "cn"
 
+import { POPUP_EDGE_GAP } from "@/components/ui/popup"
+
 function HoverCard({ ...props }: PreviewCardPrimitive.Root.Props) {
   return <PreviewCardPrimitive.Root data-slot="hover-card" {...props} />
 }
@@ -32,6 +34,7 @@ function HoverCardContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        collisionPadding={POPUP_EDGE_GAP}
         className="isolate z-50"
       >
         <PreviewCardPrimitive.Popup

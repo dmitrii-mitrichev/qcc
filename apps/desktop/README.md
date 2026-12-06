@@ -554,7 +554,13 @@ block's name, and a plugin's card leaves out the "bundled" badge. A card on a th
 title. Rows of the thread list are dragged with a mouse only, so a finger scrolls the
 list. A dialog (`DialogContent`) is never taller than the screen and scrolls inside, and on a
 touch screen (`TOUCH_SCREEN` in `ui/dialogFocus.ts`) it focuses itself rather than a text field, so
-the keyboard does not cover it and does not jump the page away under a tap on a select. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
+the keyboard does not cover it and does not jump the page away under a tap on a select. There the
+interface scale (`modules/settings/scales.ts`) is the browser's own zoom, set through the viewport
+tag (`ui/viewportZoom.ts`): under CSS `zoom` on the root, Floating UI scales every popup's offset
+twice, so a list runs off the screen and the browser pans the page after it. Anchored popups keep
+`POPUP_EDGE_GAP` (`components/ui/popup.ts`) from the screen's edges, and a select's list opens
+beside its trigger, never over it (`alignItemWithTrigger` is off by default): that mode places the
+list by the layout viewport and its own 5px margins, which a phone's browser does not keep to. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
 
 To try it, build the frontend (`pnpm build` here), start the dev daemon (`./dev`, which serves
 `apps/desktop/dist`), then `./dev qcc remote enable --listen 127.0.0.1:7470` and open the link of

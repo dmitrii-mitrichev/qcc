@@ -40,7 +40,7 @@ export function Choice(props: {
       <SelectContent
         className={
           props.options.some((option) => option.detail)
-            ? "w-max min-w-(--anchor-width) max-w-[min(22rem,calc(100vw-2rem))]"
+            ? "w-max min-w-(--anchor-width) max-w-[min(22rem,var(--available-width))]"
             : undefined
         }
       >

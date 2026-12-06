@@ -4,6 +4,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { type Scale, fromPercent, toPercent } from "../../state/scale";
 import { store, useApp } from "../../state/store";
 import { timelineTextScale, zoomScale } from "../../state/zoom";
+import { zoomsThroughViewport, zoomViewport } from "../../ui/viewportZoom";
 
 type Key = "zoom" | "timeline_text";
 
@@ -43,14 +44,16 @@ function scaleSetting(scale: Scale, key: Key, apply: (value: number) => void): S
 }
 
 /**
- * Scales the whole webview like a browser's zoom, plugin frames included. Outside Tauri
- * the root element is scaled instead.
+ * Scales the whole webview like a browser's zoom, plugin frames included. Outside Tauri a phone's
+ * browser zooms through the viewport and a desktop browser scales the root element.
  */
 export const zoom = scaleSetting(zoomScale, "zoom", (value) => {
   if (isTauri()) {
     getCurrentWebview()
       .setZoom(value)
       .catch((error: unknown) => console.warn("cannot set the zoom", error));
+  } else if (zoomsThroughViewport()) {
+    zoomViewport(value);
   } else {
     document.documentElement.style.setProperty("zoom", String(value));
   }

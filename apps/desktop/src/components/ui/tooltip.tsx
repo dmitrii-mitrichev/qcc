@@ -3,6 +3,8 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip"
 import { cn } from "cn"
 
+import { POPUP_EDGE_GAP } from "@/components/ui/popup"
+
 function TooltipProvider({
   delay = 0,
   ...props
@@ -44,6 +46,7 @@ function TooltipContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        collisionPadding={POPUP_EDGE_GAP}
         className="isolate z-50"
       >
         <TooltipPrimitive.Popup
