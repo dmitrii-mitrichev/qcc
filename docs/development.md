@@ -110,3 +110,26 @@ Search is Pagefind's index, made by the build, so it works in `build` + `preview
 `.github/workflows/site.yml` builds the site on pull requests and pushes to `main` that touch
 `docs/`, `site/` or the workflow, and publishes `main` to GitHub Pages. `site/public/CNAME` holds
 the domain.
+
+## Nix packages
+
+`flake.nix` has packages besides the dev shells, for installing qcc with Nix (see
+[Installation](installation.md#nix-and-nixos)): `qcc` (the CLI and the daemon, `nix/qcc.nix`),
+`desktop` (the app, `nix/desktop.nix`, with `qcc` and `qccd` linked next to it) and `default`
+(the same as `desktop`). Their version is the workspace version from `Cargo.toml`, and their
+sources are the Rust workspace and `apps/desktop`, so editing `docs/` or `site/` rebuilds nothing.
+
+The Rust dependencies are read from `Cargo.lock` and need no hash. The pnpm dependencies of the
+app have one: `pnpmDeps.hash` in `nix/desktop.nix`. It changes whenever
+`apps/desktop/pnpm-lock.yaml` does (and when nixpkgs brings another pnpm or fetcher); then
+`nix build .#desktop` fails with a hash mismatch. Update it:
+
+```sh
+nix build .#desktop.pnpmDeps   # fails and prints "got: sha256-..."
+# put that hash into nix/desktop.nix, then
+nix build .#desktop
+```
+
+`.github/workflows/nix.yml` builds both packages on pull requests and on `main`, so a stale hash
+shows up there. The packages skip the test suite (`doCheck = false`): it runs in `./dev check`, and
+much of it starts daemons and git repositories that a build sandbox is not meant for.

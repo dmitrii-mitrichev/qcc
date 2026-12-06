@@ -82,6 +82,56 @@ The app starts the `qccd` bundled with it when no daemon is running; the daemon 
 the window is closed. If you have installed the CLI too, keep both from the same release: a daemon
 and an app of different protocol versions refuse to talk to each other.
 
+## Nix and NixOS
+
+The AppImage does not run on NixOS: it expects libGL, libX11, fontconfig and the like in
+`/usr/lib`. The flake of the repository builds qcc instead, on Linux (x86_64, aarch64). There is no
+binary cache: the packages are built from source on your machine, which takes a while the first
+time (the desktop app the longest).
+
+| Package | What is in it |
+| --- | --- |
+| `qcc` | the CLI `qcc` and the daemon `qccd` |
+| `desktop` | the desktop app `qcc-desktop` with its menu entry and icons, plus `qcc` and `qccd` |
+| `default` | the same as `desktop`: everything |
+
+Try it or install it into your profile:
+
+```sh
+nix run github:quantk/qcc            # open the app (also: #desktop)
+nix run github:quantk/qcc#qcc -- thread list
+nix profile install github:quantk/qcc        # or github:quantk/qcc#qcc for the CLI and daemon only
+```
+
+In a flake of your own (NixOS or Home Manager):
+
+```nix
+{
+  inputs.qcc = {
+    url = "github:quantk/qcc";
+    inputs.nixpkgs.follows = "nixpkgs"; # optional: build against your nixpkgs
+  };
+
+  # in a NixOS module:
+  environment.systemPackages = [ inputs.qcc.packages.${pkgs.system}.default ];
+  # or in Home Manager:
+  home.packages = [ inputs.qcc.packages.${pkgs.system}.default ];
+}
+```
+
+`overlays.default` adds `qcc` and `qcc-desktop` to `pkgs` for those who prefer overlays.
+
+`nix flake update qcc` moves to the latest `main`. To stay on a release, pin its tag:
+`url = "github:quantk/qcc/vX.Y.Z"` (or `nix profile install github:quantk/qcc/vX.Y.Z`), and
+change the tag to update. The packages first appear in the release after 0.4.0; older tags have
+none.
+
+The app wrapper turns off WebKit's DMA-BUF renderer, which leaves the window blank with some
+drivers (NVIDIA in particular); `WEBKIT_DISABLE_DMABUF_RENDERER=0 qcc-desktop` turns it back on.
+The app starts the `qccd` from its own package when no daemon is running, and that daemon hands
+agents the `qcc` next to it, so `PATH` does not matter. qcc has no updater of its own: a Nix
+install is updated only through Nix.
+
 ## Building from source
 
 qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev` enters it by itself:

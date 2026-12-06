@@ -60,6 +60,7 @@ WASM-плагинами.
 | `wit/plugin.wit` | контракт плагинов |
 | `apps/desktop` | фронтенд (`src/`) и Tauri-оболочка (`src-tauri/`) |
 | `dist-workspace.toml`, `.github/` | релизы: конфиг `dist` и сгенерированный им `workflows/release.yml` (руками не править — `dist generate`), сборка десктопа `workflows/desktop.yml`; см. `docs/releasing.md` |
+| `flake.nix`, `nix/` | dev shells и пакеты Nix (`qcc`, `desktop`, `default`); см. «Nix packages» в `docs/development.md` |
 | `scripts/` | проверки; `fixtures/` — запись и редактирование фикстур реальных агентов |
 | `docs/` | пользовательская документация (английский); `docs/images/` — скриншоты для README |
 | `site/` | сайт qcc.quantick.dev (Astro Starlight): лендинг + страницы из `docs/` (симлинк, не копия); `./dev site`, деплой `.github/workflows/site.yml`; см. «The website» в `docs/development.md` |
@@ -107,6 +108,9 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vit
   перезапишите golden: `QCC_UPDATE_GOLDEN=1 cargo test -p <плагин>`. Новые записи реальных агентов
   делаются скриптами `scripts/fixtures/record-*.py` и обязательно проходят через
   `scripts/fixtures/redact.py` перед коммитом (пути, домашний каталог, идентификаторы).
+- **Зависимости фронтенда.** Изменился `apps/desktop/pnpm-lock.yaml` — обновите
+  `pnpmDeps.hash` в `nix/desktop.nix`: `nix build .#desktop.pnpmDeps` упадёт и напечатает
+  `got: sha256-…`; иначе пакет Nix не соберётся (это ловит `.github/workflows/nix.yml`).
 - **Desktop.** Новый модуль в `src/modules/<имя>/`, регистрация в `modules/index.ts`. Логику
   состояния держите в `src/state/` с vitest-тестами рядом (`*.test.ts`).
 - **UI-компоненты — shadcn/ui** (стиль `base-nova` на Base UI, Tailwind v4, иконки `lucide-react`).

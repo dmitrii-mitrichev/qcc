@@ -180,6 +180,19 @@ same release: a daemon and a client of different protocol versions refuse to tal
 The `.deb`, AppImage and `.dmg` can also be installed by hand; see
 [Installation](docs/installation.md#installing-a-release).
 
+**Nix and NixOS:** the flake builds the CLI, the daemon and the app from source (there is no binary
+cache, so the first build takes a while):
+
+```sh
+nix run github:quantk/qcc                  # open the app
+nix profile install github:quantk/qcc      # install the app, qcc and qccd
+```
+
+As a flake input: `inputs.qcc.url = "github:quantk/qcc";` and
+`inputs.qcc.packages.${pkgs.system}.default` in `environment.systemPackages` or `home.packages`;
+`nix flake update qcc` updates it, `github:quantk/qcc/vX.Y.Z` pins a release. More in
+[Installation](docs/installation.md#nix-and-nixos).
+
 **From source:** qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev`
 enters it by itself.
 

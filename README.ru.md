@@ -179,6 +179,19 @@ curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 релиза: демон и клиент разных версий протокола не станут разговаривать друг с другом. `.deb`,
 AppImage и `.dmg` можно поставить и вручную — см. [Installation](docs/installation.md#installing-a-release).
 
+**Nix и NixOS:** flake собирает CLI, демон и приложение из исходников (бинарного кэша нет, так
+что первая сборка займёт время):
+
+```sh
+nix run github:quantk/qcc                  # открыть приложение
+nix profile install github:quantk/qcc      # поставить приложение, qcc и qccd
+```
+
+Как input во flake: `inputs.qcc.url = "github:quantk/qcc";` и
+`inputs.qcc.packages.${pkgs.system}.default` в `environment.systemPackages` или `home.packages`;
+`nix flake update qcc` обновляет, `github:quantk/qcc/vX.Y.Z` закрепляет релиз. Подробнее — в
+[Installation](docs/installation.md#nix-and-nixos).
+
 **Из исходников:** qcc разрабатывается на Linux. Всё собирается внутри Nix flake, и `./dev`
 заходит в него сам.
 
