@@ -48,23 +48,24 @@ impl Core {
     }
 
     fn plugin_info(&self, id: &str) -> PluginInfo {
+        let installed = self.installed.iter().find(|installed| installed.manifest.id == id);
+        let bundled = installed.is_some_and(|installed| installed.bundled);
         if let Some(plugin) = self.host.plugin(id) {
-            return running_info(plugin);
+            return running_info(plugin, bundled);
         }
-        let manifest =
-            self.installed.iter().map(|installed| &installed.manifest).find(|m| m.id == id);
+        let manifest = installed.map(|installed| &installed.manifest);
         let enabled = !self.settings.disabled_plugins.iter().any(|off| off == id);
         PluginInfo {
             id: id.to_owned(),
             name: manifest.and_then(|m| m.name.clone()),
             description: manifest.and_then(|m| m.description.clone()),
             version: manifest.map(|m| m.version.clone()).unwrap_or_default(),
-            bundled: plugins::is_bundled(id),
+            bundled,
             enabled,
             error: self.load_errors.get(id).cloned().filter(|_| enabled),
             example: manifest.is_some_and(|m| m.example),
-            permissions: manifest
-                .map(|m| permissions_info(&plugins::permissions(&self.config, m)))
+            permissions: installed
+                .map(|installed| permissions_info(&plugins::permissions(&self.config, installed)))
                 .unwrap_or_default(),
             providers: Vec::new(),
             environments: Vec::new(),
@@ -312,7 +313,7 @@ impl Core {
     }
 }
 
-fn running_info(plugin: &PluginHandle) -> PluginInfo {
+fn running_info(plugin: &PluginHandle, bundled: bool) -> PluginInfo {
     let permissions = plugin.permissions();
     let manifest = plugin.manifest();
     let mut info = PluginInfo {
@@ -320,7 +321,7 @@ fn running_info(plugin: &PluginHandle) -> PluginInfo {
         name: manifest.name.clone(),
         description: manifest.description.clone(),
         version: manifest.version.clone(),
-        bundled: plugins::is_bundled(plugin.id()),
+        bundled,
         enabled: true,
         error: None,
         example: manifest.example,

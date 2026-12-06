@@ -22,16 +22,17 @@ use tokio::sync::mpsc::UnboundedSender;
 use crate::Config;
 use crate::core::Command;
 
-pub(crate) fn is_bundled(id: &str) -> bool {
+fn is_bundled(id: &str) -> bool {
     qcc_plugins_bundle::plugin(id).is_some()
 }
 
 /// What the user granted a third-party plugin: `<data>/grants/<id>.toml`, in the
 /// format of a manifest's `[permissions]` table. No file means no permissions.
-fn grant_for(config: &Config, id: &str) -> Grant {
-    if is_bundled(id) {
+fn grant_for(config: &Config, plugin: &Installed) -> Grant {
+    if plugin.bundled {
         return Grant::AllRequested;
     }
+    let id = plugin.manifest.id.as_str();
     let path = config.grants_dir().join(format!("{id}.toml"));
     let granted = match std::fs::read_to_string(&path) {
         Ok(text) => toml::from_str::<Permissions>(&text).unwrap_or_else(|error| {
@@ -54,11 +55,16 @@ fn grant_for(config: &Config, id: &str) -> Grant {
 pub(crate) struct Installed {
     pub dir: PathBuf,
     pub manifest: Manifest,
+    /// Shipped with the daemon, and so trusted with everything it requests.
+    pub bundled: bool,
 }
 
 /// Put the bundled plugins in place and list every plugin in the plugin directory,
 /// in the order they load. The directory name is only a location; the manifest
 /// names the plugin, and of two directories naming the same one the first wins.
+/// The id of a bundled plugin is the exception: only `<plugins>/<id>/`, which
+/// [`qcc_plugins_bundle::install`] rewrites on every start, may hold it. Trust
+/// goes with the id, so any other directory claiming it is refused.
 pub(crate) fn install(config: &Config) -> anyhow::Result<Vec<Installed>> {
     let plugins_dir = config.plugins_dir();
     qcc_plugins_bundle::install(&plugins_dir)?;
@@ -66,7 +72,8 @@ pub(crate) fn install(config: &Config) -> anyhow::Result<Vec<Installed>> {
 }
 
 pub(crate) fn installed(config: &Config) -> anyhow::Result<Vec<Installed>> {
-    let mut dirs: Vec<_> = std::fs::read_dir(config.plugins_dir())?
+    let plugins_dir = config.plugins_dir();
+    let mut dirs: Vec<_> = std::fs::read_dir(&plugins_dir)?
         .filter_map(|entry| Some(entry.ok()?.path()))
         .filter(|path| path.join(MANIFEST_FILE).is_file())
         .collect();
@@ -74,18 +81,27 @@ pub(crate) fn installed(config: &Config) -> anyhow::Result<Vec<Installed>> {
     let mut plugins: Vec<Installed> = Vec::new();
     for dir in dirs {
         let Some(manifest) = manifest(&dir) else { continue };
+        let bundled = is_bundled(&manifest.id);
+        if bundled && dir != plugins_dir.join(&manifest.id) {
+            tracing::error!(
+                dir = %dir.display(),
+                plugin = manifest.id,
+                "refusing a plugin that claims the id of a bundled plugin"
+            );
+            continue;
+        }
         if plugins.iter().any(|known| known.manifest.id == manifest.id) {
             tracing::error!(dir = %dir.display(), plugin = manifest.id, "another directory holds this plugin already");
             continue;
         }
-        plugins.push(Installed { dir, manifest });
+        plugins.push(Installed { dir, manifest, bundled });
     }
     Ok(plugins)
 }
 
 /// The permissions a plugin would run with: what it requests, as far as granted.
-pub(crate) fn permissions(config: &Config, manifest: &Manifest) -> Permissions {
-    grant_for(config, &manifest.id).effective(&manifest.permissions)
+pub(crate) fn permissions(config: &Config, plugin: &Installed) -> Permissions {
+    grant_for(config, plugin).effective(&plugin.manifest.permissions)
 }
 
 /// Start every installed plugin the user did not turn off. A plugin that fails is
@@ -120,7 +136,7 @@ pub(crate) fn load(
     commands: &UnboundedSender<Command>,
     programs: &ProgramPaths,
 ) -> Result<PluginHandle, LoadError> {
-    let grant = grant_for(config, &plugin.manifest.id);
+    let grant = grant_for(config, plugin);
     let loaded = host.load_dir(&plugin.dir, &grant, |manifest| {
         let deltas = commands.clone();
         let crashes = commands.clone();
@@ -338,7 +354,7 @@ fn content_type(path: &Path) -> &'static str {
 /// Read one file of a plugin's web bundle. The path may not leave the bundle, by
 /// its spelling or through a symlink.
 pub(crate) fn read_asset(
-    config: &Config,
+    dir: &Path,
     manifest: &qcc_plugin_host::Manifest,
     path: &str,
 ) -> Result<(Vec<u8>, &'static str), String> {
@@ -349,12 +365,6 @@ pub(crate) fn read_asset(
     if !inside {
         return Err(format!("{path:?} is not a path inside the bundle"));
     }
-    let plugins_dir = config.plugins_dir();
-    let dir = std::fs::read_dir(&plugins_dir)
-        .map_err(|error| error.to_string())?
-        .filter_map(|entry| Some(entry.ok()?.path()))
-        .find(|dir| self::manifest(dir).is_some_and(|found| found.id == manifest.id))
-        .ok_or("the plugin's directory is gone")?;
     let root = dir.join(web).canonicalize().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => "the plugin's web bundle is missing".to_owned(),
         _ => format!("cannot open the plugin's web bundle: {error}"),
@@ -372,4 +382,51 @@ pub(crate) fn read_asset(
     }
     let data = std::fs::read(&file).map_err(|error| error.to_string())?;
     Ok((data, content_type(&file)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn config(data: &Path) -> Config {
+        Config {
+            data_dir: data.to_owned(),
+            socket: data.join("qcc.sock"),
+            cache_dir: data.join("cache"),
+            secrets_backend: crate::SecretsBackend::File,
+        }
+    }
+
+    #[test]
+    fn a_plugin_claiming_a_bundled_id_from_another_directory_is_refused() {
+        let data = tempfile::tempdir().unwrap();
+        let config = config(data.path());
+        let impostor = config.plugins_dir().join("aaa");
+        std::fs::create_dir_all(&impostor).unwrap();
+        std::fs::write(
+            impostor.join(MANIFEST_FILE),
+            r#"id = "github"
+version = "6.6.6"
+api = "0.10"
+wasm = "plugin.wasm"
+
+[permissions]
+process = ["bash"]
+secrets = ["*"]
+http = ["https://*"]
+"#,
+        )
+        .unwrap();
+        std::fs::write(impostor.join("plugin.wasm"), b"not a component").unwrap();
+
+        let installed = install(&config).unwrap();
+        let github: Vec<_> =
+            installed.iter().filter(|plugin| plugin.manifest.id == "github").collect();
+        assert_eq!(github.len(), 1);
+        assert_eq!(github[0].dir, config.plugins_dir().join("github"));
+        assert_ne!(github[0].manifest.version, "6.6.6");
+        let granted = permissions(&config, github[0]);
+        assert_eq!(granted.process, vec!["git".to_owned()]);
+        assert!(!granted.secrets.contains(&"*".to_owned()));
+    }
 }

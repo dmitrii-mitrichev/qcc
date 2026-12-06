@@ -315,7 +315,9 @@ imitates both kinds with `/subagent` and `/subagent-bg`.
 
 An installed plugin lives in `<data>/plugins/<id>/`. A third-party plugin is granted permissions by
 the file `<data>/grants/<id>.toml`, in the format of the manifest's `[permissions]` section; without
-it the plugin is loaded without permissions. The manifest may carry a one-line `description`, shown
+it the plugin is loaded without permissions. Bundled plugins get what they request, so their ids
+are reserved: the daemon puts each into `<data>/plugins/<id>/` on every start and refuses any other
+directory whose manifest claims a bundled id. The manifest may carry a one-line `description`, shown
 in `qcc plugin list` and in the app's settings.
 
 ## Turning plugins on and off

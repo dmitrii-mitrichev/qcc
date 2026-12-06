@@ -388,8 +388,13 @@ impl Core {
                         .host
                         .plugin(&plugin)
                         .ok_or_else(|| error(format!("no plugin {plugin:?} is loaded")))?;
+                    let installed = self
+                        .installed
+                        .iter()
+                        .find(|installed| installed.manifest.id == plugin)
+                        .ok_or_else(|| error(format!("plugin {plugin:?} is not installed")))?;
                     let (data, content_type) =
-                        plugins::read_asset(&self.config, handle.manifest(), &path)
+                        plugins::read_asset(&installed.dir, handle.manifest(), &path)
                             .map_err(error)?;
                     Ok(UiAssetResult {
                         data: base64::engine::general_purpose::STANDARD.encode(data),
