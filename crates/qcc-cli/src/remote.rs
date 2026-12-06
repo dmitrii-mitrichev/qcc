@@ -34,6 +34,14 @@ pub(crate) enum RemoteCommand {
         /// before. Without it every device behind a proxy has the proxy's address.
         #[arg(long = "trusted-proxy", value_name = "IP")]
         trusted_proxies: Vec<String>,
+        /// The address devices open the app by, such as a reverse proxy's
+        /// (`https://qcc.home.example`): pairing links lead there, and its host name is
+        /// allowed as with `--host` [default: the one set before, else the gateway's own].
+        #[arg(long, value_name = "URL")]
+        url: Option<String>,
+        /// Forget the public address set before: links lead to the gateway's own again.
+        #[arg(long, conflicts_with = "url")]
+        no_url: bool,
     },
     /// Stop serving the network and close the devices' connections. They stay paired.
     Disable,
@@ -42,6 +50,10 @@ pub(crate) enum RemoteCommand {
         /// What to call the device [default: Device N].
         #[arg(long)]
         name: Option<String>,
+        /// The address the link leads to this once [default: the one set with
+        /// `enable --url`, else the gateway's own].
+        #[arg(long, value_name = "URL")]
+        url: Option<String>,
         /// Print the link only.
         #[arg(long)]
         no_qr: bool,
@@ -69,10 +81,11 @@ pub(crate) async fn run(
                 print_status(&status);
             }
         }
-        RemoteCommand::Enable { listen, hosts, trusted_proxies } => {
+        RemoteCommand::Enable { listen, hosts, trusted_proxies, url, no_url } => {
             let hosts = (!hosts.is_empty()).then_some(hosts);
             let trusted_proxies = (!trusted_proxies.is_empty()).then_some(trusted_proxies);
-            let params = RemoteEnableParams { listen, hosts, trusted_proxies };
+            let public_url = if no_url { Some(String::new()) } else { url };
+            let params = RemoteEnableParams { listen, hosts, trusted_proxies, public_url };
             let status = client.call::<RemoteEnable>(params).await?;
             if json {
                 print_json(&status)?;
@@ -91,8 +104,8 @@ pub(crate) async fn run(
                 out("Remote access is off.");
             }
         }
-        RemoteCommand::Pair { name, no_qr } => {
-            let paired = client.call::<RemotePair>(RemotePairParams { name }).await?;
+        RemoteCommand::Pair { name, url, no_qr } => {
+            let paired = client.call::<RemotePair>(RemotePairParams { name, url }).await?;
             if json {
                 print_json(&paired)?;
                 return Ok(ExitCode::SUCCESS);
@@ -150,8 +163,10 @@ fn print_status(status: &RemoteStatusResult) {
     if let Some(error) = &status.error {
         out(format!("  error: {error}"));
     }
-    if let Some(url) = &status.url {
-        out(format!("  app: {url}"));
+    match (&status.url, &status.public_url) {
+        (Some(url), _) => out(format!("  app: {url}")),
+        (None, Some(public)) => out(format!("  app: {public} (once the gateway listens)")),
+        (None, None) => {}
     }
     let listen = status.listen.as_deref().unwrap_or("this computer's address in the local network");
     out(format!("  listen: {listen}"));

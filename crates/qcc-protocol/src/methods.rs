@@ -2139,6 +2139,12 @@ pub struct RemoteEnableParams {
     /// address; they replace the ones set before. Absent: the ones set before stay.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trusted_proxies: Option<Vec<String>>,
+    /// The address clients open the app by, such as a reverse proxy's
+    /// `https://qcc.home.example`: an `http` or `https` URL without a path. Pairing
+    /// links lead there, and its host name is allowed as if listed in `hosts`. An empty
+    /// string forgets it. Absent: the one set before stays.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
 }
 
 method!(
@@ -2157,6 +2163,10 @@ pub struct RemotePairParams {
     /// What the user calls the device. Absent: a name of the daemon's choosing.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The address the link leads to this once, as `public_url` of `remote.enable`.
+    /// Absent: the public address set, else the gateway's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
 }
 
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -2164,7 +2174,7 @@ pub struct RemotePairResult {
     pub device: RemoteDevice,
     pub token: String,
     /// The link that pairs a browser: the app's address with the token in its fragment.
-    /// Absent while the gateway is off.
+    /// Absent while the gateway is off, unless the request named the address.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
 }
@@ -2199,10 +2209,14 @@ pub struct RemoteStatusResult {
     /// Reverse proxies whose `X-Forwarded-For` is believed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trusted_proxies: Vec<String>,
+    /// The address set for clients to open the app by, normalized.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_url: Option<String>,
     /// Where it actually listens, while it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
-    /// The app's address for a browser, while the gateway listens.
+    /// The app's address for a browser, while the gateway listens: the public address
+    /// if one is set, else the gateway's own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     /// Why it is on but does not listen.

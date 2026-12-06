@@ -1342,11 +1342,23 @@ export type RemoteEnableParams = {
 	 *  address; they replace the ones set before. Absent: the ones set before stay.
 	 */
 	trusted_proxies?: string[] | null,
+	/**
+	 *  The address clients open the app by, such as a reverse proxy's
+	 *  `https://qcc.home.example`: an `http` or `https` URL without a path. Pairing
+	 *  links lead there, and its host name is allowed as if listed in `hosts`. An empty
+	 *  string forgets it. Absent: the one set before stays.
+	 */
+	public_url?: string | null,
 };
 
 export type RemotePairParams = {
 	/**  What the user calls the device. Absent: a name of the daemon's choosing. */
 	name?: string | null,
+	/**
+	 *  The address the link leads to this once, as `public_url` of `remote.enable`.
+	 *  Absent: the public address set, else the gateway's own.
+	 */
+	url?: string | null,
 };
 
 export type RemotePairResult = {
@@ -1354,7 +1366,7 @@ export type RemotePairResult = {
 	token: string,
 	/**
 	 *  The link that pairs a browser: the app's address with the token in its fragment.
-	 *  Absent while the gateway is off.
+	 *  Absent while the gateway is off, unless the request named the address.
 	 */
 	url?: string | null,
 };
@@ -1375,9 +1387,14 @@ export type RemoteStatusResult = {
 	hosts?: string[],
 	/**  Reverse proxies whose `X-Forwarded-For` is believed. */
 	trusted_proxies?: string[],
+	/**  The address set for clients to open the app by, normalized. */
+	public_url?: string | null,
 	/**  Where it actually listens, while it does. */
 	address?: string | null,
-	/**  The app's address for a browser, while the gateway listens. */
+	/**
+	 *  The app's address for a browser, while the gateway listens: the public address
+	 *  if one is set, else the gateway's own.
+	 */
 	url?: string | null,
 	/**  Why it is on but does not listen. */
 	error?: string | null,

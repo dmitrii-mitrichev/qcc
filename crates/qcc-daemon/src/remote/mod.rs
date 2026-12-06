@@ -37,6 +37,8 @@ struct Stored {
     hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     trusted_proxies: Vec<IpAddr>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    public_url: Option<String>,
     #[serde(default)]
     devices: Vec<StoredDevice>,
 }
@@ -119,7 +121,15 @@ pub(crate) type EnableReply = Box<dyn FnOnce(Result<RemoteStatusResult, RpcError
 struct Wanted {
     listen: Option<String>,
     address: SocketAddr,
-    access: gateway::Access,
+    hosts: Vec<String>,
+    trusted_proxies: Vec<IpAddr>,
+    public_url: Option<PublicUrl>,
+}
+
+impl Wanted {
+    fn access(&self) -> gateway::Access {
+        access(&self.hosts, &self.trusted_proxies, self.public_url.as_ref())
+    }
 }
 
 /// A move to an address the old listener was in the way of, waiting for it to go.
@@ -196,8 +206,9 @@ impl Remote {
                 .iter()
                 .map(|address| address.to_string())
                 .collect(),
+            public_url: self.stored.public_url.clone(),
             address: self.running.as_ref().map(|running| running.address.to_string()),
-            url: self.running.as_ref().map(|running| running.url.clone()),
+            url: self.running.as_ref().map(|running| self.app_url(running)),
             error: self.error.clone(),
             web_dir: self
                 .web_dir
@@ -220,10 +231,10 @@ impl Remote {
         if let Some(running) = &self.running
             && same_socket(wanted.address, running.address)
         {
-            running.gateway.set_access(wanted.access.clone());
+            running.gateway.set_access(wanted.access());
             return reply(self.enabled(wanted));
         }
-        match self.listen(wanted.address, wanted.access.clone()) {
+        match self.listen(wanted.address, wanted.access()) {
             Ok(running) => {
                 self.stop();
                 self.running = Some(running);
@@ -270,7 +281,7 @@ impl Remote {
             let message = "remote access was changed again meanwhile";
             return (rebind.reply)(Err(RpcError::new(codes::INTERNAL_ERROR, message)));
         }
-        let error = match self.listen(rebind.wanted.address, rebind.wanted.access.clone()) {
+        let error = match self.listen(rebind.wanted.address, rebind.wanted.access()) {
             Ok(running) => {
                 self.error = None;
                 self.running = Some(running);
@@ -326,16 +337,22 @@ impl Remote {
                 })
                 .collect::<Result<_, _>>()?,
         };
+        let public_url = match params.public_url.as_deref().map(str::trim) {
+            None => self.public_url(),
+            Some("") => None,
+            Some(url) => Some(PublicUrl::parse(url).map_err(invalid)?),
+        };
         let address = listen_address(listen.as_deref())
             .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error))?;
-        Ok(Wanted { listen, address, access: gateway::Access { hosts, trusted_proxies } })
+        Ok(Wanted { listen, address, hosts, trusted_proxies, public_url })
     }
 
     /// The gateway listens with `wanted`: remember it.
     fn enabled(&mut self, wanted: Wanted) -> Result<RemoteStatusResult, RpcError> {
         self.stored.listen = wanted.listen;
-        self.stored.hosts = wanted.access.hosts;
-        self.stored.trusted_proxies = wanted.access.trusted_proxies;
+        self.stored.hosts = wanted.hosts;
+        self.stored.trusted_proxies = wanted.trusted_proxies;
+        self.stored.public_url = wanted.public_url.map(|url| url.url);
         self.stored.enabled = true;
         self.error = None;
         self.save()?;
@@ -343,10 +360,21 @@ impl Remote {
     }
 
     fn access(&self) -> gateway::Access {
-        gateway::Access {
-            hosts: self.stored.hosts.clone(),
-            trusted_proxies: self.stored.trusted_proxies.clone(),
-        }
+        access(&self.stored.hosts, &self.stored.trusted_proxies, self.public_url().as_ref())
+    }
+
+    /// The stored public address. It was checked when it was set; one that no longer
+    /// parses (a file edited by hand) is ignored rather than trusted.
+    fn public_url(&self) -> Option<PublicUrl> {
+        let stored = self.stored.public_url.as_deref()?;
+        PublicUrl::parse(stored)
+            .inspect_err(|error| tracing::warn!(%error, "ignoring the stored public address"))
+            .ok()
+    }
+
+    /// Where a browser opens the app: the public address, else the gateway's own.
+    fn app_url(&self, running: &Running) -> String {
+        self.public_url().map_or_else(|| running.url.clone(), |url| url.url)
     }
 
     pub(crate) fn disable(&mut self) -> Result<RemoteStatusResult, RpcError> {
@@ -361,6 +389,10 @@ impl Remote {
         params: RemotePairParams,
         now: u64,
     ) -> Result<RemotePairResult, RpcError> {
+        let base = match params.url.as_deref().map(str::trim) {
+            Some(url) => Some(PublicUrl::parse(url).map_err(invalid)?.url),
+            None => self.running.as_ref().map(|running| self.app_url(running)),
+        };
         let name = match params.name.map(|name| name.trim().to_owned()) {
             Some(name) if name.is_empty() => return Err(invalid("a device needs a name")),
             Some(name) => name,
@@ -379,7 +411,8 @@ impl Remote {
             .push(StoredDevice { device: device.clone(), token_sha256: auth::token_hash(&token) });
         self.keys.set(&self.stored.devices);
         self.save()?;
-        let url = self.running.as_ref().map(|running| format!("{}#pair={token}", running.url));
+        tracing::info!(device = %device.id, name = %device.name, "a remote device was paired");
+        let url = base.map(|base| format!("{base}#pair={token}"));
         Ok(RemotePairResult { device, token, url })
     }
 
@@ -387,10 +420,11 @@ impl Remote {
         &mut self,
         params: RemoteRevokeParams,
     ) -> Result<RemoteStatusResult, RpcError> {
-        let id = self.device(&params.device)?.id.clone();
-        self.stored.devices.retain(|stored| stored.device.id != id);
+        let device = self.device(&params.device)?.clone();
+        self.stored.devices.retain(|stored| stored.device.id != device.id);
         self.keys.set(&self.stored.devices);
         self.save()?;
+        tracing::info!(device = %device.id, name = %device.name, "a remote device was revoked");
         Ok(self.status())
     }
 
@@ -519,6 +553,63 @@ impl Remote {
     }
 }
 
+/// The address clients open the app by, when it is not the gateway's own: a reverse
+/// proxy's, say. Only a scheme and an authority, as the app lives at the root.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PublicUrl {
+    /// `scheme://host[:port]/`, the scheme and the host in lower case.
+    url: String,
+    /// The host as a request's `Host` names it, to be let in.
+    host: String,
+}
+
+impl PublicUrl {
+    fn parse(url: &str) -> Result<Self, String> {
+        let wrong = |why: &str| {
+            format!(
+                "{url:?} is not a public address: {why}; give one like https://qcc.home.example"
+            )
+        };
+        let (scheme, rest) =
+            url.split_once("://").ok_or_else(|| wrong("no http:// or https://"))?;
+        let scheme = scheme.to_ascii_lowercase();
+        if scheme != "http" && scheme != "https" {
+            return Err(wrong("only http and https are served"));
+        }
+        let authority = rest.strip_suffix('/').unwrap_or(rest);
+        if authority.contains(['/', '?', '#']) {
+            return Err(wrong("the app lives at the root, so no path, query or fragment"));
+        }
+        if authority.contains('@') {
+            return Err(wrong("no user name or password"));
+        }
+        let (host, _port) = auth::split_host(authority).ok_or_else(|| wrong("no host"))?;
+        if host.starts_with('[') && host[1..host.len() - 1].parse::<std::net::Ipv6Addr>().is_err() {
+            return Err(wrong("not an IPv6 address in the brackets"));
+        }
+        if host.contains(|c: char| c.is_whitespace() || c.is_control()) {
+            return Err(wrong("the host has spaces"));
+        }
+        let authority = authority.to_ascii_lowercase();
+        Ok(Self { url: format!("{scheme}://{authority}/"), host: host.to_ascii_lowercase() })
+    }
+}
+
+/// What the gateway lets in: the names listed, and the public address's host.
+fn access(
+    hosts: &[String],
+    trusted_proxies: &[IpAddr],
+    public_url: Option<&PublicUrl>,
+) -> gateway::Access {
+    let mut hosts = hosts.to_vec();
+    if let Some(url) = public_url
+        && !hosts.iter().any(|host| host.eq_ignore_ascii_case(&url.host))
+    {
+        hosts.push(url.host.clone());
+    }
+    gateway::Access { hosts, trusted_proxies: trusted_proxies.to_vec() }
+}
+
 fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
 }
@@ -608,5 +699,39 @@ mod tests {
         assert!(overlaps("0.0.0.0:7470".parse().unwrap(), running));
         assert!(!overlaps("0.0.0.0:7471".parse().unwrap(), running));
         assert!(!overlaps("127.0.0.1:7470".parse().unwrap(), running));
+    }
+
+    #[test]
+    fn a_public_address_is_a_scheme_and_a_host_at_the_root() {
+        let url = PublicUrl::parse("https://QCC.home.example").unwrap();
+        assert_eq!(url.url, "https://qcc.home.example/");
+        assert_eq!(url.host, "qcc.home.example");
+        let url = PublicUrl::parse("http://192.168.1.20:8080/").unwrap();
+        assert_eq!(url.url, "http://192.168.1.20:8080/");
+        assert_eq!(url.host, "192.168.1.20");
+        assert_eq!(PublicUrl::parse("https://[::1]:8443").unwrap().host, "[::1]");
+        for wrong in [
+            "qcc.home.example",
+            "ftp://qcc.home.example",
+            "https://",
+            "https://qcc.home.example/qcc",
+            "https://qcc.home.example/?a=1",
+            "https://qcc.home.example/#pair",
+            "https://user@qcc.home.example",
+            "https://qcc.home.example:99999",
+            "https://[nope]/",
+        ] {
+            assert!(PublicUrl::parse(wrong).is_err(), "{wrong}");
+        }
+    }
+
+    #[test]
+    fn the_public_host_is_let_in_once() {
+        let url = PublicUrl::parse("https://qcc.home.example").unwrap();
+        let listed = ["pc.lan".to_owned()];
+        assert_eq!(access(&listed, &[], Some(&url)).hosts, ["pc.lan", "qcc.home.example"]);
+        let listed = ["QCC.home.example".to_owned()];
+        assert_eq!(access(&listed, &[], Some(&url)).hosts, ["QCC.home.example"]);
+        assert!(access(&[], &[], None).hosts.is_empty());
     }
 }

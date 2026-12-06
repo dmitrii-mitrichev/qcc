@@ -173,7 +173,7 @@ fn parse_forwarded(entry: &str) -> Option<IpAddr> {
 }
 
 /// `name[:port]`, with an IPv6 address in brackets. None for something that is not a host.
-fn split_host(host: &str) -> Option<(&str, Option<u16>)> {
+pub(crate) fn split_host(host: &str) -> Option<(&str, Option<u16>)> {
     if host.is_empty() || host.contains(['/', '@', ' ']) {
         return None;
     }

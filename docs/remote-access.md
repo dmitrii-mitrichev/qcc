@@ -47,7 +47,7 @@ What the gateway does to keep others out:
   reverse proxy every device comes from the proxy's address unless you trust the proxy (see
   [below](#the-devices-addresses)).
 - Every request must name the gateway in its `Host`: an IP address or `localhost` with the
-  gateway's port, or a name you allowed with `--host`, with any port. That stops DNS rebinding,
+  gateway's port, or a name you allowed with `--host` or `--url`, with any port. That stops DNS rebinding,
   where a page of an attacker's domain made to resolve to your computer talks to the gateway from
   your own browser: the attacker's name is not on your list. A browser's request with an `Origin`
   must come from a page of the gateway itself, which stops other sites from opening a WebSocket to
@@ -97,11 +97,23 @@ give the app a name and HTTPS, such as `https://qcc.home.example` in front of
 it as an app rather than only adding a shortcut to the home screen, and the token never crosses
 the Wi-Fi in the clear.
 
-Tell the gateway the name, and the proxy's address if you want to see the devices' own addresses:
+Tell the gateway the proxy's address, and the proxy's own IP if you want to see the devices'
+addresses:
 
 ```sh
-qcc remote enable --host qcc.home.example --trusted-proxy 192.168.1.20
+qcc remote enable --url https://qcc.home.example --trusted-proxy 192.168.1.20
 ```
+
+`--url` is the public address: the one devices open the app by. From then on `qcc remote pair`
+and the QR code in the desktop app lead to it (`https://qcc.home.example/#pair=<token>`), so
+scanning the code pairs the browser at the proxy's address at once; `qcc remote status` shows it
+as `app:`. Its host name is let in as if given with `--host`, so it need not be given twice. It
+takes `http` or `https` with a host and an optional port, and no path: the app lives at the root
+of its address, so a proxy has to give it a name or a port of its own rather than a folder of
+another site. It is remembered like the other settings, and running `enable` again changes it in
+place without stopping the gateway; `--no-url` forgets it, and links lead to the gateway's own
+address again. `qcc remote pair --url <URL>` makes one link to another address without changing
+the setting. In the desktop app, Settings → Remote access has the same as **Public address**.
 
 The proxy must:
 
@@ -116,8 +128,9 @@ The proxy must:
   default) is therefore enough; longer ones do no harm. A device that leaves two pings in a row
   unanswered, such as a phone that dropped off the network, is disconnected.
 
-Pairing prints a link with the gateway's own address; on the phone, open the proxy's address
-instead (`https://qcc.home.example/`) and paste the link or the token when the app asks for it.
+The browser keeps the pairing for the address it was paired at, so a phone paired at the
+gateway's own address is not paired at the proxy's: set the public address first, or pair it
+again there.
 
 Caddy keeps `Host`, passes WebSockets and does not time them out by itself:
 
@@ -179,7 +192,8 @@ the line above).
 
 1. On the computer, `qcc remote enable` (once), then `qcc remote pair`, optionally with
    `--name "My phone"`. It prints a QR code and the link it encodes,
-   `http://<address>:7470/#pair=<token>`.
+   `http://<address>:7470/#pair=<token>`, or the public address set with `--url` (see
+   [above](#behind-a-reverse-proxy-with-https)) in place of the gateway's.
 2. Scan the code with the phone's camera and open the link. The app stores the token in the
    browser's local storage and takes it out of the address bar at once, so it is not left in the
    history of the page or in a bookmark.
@@ -193,7 +207,8 @@ the bare token. On iOS, a page added to the home screen keeps its own storage ap
 so pair it again from the home screen app by pasting the link. Settings → This device in the
 browser forgets the pairing; that does not revoke it on the computer.
 
-`qcc remote pair --json` prints the device, the token and the link for scripts.
+`qcc remote pair --json` prints the device, the token and the link for scripts. The daemon's log
+gets a line with the id and the name of each device paired or revoked.
 
 ## The app in a browser
 
@@ -233,8 +248,8 @@ status` says the browser app is not found, and only the WebSocket API is served.
 ## Protocol
 
 The methods behind the commands are `remote.status`, `remote.enable` (`listen`, `hosts`,
-`trusted_proxies`),
-`remote.disable`, `remote.pair` (`name`; returns the device, the token and the link) and
+`trusted_proxies`, `public_url`: an empty string forgets it), `remote.disable`, `remote.pair`
+(`name`, `url`; returns the device, the token and the link) and
 `remote.revoke` (`device`: an id, or a name only one device has). A device's WebSocket at `/ws`
 carries the same line-delimited JSON-RPC as the unix socket, one message per frame, after the
 first frame `{"auth": "<token>"}` is answered with `{"auth": "ok", "device": "<id>"}`. The gateway

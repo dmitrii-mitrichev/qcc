@@ -1062,6 +1062,8 @@ qcc remote enable [OPTIONS]
 - `--listen <ADDR>` — The address to listen on, `ip:port` or an IP for port 7470 [default: the one set before, else this computer's address in the local network].
 - `--host <NAME>` — A name the app is also opened by besides IP addresses (`pc.lan`); repeatable, replaces the names set before.
 - `--trusted-proxy <IP>` — The IP address of a reverse proxy in front of the gateway whose `X-Forwarded-For` tells the device's address; repeatable, replaces the ones set before. Without it every device behind a proxy has the proxy's address.
+- `--url <URL>` — The address devices open the app by, such as a reverse proxy's (`https://qcc.home.example`): pairing links lead there, and its host name is allowed as with `--host` [default: the one set before, else the gateway's own].
+- `--no-url` — Forget the public address set before: links lead to the gateway's own again.
 
 ### qcc remote disable
 
@@ -1080,6 +1082,7 @@ qcc remote pair [OPTIONS]
 ```
 
 - `--name <NAME>` — What to call the device [default: Device N].
+- `--url <URL>` — The address the link leads to this once [default: the one set with `enable --url`, else the gateway's own].
 - `--no-qr` — Print the link only.
 
 ### qcc remote devices

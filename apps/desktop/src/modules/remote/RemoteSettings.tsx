@@ -18,6 +18,7 @@ export function RemoteSettings() {
   const connected = useApp((state) => state.daemon.status === "connected");
   const [status, setStatus] = useState<RemoteStatusResult | null>(null);
   const [listen, setListen] = useState("");
+  const [publicUrl, setPublicUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [paired, setPaired] = useState<RemotePairResult | null>(null);
   const now = useNow(60_000);
@@ -80,7 +81,9 @@ export function RemoteSettings() {
             className="flex items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              void run(() => api.call("remote.enable", { listen: listen.trim() || null }));
+              void run(() =>
+                api.call("remote.enable", { listen: listen.trim() || null, public_url: publicUrl.trim() || null }),
+              );
             }}
           >
             <Input
@@ -91,12 +94,27 @@ export function RemoteSettings() {
               spellCheck={false}
               onChange={(event) => setListen(event.target.value)}
             />
+            <Input
+              aria-label="Public address"
+              className="w-56 font-mono text-xs"
+              placeholder={status.public_url ?? "public address (optional)"}
+              value={publicUrl}
+              spellCheck={false}
+              onChange={(event) => setPublicUrl(event.target.value)}
+            />
             <Button size="sm" type="submit" disabled={busy}>
               Turn on
             </Button>
           </form>
         )}
       </section>
+      {status.enabled && (
+        <PublicAddress
+          current={status.public_url ?? null}
+          busy={busy}
+          save={(url) => void run(() => api.call("remote.enable", { public_url: url }))}
+        />
+      )}
       {paired ? (
         <Pairing paired={paired} done={() => setPaired(null)} />
       ) : (
@@ -146,6 +164,60 @@ export function RemoteSettings() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Where devices open the app, when it is a reverse proxy's rather than the gateway's own. */
+function PublicAddress({
+  current,
+  busy,
+  save,
+}: {
+  current: string | null;
+  busy: boolean;
+  save: (url: string) => void;
+}) {
+  const [url, setUrl] = useState("");
+  return (
+    <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2">
+      <div className="min-w-60 flex-1 text-[13px]">
+        <span className="font-medium">Public address</span>
+        <p className="text-muted-foreground">
+          {current ? (
+            <>
+              Pairing links lead to <code>{current}</code>.
+            </>
+          ) : (
+            "Behind a reverse proxy, give its address so that pairing links lead there."
+          )}
+        </p>
+      </div>
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(event) => {
+          event.preventDefault();
+          save(url.trim());
+          setUrl("");
+        }}
+      >
+        <Input
+          aria-label="Public address"
+          className="w-56 font-mono text-xs"
+          placeholder={current ?? "https://qcc.home.example"}
+          value={url}
+          spellCheck={false}
+          onChange={(event) => setUrl(event.target.value)}
+        />
+        <Button size="sm" type="submit" disabled={busy || !url.trim()}>
+          Set
+        </Button>
+        {current && (
+          <Button size="sm" variant="outline" type="button" disabled={busy} onClick={() => save("")}>
+            Clear
+          </Button>
+        )}
+      </form>
+    </section>
   );
 }
 

@@ -5125,6 +5125,92 @@ mod remote {
         daemon.stop();
     }
 
+    #[test]
+    fn a_public_address_leads_pairing_links_to_the_proxy() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        let output = daemon.qcc(&["remote", "enable", "--listen", "127.0.0.1:0", "--json"]);
+        assert!(output.ok, "{}", output.stderr);
+        let address = output.json()["address"].as_str().unwrap().to_owned();
+        let own = format!("http://{address}/");
+        let link = |args: &[&str]| {
+            let output = daemon.qcc(&[&["remote", "pair", "--json"], args].concat());
+            assert!(output.ok, "{}", output.stderr);
+            let paired = output.json();
+            let token = paired["token"].as_str().unwrap().to_owned();
+            let url = paired["url"].as_str().unwrap().to_owned();
+            (url, token)
+        };
+        let (url, token) = link(&[]);
+        assert_eq!(url, format!("{own}#pair={token}"));
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let proxied = "qcc.home.example";
+            assert_eq!(get(&address, proxied, &[]).await, 421);
+            let mut socket = authenticated(&address, &token).await;
+
+            // Set on a running gateway: it keeps listening and its devices stay.
+            let public = "https://QCC.home.example/";
+            let output = daemon.qcc(&["remote", "enable", "--url", public, "--json"]);
+            assert!(output.ok, "{}", output.stderr);
+            let status = output.json();
+            assert_eq!(status["address"], address.as_str());
+            assert_eq!(status["public_url"], "https://qcc.home.example/");
+            assert_eq!(status["url"], "https://qcc.home.example/");
+            assert!(status.get("hosts").is_none(), "the list stays the user's: {status}");
+            let listed = call(&mut socket, 1, "thread.list").await;
+            assert!(listed["result"]["threads"].is_array(), "{listed}");
+            let output = daemon.qcc(&["remote", "status"]);
+            assert!(
+                output.stdout.contains("  app: https://qcc.home.example/\n"),
+                "{}",
+                output.stdout
+            );
+
+            // The proxy's name is let in without a port, as if given with --host.
+            let origin = [("origin", "https://qcc.home.example")];
+            assert_eq!(get(&address, proxied, &origin).await, 404, "no web dir, but let in");
+            assert_eq!(get(&address, "evil.example", &[]).await, 421);
+
+            let (url, token) = link(&[]);
+            assert_eq!(url, format!("https://qcc.home.example/#pair={token}"));
+            let (url, token) = link(&["--url", "http://pc.lan:8080"]);
+            assert_eq!(url, format!("http://pc.lan:8080/#pair={token}"));
+
+            // A wrong address changes nothing.
+            for wrong in
+                ["qcc.home.example", "ftp://qcc.home.example", "https://qcc.home.example/qcc"]
+            {
+                let output = daemon.qcc(&["remote", "enable", "--url", wrong]);
+                assert!(!output.ok, "{wrong}");
+                assert!(output.stderr.contains("is not a public address"), "{}", output.stderr);
+                let output = daemon.qcc(&["remote", "pair", "--url", wrong]);
+                assert!(!output.ok, "{wrong}");
+            }
+            let status = daemon.qcc(&["remote", "status", "--json"]).json();
+            assert_eq!(status["public_url"], "https://qcc.home.example/");
+            assert_eq!(status["devices"].as_array().unwrap().len(), 3);
+
+            // Kept across a change of other settings, forgotten on request.
+            let output = daemon.qcc(&["remote", "enable", "--host", "pc.lan", "--json"]);
+            assert_eq!(output.json()["url"], "https://qcc.home.example/");
+            let stored = std::fs::read_to_string(dir.path().join("remote.json")).unwrap();
+            assert!(stored.contains("https://qcc.home.example/"), "{stored}");
+            let output = daemon.qcc(&["remote", "enable", "--no-url", "--json"]);
+            assert!(output.ok, "{}", output.stderr);
+            let status = output.json();
+            assert!(status.get("public_url").is_none(), "{status}");
+            assert_eq!(status["url"], own.as_str());
+            assert_eq!(get(&address, proxied, &[]).await, 421);
+            let (url, token) = link(&[]);
+            assert_eq!(url, format!("{own}#pair={token}"));
+            let listed = call(&mut socket, 2, "thread.list").await;
+            assert!(listed["result"]["threads"].is_array(), "{listed}");
+        });
+        daemon.stop();
+    }
+
     /// Zoom and widths are each device's own, the rest is shared; an earlier version's
     /// file gives its screen settings to the desktop app, and a revoked device's go.
     #[test]
