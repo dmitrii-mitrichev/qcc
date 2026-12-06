@@ -38,6 +38,12 @@ function pickInBrowser(): Promise<File[] | null> {
   });
 }
 
+/**
+ * The fields listening for files dropped on the window, the last mounted on top: a dialog's
+ * field above the composer takes a drop alone.
+ */
+const dropTargets: symbol[] = [];
+
 /** Kept while the app runs. */
 const previews = new Map<string, string | null>();
 
@@ -98,9 +104,12 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
     if (!native) return;
     let stop: (() => void) | undefined;
     let live = true;
+    const me = Symbol();
+    dropTargets.push(me);
     try {
       void getCurrentWebview()
         .onDragDropEvent(({ payload }) => {
+          if (dropTargets.at(-1) !== me) return;
           if (payload.type === "enter" || payload.type === "over") setDragging(true);
           else setDragging(false);
           if (payload.type === "drop") add(payload.paths.map(fromPath));
@@ -116,6 +125,7 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
     return () => {
       live = false;
       stop?.();
+      dropTargets.splice(dropTargets.indexOf(me), 1);
     };
   }, [add]);
 

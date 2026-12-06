@@ -553,7 +553,8 @@ Modules add items through `ui.threadMenuItem`.
 ### New thread
 
 `Ctrl+N`. The agents are cards in a row: pick one with a click. The first message is the large
-field; under its text, inside its frame, are chips for the project, the folder (one of the
+field; files and pictures are attached to it as in a thread's composer (the paperclip, a paste or a
+drop). Under its text, inside its frame, are chips for the project, the folder (one of the
 project's, a recent one, or any directory typed in) and the worktree: "Worktree on" makes the agent
 work in a separate git checkout on a new branch, from the base given in its menu (off by default and
 not remembered — decided for each thread). Under the field are chips for the model (from the list

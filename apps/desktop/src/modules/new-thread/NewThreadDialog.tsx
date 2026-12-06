@@ -1,5 +1,5 @@
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
+import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, PaperclipIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
 import { native } from "../../api/platform";
@@ -19,6 +19,7 @@ import { agentMark, environmentsOf, pickableProviders } from "../../state/select
 import { store, useApp } from "../../state/store";
 import { AgentMarkView, Choice, EffortPicker, ModePicker, ModelPicker, ProjectIconView } from "../../ui/kit";
 import { readJson, saveJson } from "../../util/storage";
+import { ComposerAttachmentList, useComposerAttachments } from "../timeline/ComposerAttachments";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -29,6 +30,8 @@ import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 const REMEMBERED = "qcc.new-thread";
+/** The attachments of the dialog's first message, apart from every thread's composer. */
+const DRAFT = "\u0000new-thread";
 
 /** A select drawn as a chip: as wide as its value, a finger's height on a phone. */
 const CHIP =
@@ -82,6 +85,13 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   const home = useMemo(() => guessHome(Object.values(threads).map((thread) => thread.cwd)), [threads]);
 
   const message = useRef<HTMLTextAreaElement>(null);
+  const files = useComposerAttachments(DRAFT);
+  const pictures = provider?.capabilities.images ?? false;
+  // Like the message, the attachments go with the dialog.
+  const close = () => {
+    files.clear();
+    onClose();
+  };
 
   const start = async () => {
     if (!provider || !cwd.trim()) return;
@@ -96,6 +106,7 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
       effort,
       permission_mode: chosenMode,
       prompt: prompt.trim() || null,
+      attachments: files.outgoing(),
     });
     setStarting(false);
     if (!thread) return;
@@ -103,11 +114,11 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
       REMEMBERED,
       rememberNewThread(remembered(), { provider: provider.id, mode, model, effort, project, cwd: cwd.trim() }),
     );
-    onClose();
+    close();
   };
 
   return (
-    <Sheet open onOpenChange={(open) => !open && onClose()}>
+    <Sheet open onOpenChange={(open) => !open && close()}>
       <SheetContent className="sm:max-w-2xl" initialFocus={message}>
         <form
           className="flex flex-col gap-group"
@@ -122,7 +133,19 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
 
           <AgentCards providers={providers} value={provider?.id} onChange={setPicked} />
 
-          <InputGroup className="rounded-card">
+          <InputGroup
+            className={cn("rounded-card", files.dragging && "border-primary ring-3 ring-primary/30")}
+            // In a browser a drop arrives here; the app's window hands it to the hook itself.
+            onDragOver={(event) => event.preventDefault()}
+            onDrop={(event) => {
+              if (files.paste(event.dataTransfer)) event.preventDefault();
+            }}
+          >
+            {files.attachments.length > 0 && (
+              <InputGroupAddon align="block-start">
+                <ComposerAttachmentList state={files} />
+              </InputGroupAddon>
+            )}
             <InputGroupTextarea
               aria-label="First message"
               rows={6}
@@ -131,11 +154,29 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
               value={prompt}
               onChange={(event) => setPrompt(event.target.value)}
               placeholder="What should the agent do?"
+              onPaste={(event) => {
+                if (files.paste(event.clipboardData)) event.preventDefault();
+              }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void start();
               }}
             />
             <InputGroupAddon align="block-end" className="flex-wrap gap-item border-t px-2 pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                className={cn(INNER_CHIP, "px-2")}
+                onClick={() => void files.pick().then(() => message.current?.focus())}
+                aria-label="Attach files"
+                title={
+                  pictures
+                    ? "Attach files · or paste or drop them here"
+                    : "Attach files · or paste or drop them here. This agent is told where they are saved; it does not see images as pictures"
+                }
+              >
+                <PaperclipIcon />
+                {files.dragging && <span className="text-primary">Drop to attach</span>}
+              </Button>
               {projects.length > 0 && (
                 <Choice
                   aria-label="Project"
@@ -248,13 +289,13 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
           </div>
 
           <SheetFooter>
-            <Button type="button" variant="ghost" className="narrow:hidden" onClick={onClose}>
+            <Button type="button" variant="ghost" className="narrow:hidden" onClick={close}>
               Cancel
             </Button>
             <Button
               type="submit"
               className="narrow:h-10 narrow:w-full"
-              disabled={starting || !provider || !cwd.trim()}
+              disabled={starting || !provider || !cwd.trim() || !files.ready}
               title={cwd.trim() ? "Ctrl+Enter" : "Choose a folder first"}
             >
               {starting ? "Starting…" : "Start thread"}
