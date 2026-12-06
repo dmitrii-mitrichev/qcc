@@ -16,6 +16,10 @@
 #   writable (QCC_DESKTOP_INSTALL_DIR).
 # Other platforms get only the CLI and the daemon.
 #
+# NixOS is better served by the flake (`nix profile install github:quantk/qcc`): the AppImage does
+# not run there, so the app is skipped unless QCC_NO_DESKTOP=0 asks for it, and the CLI and the
+# daemon, linked against glibc, are installed only if nix-ld provides the dynamic loader.
+#
 # QCC_VERSION=vX.Y.Z installs that tag instead of the latest release (pre-releases included).
 # QCC_NO_DESKTOP=1, or `sh -s -- --no-desktop`, skips the desktop app.
 
@@ -46,7 +50,8 @@ Usage: install.sh [--no-desktop]
 
 Environment:
   QCC_VERSION=vX.Y.Z           install that release instead of the latest one
-  QCC_NO_DESKTOP=1             skip the desktop app
+  QCC_NO_DESKTOP=1             skip the desktop app (=0 installs it on NixOS too, where it is
+                               skipped by default)
   QCC_DESKTOP_INSTALL_DIR=DIR  where the app goes (Linux: the unpacked AppImage; macOS: the
                                directory that gets qcc.app)
   QCC_CLI_INSTALL_DIR, QCC_DAEMON_INSTALL_DIR, QCC_CLI_NO_MODIFY_PATH, QCC_DAEMON_NO_MODIFY_PATH
@@ -55,8 +60,11 @@ EOF
 }
 
 desktop=yes
+# Set only when QCC_NO_DESKTOP is explicitly false, which overrides the NixOS default.
+desktop_forced=no
 case "${QCC_NO_DESKTOP:-}" in
-    "" | 0 | false | no) ;;
+    "") ;;
+    0 | false | no) desktop_forced=yes ;;
     *) desktop=no ;;
 esac
 for arg in "$@"; do
@@ -86,6 +94,30 @@ arch="$(uname -m)"
 if [ "$os" = Darwin ] && [ "$arch" = x86_64 ] &&
     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
     arch=arm64
+fi
+
+nixos=no
+if [ "$os" = Linux ]; then
+    if [ -e /etc/NIXOS ] || grep -qx 'ID="\{0,1\}nixos"\{0,1\}' /etc/os-release 2>/dev/null; then
+        nixos=yes
+    fi
+fi
+if [ "$nixos" = yes ]; then
+    flake_hint="Install qcc with Nix instead: 'nix profile install github:quantk/qcc', or add github:quantk/qcc as a flake input (see $repo/blob/main/docs/installation.md#nix-and-nixos)."
+    case "$arch" in
+        aarch64 | arm64) loader=/lib/ld-linux-aarch64.so.1 ;;
+        *) loader=/lib64/ld-linux-x86-64.so.2 ;;
+    esac
+    # The release binaries are linked against glibc and expect its loader at the usual path, which
+    # on NixOS exists only with nix-ld (programs.nix-ld.enable).
+    if [ ! -e "$loader" ]; then
+        fail "this is NixOS, where the release binaries do not run without nix-ld ($loader is missing). $flake_hint"
+    fi
+    warn "this is NixOS. $flake_hint"
+    if [ "$desktop" = yes ] && [ "$desktop_forced" = no ]; then
+        warn "the desktop app (an AppImage) does not start on NixOS, so it is skipped; QCC_NO_DESKTOP=0 installs it anyway. The CLI and the daemon are installed and run through nix-ld."
+        desktop=no
+    fi
 fi
 
 # fetch URL FILE saves the body of URL to FILE, failing on HTTP errors.
@@ -281,6 +313,9 @@ installed_qcc() {
 # A daemon of another release keeps running the old code, and one of another protocol version
 # refuses the new CLI and app. It runs the user's threads, so it is only pointed out, not stopped.
 qcc_bin="$(installed_qcc)"
+if [ "$nixos" = yes ] && [ -n "$qcc_bin" ] && ! "$qcc_bin" --version >/dev/null 2>&1; then
+    fail "the installed $qcc_bin does not run: nix-ld probably lacks libgcc_s (programs.nix-ld.libraries). $flake_hint"
+fi
 if [ -n "$qcc_bin" ] && status="$("$qcc_bin" --json daemon status 2>/dev/null)"; then
     running="$(printf '%s' "$status" | sed -n 's/.*"version": *"\([^"]*\)".*/\1/p')"
     pid="$(printf '%s' "$status" | sed -n 's/.*"pid": *\([0-9]*\).*/\1/p')"
