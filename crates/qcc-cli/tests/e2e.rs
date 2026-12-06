@@ -3148,6 +3148,7 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     assert!(plugins.contains("qcc plugin enable hello"), "{plugins}");
     assert!(plugins.contains(&format!("tag = \"v{}\"", env!("CARGO_PKG_VERSION"))), "{plugins}");
     assert!(skill.contains("qcc thread wait"), "{skill}");
+    assert!(skill.contains("write its id whole"), "{skill}");
 
     let commands = daemon.qcc(&["command", "list", "--json"]).json();
     let ids: Vec<&str> = commands["commands"]

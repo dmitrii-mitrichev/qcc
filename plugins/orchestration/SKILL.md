@@ -87,5 +87,8 @@ automation's name and schedule.
    names, after reading it.
 5. Check what children report before relying on it, and tell the user which
    threads you started and what came of them.
+   When you name a thread to the user, write its id whole: `thr_` and all 32 hex
+   digits, never shortened to `thr_01a2…`. qcc turns only a full id into a link
+   to the thread.
 6. Delegation nests only a few levels deep; do the work yourself rather than
    delegating what was delegated to you.
