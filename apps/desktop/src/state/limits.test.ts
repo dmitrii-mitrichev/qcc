@@ -4,6 +4,7 @@ import type { LimitWindow, PluginInfo, ProviderLimits } from "../api/protocol.ge
 import {
   age,
   allWindows,
+  fullest,
   glance,
   isStale,
   knownLimits,
@@ -29,6 +30,19 @@ function limits(windows: LimitWindow[], patch: Partial<ProviderLimits> = {}): Pr
 }
 
 describe("limits", () => {
+  it("glances at each agent's window nearest its limit, the shorter on a tie", () => {
+    const windows = mainWindows(
+      limits([
+        window({ id: "week", window_minutes: 10_080, used_percent: 36 }),
+        window({ id: "five_hour", used_percent: 36 }),
+        window({ id: "day", window_minutes: 1440, used_percent: 12 }),
+      ]),
+      now,
+    );
+    expect(fullest(windows)?.id).toBe("five_hour");
+    expect(fullest([])).toBeNull();
+  });
+
   it("says spans and ages the way people do", () => {
     expect(span(30_000)).toBe("<1m");
     expect(span(45 * minute)).toBe("45m");

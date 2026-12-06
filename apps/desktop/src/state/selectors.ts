@@ -301,11 +301,12 @@ export type TreeRow = {
 
 const URGENCY: readonly Attention[] = ["waiting", "failed", "active", "idle", "archived"];
 
-/** `reveal` (the selected thread) is never folded away. */
+/** `reveal` (the selected thread) is never folded away; `pinned` threads come first among their siblings. */
 export function threadTree(
   threads: readonly Thread[],
   collapsed: ReadonlySet<string> = new Set(),
   reveal?: string | null,
+  pinned: ReadonlySet<string> = new Set(),
 ): TreeRow[] {
   const known = new Set(threads.map((thread) => thread.id));
   const byId = new Map(threads.map((thread) => [thread.id, thread]));
@@ -319,9 +320,12 @@ export function threadTree(
       ? []
       : childrenOf(threads, thread.id).flatMap((child) => [child, ...descendants(child, depth + 1)]);
 
+  const pinnedFirst = (list: Thread[]) =>
+    pinned.size === 0 ? list : [...list.filter((each) => pinned.has(each.id)), ...list.filter((each) => !pinned.has(each.id))];
+
   const rows: TreeRow[] = [];
   const visit = (thread: Thread, depth: number) => {
-    const children = childrenOf(threads, thread.id);
+    const children = pinnedFirst(childrenOf(threads, thread.id));
     const folded = children.length > 0 && collapsed.has(thread.id) && !open.has(thread.id);
     const hidden = folded ? descendants(thread, depth) : [];
     const states = new Set(hidden.map(attentionOf));
@@ -335,9 +339,9 @@ export function threadTree(
     });
     if (!folded && depth < MAX_ANCESTORS) for (const child of children) visit(child, depth + 1);
   };
-  const roots = threads
-    .filter((thread) => !thread.parent || !known.has(thread.parent))
-    .sort((a, b) => b.created_at - a.created_at);
+  const roots = pinnedFirst(
+    threads.filter((thread) => !thread.parent || !known.has(thread.parent)).sort((a, b) => b.created_at - a.created_at),
+  );
   for (const root of roots) visit(root, 0);
   return rows;
 }
