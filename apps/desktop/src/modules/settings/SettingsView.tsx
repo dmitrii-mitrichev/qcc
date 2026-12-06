@@ -41,6 +41,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { cn } from "cn";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -558,7 +559,12 @@ function PluginCard(props: {
         onOpenChange={(next) => setPluginCardOpen(plugin.id, next)}
         title={
           <>
-            <span className={plugin.enabled ? "max-w-3/5 shrink-0 truncate font-semibold" : "max-w-3/5 shrink-0 truncate font-semibold text-muted-foreground"}>
+            <span
+              className={cn(
+                "max-w-3/5 shrink-0 truncate font-semibold max-[720px]:max-w-none max-[720px]:shrink",
+                !plugin.enabled && "text-muted-foreground",
+              )}
+            >
               {name}
             </span>
             <Badge variant="outline" className="hidden shrink-0 font-mono @lg:inline-flex">
@@ -574,7 +580,12 @@ function PluginCard(props: {
         }
         actions={
           <>
-            {plugin.bundled && <Badge variant="secondary">bundled</Badge>}
+            {/* Nearly every plugin is bundled, so on a phone the name gets that room. */}
+            {plugin.bundled && (
+              <Badge variant="secondary" className="max-[720px]:hidden">
+                bundled
+              </Badge>
+            )}
             {plugin.example && <Badge variant="outline">example</Badge>}
             {!plugin.enabled && <Badge variant="outline">off</Badge>}
             <Switch

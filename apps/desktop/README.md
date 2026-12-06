@@ -549,7 +549,8 @@ Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger
 one column: the sidebar, or what was opened from it with a button back. It switches to the opened
 side on every `visits` tick of the store, which counts each going somewhere (also to the thread
 already selected). The Settings screen turns its column of tabs into a strip above the pane that scrolls
-sideways, and scrolls the open tab into view. A card on a thread's Agents tab moves the agent and the time under its
+sideways, and scrolls the open tab into view. A block's row on its Layout tab puts its controls on a line under the
+block's name, and a plugin's card leaves out the "bundled" badge. A card on a thread's Agents tab moves the agent and the time under its
 title. Rows of the thread list are dragged with a mouse only, so a finger scrolls the
 list. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
 

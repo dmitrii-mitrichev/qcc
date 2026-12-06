@@ -3,6 +3,8 @@
 import { ArrowDownIcon, ArrowUpIcon, GripVerticalIcon, RotateCcwIcon } from "lucide-react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
+import { useMediaQuery } from "../../hooks/use-media-query";
+import { NARROW } from "../../state/layout";
 import { type SlotId, SLOTS, defaultLayout, dropIndex, fits, resetBlock } from "../../state/blocks";
 import { store, useApp } from "../../state/store";
 import { placeBlock, useArrangement } from "../../ui/blocks";
@@ -96,6 +98,7 @@ export function LayoutSettings() {
   const { slots, hidden } = useArrangement();
   const layout = useApp((state) => state.blockLayout);
   const { drag, start } = useBlockDrag();
+  const narrow = useMediaQuery(NARROW);
 
   const list = (slot: SlotId | null, blocks: readonly Block[]) => {
     const shown = blocks.filter((block) => block.id !== drag?.id);
@@ -121,6 +124,7 @@ export function LayoutSettings() {
                 count={shown.length}
                 dragged={drag?.id === block.id}
                 changed={block.id in layout}
+                narrow={narrow}
                 startDrag={start}
               />
             </Fragment>
@@ -133,7 +137,7 @@ export function LayoutSettings() {
 
   return (
     <div className="flex flex-col gap-4 pt-2">
-      <div className="flex items-center gap-3">
+      <div className={narrow ? "flex flex-col items-start gap-2" : "flex items-center gap-3"}>
         <p className="flex-1 text-[13px] text-muted-foreground">
           Drag a block by its handle to another place, or right-click its button, tab or sidebar section to move it from where it is.
           A block about a thread can only stand beside a thread.
@@ -144,7 +148,7 @@ export function LayoutSettings() {
       </div>
       {SLOTS.map((slot) => (
         <section key={slot.id} className="flex flex-col gap-1.5">
-          <div className="flex items-baseline gap-2">
+          <div className={narrow ? "flex flex-col" : "flex items-baseline gap-2"}>
             <h3 className="text-sm font-semibold">{slot.title}</h3>
             <span className="text-[13px] text-muted-foreground">{slot.hint}</span>
           </div>
@@ -152,7 +156,7 @@ export function LayoutSettings() {
         </section>
       ))}
       <section className="flex flex-col gap-1.5">
-        <div className="flex items-baseline gap-2">
+        <div className={narrow ? "flex flex-col" : "flex items-baseline gap-2"}>
           <h3 className="text-sm font-semibold">Hidden</h3>
           <span className="text-[13px] text-muted-foreground">Not shown anywhere; drag one out to show it again</span>
         </div>
@@ -181,6 +185,8 @@ function BlockRow(props: {
   count: number;
   dragged: boolean;
   changed: boolean;
+  /** A phone's width: the controls go to a line of their own under the title. */
+  narrow: boolean;
   startDrag: (event: React.PointerEvent, block: Block) => void;
 }) {
   const { block, slot, position, count } = props;
@@ -188,29 +194,22 @@ function BlockRow(props: {
     ...SLOTS.filter((candidate) => fits(block.scope, candidate.id)).map((candidate) => ({ value: candidate.id, label: candidate.title })),
     { value: null, label: "Hidden" },
   ];
-  return (
-    <div
-      data-layout-block={block.id}
-      className={`flex items-center gap-2 rounded-md px-1 py-1 hover:bg-muted ${props.dragged ? "opacity-40" : ""}`}
+  const grip = (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className="cursor-grab touch-none text-muted-foreground"
+      aria-label={`Drag ${block.title}`}
+      title="Drag to another place"
+      onPointerDown={(event) => props.startDrag(event, block)}
     >
-      <Button
-        variant="ghost"
-        size="icon-xs"
-        className="cursor-grab touch-none text-muted-foreground"
-        aria-label={`Drag ${block.title}`}
-        title="Drag to another place"
-        onPointerDown={(event) => props.startDrag(event, block)}
-      >
-        <GripVerticalIcon />
-      </Button>
-      {block.icon ? <block.icon className="size-4 shrink-0 text-muted-foreground" /> : <span className="size-4 shrink-0" />}
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="truncate text-sm font-medium">{block.title}</span>
-          {block.scope === "thread" && <Badge variant="outline">Thread</Badge>}
-        </div>
-        {block.hint && <div className="truncate text-xs text-muted-foreground">{block.hint}</div>}
-      </div>
+      <GripVerticalIcon />
+    </Button>
+  );
+  const icon = block.icon ? <block.icon className="size-4 shrink-0 text-muted-foreground" /> : <span className="size-4 shrink-0" />;
+  const badge = block.scope === "thread" && <Badge variant="outline">Thread</Badge>;
+  const controls = (
+    <>
       {slot && (
         <>
           <Button
@@ -236,7 +235,7 @@ function BlockRow(props: {
       <Choice
         aria-label={`Where ${block.title} stands`}
         size="sm"
-        className="w-44"
+        className={props.narrow ? "min-w-0 flex-1" : "w-44"}
         value={slot}
         options={options}
         onChange={(value) => placeBlock(block.id, value as SlotId | null)}
@@ -246,11 +245,45 @@ function BlockRow(props: {
         size="icon-xs"
         aria-label={`Put ${block.title} back where it was`}
         title="Back to its default place"
-        className={props.changed ? undefined : "invisible"}
+        className={props.changed ? undefined : props.narrow ? "hidden" : "invisible"}
         onClick={() => store().setBlockLayout(resetBlock(store().getState().blockLayout, block.id))}
       >
         <RotateCcwIcon />
       </Button>
+    </>
+  );
+  const rowClass = `rounded-md px-1 py-1 hover:bg-muted ${props.dragged ? "opacity-40" : ""}`;
+
+  if (props.narrow) {
+    return (
+      <div data-layout-block={block.id} className={`flex flex-col gap-1 ${rowClass}`}>
+        <div className="flex items-start gap-2">
+          {grip}
+          <span className="flex h-6 items-center">{icon}</span>
+          <div className="min-w-0 flex-1 pt-0.5">
+            <div className="text-sm font-medium wrap-anywhere">{block.title}</div>
+            {block.hint && <div className="text-xs text-muted-foreground">{block.hint}</div>}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {badge}
+          {controls}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div data-layout-block={block.id} className={`flex items-center gap-2 ${rowClass}`}>
+      {grip}
+      {icon}
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          <span className="truncate text-sm font-medium">{block.title}</span>
+          {badge}
+        </div>
+        {block.hint && <div className="truncate text-xs text-muted-foreground">{block.hint}</div>}
+      </div>
+      {controls}
     </div>
   );
 }
