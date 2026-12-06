@@ -1,18 +1,31 @@
 use std::process::ExitCode;
 
 use anyhow::{Context, bail};
-use clap::{Subcommand, ValueEnum};
+use clap::{Args, Subcommand, ValueEnum};
 use qcc_client::Client;
 use qcc_client::protocol::desktop::{
     self, AgentsDepth, AgentsSort, Arrangement, BlockScope, DesktopCatalog, DesktopSettings,
     DesktopSlot, PlacedBlock, SIDE_PANEL_WIDTH, SIDEBAR_WIDTH, TIMELINE_TEXT_PERCENT, ZOOM_PERCENT,
 };
 use qcc_client::protocol::methods::{
-    DesktopGet, DesktopResult, DesktopSet, DesktopSetParams, Empty, SendMode,
+    DESKTOP_DEVICE, DesktopGet, DesktopGetParams, DesktopResult, DesktopSet, DesktopSetParams,
+    SendMode,
 };
 use serde::Serialize;
 
 use crate::{out, print_json};
+
+#[derive(Args)]
+pub(crate) struct DesktopArgs {
+    /// The device whose screen settings (zoom, timeline-text, sidebar-width,
+    /// side-panel-width) to show or change: `desktop` (the app on this computer, the
+    /// default) or a paired device's id or name (`qcc remote devices`). Other settings
+    /// are shared by every device.
+    #[arg(long, global = true, value_name = "ID|NAME")]
+    device: Option<String>,
+    #[command(subcommand)]
+    command: DesktopCommand,
+}
 
 #[derive(Subcommand)]
 pub(crate) enum DesktopCommand {
@@ -28,7 +41,8 @@ pub(crate) enum DesktopCommand {
     },
     /// Go back to the app's default for a setting.
     Unset { key: Key },
-    /// Go back to the app's defaults for everything, the layout included.
+    /// Go back to the app's defaults for everything, the layout included: the
+    /// shared settings and the device's screen settings.
     Reset,
     /// Which blocks stand in which slots, and moving them.
     #[command(subcommand)]
@@ -112,6 +126,11 @@ const KEYS: [Key; 11] = [
 ];
 
 impl Key {
+    /// Kept for each device apart, as [`desktop::ScreenSettings`].
+    fn per_device(self) -> bool {
+        matches!(self, Key::Zoom | Key::TimelineText | Key::SidebarWidth | Key::SidePanelWidth)
+    }
+
     fn name(self) -> String {
         self.to_possible_value().expect("no key is skipped").get_name().to_owned()
     }
@@ -299,22 +318,31 @@ struct LayoutJson {
 
 pub(crate) async fn run(
     client: &Client,
-    command: DesktopCommand,
+    args: DesktopArgs,
     json: bool,
 ) -> anyhow::Result<ExitCode> {
-    let DesktopResult { mut settings, catalog } = client.call::<DesktopGet>(Empty {}).await?;
+    let DesktopArgs { device, command } = args;
+    let DesktopResult { mut settings, device: shown, catalog } =
+        client.call::<DesktopGet>(DesktopGetParams { device: device.clone() }).await?;
     match command {
         DesktopCommand::Show => {
             if json {
-                print_json(&DesktopResult { settings, catalog })?;
+                print_json(&DesktopResult { settings, device: shown, catalog })?;
                 return Ok(ExitCode::SUCCESS);
             }
+            let name = if shown.id == DESKTOP_DEVICE {
+                shown.id.clone()
+            } else {
+                format!("{} ({})", shown.name, shown.id)
+            };
+            out(format!("{:<22} {name}", "device"));
             for key in KEYS {
                 let value = match key.value(&settings) {
                     Some(value) => value,
                     None => format!("{}  (default)", key.default()),
                 };
-                out(format!("{:<22} {value}", key.name()));
+                let scope = if key.per_device() { "  [this device]" } else { "" };
+                out(format!("{:<22} {value}{scope}", key.name()));
             }
             let moved = settings.layout.len();
             out(format!(
@@ -339,7 +367,7 @@ pub(crate) async fn run(
             settings.layout = change_layout(&settings, catalog.as_ref(), command)?;
         }
     }
-    let result = client.call::<DesktopSet>(DesktopSetParams { settings }).await?;
+    let result = client.call::<DesktopSet>(DesktopSetParams { settings, device }).await?;
     if json {
         print_json(&result)?;
     }

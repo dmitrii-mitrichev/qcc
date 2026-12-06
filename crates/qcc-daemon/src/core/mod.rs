@@ -338,6 +338,8 @@ pub(crate) struct Core {
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
     watchers: Vec<Subscriber>,
+    /// The paired device of each remote connection; any other is the desktop's.
+    connection_devices: HashMap<u64, String>,
     waiters: Vec<Waiter>,
     next_waiter: u64,
     watches: Vec<Watch>,
@@ -420,7 +422,7 @@ impl Core {
         let store = Store::open(config.database())
             .with_context(|| format!("cannot open {}", config.database().display()))?;
         let settings: Settings = settings::load(&config.settings());
-        let desktop: desktop::Stored = settings::load(&config.desktop());
+        let desktop = desktop::Stored::load(&config.desktop());
         let programs = ProgramPaths::default();
         programs.set(settings.programs.iter().map(|(name, path)| (name.clone(), path.into())));
         let installed = plugins::install(config).context("cannot install plugins")?;
@@ -486,6 +488,7 @@ impl Core {
             isolating: HashSet::new(),
             subscribers: HashMap::new(),
             watchers: Vec::new(),
+            connection_devices: HashMap::new(),
             waiters: Vec::new(),
             next_waiter: 0,
             watches: Vec::new(),
@@ -575,6 +578,7 @@ impl Core {
                     subscribers.retain(|subscriber| subscriber.connection != connection);
                 }
                 self.watchers.retain(|watcher| watcher.connection != connection);
+                self.connection_devices.remove(&connection);
                 self.waiters.retain(|waiter| waiter.connection != connection);
                 self.secret_asks_disconnected(connection);
             }

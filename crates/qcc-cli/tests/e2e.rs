@@ -4920,6 +4920,24 @@ mod remote {
         }
     }
 
+    async fn call_with(socket: &mut Socket, id: u64, method: &str, params: Value) -> Value {
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
+        socket.send(Message::text(request.to_string())).await.unwrap();
+        loop {
+            let message = json(socket).await;
+            if message["id"] == id {
+                return message;
+            }
+        }
+    }
+
+    /// The next notification, skipping nothing: a response here is a test's mistake.
+    async fn notification(socket: &mut Socket) -> Value {
+        let message = json(socket).await;
+        assert!(message.get("method").is_some(), "not a notification: {message}");
+        message
+    }
+
     async fn authenticated(address: &str, token: &str) -> Socket {
         let mut socket = open(address, &[]).await.expect("the upgrade is accepted");
         socket.send(Message::text(json!({ "auth": token }).to_string())).await.unwrap();
@@ -5005,6 +5023,119 @@ mod remote {
         let status = output.json();
         assert_eq!(status["enabled"], false);
         assert_eq!(status["devices"].as_array().unwrap().len(), 1);
+        daemon.stop();
+    }
+
+    /// Zoom and widths are each device's own, the rest is shared; an earlier version's
+    /// file gives its screen settings to the desktop app, and a revoked device's go.
+    #[test]
+    fn each_device_has_its_own_screen_settings() {
+        use qcc_client::Client;
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("desktop.json"),
+            r#"{"settings":{"zoom":125,"sidebar_width":300,"editor":"code"}}"#,
+        )
+        .unwrap();
+        let daemon = Daemon::start(dir.path());
+        let desktop_view = |device: Option<&str>| {
+            let mut args = vec!["desktop", "show", "--json"];
+            args.extend(device.map(|device| ["--device", device]).into_iter().flatten());
+            let output = daemon.qcc(&args);
+            assert!(output.ok, "{}", output.stderr);
+            output.json()
+        };
+        let migrated = desktop_view(None);
+        assert_eq!(migrated["device"]["id"], "desktop");
+        assert_eq!(migrated["settings"]["zoom"], 125);
+        assert_eq!(migrated["settings"]["sidebar_width"], 300);
+        assert_eq!(migrated["settings"]["editor"], "code");
+
+        let output = daemon.qcc(&["remote", "enable", "--listen", "127.0.0.1:0", "--json"]);
+        assert!(output.ok, "{}", output.stderr);
+        let address = output.json()["address"].as_str().unwrap().to_owned();
+        let paired = daemon.qcc(&["remote", "pair", "--name", "phone", "--json"]).json();
+        let token = paired["token"].as_str().unwrap().to_owned();
+        let device = paired["device"]["id"].as_str().unwrap().to_owned();
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let (app, mut app_notifications) = Client::connect_raw(&daemon.socket).await.unwrap();
+            app.call_raw("thread.watch", json!({ "subscription": 3 })).await.unwrap();
+            let mut app_next = async || {
+                let wait = tokio::time::timeout(
+                    std::time::Duration::from_secs(10),
+                    app_notifications.recv(),
+                );
+                let notification = wait.await.unwrap().unwrap();
+                assert_eq!(notification.method, "desktop.updated");
+                notification.params["settings"].clone()
+            };
+            let mut phone = authenticated(&address, &token).await;
+            let watched = call_with(&mut phone, 1, "thread.watch", json!({ "subscription": 7 }));
+            assert!(watched.await["result"].is_object());
+
+            // A new device starts from the defaults, with the shared settings.
+            let got = call_with(&mut phone, 2, "desktop.get", json!({})).await;
+            let got = &got["result"];
+            assert_eq!(got["device"], json!({ "id": device, "name": "phone" }));
+            assert_eq!(got["settings"], json!({ "editor": "code" }));
+
+            let mut settings = got["settings"].clone();
+            settings["zoom"] = json!(150);
+            let request = json!({ "jsonrpc": "2.0", "id": 3, "method": "desktop.set",
+                                  "params": { "settings": settings } });
+            phone.send(Message::text(request.to_string())).await.unwrap();
+            // Watchers hear of a change before the one who made it is answered.
+            let heard = notification(&mut phone).await;
+            assert_eq!(heard["method"], "desktop.updated");
+            assert_eq!(heard["params"]["subscription"], 7);
+            assert_eq!(heard["params"]["settings"]["zoom"], 150);
+            let set = json(&mut phone).await;
+            assert_eq!(set["result"]["settings"]["zoom"], 150, "{set}");
+            assert_eq!(desktop_view(None)["settings"]["zoom"], 125);
+            assert_eq!(desktop_view(Some("phone"))["settings"]["zoom"], 150);
+
+            // The desktop's zoom reaches the desktop alone; the editor reaches both,
+            // each with its own zoom. The desktop heard nothing of the phone's zoom.
+            assert!(daemon.qcc(&["desktop", "set", "zoom", "110"]).ok);
+            assert_eq!(app_next().await["zoom"], 110);
+            assert!(daemon.qcc(&["desktop", "set", "editor", "zed"]).ok);
+            let app_view = app_next().await;
+            assert_eq!((&app_view["zoom"], &app_view["editor"]), (&json!(110), &json!("zed")));
+            let phone_view = notification(&mut phone).await["params"]["settings"].clone();
+            assert_eq!((&phone_view["zoom"], &phone_view["editor"]), (&json!(150), &json!("zed")));
+
+            // The CLI changes the phone's screen by name, and the phone hears of it.
+            let output =
+                daemon.qcc(&["desktop", "set", "timeline-text", "120", "--device", "phone"]);
+            assert!(output.ok, "{}", output.stderr);
+            let phone_view = notification(&mut phone).await["params"]["settings"].clone();
+            assert_eq!(phone_view["timeline_text"], 120);
+            assert_eq!(desktop_view(None)["settings"].get("timeline_text"), None);
+            let shown = daemon.qcc(&["desktop", "show", "--device", &device]);
+            assert!(shown.stdout.contains("phone"), "{}", shown.stdout);
+            assert!(shown.stdout.contains("150%  [this device]"), "{}", shown.stdout);
+
+            let stored = std::fs::read_to_string(dir.path().join("desktop.json")).unwrap();
+            assert!(stored.contains(&device), "{stored}");
+            assert!(daemon.qcc(&["remote", "revoke", "phone"]).ok);
+            assert_eq!(close_code(&mut phone).await, 4401);
+            // The app hears nothing more: the next notification is this one.
+            assert!(daemon.qcc(&["desktop", "set", "zoom", "90"]).ok);
+            assert_eq!(app_next().await["zoom"], 90);
+        });
+
+        let stored: Value = serde_json::from_str(
+            &std::fs::read_to_string(dir.path().join("desktop.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(stored["devices"], json!({ "desktop": { "zoom": 90, "sidebar_width": 300 } }));
+        assert_eq!(stored["settings"], json!({ "editor": "zed" }));
+        let gone = daemon.qcc(&["desktop", "show", "--device", &device]);
+        assert!(!gone.ok);
+        assert!(gone.stderr.contains("no single device"), "{}", gone.stderr);
         daemon.stop();
     }
 }

@@ -924,12 +924,12 @@ qcc settings provider [OPTIONS] <PROVIDER>
 
 ## qcc desktop
 
-Show and change the desktop app's settings: which blocks stand in which slots, widths, zoom, editor and other preferences. Open windows follow at once.
+Show and change the desktop app's settings: which blocks stand in which slots, widths, zoom, editor and other preferences. Open windows follow at once. Screen settings (zoom, timeline-text, sidebar-width, side-panel-width) are each device's own: the commands change those of the app on this computer, or with `--device <ID|NAME>` those of a paired remote device (`qcc remote devices`). The rest are shared by every device.
 
 - [`qcc desktop show`](#qcc-desktop-show) — Print every setting: its value, or the app's default.
 - [`qcc desktop set`](#qcc-desktop-set) — Change a setting. Open windows follow at once.
 - [`qcc desktop unset`](#qcc-desktop-unset) — Go back to the app's default for a setting.
-- [`qcc desktop reset`](#qcc-desktop-reset) — Go back to the app's defaults for everything, the layout included.
+- [`qcc desktop reset`](#qcc-desktop-reset) — Go back to the app's defaults for everything, the layout included: the shared settings and the device's screen settings.
 - [`qcc desktop layout`](#qcc-desktop-layout) — Which blocks stand in which slots, and moving them.
 
 ### qcc desktop show
@@ -963,7 +963,7 @@ qcc desktop unset [OPTIONS] <KEY>
 
 ### qcc desktop reset
 
-Go back to the app's defaults for everything, the layout included.
+Go back to the app's defaults for everything, the layout included: the shared settings and the device's screen settings.
 
 ```sh
 qcc desktop reset [OPTIONS]

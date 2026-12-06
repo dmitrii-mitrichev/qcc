@@ -210,21 +210,24 @@ impl Remote {
         &mut self,
         params: RemoteRevokeParams,
     ) -> Result<RemoteStatusResult, RpcError> {
-        let devices = &self.stored.devices;
-        let index = devices
-            .iter()
-            .position(|stored| stored.device.id == params.device)
-            .or_else(|| {
-                let named: Vec<usize> = (0..devices.len())
-                    .filter(|&index| devices[index].device.name == params.device)
-                    .collect();
-                (named.len() == 1).then(|| named[0])
-            })
-            .ok_or_else(|| invalid(format!("no single device is called {:?}", params.device)))?;
-        self.stored.devices.remove(index);
+        let id = self.device(&params.device)?.id.clone();
+        self.stored.devices.retain(|stored| stored.device.id != id);
         self.keys.set(&self.stored.devices);
         self.save()?;
         Ok(self.status())
+    }
+
+    /// A paired device by its id, or by a name only one device has.
+    pub(crate) fn device(&self, name: &str) -> Result<&RemoteDevice, RpcError> {
+        let devices = || self.stored.devices.iter().map(|stored| &stored.device);
+        if let Some(device) = devices().find(|device| device.id == name) {
+            return Ok(device);
+        }
+        let mut named = devices().filter(|device| device.name == name);
+        match (named.next(), named.next()) {
+            (Some(device), None) => Ok(device),
+            _ => Err(invalid(format!("no single device is called {name:?}"))),
+        }
     }
 
     /// A device connected: kept for the list of devices, not for any decision.

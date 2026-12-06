@@ -70,11 +70,15 @@ impl Gateway {
         }
     }
 
-    fn seen(&self, device: &str, address: IpAddr) {
+    /// Sent before any request of the connection, through the same queue, so the core
+    /// knows the device of each of them.
+    fn connected(&self, connection: u64, device: &str, address: IpAddr) {
         let device = device.to_owned();
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-        let seen = move |core: &mut crate::core::Core| core.remote_seen(&device, address, now);
-        let _ = self.commands.send(Command::Continue(Box::new(seen)));
+        let connected = move |core: &mut crate::core::Core| {
+            core.remote_connected(connection, device, address, now);
+        };
+        let _ = self.commands.send(Command::Continue(Box::new(connected)));
     }
 }
 
@@ -205,10 +209,10 @@ async fn connection(
     if socket.send(Message::Text(welcome.into())).await.is_err() {
         return;
     }
-    gateway.seen(&device, address);
+    let connection = crate::server::next_connection();
+    gateway.connected(connection, &device, address);
     tracing::info!(%device, %address, "a remote device connected");
 
-    let connection = crate::server::next_connection();
     let (out, mut outgoing) = unbounded_channel::<String>();
     let mut keys = gateway.keys.changed.subscribe();
     let mut stopped = gateway.stopped.clone();

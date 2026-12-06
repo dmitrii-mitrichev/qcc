@@ -1879,17 +1879,39 @@ pub struct SettingsSetParams {
 // ----- desktop settings -------------------------------------------------------------
 
 method!(
-    /// What the user chose for the desktop app, and the app's blocks as it last
-    /// published them.
-    DesktopGet, "desktop.get", Empty => DesktopResult
+    /// What the user chose for the desktop app as one device sees it: the settings
+    /// shared by every device with that device's own screen settings
+    /// ([`DesktopSettings::screen`]), and the app's blocks as it last published them.
+    DesktopGet, "desktop.get", DesktopGetParams => DesktopResult
 );
 
 method!(
-    /// Replace what the user chose for the desktop app. Every connection that
-    /// watches threads hears of it (`desktop.updated`), so open windows follow at
-    /// once.
+    /// Replace what the user chose for the desktop app, as one device sees it. A
+    /// change of shared settings reaches every connection that watches threads
+    /// (`desktop.updated`), a change of screen settings only those of the device, so
+    /// open windows follow at once.
     DesktopSet, "desktop.set", DesktopSetParams => DesktopResult
 );
+
+/// The desktop app on this computer, which connects over the unix socket, as a
+/// device. Paired remote devices go by their ids from `remote.pair`.
+pub const DESKTOP_DEVICE: &str = "desktop";
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct DesktopGetParams {
+    /// [`DESKTOP_DEVICE`], a paired device's id, or a name only one device has.
+    /// Absent: the device of the connection asking.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+}
+
+/// The device whose screen settings a result holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct DesktopDevice {
+    /// [`DESKTOP_DEVICE`] or a paired device's id.
+    pub id: String,
+    pub name: String,
+}
 
 method!(
     /// The app tells the daemon which blocks it has, for clients that change the
@@ -1900,6 +1922,7 @@ method!(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct DesktopResult {
     pub settings: DesktopSettings,
+    pub device: DesktopDevice,
     /// Absent until an app has published one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub catalog: Option<DesktopCatalog>,
@@ -1908,6 +1931,9 @@ pub struct DesktopResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct DesktopSetParams {
     pub settings: DesktopSettings,
+    /// As in [`DesktopGetParams`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1915,7 +1941,8 @@ pub struct DesktopPublishParams {
     pub catalog: DesktopCatalog,
 }
 
-/// Notification to connections that watch threads: the desktop settings changed.
+/// Notification to connections that watch threads: the desktop settings as their
+/// device sees them changed.
 pub const DESKTOP_UPDATED: &str = "desktop.updated";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

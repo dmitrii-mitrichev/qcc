@@ -498,21 +498,44 @@ export type DesktopCatalog = {
 	blocks: DesktopBlock[],
 };
 
+/**  The device whose screen settings a result holds. */
+export type DesktopDevice = {
+	/**  [`DESKTOP_DEVICE`] or a paired device's id. */
+	id: string,
+	name: string,
+};
+
+export type DesktopGetParams = {
+	/**
+	 *  [`DESKTOP_DEVICE`], a paired device's id, or a name only one device has.
+	 *  Absent: the device of the connection asking.
+	 */
+	device?: string | null,
+};
+
 export type DesktopPublishParams = {
 	catalog: DesktopCatalog,
 };
 
 export type DesktopResult = {
 	settings: DesktopSettings,
+	device: DesktopDevice,
 	/**  Absent until an app has published one. */
 	catalog?: DesktopCatalog | null,
 };
 
 export type DesktopSetParams = {
 	settings: DesktopSettings,
+	/**  As in [`DesktopGetParams`]. */
+	device?: string | null,
 };
 
-/**  Every field absent means the app's default; only what the user changed is kept. */
+/**
+ *  Every field absent means the app's default; only what the user changed is kept.
+ * 
+ *  The fields of [`ScreenSettings`] are kept for each device apart, as they suit
+ *  its screen; the rest are shared by every device.
+ */
 export type DesktopSettings = {
 	/**
 	 *  Places chosen for blocks, by block id; a block not here stands where it
@@ -2600,7 +2623,7 @@ export type Methods = {
 	"provider.limits": { params: ProviderLimitsParams; result: ProviderLimitsResult },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
-	"desktop.get": { params: Empty; result: DesktopResult },
+	"desktop.get": { params: DesktopGetParams; result: DesktopResult },
 	"desktop.set": { params: DesktopSetParams; result: DesktopResult },
 	"desktop.publish": { params: DesktopPublishParams; result: Empty },
 	"command.list": { params: Empty; result: CommandListResult },
