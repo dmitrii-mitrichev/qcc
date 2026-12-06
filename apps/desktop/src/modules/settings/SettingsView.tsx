@@ -10,6 +10,7 @@ import type {
   SettingField,
   Settings,
 } from "../../api/protocol.gen";
+import { native } from "../../api/platform";
 import { defaultLabel, effectiveSetting, pluginSetting, withPluginSetting } from "../../state/pluginSettings";
 import { modeLabel, providersOf, visiblePlugins } from "../../state/selectors";
 import {
@@ -451,9 +452,11 @@ function ProgramRow(props: { program: ProgramStatus; value: string; change: (pat
           spellCheck={false}
           className="font-mono text-xs"
         />
-        <Button variant="outline" size="icon" aria-label={`Choose the ${program.name} file`} onClick={() => void browse()}>
-          <FolderOpenIcon />
-        </Button>
+        {native && (
+          <Button variant="outline" size="icon" aria-label={`Choose the ${program.name} file`} onClick={() => void browse()}>
+            <FolderOpenIcon />
+          </Button>
+        )}
         {value && (
           <Button variant="ghost" size="icon" aria-label="Look it up on PATH again" title="Look it up on PATH again" onClick={() => change(null)}>
             <XIcon />

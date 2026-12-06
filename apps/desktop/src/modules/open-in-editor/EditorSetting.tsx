@@ -1,6 +1,6 @@
-import { isTauri } from "@tauri-apps/api/core";
 import { useEffect, useState } from "react";
 
+import { native } from "../../api/platform";
 import { detectEditor } from "../../api/editor";
 import { Input } from "@/components/ui/input";
 import { setEditor, useEditor } from "./preference";
@@ -11,7 +11,7 @@ export function EditorSetting({ Setting }: { Setting: React.ComponentType<{ titl
   const [detected, setDetected] = useState<string | null | undefined>(undefined);
   useEffect(() => setValue(saved), [saved]);
   useEffect(() => {
-    if (!isTauri()) return;
+    if (!native) return;
     let current = true;
     detectEditor()
       .then((found) => current && setDetected(found))

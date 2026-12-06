@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useMemo, useState } from "react";
 
+import { native } from "../../api/platform";
 import type { Automation, PermissionMode } from "../../api/protocol.gen";
 import { type AutomationDraft, SCHEDULE_EXAMPLES, describeSchedule, draftOf, specOf } from "../../state/automations";
 import { effortFor } from "../../state/models";
@@ -170,9 +171,11 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
                     onChange={(value) => value && update({ cwd: value })}
                   />
                 )}
-                <Button type="button" variant="outline" onClick={() => void browse()}>
-                  Browse…
-                </Button>
+                {native && (
+                  <Button type="button" variant="outline" onClick={() => void browse()}>
+                    Browse…
+                  </Button>
+                )}
               </div>
             </Field>
             {environments.length > 0 && (

@@ -5,6 +5,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 
+import { native } from "../../api/platform";
 import type { Attachment, NewAttachment } from "../../api/protocol.gen";
 import {
   type DraftAttachment,
@@ -22,6 +23,21 @@ import { AttachmentTile, PictureDialog } from "../../ui/kit";
 const drafts = new Map<string, readonly DraftAttachment[]>();
 /** Guards against a second click opening another file dialog. */
 let picking = false;
+/**
+ * The browser's own file picker, for a page without the app's backend: the files are read
+ * here and sent as their bytes. Null when nothing was picked.
+ */
+function pickInBrowser(): Promise<File[] | null> {
+  return new Promise((resolve) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.multiple = true;
+    input.addEventListener("change", () => resolve(input.files ? Array.from(input.files) : null));
+    input.addEventListener("cancel", () => resolve(null));
+    input.click();
+  });
+}
+
 /** Kept while the app runs. */
 const previews = new Map<string, string | null>();
 
@@ -79,6 +95,7 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
   );
 
   useEffect(() => {
+    if (!native) return;
     let stop: (() => void) | undefined;
     let live = true;
     try {
@@ -116,8 +133,13 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
       if (picking) return;
       picking = true;
       try {
-        const picked = await open({ multiple: true, directory: false, title: "Attach files" });
-        if (picked !== null) add((Array.isArray(picked) ? picked : [picked]).map(fromPath));
+        if (native) {
+          const picked = await open({ multiple: true, directory: false, title: "Attach files" });
+          if (picked !== null) add((Array.isArray(picked) ? picked : [picked]).map(fromPath));
+        } else {
+          const files = await pickInBrowser();
+          if (files) add(await Promise.all(files.map(fromFile)));
+        }
       } finally {
         picking = false;
       }

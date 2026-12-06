@@ -1,10 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type { Thread, UiContributionsResult } from "../../api/protocol.gen";
 import { blocksIn } from "../../state/blocks";
 import { UiRegistry, blockApplies } from "../../ui/registry";
 import { DEFAULT_VIEW_ICON, VIEW_ICONS } from "./icons";
 import { contributionsModule } from "./index";
+
+// The app's own window: a browser leaves out the views drawn from a plugin's web bundle.
+const platform = vi.hoisted(() => ({ native: true }));
+vi.mock("../../api/platform", () => platform);
 
 const contributions: UiContributionsResult = {
   views: [
@@ -20,6 +24,18 @@ const contributions: UiContributionsResult = {
 const thread = (provider: string) => ({ provider }) as Thread;
 
 describe("plugin contributions", () => {
+  it("leave out web views in a browser", () => {
+    platform.native = false;
+    try {
+      const ui = new UiRegistry();
+      ui.activate(contributionsModule(contributions));
+      const views = blocksIn(ui.getSnapshot().blocks, {}, "views");
+      expect(views.map((view) => view.id)).toEqual(["notes/all"]);
+    } finally {
+      platform.native = true;
+    }
+  });
+
   it("become blocks in the screens and the thread tabs", () => {
     const ui = new UiRegistry();
     ui.activate(contributionsModule(contributions));

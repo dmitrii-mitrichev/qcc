@@ -1,6 +1,7 @@
 // Plugins describe their views as trees of UI nodes; each contribution becomes a block
 // like the built-in modules' blocks, so the user can move it to any slot that fits it.
 
+import { native } from "../../api/platform";
 import type { PluginInfo, Thread, UiContributionsResult } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import type { UiModule, UiRegistry } from "../../ui/registry";
@@ -17,6 +18,8 @@ export function contributionsModule(contributions: UiContributionsResult): UiMod
     activate(ui) {
       // After the built-in contributions, in the order the plugins declared them.
       contributions.views.forEach((view, index) => {
+        // A web view's files come through the app's backend (`qcc-plugin://`), which a browser lacks.
+        if (view.web && !native) return;
         const id = `${view.plugin}/${view.id}`;
         const order = 100 + index;
         const draw = (thread?: Thread) =>

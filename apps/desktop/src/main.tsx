@@ -2,13 +2,15 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { tauriApi } from "./api/api";
+import { native } from "./api/platform";
+import { WebSocketApi, webSocketUrl } from "./api/web";
 import { builtinModules } from "./modules";
 import { App } from "./shell/App";
 import { AppStore, provideStore } from "./state/store";
 import { ui } from "./ui/registry";
 import "./styles.css";
 
-const store = new AppStore(tauriApi);
+const store = new AppStore(native ? tauriApi : new WebSocketApi(webSocketUrl()));
 provideStore(store);
 store.start();
 for (const module of builtinModules) ui.activate(module);

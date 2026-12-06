@@ -1,8 +1,8 @@
 // The backend starts the program; see `open_with_default_app` in src-tauri/src/main.rs.
 
-import { isTauri } from "@tauri-apps/api/core";
 import { AppWindowIcon } from "lucide-react";
 
+import { native } from "../../api/platform";
 import type { Thread } from "../../api/protocol.gen";
 import { openWithDefaultApp } from "../../api/editor";
 import { store } from "../../state/store";
@@ -10,7 +10,7 @@ import { errorMessage } from "../../util/format";
 import { Button } from "@/components/ui/button";
 
 /** Only the app's backend can start a program; in a browser the frontend offers nothing. */
-export const canOpenWithApp: boolean = isTauri();
+export const canOpenWithApp: boolean = native;
 
 /** `path` is relative to the thread's directory; an empty one is the directory itself. */
 export function threadFilePath(thread: Thread, path: string): string {

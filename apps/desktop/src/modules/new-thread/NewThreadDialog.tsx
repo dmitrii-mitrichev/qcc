@@ -1,6 +1,7 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { useMemo, useRef, useState } from "react";
 
+import { native } from "../../api/platform";
 import type { PermissionMode, ProjectId } from "../../api/protocol.gen";
 import { environmentsOf, pickableProviders } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
@@ -186,9 +187,11 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   placeholder="/path/to/project"
                   spellCheck={false}
                 />
-                <Button type="button" variant="outline" onClick={() => void browse()}>
-                  Browse…
-                </Button>
+                {native && (
+                  <Button type="button" variant="outline" onClick={() => void browse()}>
+                    Browse…
+                  </Button>
+                )}
               </div>
             </Field>
             )}

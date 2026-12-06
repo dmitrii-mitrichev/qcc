@@ -3,6 +3,8 @@ import { type ReactNode, createContext, memo, useContext } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { native } from "../../api/platform";
+
 import { FileLink, useFileRef } from "./FileLinks";
 import { MermaidDiagram } from "./MermaidDiagram";
 
@@ -58,7 +60,9 @@ const components: Components = {
         onClick={(event) => {
           event.preventDefault();
           // A refusal (a scope the capability does not grant, no browser) must not pass silently.
-          if (external) openUrl(href).catch((error) => console.error(`cannot open ${href}:`, error));
+          if (!external) return;
+          if (native) openUrl(href).catch((error) => console.error(`cannot open ${href}:`, error));
+          else window.open(href, "_blank", "noopener,noreferrer");
         }}
       >
         <InLink.Provider value={true}>{children}</InLink.Provider>

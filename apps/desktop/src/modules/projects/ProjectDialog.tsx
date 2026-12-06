@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { FolderPlusIcon, XIcon } from "lucide-react";
 import { useState } from "react";
 
+import { native } from "../../api/platform";
 import type { Project, ProjectIcon } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import { useUi } from "../../ui/registry";
@@ -100,9 +101,11 @@ export function ProjectDialog(props: {
               placeholder="/path/to/repository"
               spellCheck={false}
             />
-            <Button type="button" variant="outline" onClick={() => void browse()}>
-              <FolderPlusIcon /> Browse…
-            </Button>
+            {native && (
+              <Button type="button" variant="outline" onClick={() => void browse()}>
+                <FolderPlusIcon /> Browse…
+              </Button>
+            )}
           </div>
         </Field>
         {!project && sections.length > 0 && (

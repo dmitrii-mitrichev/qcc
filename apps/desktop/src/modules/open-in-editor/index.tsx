@@ -1,9 +1,9 @@
 // The backend finds and starts the editor; see src-tauri/src/editor.rs.
 
-import { isTauri } from "@tauri-apps/api/core";
 import { SquareArrowOutUpRightIcon } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { native } from "../../api/platform";
 import type { Thread } from "../../api/protocol.gen";
 import { directoryExists, openInEditor } from "../../api/editor";
 import { editorTarget } from "../../state/editor";
@@ -102,7 +102,7 @@ export const openInEditorModule: UiModule = {
   id: "core.open-in-editor",
   activate(ui) {
     // Only the app's backend can start a program; the frontend alone in a browser offers nothing.
-    if (!isTauri()) return;
+    if (!native) return;
     ui.threadAction({
       id: "open-in-editor",
       // Last of the contributed controls, beside the side panel's button the frame draws after them.
