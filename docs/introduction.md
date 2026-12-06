@@ -43,7 +43,7 @@ agents start other agents, and is extended with WebAssembly plugins.
 - **The desktop app** (Tauri + React) is a control panel over the same daemon.
 - **Plugins** connect the daemon to the agents (`provider-claude-code`, `provider-codex`,
   `provider-acp` for opencode), make worktrees (`env-git-worktree`), teach agents to delegate
-  (`orchestration`), run reviewers, show notifications and GitLab merge requests.
+  (`orchestration`), run reviewers, show notifications, GitHub pull requests and GitLab merge requests.
 
 The rule behind it: *the bridge knows the dialect, the core knows the timeline.* The core never
 branches on which agent it talks to, and the built-in plugins use the same public API as yours.

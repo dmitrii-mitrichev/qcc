@@ -43,6 +43,7 @@ export default defineConfig({
             'reviewers',
             'secrets',
             'automations',
+            'github',
             'gitlab',
           ],
         },

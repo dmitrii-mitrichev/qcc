@@ -842,6 +842,7 @@ fn plugins_and_daemon_are_listed() {
         [
             "desktop",
             "env-git-worktree",
+            "github",
             "gitlab",
             "notify",
             "orchestration",
@@ -854,18 +855,21 @@ fn plugins_and_daemon_are_listed() {
         ]
     );
     assert_eq!(plugins["plugins"][1]["environments"][0]["id"], "git-worktree");
-    let gitlab = &plugins["plugins"][2];
+    let github = &plugins["plugins"][2];
+    assert_eq!(github["permissions"]["secrets"], serde_json::json!(["GITHUB_*"]));
+    assert_eq!(github["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
+    let gitlab = &plugins["plugins"][3];
     assert_eq!(gitlab["permissions"]["secrets"], serde_json::json!(["GITLAB_*"]));
     assert_eq!(gitlab["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
-    let notify = &plugins["plugins"][3];
+    let notify = &plugins["plugins"][4];
     assert_eq!(notify["permissions"]["thread_events"], true);
     assert_eq!(notify["permissions"]["notifications"], true);
     assert_eq!(notify["permissions"]["threads"], false);
-    let orchestration = &plugins["plugins"][4];
+    let orchestration = &plugins["plugins"][5];
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][8];
+    let echo = &plugins["plugins"][9];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
     assert!(plugins["plugins"][1].get("example").is_none());
@@ -2461,6 +2465,14 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
             contributions,
             json!({
                 "views": [{
+                    "plugin": "github",
+                    "id": "pull-requests",
+                    "title": "Pull requests",
+                    "placement": "threadPanel",
+                    "scope": "allThreads",
+                    "icon": "git-pull-request",
+                    "providers": [],
+                }, {
                     "plugin": "gitlab",
                     "id": "merge-requests",
                     "title": "Merge requests",

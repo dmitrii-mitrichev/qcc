@@ -1,0 +1,120 @@
+{
+  "data": {
+    "repository": {
+      "nameWithOwner": "octo-org/hello-world",
+      "pullRequests": {
+        "nodes": [
+          {
+            "number": 44,
+            "title": "A fork's branch of the same name",
+            "url": "https://github.com/octo-org/hello-world/pull/44",
+            "state": "OPEN",
+            "isDraft": false,
+            "baseRefName": "main",
+            "updatedAt": "2026-12-05T11:00:00Z",
+            "headRepository": { "nameWithOwner": "someone/hello-world" },
+            "mergeable": "MERGEABLE",
+            "mergeStateStatus": "CLEAN",
+            "reviewDecision": null,
+            "latestOpinionatedReviews": { "nodes": [] },
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] },
+            "reviewThreads": { "nodes": [], "pageInfo": { "hasNextPage": false } }
+          },
+          {
+            "number": 42,
+            "title": "Show pull requests in the [thread] panel",
+            "url": "https://github.com/octo-org/hello-world/pull/42",
+            "state": "OPEN",
+            "isDraft": false,
+            "baseRefName": "main",
+            "updatedAt": "2026-12-05T10:41:07Z",
+            "headRepository": { "nameWithOwner": "octo-org/hello-world" },
+            "mergeable": "MERGEABLE",
+            "mergeStateStatus": "BLOCKED",
+            "reviewDecision": "CHANGES_REQUESTED",
+            "latestOpinionatedReviews": {
+              "nodes": [
+                { "state": "APPROVED", "author": { "login": "alice" } },
+                { "state": "CHANGES_REQUESTED", "author": { "login": "bob" } },
+                { "state": "COMMENTED", "author": { "login": "carol" } },
+                { "state": "APPROVED", "author": null }
+              ]
+            },
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "FAILURE" } } }] },
+            "reviewThreads": {
+              "nodes": [{ "isResolved": false }, { "isResolved": true }, { "isResolved": false }],
+              "pageInfo": { "hasNextPage": false }
+            }
+          },
+          {
+            "number": 41,
+            "title": "Read the branch of the thread",
+            "url": "https://github.com/octo-org/hello-world/pull/41",
+            "state": "MERGED",
+            "isDraft": false,
+            "baseRefName": "main",
+            "updatedAt": "2026-11-29T16:03:10Z",
+            "headRepository": { "nameWithOwner": "octo-org/hello-world" },
+            "mergeable": "UNKNOWN",
+            "mergeStateStatus": "UNKNOWN",
+            "reviewDecision": "APPROVED",
+            "latestOpinionatedReviews": { "nodes": [{ "state": "APPROVED", "author": { "login": "alice" } }] },
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "SUCCESS" } } }] },
+            "reviewThreads": { "nodes": [], "pageInfo": { "hasNextPage": false } }
+          },
+          {
+            "number": 40,
+            "title": "Refresh after a turn",
+            "url": "https://github.com/octo-org/hello-world/pull/40",
+            "state": "OPEN",
+            "isDraft": true,
+            "baseRefName": "release/1.2",
+            "updatedAt": "2026-11-30T08:15:00Z",
+            "headRepository": { "nameWithOwner": "Octo-Org/Hello-World" },
+            "mergeable": "MERGEABLE",
+            "mergeStateStatus": "DRAFT",
+            "reviewDecision": null,
+            "latestOpinionatedReviews": { "nodes": [] },
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": { "state": "PENDING" } } }] },
+            "reviewThreads": {
+              "nodes": [{ "isResolved": true }],
+              "pageInfo": { "hasNextPage": true }
+            }
+          },
+          {
+            "number": 39,
+            "title": "From a fork that is gone",
+            "url": "https://github.com/octo-org/hello-world/pull/39",
+            "state": "CLOSED",
+            "isDraft": false,
+            "baseRefName": "main",
+            "updatedAt": "2026-11-27T12:00:00Z",
+            "headRepository": null,
+            "mergeable": "UNKNOWN",
+            "mergeStateStatus": "UNKNOWN",
+            "reviewDecision": null,
+            "latestOpinionatedReviews": { "nodes": [] },
+            "commits": { "nodes": [] },
+            "reviewThreads": { "nodes": [], "pageInfo": { "hasNextPage": false } }
+          },
+          {
+            "number": 38,
+            "title": "First try at the panel",
+            "url": "https://github.com/octo-org/hello-world/pull/38",
+            "state": "CLOSED",
+            "isDraft": false,
+            "baseRefName": "main",
+            "updatedAt": "2026-11-26T09:30:00Z",
+            "headRepository": { "nameWithOwner": "octo-org/hello-world" },
+            "mergeable": "CONFLICTING",
+            "mergeStateStatus": "DIRTY",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "latestOpinionatedReviews": { "nodes": [] },
+            "commits": { "nodes": [{ "commit": { "statusCheckRollup": null } }] },
+            "reviewThreads": { "nodes": [], "pageInfo": { "hasNextPage": false } }
+          }
+        ]
+      }
+    }
+  }
+}

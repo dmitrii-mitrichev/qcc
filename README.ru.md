@@ -136,6 +136,7 @@ flowchart LR
     orch["orchestration"]
     rev["reviewers"]
     notify["notify"]
+    gh["github"]
     gl["gitlab"]
   end
   qccd --> claude --> c1["claude -p"]
@@ -145,6 +146,7 @@ flowchart LR
   qccd --> orch
   qccd --> rev
   qccd --> notify -. "notification.show" .-> app
+  qccd --> gh -. "https" .-> github["GitHub API"]
   qccd --> gl -. "https" .-> gitlab["GitLab API"]
 ```
 
@@ -235,6 +237,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | проекты, изолированные worktree, возврат работы, комментарии к изменениям |
 | 🪆 [Orchestration](docs/orchestration.md) | агенты запускают агентов, наследование режима, `handoff` и `review` |
 | 🔍 [Reviewers](docs/reviewers.md) | критики, которые смотрят изменения треда, когда агент закончил: профили, триггеры, находки как комментарии к строкам |
+| 🐙 [GitHub](docs/github.md) | pull request'ы ветки треда рядом с тредом: checks, возможность слить, ревью, неразрешённые review threads; github.com и GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; gitlab.com и self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
 | ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |
