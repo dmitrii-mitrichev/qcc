@@ -42,7 +42,7 @@ crates/qcc-plugin-sdk     guest side of the contract
 crates/qcc-plugin-testkit runs a plugin without the daemon: conformance of bridges
                           against recordings, and a bench for other plugins
 crates/qcc-plugins-bundle builds plugins/ into wasm components when the daemon is built
-crates/qcc-protocol       daemon API (JSON-RPC over a unix socket)
+crates/qcc-protocol       daemon API (JSON-RPC over a unix socket, and over the remote gateway's WebSocket)
 crates/qcc-client         Rust client of the API
 crates/qcc-daemon         qccd
 crates/qcc-cli            qcc

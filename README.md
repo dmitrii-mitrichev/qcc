@@ -54,7 +54,7 @@ agents start other agents, and is extended with WebAssembly plugins.
     <td width="33%" valign="top">
       <h3>✋ Answer from anywhere</h3>
       Approve a command or answer an agent's question from its thread, from the parent's view of
-      the agents it started, or from the CLI.
+      the agents it started, from the CLI, or from your phone's browser at home.
     </td>
   </tr>
   <tr>

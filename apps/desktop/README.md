@@ -1,13 +1,16 @@
 # qcc desktop
 
-The control panel for qcc: a Tauri window over the daemon's API.
+The control panel for qcc: a Tauri window over the daemon's API. The same build also runs in a
+browser, served by the daemon's remote gateway ([Remote access](../../docs/remote-access.md)).
 
 ```
 src-tauri/        the backend: one connection to qccd, requests and notifications passed through;
                   system notifications (notifications.rs), which the webview cannot show, and
                   starting the user's editor on a directory or a file (editor.rs), and asking
-                  GitHub for the latest release (releases.rs), as the webview's CSP keeps it offline
-src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol
+                  GitHub for the latest release (releases.rs), as the webview's CSP keeps it offline;
+                  QR codes as SVG (qr.rs) for pairing a phone
+src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol;
+                  api.ts talks through the backend, web.ts through the gateway's WebSocket
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
                   delegated threads (children.ts: states, counts, filters of the Agents tab)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
@@ -521,6 +524,37 @@ thresholds are in `state/durations.ts`); the last reply of an ended turn also ge
 List it in `src/modules/index.ts` and it is part of the app. `ui.deactivate(id)` takes
 out everything the module registered; activating the same id again replaces it, which
 is how contributions that arrive at runtime stay current.
+
+## In a browser
+
+`main.tsx` picks the transport: in the app's window (`native` from `src/api/platform.ts`, which is
+Tauri's `isTauri()`) the backend's `rpc` command and events, in a browser `WebSocketApi`
+(`src/api/web.ts`), which implements the same `Api` against `/ws` of the page's own host. It sends
+the device's token as its first message, keeps the daemon state (`connecting`, `connected`,
+`disconnected` with a reason) as the backend does, reconnects with a growing pause and at once when
+the page becomes visible again, and gives up on a token the gateway refused (close code 4401). The
+token comes from `#pair=<token>` in the address, which it removes at once, and lives in local
+storage (`qcc.remote-token`).
+
+What needs the backend is the business of the module that uses it, not of the shell: a module
+checks `native` and registers less (`open-in-editor`, `updates`, `notifications`, plugin web views
+in `plugin-ui`), or draws a control only with it (Browse… buttons), or does it the browser's way
+(`ComposerAttachments` picks files with an `<input type="file">` and sends their bytes, `Markdown`
+opens links with `window.open`). `modules/remote` is both sides of remote access: the Settings tab
+that turns the gateway on and pairs devices in the window, and in a browser the pairing dialog (when
+the daemon state says the page is not paired) and the "This device" tab. In tests `native` is
+false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugin-ui/index.test.ts`).
+
+Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
+one column: the sidebar, or what was opened from it with a button back. It switches to the opened
+side on every `visits` tick of the store, which counts each going somewhere (also to the thread
+already selected). Rows of the thread list are dragged with a mouse only, so a finger scrolls the
+list. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
+
+To try it, build the frontend (`pnpm build` here), start the dev daemon (`./dev`, which serves
+`apps/desktop/dist`), then `./dev qcc remote enable --listen 127.0.0.1:7470` and open the link of
+`./dev qcc remote pair`; a narrow browser window or the device toolbar of the browser's developer
+tools shows the phone's layout.
 
 ## Plugin UI
 

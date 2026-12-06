@@ -47,7 +47,7 @@ WASM-плагинами.
 | `crates/qcc-plugins-bundle` | собирает `plugins/*` в wasm и встраивает в демон |
 | `crates/qcc-protocol` | методы JSON-RPC, пути и переменные окружения (`paths.rs`) |
 | `crates/qcc-client` | клиент протокола |
-| `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `plugins.rs`, `server.rs` |
+| `crates/qcc-daemon` | `qccd`: `core/` (состояние и реакции ядра: треды, сессии, окружения, ожидания), `plugins.rs`, `server.rs`, `remote/` (шлюз удалённого доступа: HTTP для браузерного приложения, WebSocket к API, токены устройств) |
 | `crates/qcc-forge` | общее для плагинов код-хостингов (`github`, `gitlab`): разбор remote, инстансы и токены, панель по ветке треда (`Tracker` + `Source` на фичу) |
 | `crates/qcc-cli` | `qcc`; e2e-тесты в `tests/e2e.rs` |
 | `plugins/provider-*` | мосты к агентам: `claude-code`, `codex`, `acp` (opencode), `echo` (тестовый) |

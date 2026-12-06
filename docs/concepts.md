@@ -7,7 +7,8 @@ The words the rest of the documentation uses, and how the pieces relate.
 `qccd` owns everything: threads, their timelines, settings, projects, automations and the plugins.
 It writes every event to a journal (SQLite, in the data directory, `~/.local/share/qcc` by
 default) and builds what clients see from it. Clients — the `qcc` CLI, the desktop app, agents
-calling `qcc` from their sessions — talk to it over JSON-RPC on a unix socket. Closing the app does
+calling `qcc` from their sessions — talk to it over JSON-RPC on a unix socket; a phone's browser
+reaches the same API over a WebSocket once [remote access](remote-access.md) is on. Closing the app does
 not stop the agents; restarting the daemon does not lose a thread, its timeline or its queued
 messages.
 
