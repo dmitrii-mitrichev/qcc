@@ -59,7 +59,7 @@ export function SubAgentTrace(props: {
     >
       <div className="flex min-w-0 flex-col gap-2">
         {subagent.prompt && (
-          <div className="text-muted-foreground">
+          <div className="text-(length:--timeline-step-text) text-muted-foreground">
             <Markdown text={subagent.prompt} />
           </div>
         )}
@@ -68,7 +68,7 @@ export function SubAgentTrace(props: {
             <ItemView entry={entry} thread={thread} />
           </RememberedScope>
         ))}
-        {state.running && !steps?.length && <div className="text-xs text-muted-foreground">Starting…</div>}
+        {state.running && !steps?.length && <div className="text-(length:--timeline-step-text) text-muted-foreground">Starting…</div>}
         {report && (
           <div className="rounded-md bg-muted/50 px-3 py-2 text-foreground">
             <Markdown text={report} />

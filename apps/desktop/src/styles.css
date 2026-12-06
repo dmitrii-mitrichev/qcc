@@ -98,7 +98,7 @@ body {
 code,
 pre {
   font-family: var(--mono);
-  font-size: calc(12.5px * var(--text-scale, 1));
+  font-size: var(--timeline-mono-text);
 }
 
 h1,
@@ -486,13 +486,16 @@ textarea {
   color: var(--blue);
 }
 
+/* Relative to the text around it: a message, thinking or a plan each have their own size. */
 .markdown code {
+  font-size: 0.9em;
   background: var(--panel);
   border-radius: 4px;
   padding: 1px 4px;
 }
 
 .markdown pre {
+  font-size: var(--timeline-mono-text);
   background: var(--panel);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -501,6 +504,7 @@ textarea {
 }
 
 .markdown pre code {
+  font-size: inherit;
   background: none;
   padding: 0;
 }
@@ -639,7 +643,7 @@ textarea {
 
 .diff-path {
   font-family: var(--mono);
-  font-size: calc(12.5px * var(--text-scale, 1));
+  font-size: var(--timeline-mono-text);
   flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -648,7 +652,7 @@ textarea {
 }
 
 .diff-stat {
-  font: calc(12px * var(--text-scale, 1)) var(--mono);
+  font: var(--timeline-mono-text) var(--mono);
   flex: none;
   white-space: nowrap;
 }
@@ -693,7 +697,7 @@ textarea {
   overflow-x: auto;
   border-collapse: collapse;
   width: 100%;
-  font: calc(12.5px * var(--text-scale, 1))/1.45 var(--mono);
+  font: var(--timeline-mono-text)/1.45 var(--mono);
 }
 
 .diff-lines tbody {

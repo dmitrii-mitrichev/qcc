@@ -21,6 +21,7 @@ import {
   useThreadFile,
 } from "../../ui/kit";
 import type { ItemRendererProps } from "../../ui/registry";
+import { TraceCode } from "@/components/ui/trace";
 import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
 import { SubAgentTrace } from "./SubAgent";
@@ -60,10 +61,10 @@ function FileReadTrace(props: {
         <>
           Read{" "}
           {file === null ? (
-            label
+            <TraceCode>{label}</TraceCode>
           ) : (
             <FileLink target={{ path: file, ...place }} className="underline-offset-2 hover:underline">
-              {label}
+              <TraceCode>{label}</TraceCode>
             </FileLink>
           )}
         </>
@@ -148,7 +149,11 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
       return (
         <ItemTrace
           icon={<FilePenIcon />}
-          title={`Edit ${relativePath(item.path, thread.cwd)}`}
+          title={
+            <>
+              Edit <TraceCode>{relativePath(item.path, thread.cwd)}</TraceCode>
+            </>
+          }
           hint={item.path}
           status={item.status}
           timing={timing}
@@ -177,7 +182,11 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
         />
       );
     case "search":
-      return <ToolTrace icon={<SearchIcon />} title={`Search ${item.query}`} hint={item.query} status={item.status} timing={timing} />;
+      return <ToolTrace icon={<SearchIcon />} title={
+            <>
+              Search <TraceCode>{item.query}</TraceCode>
+            </>
+          } hint={item.query} status={item.status} timing={timing} />;
     case "tool": {
       if (item.subagent) {
         return <SubAgentTrace item={item} subagent={item.subagent} thread={thread} timing={timing} steps={steps} />;
@@ -189,7 +198,7 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           icon={<WrenchIcon />}
           title={
             <>
-              {item.name} <span className="font-mono text-xs opacity-70">{summarize(item.input)}</span>
+              {item.name} <TraceCode>{summarize(item.input)}</TraceCode>
             </>
           }
           hint={item.name}
