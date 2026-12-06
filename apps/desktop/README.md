@@ -11,7 +11,9 @@ src/api/          the typed door to the daemon; protocol.gen.ts is generated fro
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
                   delegated threads (children.ts: states, counts, filters of the Agents tab)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
-src/ui/kit/       shared building blocks: Markdown, DiffView, InteractionPrompt,
+src/ui/kit/       shared building blocks: Markdown, DiffView, InteractionPrompt (with
+                  QuestionsPrompt, the card for questions asked together; its state is
+                  state/questions.ts),
                   ItemTrace and its kin (the AI Elements Terminal, Tool and Reasoning patterns),
                   links to a thread's files (FileLinks), the reader of its changes (useChanges)
 src/components/ui shadcn components, added with the shadcn CLI and owned by us from then on
