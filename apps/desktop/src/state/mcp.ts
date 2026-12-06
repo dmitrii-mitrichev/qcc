@@ -1,4 +1,12 @@
-import type { McpServerSettings, McpServerStatus, McpState, McpTransport, Settings, Thread } from "../api/protocol.gen";
+import type {
+  McpServerSettings,
+  McpServerStatus,
+  McpState,
+  McpTransport,
+  Settings,
+  Thread,
+  ToolBucket,
+} from "../api/protocol.gen";
 import { type EnvRow, envOf, envRows } from "./settings";
 
 export const mcpStateLabel: Record<McpState, string> = {
@@ -195,4 +203,98 @@ export function threadMcpRows(thread: Thread, settings: Settings | undefined): T
     }
   }
   return rows;
+}
+
+/** How a server stands across the threads that report it; `unreported` when none does. */
+export type McpOverall = McpState | "unreported";
+
+/** The worst first: a server failing in one thread needs a look even if it works in others. */
+const SEVERITY: McpState[] = ["failed", "needs-auth", "starting", "ready", "disabled"];
+
+export function mcpOverall(usage: McpUsage, server?: McpServerSettings): McpOverall {
+  if (server?.disabled) return "disabled";
+  return SEVERITY.find((state) => usage.counts[state]) ?? "unreported";
+}
+
+/** A row of the MCP screen: a server set up in qcc (`server`) or one from the agents' own configuration. */
+export type McpEntry = {
+  name: string;
+  server?: McpServerSettings;
+  /** The agents whose threads report it. */
+  providers: string[];
+  usage: McpUsage;
+  state: McpOverall;
+  /** Threads that report it, except those it is off in. */
+  threads: number;
+};
+
+function inUse(usage: McpUsage): number {
+  return Object.entries(usage.counts).reduce((sum, [state, count]) => (state === "disabled" ? sum : sum + (count ?? 0)), 0);
+}
+
+function reportingProviders(threads: readonly Thread[], name: string): string[] {
+  const seen = new Set<string>();
+  for (const thread of threads) {
+    if (!thread.archived && thread.mcp_servers?.some((server) => server.name === name)) seen.add(thread.provider);
+  }
+  return [...seen].sort();
+}
+
+export function mcpEntries(threads: readonly Thread[], settings: Settings | undefined): { managed: McpEntry[]; agents: McpEntry[] } {
+  const managed = mcpServersOf(settings).map(([name, server]): McpEntry => {
+    const usage = mcpUsage(threads, name);
+    return { name, server, providers: reportingProviders(threads, name), usage, state: mcpOverall(usage, server), threads: inUse(usage) };
+  });
+  const agents = agentOwnMcpServers(threads, settings).map(
+    ({ name, providers, usage }): McpEntry => ({ name, providers, usage, state: mcpOverall(usage), threads: inUse(usage) }),
+  );
+  return { managed, agents };
+}
+
+/** The counters at the top of the MCP screen, each a filter of its list. */
+export type McpFilter = "ready" | "needs-auth" | "disabled" | "failed";
+
+export const MCP_FILTERS: McpFilter[] = ["ready", "needs-auth", "disabled", "failed"];
+
+export function mcpCounts(entries: readonly McpEntry[]): Record<McpFilter, number> {
+  const counts: Record<McpFilter, number> = { ready: 0, "needs-auth": 0, disabled: 0, failed: 0 };
+  for (const entry of entries) {
+    if ((MCP_FILTERS as string[]).includes(entry.state)) counts[entry.state as McpFilter]++;
+  }
+  return counts;
+}
+
+/** `describe` gives the words beyond the name a query may match: the command or URL, the agents' names. */
+export function filterMcpEntries(
+  entries: readonly McpEntry[],
+  filter: McpFilter | null,
+  query: string,
+  describe: (entry: McpEntry) => string,
+): McpEntry[] {
+  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return entries.filter((entry) => {
+    if (filter && entry.state !== filter) return false;
+    const text = `${entry.name} ${describe(entry)}`.toLowerCase();
+    return words.every((word) => text.includes(word));
+  });
+}
+
+export type McpToolUse = { name: string; calls: number; failed: number };
+
+/**
+ * The server's tools that agents called, from the usage statistics: the client learns of a
+ * tool only when one is called. Claude Code names them `mcp__<server>__<tool>`; the prefix goes.
+ */
+export function mcpToolsOf(buckets: readonly ToolBucket[], server: string): McpToolUse[] {
+  const tools = new Map<string, McpToolUse>();
+  const prefix = `mcp__${server}__`;
+  for (const bucket of buckets) {
+    if (bucket.kind !== "mcp" || bucket.server !== server) continue;
+    const name = bucket.name.startsWith(prefix) ? bucket.name.slice(prefix.length) : bucket.name;
+    const tool = tools.get(name) ?? { name, calls: 0, failed: 0 };
+    tool.calls += bucket.calls;
+    tool.failed += bucket.failed;
+    tools.set(name, tool);
+  }
+  return [...tools.values()].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
 }
