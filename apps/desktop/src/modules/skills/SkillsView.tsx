@@ -74,7 +74,7 @@ export function PluginSkills() {
                 {!enabled && <Badge variant="outline">off</Badge>}
               </div>
               <Switch
-                className="mt-0.5"
+                className="mt-[0.8px]"
                 aria-label={`Offer ${skill.name} to agents`}
                 title={enabled ? "Sessions get it" : "No session gets it"}
                 checked={enabled}

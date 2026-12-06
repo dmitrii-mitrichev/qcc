@@ -548,7 +548,8 @@ false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugi
 Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
 one column: the sidebar, or what was opened from it with a button back. It switches to the opened
 side on every `visits` tick of the store, which counts each going somewhere (also to the thread
-already selected). Rows of the thread list are dragged with a mouse only, so a finger scrolls the
+already selected). The Settings screen turns its column of tabs into a strip above the pane that scrolls
+sideways, and scrolls the open tab into view. Rows of the thread list are dragged with a mouse only, so a finger scrolls the
 list. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
 
 To try it, build the frontend (`pnpm build` here), start the dev daemon (`./dev`, which serves
