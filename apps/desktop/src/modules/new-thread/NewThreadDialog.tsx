@@ -1,15 +1,13 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { ChevronDownIcon } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { CheckIcon, ChevronDownIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, SparklesIcon } from "lucide-react";
+import { type ReactNode, useMemo, useRef, useState } from "react";
 
 import { native } from "../../api/platform";
 import type { PermissionMode, ProjectId, ProviderInfo } from "../../api/protocol.gen";
-import { agentMark, environmentsOf, modeLabel, pickableProviders } from "../../state/selectors";
-import { store, useApp } from "../../state/store";
+import { guessHome, recentFolders, tildePath } from "../../state/folders";
 import { effortFor, modelLabel } from "../../state/models";
 import {
   type AgentChoice,
-  advancedSummary,
   agentChoice,
   memoryFor,
   newThreadStart,
@@ -17,20 +15,26 @@ import {
   rememberNewThread,
   startingProvider,
 } from "../../state/newThread";
+import { agentMark, environmentsOf, pickableProviders } from "../../state/selectors";
+import { store, useApp } from "../../state/store";
 import { AgentMarkView, Choice, EffortPicker, ModePicker, ModelPicker, ProjectIconView } from "../../ui/kit";
-import { tailPath } from "../../util/format";
 import { readJson, saveJson } from "../../util/storage";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 const REMEMBERED = "qcc.new-thread";
-const OTHER = "\u0000other";
+
+/** A select drawn as a chip: as wide as its value, a finger's height on a phone. */
+const CHIP =
+  "h-8 w-auto max-w-full min-w-0 gap-1.5 rounded-control px-2.5 text-meta font-normal narrow:h-9 [&_svg:not([class*='size-'])]:size-3.5";
+/** The chips inside the message's frame have no border of their own. */
+const INNER_CHIP = `${CHIP} border-transparent bg-muted/60 hover:bg-muted dark:bg-muted/60 dark:hover:bg-muted`;
 
 function remembered() {
   return readNewThreadMemory(readJson(REMEMBERED));
@@ -39,6 +43,7 @@ function remembered() {
 export function NewThreadDialog({ close: onClose, project: preset }: { close: () => void; project?: ProjectId }) {
   const plugins = useApp((state) => state.plugins);
   const projects = useApp((state) => state.projects);
+  const threads = useApp((state) => state.threads);
   const settings = useApp((state) => state.settings?.settings);
   const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
   const environments = useMemo(() => environmentsOf(plugins), [plugins]);
@@ -53,8 +58,6 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   // Until an agent is picked, the starting one is worked out on every render: the settings
   // and the list of agents may arrive after the dialog opens.
   const [picked, setPicked] = useState<string | null>(null);
-  // In a project, the directory is one of its folders unless asked otherwise.
-  const [otherDir, setOtherDir] = useState(false);
   const [cwd, setCwd] = useState(initial.cwd);
   // A separate copy is decided per thread: it starts off and is not remembered.
   const [environment, setEnvironment] = useState("");
@@ -76,20 +79,9 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
   const modes = provider?.capabilities.permission_modes ?? [];
   const chosenMode = modes.includes(mode as PermissionMode) ? (mode as PermissionMode) : null;
   const chosenEnvironment = environments.some((candidate) => candidate.id === environment) ? environment : "";
-  const summary = advancedSummary({
-    model: model ? modelLabel(modelList?.items ?? [], model) : null,
-    effort,
-    mode: chosenMode ? modeLabel[chosenMode] : null,
-  });
+  const home = useMemo(() => guessHome(Object.values(threads).map((thread) => thread.cwd)), [threads]);
 
-  // Focus starts where the first thing is missing: the directory, then the message.
-  const directory = useRef<HTMLInputElement>(null);
   const message = useRef<HTMLTextAreaElement>(null);
-
-  const browse = async () => {
-    const picked = await open({ directory: true, defaultPath: cwd || undefined, title: "Working directory" });
-    if (typeof picked === "string") setCwd(picked);
-  };
 
   const start = async () => {
     if (!provider || !cwd.trim()) return;
@@ -114,30 +106,11 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
     onClose();
   };
 
-  const directoryInput = (
-    <div className="flex gap-item">
-      <Input
-        id="new-thread-cwd"
-        aria-label="Directory"
-        ref={directory}
-        value={cwd}
-        onChange={(event) => setCwd(event.target.value)}
-        placeholder="/path/to/project"
-        spellCheck={false}
-      />
-      {native && (
-        <Button type="button" variant="outline" onClick={() => void browse()}>
-          Browse…
-        </Button>
-      )}
-    </div>
-  );
-
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
-      <SheetContent className="sm:max-w-xl" initialFocus={initial.cwd ? message : directory}>
+      <SheetContent className="sm:max-w-2xl" initialFocus={message}>
         <form
-          className="flex flex-col gap-5"
+          className="flex flex-col gap-group"
           onSubmit={(event) => {
             event.preventDefault();
             void start();
@@ -147,21 +120,29 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
             <SheetTitle>New thread</SheetTitle>
           </SheetHeader>
 
-          <Field>
-            <FieldLabel id="new-thread-agent">Agent</FieldLabel>
-            <AgentCards providers={providers} value={provider?.id} onChange={setPicked} />
-          </Field>
+          <AgentCards providers={providers} value={provider?.id} onChange={setPicked} />
 
-          <Field>
-            <FieldLabel>Workspace</FieldLabel>
-            <div className="flex flex-col gap-group rounded-card border bg-muted/30 p-3">
+          <InputGroup className="rounded-card">
+            <InputGroupTextarea
+              aria-label="First message"
+              rows={6}
+              ref={message}
+              className="min-h-36 px-3 py-2.5"
+              value={prompt}
+              onChange={(event) => setPrompt(event.target.value)}
+              placeholder="What should the agent do?"
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void start();
+              }}
+            />
+            <InputGroupAddon align="block-end" className="flex-wrap gap-item border-t px-2 pt-2">
               {projects.length > 0 && (
                 <Choice
                   aria-label="Project"
-                  className="w-full"
+                  className={INNER_CHIP}
                   value={project?.id ?? null}
                   options={[
-                    { value: null, label: "No project" },
+                    { value: null, label: "No project", icon: <FolderIcon className="text-muted-foreground" /> },
                     ...projects.map((candidate) => ({
                       value: candidate.id,
                       label: candidate.name,
@@ -170,32 +151,26 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   ]}
                   onChange={(value) => {
                     setProjectId(value);
-                    setOtherDir(false);
                     const next = projects.find((candidate) => candidate.id === value);
                     if (next && !next.folders.includes(cwd.trim())) setCwd(next.folders[0] ?? "");
                   }}
                 />
               )}
-              {project && (
-                <Choice
-                  aria-label="Folder"
-                  className="w-full"
-                  value={otherDir ? OTHER : cwd.trim()}
-                  options={[
-                    ...project.folders.map((folder) => ({ value: folder, label: tailPath(folder, 56) })),
-                    { value: OTHER, label: "Another directory…" },
-                  ]}
-                  onChange={(value) => {
-                    if (value === OTHER) return setOtherDir(true);
-                    setOtherDir(false);
-                    if (value) setCwd(value);
-                  }}
-                />
-              )}
-              {(!project || otherDir) && directoryInput}
+              <FolderChip
+                cwd={cwd}
+                onChange={setCwd}
+                folders={project?.folders ?? []}
+                recent={recentFolders(Object.values(threads), project?.folders ?? [], "", home, 5)}
+                home={home}
+              />
               {environments.length > 0 && (
-                <>
-                  <div className="flex items-start justify-between gap-group border-t pt-3">
+                <ChipPopover
+                  label={chosenEnvironment ? "Worktree on" : "Worktree off"}
+                  icon={<GitBranchIcon className={chosenEnvironment ? "text-primary" : "text-muted-foreground"} />}
+                  title="Work in a separate Git checkout"
+                  className={INNER_CHIP}
+                >
+                  <div className="flex items-start justify-between gap-group">
                     <label htmlFor="new-thread-isolated" className="flex flex-col gap-0.5">
                       <span className="font-medium">Isolated worktree</span>
                       <span className="text-meta text-muted-foreground">Work in a separate Git checkout</span>
@@ -206,68 +181,45 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                       onCheckedChange={(checked) => setEnvironment(checked ? (environments[0]?.id ?? "") : "")}
                     />
                   </div>
-                  {chosenEnvironment && (
-                    <div className="grid grid-cols-2 gap-group narrow:grid-cols-1">
-                      {environments.length > 1 && (
-                        <Field className="col-span-2 narrow:col-span-1">
-                          <FieldLabel className="text-meta text-muted-foreground">Kind of copy</FieldLabel>
-                          <Choice
-                            aria-label="Kind of copy"
-                            className="w-full"
-                            value={chosenEnvironment}
-                            options={environments.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
-                            onChange={(value) => setEnvironment(value ?? "")}
-                          />
-                        </Field>
-                      )}
-                      <Field className="col-span-2 narrow:col-span-1">
-                        <FieldLabel htmlFor="new-thread-base" className="text-meta text-muted-foreground">
-                          Start from
-                        </FieldLabel>
-                        <Input
-                          id="new-thread-base"
-                          value={base}
-                          onChange={(event) => setBase(event.target.value)}
-                          placeholder="HEAD (a branch, tag or commit)"
-                          spellCheck={false}
-                        />
-                      </Field>
-                    </div>
+                  {chosenEnvironment && environments.length > 1 && (
+                    <Field>
+                      <FieldLabel className="text-meta text-muted-foreground">Kind of copy</FieldLabel>
+                      <Choice
+                        aria-label="Kind of copy"
+                        className="w-full"
+                        value={chosenEnvironment}
+                        options={environments.map((candidate) => ({ value: candidate.id, label: candidate.name }))}
+                        onChange={(value) => setEnvironment(value ?? "")}
+                      />
+                    </Field>
                   )}
-                </>
+                  {chosenEnvironment && (
+                    <Field>
+                      <FieldLabel htmlFor="new-thread-base" className="text-meta text-muted-foreground">
+                        Start from
+                      </FieldLabel>
+                      <Input
+                        id="new-thread-base"
+                        value={base}
+                        onChange={(event) => setBase(event.target.value)}
+                        placeholder="HEAD (a branch, tag or commit)"
+                        spellCheck={false}
+                      />
+                    </Field>
+                  )}
+                </ChipPopover>
               )}
-            </div>
-          </Field>
+            </InputGroupAddon>
+          </InputGroup>
 
-          <Field>
-            <FieldLabel htmlFor="new-thread-prompt">First message</FieldLabel>
-            <Textarea
-              id="new-thread-prompt"
-              rows={4}
-              ref={message}
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder="What should the agent do?"
-              onKeyDown={(event) => {
-                if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) void start();
-              }}
-            />
-          </Field>
-
-          <Collapsible className="rounded-card border">
-            <CollapsibleTrigger
-              className="group/advanced flex min-h-touch w-full items-center gap-item rounded-card px-3 py-2 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+          <div className="flex flex-wrap items-center gap-item">
+            <ChipPopover
+              label={model ? modelLabel(modelList?.items ?? [], model) : defaultModelName(modelList?.items)}
+              icon={<SparklesIcon className="text-muted-foreground" />}
+              title="Model"
+              className={CHIP}
             >
-              <span className="flex min-w-0 flex-1 flex-col">
-                <span className="font-medium">Advanced settings</span>
-                <span className="truncate text-meta text-muted-foreground" title={summary}>
-                  {summary}
-                </span>
-              </span>
-              <ChevronDownIcon className="size-4 shrink-0 text-faint transition-transform duration-(--motion-fast) ease-standard group-data-[panel-open]/advanced:rotate-180" />
-            </CollapsibleTrigger>
-            <CollapsibleContent className="grid grid-cols-2 gap-group border-t p-3 narrow:grid-cols-1">
-              <Field className="col-span-2 narrow:col-span-1">
+              <Field>
                 <FieldLabel htmlFor="new-thread-model">Model</FieldLabel>
                 <ModelPicker
                   id="new-thread-model"
@@ -276,38 +228,34 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
                   onChange={(next) => edit({ model: next, effort: effortFor(modelList?.items ?? [], next, effort) })}
                 />
               </Field>
-              <Field>
-                <FieldLabel htmlFor="new-thread-effort">Effort</FieldLabel>
-                <EffortPicker
-                  id="new-thread-effort"
-                  provider={provider?.id}
-                  model={model}
-                  value={effort}
-                  onChange={(next) => edit({ effort: next })}
-                />
-              </Field>
-              <Field>
-                <FieldLabel>Permissions</FieldLabel>
-                <ModePicker
-                  aria-label="Permissions"
-                  className="w-full"
-                  modes={modes}
-                  defaultLabel="Default permissions"
-                  value={chosenMode}
-                  disabled={modes.length === 0}
-                  onChange={(value) => edit({ mode: value ?? "" })}
-                />
-              </Field>
-            </CollapsibleContent>
-          </Collapsible>
+            </ChipPopover>
+            <EffortPicker
+              className={CHIP}
+              provider={provider?.id}
+              model={model}
+              value={effort}
+              onChange={(next) => edit({ effort: next })}
+            />
+            <ModePicker
+              aria-label="Permissions"
+              className={CHIP}
+              modes={modes}
+              defaultLabel="Default permissions"
+              value={chosenMode}
+              disabled={modes.length === 0}
+              onChange={(value) => edit({ mode: value ?? "" })}
+            />
+          </div>
 
           <SheetFooter>
+            <Button type="button" variant="ghost" className="narrow:hidden" onClick={onClose}>
+              Cancel
+            </Button>
             <Button
               type="submit"
-              size="lg"
-              className="w-full"
+              className="narrow:h-10 narrow:w-full"
               disabled={starting || !provider || !cwd.trim()}
-              title="Ctrl+Enter"
+              title={cwd.trim() ? "Ctrl+Enter" : "Choose a folder first"}
             >
               {starting ? "Starting…" : "Start thread"}
             </Button>
@@ -315,6 +263,117 @@ export function NewThreadDialog({ close: onClose, project: preset }: { close: ()
         </form>
       </SheetContent>
     </Sheet>
+  );
+}
+
+function defaultModelName(models: readonly { name: string; is_default?: boolean }[] | undefined): string {
+  return models?.find((model) => model.is_default)?.name ?? "Default model";
+}
+
+/** A chip that opens a small panel of its own settings. */
+function ChipPopover(props: { label: string; icon: ReactNode; title: string; className: string; children: ReactNode }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <Button type="button" variant="outline" className={props.className} title={props.title} aria-label={`${props.title}: ${props.label}`} />
+        }
+      >
+        {props.icon}
+        <span className="truncate">{props.label}</span>
+        <ChevronDownIcon className="text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-80 max-w-(--available-width) flex-col gap-group p-3">
+        {props.children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** The working directory: a folder of the project, one of the recent ones, or any typed in. */
+function FolderChip(props: {
+  cwd: string;
+  onChange: (cwd: string) => void;
+  folders: readonly string[];
+  recent: readonly string[];
+  home: string | null;
+}) {
+  const [open, setOpen] = useState(false);
+  const { cwd, onChange, home } = props;
+  const pick = (folder: string) => {
+    onChange(folder);
+    setOpen(false);
+  };
+  const browse = async () => {
+    const picked = await openDialog({ directory: true, defaultPath: cwd || undefined, title: "Working directory" });
+    if (typeof picked === "string") pick(picked);
+  };
+  const row = (folder: string) => (
+    <Button
+      key={folder}
+      type="button"
+      variant="ghost"
+      className="h-auto min-h-8 justify-start gap-item px-2 py-1.5 font-normal narrow:min-h-touch"
+      title={folder}
+      onClick={() => pick(folder)}
+    >
+      <FolderIcon className="text-faint" />
+      <span className="min-w-0 flex-1 truncate text-left">{tildePath(folder, home)}</span>
+      {folder === cwd.trim() && <CheckIcon className="text-primary" />}
+    </Button>
+  );
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="outline"
+            className={cn(INNER_CHIP, "max-w-72", !cwd.trim() && "text-primary")}
+            title={cwd || "Working directory"}
+            aria-label={`Working directory: ${cwd || "none"}`}
+          />
+        }
+      >
+        <FolderIcon className="text-muted-foreground" />
+        <span className="truncate">{cwd.trim() ? tildePath(cwd.trim(), home) : "Choose folder"}</span>
+        <ChevronDownIcon className="text-muted-foreground" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-96 max-w-(--available-width) flex-col gap-item p-2">
+        {props.folders.length > 0 && (
+          <div role="group" aria-label="Folders of the project" className="flex flex-col">
+            <span className="px-2 pb-1 text-meta text-faint">Project folders</span>
+            {props.folders.map(row)}
+          </div>
+        )}
+        {props.recent.length > 0 && (
+          <div role="group" aria-label="Recent folders" className="flex flex-col">
+            <span className="px-2 pb-1 text-meta text-faint">Recent folders</span>
+            {props.recent.map(row)}
+          </div>
+        )}
+        <div className="flex gap-item p-1">
+          <Input
+            aria-label="Directory"
+            value={cwd}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              // Enter takes the typed directory and closes the list, not the whole dialog.
+              if (event.key !== "Enter") return;
+              event.preventDefault();
+              setOpen(false);
+            }}
+            placeholder="/path/to/project"
+            spellCheck={false}
+          />
+          {native && (
+            <Button type="button" variant="outline" onClick={() => void browse()}>
+              <FolderOpenIcon /> Browse…
+            </Button>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -326,11 +385,7 @@ function AgentCards(props: {
 }) {
   const plugins = useApp((state) => state.plugins);
   return (
-    <div
-      role="radiogroup"
-      aria-labelledby="new-thread-agent"
-      className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-item"
-    >
+    <div role="radiogroup" aria-label="Agent" className="grid grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-item">
       {props.providers.map((candidate) => {
         const chosen = candidate.id === props.value;
         return (
@@ -342,12 +397,13 @@ function AgentCards(props: {
             aria-checked={chosen}
             onClick={() => props.onChange(candidate.id)}
             className={cn(
-              "h-auto min-h-touch min-w-0 flex-col gap-1.5 rounded-card px-2 py-3",
+              "h-10 min-w-0 justify-start gap-item rounded-card px-3 narrow:h-11",
               chosen && "border-primary bg-(--brand-bg) hover:bg-(--brand-bg) dark:bg-(--brand-bg) dark:hover:bg-(--brand-bg)",
             )}
           >
             <AgentMarkView mark={agentMark(plugins, candidate.id)} className={chosen ? "text-primary" : "text-muted-foreground"} />
-            <span className="w-full truncate text-center">{candidate.name}</span>
+            <span className="min-w-0 flex-1 truncate text-left">{candidate.name}</span>
+            {chosen && <CheckIcon className="text-primary" />}
           </Button>
         );
       })}

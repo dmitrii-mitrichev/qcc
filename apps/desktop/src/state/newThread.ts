@@ -178,20 +178,3 @@ export function rememberNewThread(
   // project's folder nor a choice for threads outside projects, so it is not remembered.
   return next;
 }
-
-export type AdvancedSummaryParts = {
-  /** The model's name, or `null` for the agent's default. */
-  model: string | null;
-  effort: string | null;
-  /** The permission mode's label, or `null` for the agent's default. */
-  mode: string | null;
-};
-
-/** The closed "Advanced settings" in one line; the permissions are always in it. */
-export function advancedSummary(parts: AdvancedSummaryParts): string {
-  return [
-    parts.model ?? "Default model",
-    parts.effort ? `${parts.effort} effort` : "Default effort",
-    parts.mode ?? "Default permissions",
-  ].join(" · ");
-}

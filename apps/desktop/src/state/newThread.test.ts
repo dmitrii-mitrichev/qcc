@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import type { ModelInfo, Project, Settings } from "../api/protocol.gen";
 import {
-  advancedSummary,
   agentChoice,
   memoryFor,
   newThreadStart,
@@ -198,16 +197,5 @@ describe("choices per project", () => {
   it("round-trips", () => {
     expect(readNewThreadMemory(JSON.parse(JSON.stringify(memory)))).toEqual(memory);
     expect(readNewThreadMemory({ projects: { prj_app: { agents: {} }, prj_x: 3 } }).projects).toBeUndefined();
-  });
-});
-
-describe("advancedSummary", () => {
-  it("names the defaults and keeps the permissions in view", () => {
-    expect(advancedSummary({ model: null, effort: null, mode: null })).toBe(
-      "Default model · Default effort · Default permissions",
-    );
-    expect(advancedSummary({ model: "Opus", effort: "high", mode: "Ask every time" })).toBe(
-      "Opus · high effort · Ask every time",
-    );
   });
 });

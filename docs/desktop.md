@@ -552,13 +552,14 @@ Modules add items through `ui.threadMenuItem`.
 
 ### New thread
 
-`Ctrl+N`. The agents are cards in a row: pick one with a click. Under "Workspace" are the project
-and its folder (or any directory) and the "Isolated worktree" switch: the agent works in a separate
-git checkout on a new branch, from the base given under it (off by default and not remembered —
-decided for each thread). Then the first message, and "Advanced settings", folded into one line
-that sums them up (model, effort and permissions): the model (from the list the agent returns),
-effort (the levels of the selected model) and the permission mode. On a phone the dialog is a
-sheet from the bottom, with "Start thread" always at its foot.
+`Ctrl+N`. The agents are cards in a row: pick one with a click. The first message is the large
+field; under its text, inside its frame, are chips for the project, the folder (one of the
+project's, a recent one, or any directory typed in) and the worktree: "Worktree on" makes the agent
+work in a separate git checkout on a new branch, from the base given in its menu (off by default and
+not remembered — decided for each thread). Under the field are chips for the model (from the list
+the agent returns), effort (the levels of the selected model) and permissions. On a phone the
+dialog is a sheet from the bottom, the chips wrap onto more lines, and "Start thread" stays at its
+foot.
 
 The agent, model, effort and permission mode start as they were for the last thread in the same
 project, or, in a project with no threads started from the dialog yet and outside projects, for
