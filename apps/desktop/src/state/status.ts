@@ -1,5 +1,5 @@
-import type { McpState } from "../api/protocol.gen";
-import type { ChildState } from "./children";
+import type { McpState, Thread } from "../api/protocol.gen";
+import { type ChildState, childState, childStateLabel } from "./children";
 import type { Attention } from "./selectors";
 
 /**
@@ -32,3 +32,15 @@ export const mcpStateTone: Record<McpState, StatusTone> = {
   "needs-auth": "waiting",
   disabled: "muted",
 };
+
+/**
+ * A thread's own dot, the same wherever it is listed: a finished turn is done (green) in the
+ * sidebar as on the Agents tab, and an archived thread is muted whatever it ended with.
+ */
+export function threadTone(thread: Thread): StatusTone {
+  return thread.archived ? "muted" : childStateTone[childState(thread)];
+}
+
+export function threadToneLabel(thread: Thread): string {
+  return thread.archived ? "Archived" : childStateLabel[childState(thread)];
+}

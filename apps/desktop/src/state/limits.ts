@@ -96,6 +96,11 @@ export function worst(windows: readonly WindowView[]): LimitLevel {
   return windows.reduce<LimitLevel>((level, window) => (rank[window.level] > rank[level] ? window.level : level), "ok");
 }
 
+/** What a one-line glance shows of an agent: the window nearest its limit, the shortest on a tie. */
+export function fullest(windows: readonly WindowView[]): WindowView | null {
+  return windows.reduce<WindowView | null>((most, window) => (most === null || window.percent > most.percent ? window : most), null);
+}
+
 export function glance(name: string, windows: readonly WindowView[]): string {
   if (windows.length === 0) return `${name}: no usage limits`;
   return `${name} ${windows.map((window) => `${window.short} ${window.percent}%`).join(" · ")}`;

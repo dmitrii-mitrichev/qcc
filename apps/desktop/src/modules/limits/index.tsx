@@ -4,7 +4,7 @@ import { GaugeIcon } from "lucide-react";
 
 import { store } from "../../state/store";
 import type { UiModule } from "../../ui/registry";
-import { LimitsGlance, LimitsView } from "./LimitsViews";
+import { LimitsGlance, LimitsSummary, LimitsView } from "./LimitsViews";
 
 const LIMITS_VIEW = "limits.view";
 
@@ -19,6 +19,7 @@ export const limitsModule: UiModule = {
       placement: { slot: "sidebar", order: 10 },
       icon: GaugeIcon,
       render: LimitsGlance,
+      summary: LimitsSummary,
     });
     registry.block({
       id: LIMITS_VIEW,
