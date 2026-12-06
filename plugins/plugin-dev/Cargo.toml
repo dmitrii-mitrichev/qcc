@@ -1,0 +1,17 @@
+[package]
+name = "plugin-dev"
+description = "Teaches agents to write, build and install qcc plugins"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+qcc-plugin-sdk.workspace = true
+
+# Generated component glue needs `unsafe`, which the workspace lints forbid.
+[lints]

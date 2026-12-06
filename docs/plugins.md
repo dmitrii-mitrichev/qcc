@@ -5,6 +5,14 @@ complete example on the SDK, and `crates/qcc-plugin-testkit/tests/echo.rs` shows
 through the real host and compare its timeline with the golden one (`QCC_UPDATE_GOLDEN=1` rewrites
 the golden files).
 
+A plugin written outside this repository takes the SDK, which is not on crates.io, from git at the
+tag of the qcc release it is for (the version `qcc daemon status` shows), so that it speaks the
+plugin API of that daemon:
+`qcc-plugin-sdk = { git = "https://github.com/quantk/qcc", tag = "vX.Y.Z", features = ["ui"] }`.
+It is built with `cargo build --release --target wasm32-wasip2`; installing it is described in
+[Installing and permissions](#installing-and-permissions). The bundled `qcc-plugins` skill walks
+agents through all of this.
+
 Each plugin instance is a single-threaded actor with an event queue, and the host limits it: the
 memory of all instances of one plugin is up to 256 MiB, one `handle` call takes up to 10 s, and
 pending calls (`deferred`) and timers are limited to 1024. If a plugin cannot keep up with a
@@ -98,6 +106,10 @@ offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) comman
 that needs a value itself asks for it with the `secrets` import, below. `plugins/desktop` is built the
 same way: its `qcc-desktop` skill teaches agents to rearrange the app with
 [`qcc desktop`](desktop.md#settings-kept-by-the-daemon).
+`plugins/plugin-dev` offers `qcc-plugins`, a condensed version of this guide for agents: how to
+write, build, install, reload and check a third-party plugin, with the SDK taken from this
+repository at the tag of the running release. It is there so that an agent asked for "a plugin for
+qcc" writes one, rather than a plugin of its own agent.
 
 A few more imports serve plugins that work alongside the user's threads (an example of all of them
 is `plugins/reviewers`, see [Reviewers](reviewers.md)):

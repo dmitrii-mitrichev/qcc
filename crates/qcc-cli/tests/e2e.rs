@@ -889,6 +889,7 @@ fn plugins_and_daemon_are_listed() {
             "gitlab",
             "notify",
             "orchestration",
+            "plugin-dev",
             "provider-acp",
             "provider-claude-code",
             "provider-codex",
@@ -912,7 +913,7 @@ fn plugins_and_daemon_are_listed() {
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][9];
+    let echo = &plugins["plugins"][10];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
     assert!(plugins["plugins"][1].get("example").is_none());
@@ -2810,7 +2811,14 @@ fn skills_are_switched_for_all_threads_and_for_one() {
         listed.as_array().unwrap().iter().map(|skill| skill["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["echo-demo", "qcc-desktop", "qcc-orchestration", "qcc-reviewers", "qcc-secrets"]
+        [
+            "echo-demo",
+            "qcc-desktop",
+            "qcc-orchestration",
+            "qcc-plugins",
+            "qcc-reviewers",
+            "qcc-secrets"
+        ]
     );
     assert_eq!(listed[0]["on_request"], true);
 
@@ -3134,6 +3142,9 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     let secrets = skill_file("qcc-secrets");
     assert!(secrets.contains("qcc secret exec --env"), "{secrets}");
     assert!(secrets.contains("not a barrier"), "{secrets}");
+    let plugins = skill_file("qcc-plugins");
+    assert!(plugins.contains("qcc plugin enable hello"), "{plugins}");
+    assert!(plugins.contains(&format!("tag = \"v{}\"", env!("CARGO_PKG_VERSION"))), "{plugins}");
     assert!(skill.contains("qcc thread wait"), "{skill}");
 
     let commands = daemon.qcc(&["command", "list", "--json"]).json();

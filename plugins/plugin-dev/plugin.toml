@@ -1,0 +1,11 @@
+id = "plugin-dev"
+name = "Plugin development"
+description = "The qcc-plugins skill: how agents write, build, install and reload a plugin for qcc."
+version = "0.1.0"
+api = "0.10"
+wasm = "plugin.wasm"
+
+[permissions]
+# Tell every agent how qcc plugins are made, so a request for one does not end up
+# as a plugin of the agent itself.
+skills = true
