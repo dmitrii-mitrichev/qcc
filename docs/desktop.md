@@ -690,11 +690,18 @@ Automations screen with that automation's runs unfolded.
 
 ### MCP servers
 
-The "MCP servers" screen and the palette: qcc servers with an on/off switch, editing and deletion;
-an add dialog (a program with arguments and environment, or HTTP with headers); and for each
-server, in how many threads it is ready or failed, and why. Below are the servers the agents take
-from their own configs. Changes are written to the daemon immediately and reach running threads
-too: Claude Code takes them at once, Codex and opencode after the current turn (see
+The "MCP servers" screen and the palette. At the top, counters of the servers that are ready,
+need sign-in, are disabled or (when any) failed: a click on one shows only those, a second click
+shows all again; a search field narrows the list by name, command, URL or agent. Below are two
+groups: "Managed by qcc", each row with an on/off switch and a menu (details, edit, remove), and
+"From agents", the servers running threads report from the agents' own configs. A row shows the
+server's state across threads (the worst one: failed before needs sign-in before ready) and in how
+many threads it is in use. A click opens its details: transport, command or URL (names of
+environment variables and headers, not their values), where it is configured (for an agent's own
+server, that agent's config file or command), which agents get it, the errors agents reported, and
+the tools agents have called from it (qcc learns of a tool when it is called). Changes are written
+to the daemon immediately and reach running threads too: Claude Code takes them at once, Codex and
+opencode after the current turn (see
 [Changes reach running sessions](agents.md#changes-reach-running-sessions)). The right panel of a
 thread has the "MCP servers" section of its "Thread" tab with the status of each server of its session and switches next to the qcc
 servers that turn them off in this thread only.
