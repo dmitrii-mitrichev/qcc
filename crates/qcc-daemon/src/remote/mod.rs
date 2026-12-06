@@ -114,7 +114,7 @@ impl Remote {
     ) -> Self {
         let stored: Stored = crate::settings::load(&file);
         let keys = Arc::new(KeyRing::new(&stored.devices));
-        let web_dir = web_dir.or_else(find_web_dir).filter(|dir| dir.join("index.html").is_file());
+        let web_dir = web_dir.or_else(find_web_dir);
         Self { file, stored, keys, web_dir, commands, running: None, error: None, generation: 0 }
     }
 
@@ -133,7 +133,11 @@ impl Remote {
             address: self.running.as_ref().map(|running| running.address.to_string()),
             url: self.running.as_ref().map(|running| running.url.clone()),
             error: self.error.clone(),
-            web_dir: self.web_dir.as_ref().map(|dir| dir.display().to_string()),
+            web_dir: self
+                .web_dir
+                .as_ref()
+                .filter(|dir| dir.join("index.html").is_file())
+                .map(|dir| dir.display().to_string()),
             devices: self.stored.devices.iter().map(|stored| stored.device.clone()).collect(),
         }
     }

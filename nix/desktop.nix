@@ -1,5 +1,7 @@
 # The desktop app. Its bin/ also links `qcc` and `qccd`: the app starts the
 # qccd next to its own binary, and qccd hands agents the qcc next to itself.
+# The frontend is also kept in share/qcc/web for remote access, which this
+# package's qccd serves to browsers.
 {
   lib,
   rustPlatform,
@@ -69,7 +71,10 @@ rustPlatform.buildRustPackage (finalAttrs: {
   doCheck = false;
 
   postInstall = ''
-    ln -s ${qcc}/bin/qcc ${qcc}/bin/qccd $out/bin/
+    ln -s ${qcc}/bin/qcc $out/bin/
+    makeShellWrapper ${qcc}/bin/qccd $out/bin/qccd --set-default QCC_WEB_DIR $out/share/qcc/web
+    mkdir -p $out/share/qcc
+    cp -r "$NIX_BUILD_TOP/$sourceRoot/apps/desktop/dist" $out/share/qcc/web
     desktop=$out/share/applications/qcc.desktop
     substituteInPlace $desktop --replace-fail "Exec=qcc-desktop" "Exec=$out/bin/qcc-desktop"
     grep -q '^StartupWMClass=' $desktop || echo 'StartupWMClass=qcc-desktop' >> $desktop
