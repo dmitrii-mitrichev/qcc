@@ -510,6 +510,17 @@ agent. A source's `subscribe` tells the hook that it found something new, and th
 hook asks `complete` again, keeping the chosen entry. The `@` list asks the daemon on
 each keystroke and lets it keep the directory's scan.
 
+The Skills screen (`modules/skills/SkillsView.tsx`) puts qcc's skills and each agent's
+(`store.agentSkills`, asked once per connection) into one kind of folding group
+(`SkillList.tsx`). Rows are `SkillEntry`s made once per answer in `state/skills.ts`, with a
+lowercased `haystack` the search matches every term against (`matchingEntries`); the query is
+deferred and rows are memoized, so a search over a thousand skills redraws only what changes.
+Which groups are open (`groupOpen`: the ones with matches while searching) is kept in local
+storage, as is the width of the inspector beside the list. The inspector
+(`SkillInspector.tsx`) reads the skill with `skill.read` (a plugin's by name, an agent's by the
+path its provider gave) and splits the frontmatter off with `splitFrontmatter`; on a phone it
+replaces the list, so the Skills tab's second press, which remounts the screen, goes back.
+
 The timeline reaches its composer through `modules/timeline/composerInput.ts`: a
 thread's composer listens while it is drawn and takes the caret and the focus, and
 text sent while it is not drawn waits in the thread's draft. That is how the Reply

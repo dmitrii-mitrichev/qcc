@@ -759,9 +759,27 @@ servers that turn them off in this thread only.
 
 ### Skills
 
-The "Skills" screen, the "Skills" tab of the settings and the palette: plugin skills with a switch
-for all threads. The screen also lists the skills each agent finds by itself. One thread's own
-choice is made from the CLI: `qcc thread skills <thread> --on/--off <name>`.
+The "Skills" screen (also from the palette) lists every skill in folding groups: "qcc" first, the
+skills qcc's plugins offer, then one group per agent with the skills it finds by itself. The header
+counts them all; the search under it looks in names, descriptions and plugins of every group, opens
+the groups that have a match and hides the rest. A group's header says how many it holds and, on a
+wide screen, how many of qcc's are on or a button that asks the agent again; which groups are open
+is remembered. A row is the skill's name, its plugin (not on a phone) and the first line of its
+description; qcc's skills have a switch for all threads ("on request" marks those only threads that
+ask for them get), and a skill switched off is dimmed.
+
+A click on a row opens the skill: in a panel at the right of the list (drag its edge to resize it,
+the width is kept; the cross or Escape closes it) or, on a phone, on a screen of its own with a
+button back (pressing the Skills tab again also goes back to the list). It has the skill's text
+rendered (Preview, without the frontmatter), its source (Source), the files of its folder, each
+opened with a click (Files), and the frontmatter and where the skill comes from (Details); its "…"
+menu switches a qcc skill and copies the name or the path, and in the desktop app opens the file in
+the editor. An agent's skill shows its text only when its file is known: Codex and opencode say
+where it is, and for Claude Code it is the user's or the project's `.claude/skills/<name>/SKILL.md`;
+skills of Claude Code's plugins are listed without their text.
+
+The "Skills" tab of the settings lists qcc's skills with their switches; a row opens it on the
+screen. One thread's own choice is made from the CLI: `qcc thread skills <thread> --on/--off <name>`.
 
 ### Agents started by agents
 

@@ -1,173 +1,350 @@
-import { ChevronRightIcon, RefreshCwIcon } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { SearchIcon, XIcon } from "lucide-react";
+import { type KeyboardEvent, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ProviderInfo } from "../../api/protocol.gen";
-import { pickableProviders } from "../../state/selectors";
-import { skillOff, visibleSkills, withSkillOff } from "../../state/skills";
-import { store, useApp } from "../../state/store";
-import { plural } from "../../util/format";
-import { Badge } from "@/components/ui/badge";
+import { useMediaQuery } from "../../hooks/use-media-query";
+import { type Bounds, NARROW, clampWidth } from "../../state/layout";
+import { agentMark, pickableProviders } from "../../state/selectors";
+import {
+  QCC_GROUP,
+  type SkillEntry,
+  agentSkillEntries,
+  groupOpen,
+  matchingEntries,
+  pluginSkillEntries,
+  searchTerms,
+  visibleSkills,
+} from "../../state/skills";
+import { type AgentSkillList, store, useApp } from "../../state/store";
+import { ResizeHandle } from "../../ui/kit/ResizeHandle";
+import { readJson, saveJson } from "../../util/storage";
+import { type SkillOwner, SkillInspector } from "./SkillInspector";
+import { GroupNote, RefreshButton, SkillGroup, SkillRow, SkillRows, skillCount } from "./SkillList";
 import { Button } from "@/components/ui/button";
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Switch } from "@/components/ui/switch";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 
 export const SKILLS_VIEW = "skills";
 
-export function SkillsView() {
-  const plugins = useApp((state) => state.plugins);
-  const settings = useApp((state) => state.settings?.settings);
-  const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
+export const PLUGIN_SKILLS_HINT =
+  "Instructions qcc's plugins offer agents: a session is told each one's name and where to read it. One offered on request reaches only the threads that ask for it. A switch reaches sessions that start after it.";
 
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-6 pt-3.5 pb-3 max-sm:px-4">
-        <h1 className="text-lg">Skills</h1>
-      </header>
-      <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 pt-6 pb-10 max-sm:px-4">
-        <h2 className="text-base font-semibold">Offered by qcc's plugins</h2>
-        <p className="text-[13px] text-muted-foreground">{PLUGIN_SKILLS_HINT}</p>
-        <PluginSkills />
-        {providers.length > 0 && (
-          <section className="mt-4 flex flex-col gap-2">
-            <h2 className="text-base font-semibold">The agents' own</h2>
-            <p className="text-[13px] text-muted-foreground">
-              Skills each agent finds by itself: in its own folders (<code>~/.claude/skills</code>,{" "}
-              <code>~/.agents/skills</code>, …) and its plugins, as it reports them. Shown here, not switched: the
-              agent's own configuration decides.
-            </p>
-            {providers.map((provider) => (
-              <AgentSkills key={provider.id} provider={provider} />
-            ))}
-          </section>
-        )}
-      </div>
-    </div>
-  );
+const AGENTS_HINT =
+  "Skills the agent finds by itself, in its own folders and plugins, as it reports them. Shown here, not switched: the agent's own configuration decides.";
+
+const FOLDS = "qcc.skills-groups-open";
+const INSPECTOR_WIDTH = "qcc.skills-inspector-width";
+const INSPECTOR: Bounds = { min: 320, max: 960, initial: 440 };
+/** What the list keeps beside the inspector. */
+const LIST_MIN = 340;
+
+type Selection = { group: string; key: string };
+
+/** A skill to show when the screen opens next, chosen elsewhere (the settings' tab). */
+let pending: Selection | null = null;
+
+export function openSkill(name: string) {
+  pending = { group: QCC_GROUP, key: name };
+  store().openView(SKILLS_VIEW);
 }
 
-export const PLUGIN_SKILLS_HINT =
-  "Instructions plugins offer agents: a session is told each one's name and where to read it, and the agent reads it when a task needs it. Most reach every thread; one offered on request reaches only the threads that ask for it. A switch reaches the sessions that start after it.";
+function readFolds(): Record<string, boolean> {
+  const saved = readJson(FOLDS);
+  return saved && typeof saved === "object" ? (saved as Record<string, boolean>) : {};
+}
 
-/** The switch gives a skill to no thread. */
-export function PluginSkills() {
+type Group = {
+  id: string;
+  title: string;
+  provider?: ProviderInfo;
+  entries: SkillEntry[];
+  list?: AgentSkillList;
+};
+
+function usePluginEntries(): SkillEntry[] {
   const all = useApp((state) => state.skills);
   const plugins = useApp((state) => state.plugins);
   const settings = useApp((state) => state.settings?.settings);
-  const skills = useMemo(() => visibleSkills(all, plugins), [all, plugins]);
+  return useMemo(() => pluginSkillEntries(visibleSkills(all, plugins), settings), [all, plugins, settings]);
+}
 
-  if (skills.length === 0) {
-    return <p className="rounded-lg border border-dashed p-4 text-[13px] text-muted-foreground">No plugin offers skills.</p>;
+function useGroups(): Group[] {
+  const plugins = useApp((state) => state.plugins);
+  const settings = useApp((state) => state.settings?.settings);
+  const agentSkills = useApp((state) => state.agentSkills);
+  const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
+  const qcc = usePluginEntries();
+
+  useEffect(() => {
+    for (const provider of providers) {
+      if (provider.capabilities.list_skills) void store().loadAgentSkills(provider.id);
+    }
+  }, [providers]);
+
+  // Each agent's rows are made once per answer, not on every keystroke of a search.
+  const agentEntries = useMemo(() => {
+    const made: Record<string, SkillEntry[]> = {};
+    for (const provider of providers) made[provider.id] = agentSkillEntries(agentSkills[provider.id]?.items ?? []);
+    return made;
+  }, [providers, agentSkills]);
+
+  return useMemo(
+    () => [
+      { id: QCC_GROUP, title: "qcc", entries: qcc },
+      ...providers.map((provider) => ({
+        id: provider.id,
+        title: provider.name,
+        provider,
+        entries: agentEntries[provider.id] ?? [],
+        list: agentSkills[provider.id],
+      })),
+    ],
+    [qcc, providers, agentEntries, agentSkills],
+  );
+}
+
+export function SkillsView() {
+  const narrow = useMediaQuery(NARROW);
+  const plugins = useApp((state) => state.plugins);
+  const groups = useGroups();
+  const [query, setQuery] = useState("");
+  const deferred = useDeferredValue(query);
+  const terms = useMemo(() => searchTerms(deferred), [deferred]);
+  const searching = terms.length > 0;
+  const [folds, setFolds] = useState(readFolds);
+  const [selection, setSelection] = useState<Selection | null>(() => {
+    const chosen = pending;
+    pending = null;
+    return chosen;
+  });
+  const [width, setWidth] = useState(() => clampWidth(readJson(INSPECTOR_WIDTH), INSPECTOR));
+  const frame = useRef<HTMLDivElement>(null);
+
+  const shown = useMemo(
+    () => groups.map((group) => ({ group, entries: matchingEntries(group.entries, terms) })),
+    [groups, terms],
+  );
+  const total = groups.reduce((sum, group) => sum + group.entries.length, 0);
+  const found = shown.reduce((sum, { entries }) => sum + entries.length, 0);
+
+  const selectedGroup = selection ? groups.find((group) => group.id === selection.group) : undefined;
+  const selected = selectedGroup?.entries.find((entry) => entry.key === selection?.key);
+  const owner: SkillOwner | null = selectedGroup
+    ? selectedGroup.provider
+      ? { label: selectedGroup.title, detail: selected?.source }
+      : { label: "QCC", detail: selected?.plugin }
+    : null;
+
+  const fold = (id: string, open: boolean) => {
+    setFolds((folds) => {
+      const next = { ...folds, [id]: open };
+      saveJson(FOLDS, next);
+      return next;
+    });
+  };
+  const close = useCallback(() => setSelection(null), []);
+  const openers = useMemo(() => {
+    const made: Record<string, (entry: SkillEntry) => void> = {};
+    for (const group of groups) made[group.id] = (entry) => setSelection({ group: group.id, key: entry.key });
+    return made;
+  }, [groups]);
+
+  // Escape inside the screen closes the inspector; a menu or popover's own Escape is not the screen's.
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Escape" || event.defaultPrevented || !selection) return;
+    if (!(event.target instanceof Node) || !frame.current?.contains(event.target)) return;
+    event.preventDefault();
+    close();
+  };
+
+  if (narrow && selected && owner) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown} ref={frame}>
+        <SkillInspector key={`${selection?.group}:${selected.key}`} entry={selected} owner={owner} close={close} narrow />
+      </div>
+    );
   }
+
   return (
-    <div className="flex flex-col gap-3">
-      {skills.map((skill) => {
-        const enabled = !skillOff(settings, skill.name);
-        return (
-          <article key={skill.name} className={`flex flex-col gap-1.5 rounded-lg border p-4${enabled ? "" : " opacity-70"}`}>
-            <header className="flex items-start gap-2">
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-                <h3 className="min-w-0 font-mono text-sm font-semibold wrap-anywhere">{skill.name}</h3>
-                <Badge variant="outline" className="max-w-full">
-                  <span className="truncate">{skill.plugin}</span>
-                </Badge>
-                {skill.on_request && <Badge variant="secondary">on request</Badge>}
-                {!enabled && <Badge variant="outline">off</Badge>}
-              </div>
-              <Switch
-                className="mt-[0.8px]"
-                aria-label={`Offer ${skill.name} to agents`}
-                title={enabled ? "Sessions get it" : "No session gets it"}
-                checked={enabled}
-                onCheckedChange={(on) => void store().changeSettings((next) => withSkillOff(next, skill.name, !on))}
-              />
-            </header>
-            <p className="text-[13px]">{skill.description}</p>
-            <code className="truncate text-xs text-muted-foreground" title={skill.path}>
-              {skill.path}
-            </code>
-          </article>
-        );
-      })}
+    <div className="flex min-h-0 flex-1" ref={frame} onKeyDown={onKeyDown}>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <header className="flex items-baseline gap-item px-6 pt-4 pb-3 narrow:px-gutter narrow:pt-3">
+          <h1 className="text-lg font-semibold">Skills</h1>
+          <span className="flex-1" />
+          <span className="text-sm text-muted-foreground tabular-nums">
+            {searching ? `${found} of ${skillCount(total)}` : skillCount(total)}
+          </span>
+        </header>
+        <div className="px-6 pb-3 narrow:px-gutter">
+          <InputGroup className="h-9 max-w-3xl narrow:h-11">
+            <InputGroupAddon>
+              <SearchIcon />
+            </InputGroupAddon>
+            <InputGroupInput
+              placeholder="Search skills…"
+              aria-label="Search skills"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape" && query) {
+                  event.preventDefault();
+                  setQuery("");
+                }
+              }}
+            />
+            {query && (
+              <InputGroupAddon align="inline-end">
+                <InputGroupButton size="icon-xs" aria-label="Clear the search" onClick={() => setQuery("")}>
+                  <XIcon />
+                </InputGroupButton>
+              </InputGroupAddon>
+            )}
+          </InputGroup>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">
+          <div className="flex w-full max-w-3xl flex-col gap-group px-6 pb-10 narrow:px-gutter">
+            {shown.map(({ group, entries }) => {
+              if (searching && entries.length === 0) return null;
+              const open = groupOpen(group.id, folds, searching, entries.length);
+              return (
+                <GroupView
+                  key={group.id}
+                  group={group}
+                  entries={entries}
+                  open={open}
+                  fold={(next) => fold(group.id, next)}
+                  mark={group.provider ? agentMark(plugins, group.provider.id) : undefined}
+                  selectedKey={selection?.group === group.id ? selection.key : null}
+                  select={openers[group.id] ?? (() => {})}
+                />
+              );
+            })}
+            {searching && found === 0 && (
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                No skill matches.{" "}
+                <button
+                  type="button"
+                  data-slot="link"
+                  className="text-primary underline-offset-2 hover:underline"
+                  onClick={() => setQuery("")}
+                >
+                  Show all
+                </button>
+              </p>
+            )}
+          </div>
+        </div>
+      </div>
+      {selected && owner && (
+        <aside
+          className="relative flex min-h-0 flex-none flex-col border-l bg-background"
+          style={{ width, maxWidth: `calc(100% - ${LIST_MIN}px)` }}
+          aria-label="Skill"
+        >
+          <ResizeHandle
+            edge="left"
+            width={width}
+            bounds={INSPECTOR}
+            room={() => (frame.current?.clientWidth ?? window.innerWidth) - LIST_MIN}
+            resize={(next, done) => {
+              setWidth(next);
+              if (done) saveJson(INSPECTOR_WIDTH, next);
+            }}
+            label="Skill panel width"
+          />
+          <SkillInspector
+            key={`${selection?.group}:${selected.key}`}
+            entry={selected}
+            owner={owner}
+            close={close}
+            narrow={false}
+          />
+        </aside>
+      )}
     </div>
   );
 }
 
-/** The plugins' skills on a tab of the settings; the agents' own stay on the screen. */
+function GroupView(props: {
+  group: Group;
+  entries: readonly SkillEntry[];
+  open: boolean;
+  fold: (open: boolean) => void;
+  mark?: ReturnType<typeof agentMark>;
+  selectedKey: string | null;
+  select: (entry: SkillEntry) => void;
+}) {
+  const { group, entries, open, fold, mark, selectedKey, select } = props;
+  const { provider, list } = group;
+  const can = provider ? (provider.capabilities.list_skills ?? false) : true;
+  const loading = list ? list.loading : can && provider !== undefined;
+  const count = !can ? "not listed" : loading && group.entries.length === 0 ? "asking…" : skillCount(group.entries.length);
+  const on = group.entries.filter((entry) => !entry.off).length;
+  const aside = provider ? (
+    can && (
+      <RefreshButton
+        name={provider.name}
+        loading={loading}
+        refresh={() => void store().loadAgentSkills(provider.id, true)}
+      />
+    )
+  ) : (
+    <span className="px-1 text-meta text-muted-foreground tabular-nums">{on} enabled</span>
+  );
+
+  return (
+    <SkillGroup
+      title={group.title}
+      mark={mark}
+      open={open}
+      onOpenChange={fold}
+      count={count}
+      aside={aside || undefined}
+      info={<p>{provider ? AGENTS_HINT : PLUGIN_SKILLS_HINT}</p>}
+    >
+      {!can ? (
+        <GroupNote>{group.title} does not say which skills it finds.</GroupNote>
+      ) : list?.error && group.entries.length === 0 ? (
+        <GroupNote>
+          Could not list them: {list.error}{" "}
+          {provider && (
+            <Button variant="link" size="sm" className="h-auto p-0" onClick={() => void store().loadAgentSkills(provider.id, true)}>
+              Try again
+            </Button>
+          )}
+        </GroupNote>
+      ) : entries.length === 0 ? (
+        <GroupNote>{loading ? "Asking the agent…" : provider ? "It finds no skills." : "No plugin offers skills."}</GroupNote>
+      ) : (
+        <SkillRows>
+          {entries.map((entry) => (
+            <SkillRow key={entry.key} entry={entry} selected={entry.key === selectedKey} open={select} />
+          ))}
+        </SkillRows>
+      )}
+    </SkillGroup>
+  );
+}
+
+/** qcc's skills on a tab of the settings; a row opens it on the Skills screen, with the agents' own. */
 export function SkillsSettings() {
+  const entries = usePluginEntries();
+  const open = useCallback((entry: SkillEntry) => openSkill(entry.name), []);
   return (
     <div className="flex flex-col gap-3">
-      <PluginSkills />
+      {entries.length === 0 ? (
+        <p className="rounded-card border border-dashed p-4 text-sm text-muted-foreground">No plugin offers skills.</p>
+      ) : (
+        <div className="overflow-hidden rounded-card border bg-card [&>ul]:border-t-0">
+          <SkillRows>
+            {entries.map((entry) => (
+              <SkillRow key={entry.key} entry={entry} selected={false} open={open} />
+            ))}
+          </SkillRows>
+        </div>
+      )}
       <Button variant="outline" size="sm" className="self-start" onClick={() => store().openView(SKILLS_VIEW)}>
-        The agents' own skills
+        All skills, the agents' own too
       </Button>
     </div>
-  );
-}
-
-/** Asked of the agent when the list is first opened. */
-function AgentSkills({ provider }: { provider: ProviderInfo }) {
-  const list = useApp((state) => state.agentSkills[provider.id]);
-  const can = provider.capabilities.list_skills;
-  useEffect(() => {
-    if (can) void store().loadAgentSkills(provider.id);
-  }, [can, provider.id]);
-  const skills = list?.items ?? [];
-  const summary = !can
-    ? "does not say which skills it finds"
-    : list?.loading
-      ? "asking the agent…"
-      : list?.error
-        ? `could not list them: ${list.error}`
-        : plural(skills.length, "skill");
-
-  return (
-    <Collapsible className="rounded-lg border">
-      <div className="flex items-center gap-2 px-4 py-2.5">
-        <CollapsibleTrigger
-          className="group flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
-          disabled={!can || skills.length === 0}
-        >
-          <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
-          <span className="shrink-0 font-semibold">{provider.name}</span>
-          <span className="truncate text-[13px] text-muted-foreground">{summary}</span>
-        </CollapsibleTrigger>
-        {can && (
-          <Button
-            variant="ghost"
-            size="icon-sm"
-            aria-label={`Ask ${provider.name} for its skills again`}
-            title="Ask the agent again"
-            disabled={list?.loading}
-            onClick={() => void store().loadAgentSkills(provider.id, true)}
-          >
-            <RefreshCwIcon className={list?.loading ? "animate-spin" : undefined} />
-          </Button>
-        )}
-      </div>
-      <CollapsibleContent>
-        <ul className="flex flex-col divide-y border-t">
-          {skills.map((skill) => (
-            <li key={`${skill.name}:${skill.path ?? ""}`} className="flex flex-col gap-0.5 px-4 py-2">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <span className="min-w-0 font-mono text-sm font-semibold wrap-anywhere">{skill.name}</span>
-                {skill.source && (
-                  <Badge variant="outline" className="max-w-full">
-                    <span className="truncate">{skill.source}</span>
-                  </Badge>
-                )}
-              </div>
-              <p className="line-clamp-2 text-xs text-muted-foreground" title={skill.description}>
-                {skill.description}
-              </p>
-              {skill.path && (
-                <code className="truncate text-xs text-muted-foreground" title={skill.path}>
-                  {skill.path}
-                </code>
-              )}
-            </li>
-          ))}
-        </ul>
-      </CollapsibleContent>
-    </Collapsible>
   );
 }
