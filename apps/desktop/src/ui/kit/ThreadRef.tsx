@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { MouseEvent, ReactNode } from "react";
 
 import { mapThreadIds } from "../../state/threadRefs";
@@ -15,6 +16,7 @@ import { store, useApp } from "../../state/store";
  */
 export function ThreadRef({ id, variant }: { id: string; variant: "chip" | "code" }) {
   const thread = useApp((state) => state.threads[id]);
+  const shown = useApp((state) => state.selected === id);
   if (!thread) return id;
   const attention = attentionOf(thread);
   const title = threadTitle(thread);
@@ -42,14 +44,28 @@ export function ThreadRef({ id, variant }: { id: string; variant: "chip" | "code
       href={`#${id}`}
       title={`Open ${label}\n${id}`}
       aria-label={`Open thread ${label}`}
-      className="inline-flex max-w-[min(100%,22rem)] min-w-0 cursor-pointer items-baseline gap-1.5 rounded-4xl border border-border bg-muted px-2 align-baseline text-[0.92em] leading-[1.3] font-medium text-foreground no-underline transition-colors hover:border-muted-foreground/50 hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
+      aria-current={shown || undefined}
+      data-open={shown || undefined}
+      className={CHIP}
       onClick={open}
     >
-      <span className={`dot ${attention} self-center`} />
+      <span className={`dot ${attention} self-center group-data-open/ref:border-primary group-data-open/ref:bg-primary`} />
       <span className="min-w-0 truncate">{title}</span>
+      <ChevronRight aria-hidden className="size-3.5 shrink-0 self-center text-muted-foreground" />
     </a>
   );
 }
+
+// The chip stays a little shorter than the line it sits in, so a mention never makes the line
+// taller; pressing darkens the panel color in both themes, where `--bg` is lighter in one.
+const CHIP = [
+  "group/ref inline-flex max-w-[min(100%,22rem)] min-w-0 cursor-pointer items-baseline gap-1.5 align-baseline",
+  "rounded-lg border border-border bg-muted py-px pr-1 pl-2 text-[0.92em] leading-[1.3] font-medium text-foreground no-underline",
+  "transition-colors hover:border-muted-foreground/50 hover:bg-accent",
+  "active:bg-[color-mix(in_oklab,var(--muted),black_8%)]",
+  "focus-visible:border-primary focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:outline-none",
+  "data-open:border-primary/70 data-open:bg-primary/12 data-open:hover:bg-primary/18",
+].join(" ");
 
 /** The strings anywhere in `node` (highlighted lines are spans of text) with their ids linked. */
 export function linkThreadIds(node: ReactNode): ReactNode {
