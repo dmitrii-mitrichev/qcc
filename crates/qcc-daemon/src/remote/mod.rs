@@ -475,6 +475,7 @@ impl Remote {
             web_dir: self.web_dir.clone(),
             commands: self.commands.clone(),
             limiter: Mutex::new(auth::Limiter::new(Duration::from_secs(300), 10, 50)),
+            ping_every: gateway::PING_EVERY,
             stopped,
         });
         let task = tokio::spawn(gateway::serve(listener, gateway.clone()));

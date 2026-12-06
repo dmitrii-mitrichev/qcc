@@ -110,8 +110,11 @@ The proxy must:
 - keep the `Host` the browser sent (`qcc.home.example`), so that it matches `--host` and the
   browser's `Origin`; a proxy that sends the gateway's own address instead gets HTTP 403 for the
   WebSocket;
-- not close a quiet WebSocket: the connection stays open as long as the app is, with no traffic
-  while nothing happens, so give it read and send timeouts of hours, not a minute.
+- not close the WebSocket before the gateway's keepalive comes: the connection stays open as
+  long as the app is, and while nothing happens the gateway sends a WebSocket ping every 25
+  seconds, which the browser answers with a pong. A proxy's idle timeout of a minute (nginx's
+  default) is therefore enough; longer ones do no harm. A device that leaves two pings in a row
+  unanswered, such as a phone that dropped off the network, is disconnected.
 
 Pairing prints a link with the gateway's own address; on the phone, open the proxy's address
 instead (`https://qcc.home.example/`) and paste the link or the token when the app asks for it.
@@ -124,7 +127,8 @@ qcc.home.example {
 }
 ```
 
-nginx needs the upgrade and the timeouts spelled out:
+nginx needs the upgrade spelled out. Its default timeouts of 60 seconds outlast the pings; the
+two `proxy_*_timeout` lines only leave room for a slow network:
 
 ```nginx
 map $http_upgrade $connection_upgrade {
@@ -145,10 +149,19 @@ server {
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_read_timeout 1d;
-        proxy_send_timeout 1d;
+        proxy_read_timeout 5m;
+        proxy_send_timeout 5m;
     }
 }
+```
+
+In Nginx Proxy Manager, turn on **Websockets Support** for the proxy host (it sets the upgrade
+headers and keeps `Host`); the default timeouts then work too. To give them room as above, put
+these lines in the host's **Advanced** tab, under Custom Nginx Configuration:
+
+```nginx
+proxy_read_timeout 5m;
+proxy_send_timeout 5m;
 ```
 
 ### The devices' addresses

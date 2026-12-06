@@ -32,6 +32,11 @@ const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_UNAUTHORIZED: u16 = 4401;
 const CLOSE_TOO_MANY: u16 = 4429;
 const CLOSE_GOING_AWAY: u16 = 1001;
+/// How often an open WebSocket is pinged. A reverse proxy closes a connection that
+/// is quiet for longer than its timeout (nginx: 60 s), and a phone that dropped off
+/// the network says nothing; the pings and their pongs keep the first open and
+/// reveal the second.
+pub(super) const PING_EVERY: Duration = Duration::from_secs(25);
 
 pub(crate) struct Gateway {
     pub(super) keys: Arc<KeyRing>,
@@ -40,6 +45,7 @@ pub(crate) struct Gateway {
     pub(super) web_dir: Option<PathBuf>,
     pub(super) commands: UnboundedSender<Command>,
     pub(super) limiter: Mutex<Limiter>,
+    pub(super) ping_every: Duration,
     pub(super) stopped: watch::Receiver<bool>,
 }
 
@@ -238,17 +244,31 @@ async fn connection(
     let (out, mut outgoing) = unbounded_channel::<String>();
     let mut keys = gateway.keys.changed.subscribe();
     let mut stopped = gateway.stopped.clone();
+    let mut ping = tokio::time::interval_at(
+        tokio::time::Instant::now() + gateway.ping_every,
+        gateway.ping_every,
+    );
+    ping.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    // A ping went out and nothing came back since.
+    let mut unanswered = false;
     loop {
         tokio::select! {
-            message = socket.recv() => match message {
-                Some(Ok(Message::Text(text))) => {
-                    if !crate::server::dispatch(&text, connection, &out, &gateway.commands, refuse) {
-                        break;
+            message = socket.recv() => {
+                // A pong or anything else: the device is there.
+                unanswered = false;
+                match message {
+                    Some(Ok(Message::Text(text))) => {
+                        let dispatched = crate::server::dispatch(
+                            &text, connection, &out, &gateway.commands, refuse,
+                        );
+                        if !dispatched {
+                            break;
+                        }
                     }
+                    Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
+                    Some(Ok(_)) => {}
                 }
-                Some(Ok(Message::Close(_))) | Some(Err(_)) | None => break,
-                Some(Ok(_)) => {}
-            },
+            }
             Some(line) = outgoing.recv() => {
                 if socket.send(Message::Text(line.into())).await.is_err() {
                     break;
@@ -263,6 +283,17 @@ async fn connection(
             _ = stopped.changed() => {
                 close(&mut socket, CLOSE_GOING_AWAY, "remote access was turned off").await;
                 break;
+            }
+            _ = ping.tick() => {
+                if unanswered {
+                    tracing::info!(%device, %address, "a remote device stopped answering pings");
+                    close(&mut socket, CLOSE_GOING_AWAY, "no answer to ping").await;
+                    break;
+                }
+                if socket.send(Message::Ping(Default::default())).await.is_err() {
+                    break;
+                }
+                unanswered = true;
             }
         }
     }
@@ -389,6 +420,98 @@ mod tests {
         assert_eq!(relative_path("/a//b"), None);
         assert_eq!(relative_path("/%2e%2e/x"), None);
         assert_eq!(relative_path("/a\\b"), None);
+    }
+
+    mod keepalive {
+        use futures_util::{SinkExt as _, StreamExt as _};
+        use tokio_tungstenite::tungstenite::Message as Frame;
+
+        use super::super::super::{KeyRing, StoredDevice, auth};
+        use super::*;
+
+        type Client = tokio_tungstenite::WebSocketStream<
+            tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+        >;
+
+        const PING_EVERY: Duration = Duration::from_millis(200);
+
+        /// Keeps the test's gateway and what it talks to alive.
+        struct Running {
+            server: tokio::task::JoinHandle<()>,
+            _stop: watch::Sender<bool>,
+            _commands: tokio::sync::mpsc::UnboundedReceiver<Command>,
+        }
+
+        impl Drop for Running {
+            fn drop(&mut self) {
+                self.server.abort();
+            }
+        }
+
+        /// A gateway that pings often, and a device connected to it.
+        async fn connected() -> (Client, Running) {
+            let token = auth::new_token();
+            let device = qcc_protocol::methods::RemoteDevice {
+                id: "d1".into(),
+                name: "phone".into(),
+                created_at: 0,
+                last_seen_at: None,
+                last_address: None,
+            };
+            let keys =
+                KeyRing::new(&[StoredDevice { device, token_sha256: auth::token_hash(&token) }]);
+            let (commands, received) = unbounded_channel();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let (stop, stopped) = watch::channel(false);
+            let gateway = Gateway {
+                keys: Arc::new(keys),
+                port: address.port(),
+                access: RwLock::default(),
+                web_dir: None,
+                commands,
+                limiter: Mutex::new(Limiter::new(Duration::from_secs(60), 10, 50)),
+                ping_every: PING_EVERY,
+                stopped,
+            };
+            let server = tokio::spawn(serve(listener, Arc::new(gateway)));
+            let (mut client, _) =
+                tokio_tungstenite::connect_async(format!("ws://{address}/ws")).await.unwrap();
+            client.send(Frame::text(json!({ "auth": token }).to_string())).await.unwrap();
+            let welcome = client.next().await.unwrap().unwrap();
+            assert!(welcome.to_text().unwrap().contains("\"ok\""), "{welcome:?}");
+            (client, Running { server, _stop: stop, _commands: received })
+        }
+
+        #[tokio::test]
+        async fn a_device_that_answers_pings_stays_connected() {
+            let (mut client, _gateway) = connected().await;
+            let mut pings = 0;
+            let until = tokio::time::Instant::now() + PING_EVERY * 6;
+            while let Ok(frame) = tokio::time::timeout_at(until, client.next()).await {
+                match frame.unwrap().unwrap() {
+                    Frame::Ping(_) => pings += 1,
+                    other => panic!("only pings while nothing happens: {other:?}"),
+                }
+            }
+            assert!(pings >= 3, "{pings} pings");
+        }
+
+        #[tokio::test]
+        async fn a_device_that_does_not_answer_is_closed() {
+            let (mut client, _gateway) = connected().await;
+            // Not reading, the client sends no pongs.
+            tokio::time::sleep(PING_EVERY * 4).await;
+            let mut frames = Vec::new();
+            while let Some(Ok(frame)) = client.next().await {
+                frames.push(frame);
+            }
+            let Some(Frame::Close(Some(close))) = frames.last() else {
+                panic!("closed with a reason: {frames:?}");
+            };
+            assert_eq!(u16::from(close.code), CLOSE_GOING_AWAY);
+            assert_eq!(close.reason.as_str(), "no answer to ping");
+        }
     }
 
     #[test]
