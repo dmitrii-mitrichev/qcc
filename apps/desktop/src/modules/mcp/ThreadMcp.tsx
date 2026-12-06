@@ -31,15 +31,15 @@ export function ThreadMcp({ thread, provider }: { thread: Thread; provider: Prov
             : "The session starts again with the change, after the running turn, and goes on where it was."
         } Change the agent's own servers in the agent itself.`}
       >
-        Servers set up in qcc switch for this thread alone.
+        Switches here apply to this thread only.
       </p>
-      <ul className="flex flex-col divide-y rounded-lg border bg-card">
+      <ul className="flex flex-col divide-y rounded-card border bg-card">
         {rows.map((row) => (
           <li key={row.name} className="flex flex-col gap-1 px-3 py-2">
             <div className="flex items-center gap-2">
-              <span className={`min-w-0 truncate font-mono text-[13px] font-semibold${row.off ? " text-muted-foreground" : ""}`}>{row.name}</span>
+              <span className={`min-w-0 truncate font-mono text-sm font-medium${row.off ? " text-muted-foreground" : ""}`}>{row.name}</span>
               {row.ours ? (
-                <Badge variant="secondary" title="Set up in qcc">
+                <Badge variant="secondary" title="Managed by qcc">
                   qcc
                 </Badge>
               ) : (

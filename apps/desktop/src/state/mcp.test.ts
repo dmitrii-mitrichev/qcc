@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import type { McpServerStatus, Settings, Thread } from "../api/protocol.gen";
+import type { McpServerStatus, Settings, Thread, ToolBucket } from "../api/protocol.gen";
 import {
   agentOwnMcpServers,
   threadMcpRows,
   draftOf,
+  filterMcpEntries,
   joinArgs,
+  mcpCounts,
+  mcpEntries,
+  mcpToolsOf,
   mcpNameProblem,
   mcpUsage,
   renamedMcpServer,
@@ -138,5 +142,73 @@ describe("a thread's servers", () => {
     // Turned back on before a session took it: still listed, as qcc's.
     const again = threadMcpRows({ ...thread("b", "codex", []), mcp_disabled: [] }, settings);
     expect(again.map((row) => [row.name, row.off, row.status])).toEqual([["docs", false, undefined]]);
+  });
+});
+
+describe("the MCP screen", () => {
+  const settings = {
+    mcp_servers: {
+      docs: { transport: { type: "http", url: "https://docs.example/mcp" } },
+      files: { transport: { type: "stdio", command: "npx", args: ["files"] } },
+      old: { transport: { type: "stdio", command: "old" }, disabled: true },
+    },
+  } as Settings;
+  const threads = [
+    thread("a", "claude-code", [
+      { name: "docs", state: "ready" },
+      { name: "files", state: "failed", error: "spawn npx ENOENT" },
+      { name: "github", state: "needs-auth" },
+    ]),
+    thread("b", "codex", [
+      { name: "docs", state: "ready" },
+      { name: "files", state: "ready" },
+      { name: "github", state: "ready" },
+      { name: "linear", state: "disabled" },
+    ]),
+    thread("c", "codex", [{ name: "docs", state: "disabled" }]),
+  ];
+
+  it("gives each server its worst state and the threads it is in use in", () => {
+    const { managed, agents } = mcpEntries(threads, settings);
+    expect(managed.map((entry) => [entry.name, entry.state, entry.threads])).toEqual([
+      ["docs", "ready", 2],
+      ["files", "failed", 2],
+      ["old", "disabled", 0],
+    ]);
+    expect(managed[0]?.providers).toEqual(["claude-code", "codex"]);
+    expect(agents.map((entry) => [entry.name, entry.state, entry.providers])).toEqual([
+      ["github", "needs-auth", ["claude-code", "codex"]],
+      ["linear", "disabled", ["codex"]],
+    ]);
+    expect(mcpEntries([], settings).managed[1]?.state).toBe("unreported");
+  });
+
+  it("counts and filters by state and by words", () => {
+    const { managed, agents } = mcpEntries(threads, settings);
+    const all = [...managed, ...agents];
+    expect(mcpCounts(all)).toEqual({ ready: 1, "needs-auth": 1, disabled: 2, failed: 1 });
+    const describe = (entry: { providers: string[] }) => entry.providers.join(" ");
+    expect(filterMcpEntries(all, "disabled", "", describe).map((entry) => entry.name)).toEqual(["old", "linear"]);
+    expect(filterMcpEntries(all, null, "CODEX  gi", describe).map((entry) => entry.name)).toEqual(["github"]);
+    expect(filterMcpEntries(all, "ready", "nothing", describe)).toEqual([]);
+  });
+
+  it("collects a server's tools from the usage statistics", () => {
+    const bucket = (name: string, server: string | null, calls: number, failed = 0) =>
+      ({ thread_id: "a", hour: 0, kind: server ? "mcp" : "tool", name, server, calls, failed }) as ToolBucket;
+    const tools = mcpToolsOf(
+      [
+        bucket("mcp__docs__search", "docs", 2, 1),
+        bucket("search", "docs", 3),
+        bucket("fetch", "docs", 1),
+        bucket("fetch", "files", 9),
+        bucket("Read", null, 5),
+      ],
+      "docs",
+    );
+    expect(tools).toEqual([
+      { name: "search", calls: 5, failed: 1 },
+      { name: "fetch", calls: 1, failed: 0 },
+    ]);
   });
 });

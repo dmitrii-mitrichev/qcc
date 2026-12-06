@@ -5,9 +5,9 @@ import { type McpDraft, draftOf, mcpNameProblem, renamedMcpServer, serverOf, wit
 import { store, useApp } from "../../state/store";
 import { EnvEditor } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 /** Adds one when `name` is absent. */
@@ -40,8 +40,8 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
   };
 
   return (
-    <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="sm:max-w-lg">
+    <Sheet open onOpenChange={(open) => !open && close()}>
+      <SheetContent className="sm:max-w-lg">
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
@@ -49,12 +49,12 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
             void save();
           }}
         >
-          <DialogHeader>
-            <DialogTitle>{original ? `MCP server ${original}` : "New MCP server"}</DialogTitle>
-            <DialogDescription>
-              Every agent session started from now on gets it, next to the servers of the agent's own configuration.
-            </DialogDescription>
-          </DialogHeader>
+          <SheetHeader>
+            <SheetTitle>{original ? `MCP server ${original}` : "New MCP server"}</SheetTitle>
+            <SheetDescription>
+              Every agent gets it, next to its own servers.
+            </SheetDescription>
+          </SheetHeader>
           <FieldGroup className="gap-4">
             <Field>
               <FieldLabel htmlFor="mcp-name">Name</FieldLabel>
@@ -92,9 +92,7 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
                     spellCheck={false}
                     className="font-mono text-xs"
                   />
-                  <FieldDescription>
-                    The program and its arguments, quoted as in a shell. The agent starts it in the thread's directory.
-                  </FieldDescription>
+                  <FieldDescription>Quoted as in a shell; it runs in the thread's directory.</FieldDescription>
                 </Field>
                 <Field>
                   <FieldLabel>Environment of the program</FieldLabel>
@@ -113,7 +111,7 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
                     spellCheck={false}
                     className="font-mono text-xs"
                   />
-                  <FieldDescription>A streamable HTTP endpoint. opencode gets it only if it supports HTTP servers.</FieldDescription>
+                  <FieldDescription>A streamable HTTP endpoint.</FieldDescription>
                 </Field>
                 <Field>
                   <FieldLabel>Headers</FieldLabel>
@@ -128,7 +126,7 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
               </>
             )}
           </FieldGroup>
-          <DialogFooter className="sm:justify-between">
+          <SheetFooter className="sm:justify-between">
             {original ? (
               <Button
                 type="button"
@@ -141,7 +139,7 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
             ) : (
               <span />
             )}
-            <div className="flex gap-2">
+            <div className="flex flex-col-reverse gap-2 sm:flex-row">
               <Button type="button" variant="outline" onClick={close}>
                 Cancel
               </Button>
@@ -149,9 +147,9 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
                 {saving ? "Saving…" : original ? "Save" : "Add server"}
               </Button>
             </div>
-          </DialogFooter>
+          </SheetFooter>
         </form>
-      </DialogContent>
-    </Dialog>
+      </SheetContent>
+    </Sheet>
   );
 }

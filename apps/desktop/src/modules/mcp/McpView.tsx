@@ -1,147 +1,311 @@
-import { PencilIcon, PlusIcon } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronRightIcon, InfoIcon, MoreHorizontalIcon, PlusIcon, SearchIcon, XIcon } from "lucide-react";
+import { type ReactNode, useState } from "react";
 
-import type { McpServerSettings, McpState } from "../../api/protocol.gen";
 import {
-  type McpUsage,
-  agentOwnMcpServers,
-  mcpServersOf,
-  mcpUsage,
+  type McpEntry,
+  type McpFilter,
+  MCP_FILTERS,
+  filterMcpEntries,
+  mcpCounts,
+  mcpStateLabel,
   transportSummary,
-  withMcpServer,
 } from "../../state/mcp";
-import { providerName } from "../../state/selectors";
-import { store, useApp } from "../../state/store";
-import { plural } from "../../util/format";
-import { Badge } from "@/components/ui/badge";
+import { agentMark, providerName } from "../../state/selectors";
+import { useApp } from "../../state/store";
+import { AgentMarkView } from "../../ui/kit/AgentMark";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
-import { openMcpServer } from "./open";
-import { McpStateMark } from "./McpState";
+import { cn } from "@/lib/utils";
+import { openMcpDetails, openMcpServer } from "./open";
+import { McpOverallBadge, McpServerIcon, removeMcpServer, setMcpEnabled, useMcpEntries } from "./parts";
 
-const ORDER: McpState[] = ["failed", "needs-auth", "starting", "ready", "disabled"];
+const counterTone: Record<McpFilter, string> = {
+  ready: "text-success",
+  "needs-auth": "text-info",
+  disabled: "text-muted-foreground",
+  failed: "text-destructive",
+};
 
 export function McpView() {
-  const settings = useApp((state) => state.settings?.settings);
-  const threadMap = useApp((state) => state.threads);
-  const threads = useMemo(() => Object.values(threadMap), [threadMap]);
-  const ours = mcpServersOf(settings);
-  const theirs = agentOwnMcpServers(threads, settings);
+  const { managed, agents } = useMcpEntries();
+  const plugins = useApp((state) => state.allPlugins);
+  const [filter, setFilter] = useState<McpFilter | null>(null);
+  const [query, setQuery] = useState("");
+
+  const describe = (entry: McpEntry) =>
+    [entry.server ? transportSummary(entry.server.transport) : "", ...entry.providers.map((id) => providerName(plugins, id))].join(" ");
+  const shownManaged = filterMcpEntries(managed, filter, query, describe);
+  const shownAgents = filterMcpEntries(agents, filter, query, describe);
+  const counts = mcpCounts([...managed, ...agents]);
+  const total = managed.length + agents.length;
+  const narrowed = filter !== null || query.trim() !== "";
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-6 pt-3.5 pb-3">
+      <header className="flex items-center gap-item border-b px-6 pt-3.5 pb-3 narrow:px-gutter">
         <h1 className="text-lg">MCP servers</h1>
         <span className="flex-1" />
         <Button size="sm" onClick={() => openMcpServer()}>
           <PlusIcon /> Add server
         </Button>
       </header>
-      <div className="flex w-full max-w-3xl flex-col gap-6 overflow-auto px-6 pt-6 pb-10">
-        <section className="flex flex-col gap-2">
-          <div>
-            <h2 className="text-base font-semibold">Set up in qcc</h2>
-            <p className="text-[13px] text-muted-foreground">
-              Every agent gets these on top of the servers of its own configuration. A change reaches running sessions
-              too: an agent that can change its servers on the fly takes it at once, even mid-turn; another one's
-              session starts again after the running turn and goes on where it was.
-            </p>
-          </div>
-          {ours.length === 0 && (
-            <p className="rounded-lg border border-dashed p-4 text-[13px] text-muted-foreground">
-              None yet. Agents use only the servers of their own configuration.
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className="flex w-full max-w-3xl flex-col gap-5 px-6 pt-5 pb-10 narrow:px-gutter narrow:pt-4">
+          {total > 0 && (
+            <div className="flex flex-col gap-group">
+              <div className="grid auto-cols-fr grid-flow-col gap-item" role="group" aria-label="Show servers by state">
+                {MCP_FILTERS.filter((state) => state !== "failed" || counts.failed > 0).map((state) => (
+                  <Counter
+                    key={state}
+                    state={state}
+                    count={counts[state]}
+                    pressed={filter === state}
+                    toggle={() => setFilter(filter === state ? null : state)}
+                  />
+                ))}
+              </div>
+              <InputGroup className="h-9 narrow:h-11">
+                <InputGroupAddon>
+                  <SearchIcon />
+                </InputGroupAddon>
+                <InputGroupInput
+                  placeholder="Find a server…"
+                  aria-label="Find a server"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape" && query) {
+                      event.preventDefault();
+                      setQuery("");
+                    }
+                  }}
+                />
+                {query && (
+                  <InputGroupAddon align="inline-end">
+                    <InputGroupButton size="icon-xs" aria-label="Clear the search" onClick={() => setQuery("")}>
+                      <XIcon />
+                    </InputGroupButton>
+                  </InputGroupAddon>
+                )}
+              </InputGroup>
+            </div>
+          )}
+
+          {(!narrowed || shownManaged.length > 0) && (
+            <Group title="Managed by qcc" info={<ManagedInfo />}>
+              {managed.length === 0 ? (
+                <p className="rounded-card border border-dashed px-4 py-3 text-sm text-muted-foreground">
+                  None yet. <button type="button" data-slot="link" className="text-primary underline-offset-2 hover:underline" onClick={() => openMcpServer()}>
+                    Add one
+                  </button> to give it to every agent.
+                </p>
+              ) : (
+                <Rows>
+                  {shownManaged.map((entry) => (
+                    <ServerRow key={entry.name} entry={entry} />
+                  ))}
+                </Rows>
+              )}
+            </Group>
+          )}
+
+          {shownAgents.length > 0 && (
+            <Group title="From agents" count={agents.length} info={<AgentsInfo />}>
+              <Rows>
+                {shownAgents.map((entry) => (
+                  <ServerRow key={entry.name} entry={entry} />
+                ))}
+              </Rows>
+            </Group>
+          )}
+
+          {narrowed && shownManaged.length === 0 && shownAgents.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">
+              No server {filter ? `is ${mcpStateLabel[filter].toLowerCase()}` : "matches"}
+              {filter && query.trim() ? " and matches" : ""}.{" "}
+              <button
+                type="button"
+                data-slot="link"
+                className="text-primary underline-offset-2 hover:underline"
+                onClick={() => {
+                  setFilter(null);
+                  setQuery("");
+                }}
+              >
+                Show all
+              </button>
             </p>
           )}
-          {ours.map(([name, server]) => (
-            <ServerCard key={name} name={name} server={server} usage={mcpUsage(threads, name)} />
-          ))}
-        </section>
-        {theirs.length > 0 && (
-          <section className="flex flex-col gap-2">
-            <div>
-              <h2 className="text-base font-semibold">From the agents' own configuration</h2>
-              <p className="text-[13px] text-muted-foreground">
-                Servers running threads report that qcc did not give them. Change them in the agent itself (
-                <code>claude mcp</code>, <code>~/.codex/config.toml</code>, opencode's config).
-              </p>
-            </div>
-            {theirs.map((server) => (
-              <article key={server.name} className="flex flex-col gap-1.5 rounded-lg border p-4">
-                <header className="flex flex-wrap items-center gap-2">
-                  <h3 className="font-mono text-sm font-semibold">{server.name}</h3>
-                  {server.providers.map((provider) => (
-                    <ProviderBadge key={provider} provider={provider} />
-                  ))}
-                </header>
-                <UsageLine usage={server.usage} />
-              </article>
-            ))}
-          </section>
-        )}
+        </div>
       </div>
     </div>
   );
 }
 
-function ProviderBadge({ provider }: { provider: string }) {
-  const name = useApp((state) => providerName(state.allPlugins, provider));
-  return <Badge variant="outline">{name}</Badge>;
-}
-
-function ServerCard({ name, server, usage }: { name: string; server: McpServerSettings; usage: McpUsage }) {
-  const enabled = !server.disabled;
-  const toggle = (on: boolean) =>
-    void store().changeSettings((settings) => withMcpServer(settings, name, { ...server, disabled: on ? undefined : true }));
+function Counter(props: { state: McpFilter; count: number; pressed: boolean; toggle: () => void }) {
+  const { state, count, pressed, toggle } = props;
   return (
-    <article className={`flex flex-col gap-1.5 rounded-lg border p-4${enabled ? "" : " opacity-70"}`}>
-      <header className="flex items-center gap-2">
-        <h3 className="font-mono text-sm font-semibold">{name}</h3>
-        <Badge variant="secondary">{server.transport.type === "stdio" ? "program" : "HTTP"}</Badge>
-        {!enabled && <Badge variant="outline">off</Badge>}
-        <span className="flex-1" />
-        <Button variant="ghost" size="icon-sm" aria-label={`Edit ${name}`} title="Edit" onClick={() => openMcpServer(name, server)}>
-          <PencilIcon />
-        </Button>
-        <Switch
-          aria-label={`Give agents ${name}`}
-          title={enabled ? "Every thread gets it" : "Kept, but no session gets it"}
-          checked={enabled}
-          onCheckedChange={toggle}
-        />
-      </header>
-      <code className="truncate text-xs text-muted-foreground" title={transportSummary(server.transport)}>
-        {transportSummary(server.transport)}
-      </code>
-      {enabled ? (
-        <UsageLine usage={usage} />
-      ) : (
-        <p className="text-xs text-muted-foreground">Off: kept in the settings, but no session gets it.</p>
+    <button
+      type="button"
+      data-slot="mcp-counter"
+      aria-pressed={pressed}
+      onClick={toggle}
+      className={cn(
+        "flex min-h-touch cursor-pointer flex-col items-start rounded-card border bg-card px-3 py-2 text-left transition-colors duration-(--motion-fast) ease-standard hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none narrow:items-center narrow:text-center",
+        pressed && "border-primary bg-muted",
       )}
-    </article>
+      title={pressed ? "Show every server" : `Show only the servers that are ${mcpStateLabel[state].toLowerCase()}`}
+    >
+      <span className={cn("text-xl leading-tight font-semibold tabular-nums", count === 0 ? "text-faint" : counterTone[state])}>
+        {count}
+      </span>
+      <span className="text-meta text-muted-foreground">{state === "disabled" ? "Disabled" : mcpStateLabel[state]}</span>
+    </button>
   );
 }
 
-function UsageLine({ usage }: { usage: McpUsage }) {
-  const states = ORDER.filter((state) => usage.counts[state]);
-  if (states.length === 0) {
-    return <p className="text-xs text-muted-foreground">No running thread has reported it yet.</p>;
-  }
+function Group(props: { title: string; count?: number; info: ReactNode; children: ReactNode }) {
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex flex-wrap gap-x-4 gap-y-1">
-        {states.map((state) => (
-          <McpStateMark
-            key={state}
-            state={state}
-            suffix={` in ${plural(usage.counts[state] ?? 0, "thread")}`}
+    <section className="flex flex-col gap-item">
+      <h2 className="flex items-center gap-1.5 text-meta font-semibold tracking-wide text-muted-foreground uppercase">
+        {props.title}
+        {props.count !== undefined && <span className="font-normal text-faint tabular-nums">{props.count}</span>}
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button variant="ghost" size="icon-xs" className="text-faint" aria-label={`About ${props.title.toLowerCase()}`} />
+            }
+          >
+            <InfoIcon />
+          </PopoverTrigger>
+          <PopoverContent align="start" className="w-72 text-sm font-normal tracking-normal normal-case">
+            {props.info}
+          </PopoverContent>
+        </Popover>
+      </h2>
+      {props.children}
+    </section>
+  );
+}
+
+function ManagedInfo() {
+  return (
+    <p>
+      Every agent gets these, next to its own servers. A change reaches running threads too; a thread can turn one off
+      for itself in its side panel.
+    </p>
+  );
+}
+
+function AgentsInfo() {
+  return <p>Servers that running threads report from the agent's own configuration. Change them in the agent itself.</p>;
+}
+
+function Rows({ children }: { children: ReactNode }) {
+  return <ul className="flex flex-col divide-y overflow-hidden rounded-card border bg-card">{children}</ul>;
+}
+
+function ServerRow({ entry }: { entry: McpEntry }) {
+  const { name, server } = entry;
+  const plugins = useApp((state) => state.allPlugins);
+  const off = entry.state === "disabled";
+  const sources = entry.providers.map((id) => agentMark(plugins, id));
+
+  return (
+    <li className="flex items-center gap-item pr-2">
+      <button
+        type="button"
+        data-slot="mcp-row"
+        onClick={() => openMcpDetails(name)}
+        className="flex min-h-touch min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 pl-3 text-left transition-colors duration-(--motion-fast) hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none"
+        aria-label={`${name}: details`}
+      >
+        <McpServerIcon server={server} className={cn(off && "opacity-60")} />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span className={cn("truncate font-mono text-sm font-medium", off && "text-muted-foreground")}>{name}</span>
+          <span className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
+            <McpOverallBadge state={entry.state} />
+            {entry.threads > 0 && <span className="truncate">· {entry.threads === 1 ? "1 thread" : `${entry.threads} threads`}</span>}
+          </span>
+        </span>
+        {!server && sources.length > 0 && (
+          <span className="flex flex-none items-center gap-1 text-meta text-muted-foreground" title={sources.map((mark) => mark.name).join(", ")}>
+            {sources.map((mark) => (
+              <AgentMarkView key={mark.name} mark={mark} />
+            ))}
+            {sources.length === 1 && <span className="narrow:hidden">{sources[0]?.name}</span>}
+          </span>
+        )}
+        <ChevronRightIcon className="size-4 flex-none text-faint" />
+      </button>
+      {server && (
+        <>
+          <Switch
+            aria-label={`Give agents ${name}`}
+            title={off ? "Off: kept, but no thread gets it" : "On: every thread gets it"}
+            checked={!off}
+            onCheckedChange={(on) => setMcpEnabled(name, server, on)}
           />
-        ))}
-      </div>
-      {usage.errors.map((error) => (
-        <p key={error} className="line-clamp-3 text-xs break-all text-destructive" title={error}>
-          {error}
-        </p>
-      ))}
-    </div>
+          <RowMenu name={name} edit={() => openMcpServer(name, server)} />
+        </>
+      )}
+    </li>
+  );
+}
+
+function RowMenu({ name, edit }: { name: string; edit: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={`More for ${name}`} title="More" />}>
+          <MoreHorizontalIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          <DropdownMenuItem onClick={() => openMcpDetails(name)}>Details</DropdownMenuItem>
+          <DropdownMenuItem onClick={edit}>Edit…</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}>
+            Remove…
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {name}?</AlertDialogTitle>
+            <AlertDialogDescription>Every thread loses it, running ones included.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => {
+                setConfirm(false);
+                void removeMcpServer(name);
+              }}>
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
