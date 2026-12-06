@@ -754,6 +754,21 @@ qcc desktop layout hide files                # layout show / layout reset [block
 qcc desktop set zoom 125%                    # show, set, unset, reset for the rest
 ```
 
+The interface scale, the timeline text size and the widths of the sidebar and the side panel
+suit a screen, so each device keeps its own: the app on this computer is one device, and each
+phone or tablet paired for [remote access](remote-access.md) another. A device that never set
+them has the defaults, not this computer's values; changing them on one device changes no other,
+and revoking a device forgets them. Everything else is shared by every device. `qcc desktop`
+changes this computer's app; `--device` names a paired device by id or name:
+
+```sh
+qcc desktop set zoom 90% --device phone      # the phone's zoom
+qcc desktop show --device phone              # [this device] marks its own settings
+```
+
+A `desktop.json` of an earlier version, which had one set of settings, gives its scale and widths
+to this computer's app.
+
 On connecting, the app tells the daemon which blocks it has (its own and plugins' views, with their
 default places), so the CLI knows the ids, refuses a block it does not know (`--force` places one
 anyway, say a plugin's that is off now) and a thread's block in an app slot. Until the app has

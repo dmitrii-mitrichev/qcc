@@ -66,11 +66,13 @@ impl Core {
             }
             SettingsGet::NAME => responder.reply(Ok(self.settings_result())),
             DesktopGet::NAME => {
-                let result = params::<DesktopGet>(raw).map(|Empty {}| self.desktop_get());
+                let result =
+                    params::<DesktopGet>(raw).and_then(|p| self.desktop_get(connection, p));
                 responder.reply(result);
             }
             DesktopSet::NAME => {
-                let result = params::<DesktopSet>(raw).and_then(|p| self.desktop_set(p));
+                let result =
+                    params::<DesktopSet>(raw).and_then(|p| self.desktop_set(connection, p));
                 responder.reply(result);
             }
             DesktopPublish::NAME => {

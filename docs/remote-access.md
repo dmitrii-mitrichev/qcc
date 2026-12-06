@@ -198,6 +198,11 @@ What needs the desktop app's backend is left out in a browser:
 - dropping files from the computer's file manager onto the composer;
 - plugin views drawn from a plugin's own web page (views made of qcc's UI nodes work).
 
+The zoom, the timeline text size and the panel widths are the device's own, kept by the daemon
+apart from the computer's and from other devices' (`qcc desktop set zoom 90% --device phone`); the
+layout, the editor and the rest are shared. See
+[Settings kept by the daemon](desktop.md#settings-kept-by-the-daemon).
+
 The browser keeps the connection open and reconnects by itself, at once when the page comes back
 to the foreground: phones suspend pages in the background, so there are no notifications from a
 page that is not open.
@@ -221,4 +226,6 @@ The methods behind the commands are `remote.status`, `remote.enable` (`listen`, 
 carries the same line-delimited JSON-RPC as the unix socket, one message per frame, after the
 first frame `{"auth": "<token>"}` is answered with `{"auth": "ok", "device": "<id>"}`. The gateway
 closes it with code 4401 for a wrong or revoked token, 4429 while too many wrong tokens were
-tried, and 1001 when remote access is turned off.
+tried, and 1001 when remote access is turned off. On a device's connection, `desktop.get` and
+`desktop.set` without a `device` mean that device's settings, and `desktop.updated` about its
+screen settings reaches only its own connections.

@@ -68,5 +68,15 @@ qcc desktop layout reset                         # the default layout again
 - `qcc desktop reset` — every setting back to the default, the layout included.
   Ask the user before this one.
 
+## Devices
+
+The user may open the app on a phone or a tablet too (`qcc remote devices` lists
+the paired ones). `zoom`, `timeline-text`, `sidebar-width` and `side-panel-width`
+are each device's own; the rest, the layout included, is shared by every device.
+The commands change the app on this computer; add `--device <id|name>` to see or
+change a paired device's own settings instead (`qcc desktop set zoom 90
+--device phone`). `qcc desktop show` marks them `[this device]`. When the user
+says "on my phone", find the device in `qcc remote devices` and name it.
+
 What is not a setting stays in the app: open tabs, what was read, folded groups,
 whether the side panel is open.

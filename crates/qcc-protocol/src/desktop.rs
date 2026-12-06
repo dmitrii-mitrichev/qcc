@@ -20,6 +20,9 @@ pub const ZOOM_PERCENT: (u32, u32) = (50, 200);
 pub const TIMELINE_TEXT_PERCENT: (u32, u32) = (85, 150);
 
 /// Every field absent means the app's default; only what the user changed is kept.
+///
+/// The fields of [`ScreenSettings`] are kept for each device apart, as they suit
+/// its screen; the rest are shared by every device.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct DesktopSettings {
     /// Places chosen for blocks, by block id; a block not here stands where it
@@ -59,6 +62,47 @@ pub struct DesktopSettings {
     pub agents_depth: Option<AgentsDepth>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agents_sort: Option<AgentsSort>,
+}
+
+/// The settings each device keeps for itself: what suits a phone's screen does
+/// not suit a monitor's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ScreenSettings {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidebar_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side_panel_width: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zoom: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline_text: Option<u32>,
+}
+
+impl ScreenSettings {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+impl DesktopSettings {
+    pub fn screen(&self) -> ScreenSettings {
+        ScreenSettings {
+            sidebar_width: self.sidebar_width,
+            side_panel_width: self.side_panel_width,
+            zoom: self.zoom,
+            timeline_text: self.timeline_text,
+        }
+    }
+
+    /// These settings without the screen's.
+    pub fn shared(&self) -> DesktopSettings {
+        self.clone().with_screen(ScreenSettings::default())
+    }
+
+    pub fn with_screen(self, screen: ScreenSettings) -> DesktopSettings {
+        let ScreenSettings { sidebar_width, side_panel_width, zoom, timeline_text } = screen;
+        DesktopSettings { sidebar_width, side_panel_width, zoom, timeline_text, ..self }
+    }
 }
 
 /// Which descendants the Agents list shows.
@@ -520,6 +564,24 @@ mod tests {
         )
         .unwrap();
         assert_eq!(blind["metrics"].slot, Some(DesktopSlot::Sidebar));
+    }
+
+    #[test]
+    fn screen_settings_split_off_and_back() {
+        let settings = DesktopSettings {
+            zoom: Some(125),
+            sidebar_width: Some(300),
+            editor: Some("code".into()),
+            ..Default::default()
+        };
+        let screen = settings.screen();
+        assert_eq!(
+            screen,
+            ScreenSettings { zoom: Some(125), sidebar_width: Some(300), ..Default::default() }
+        );
+        let shared = settings.shared();
+        assert_eq!(shared, DesktopSettings { editor: Some("code".into()), ..Default::default() });
+        assert_eq!(shared.with_screen(screen), settings);
     }
 
     #[test]

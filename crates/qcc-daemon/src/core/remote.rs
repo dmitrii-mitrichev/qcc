@@ -4,7 +4,10 @@ use std::net::{IpAddr, SocketAddr};
 
 use qcc_protocol::Method;
 use qcc_protocol::jsonrpc::RpcError;
-use qcc_protocol::methods::{RemoteDisable, RemoteEnable, RemotePair, RemoteRevoke, RemoteStatus};
+use qcc_protocol::methods::{
+    RemoteDisable, RemoteEnable, RemotePair, RemoteRevoke, RemoteRevokeParams, RemoteStatus,
+    RemoteStatusResult,
+};
 use serde_json::Value;
 
 use super::{Core, Responder, now_ms, params};
@@ -39,7 +42,7 @@ impl Core {
                 responder.reply(result);
             }
             RemoteRevoke::NAME => {
-                let result = params::<RemoteRevoke>(raw).and_then(|p| self.remote.revoke(p));
+                let result = params::<RemoteRevoke>(raw).and_then(|p| self.remote_revoke(p));
                 responder.reply(result);
             }
             _ => return Some(responder),
@@ -47,8 +50,22 @@ impl Core {
         None
     }
 
-    pub(crate) fn remote_seen(&mut self, device: &str, address: IpAddr, now: u64) {
-        self.remote.seen(device, address, now);
+    fn remote_revoke(&mut self, p: RemoteRevokeParams) -> Result<RemoteStatusResult, RpcError> {
+        let id = self.remote.device(&p.device)?.id.clone();
+        let status = self.remote.revoke(RemoteRevokeParams { device: id.clone() })?;
+        self.desktop_forget(&id);
+        Ok(status)
+    }
+
+    pub(crate) fn remote_connected(
+        &mut self,
+        connection: u64,
+        device: String,
+        address: IpAddr,
+        now: u64,
+    ) {
+        self.remote.seen(&device, address, now);
+        self.connection_devices.insert(connection, device);
     }
 
     pub(crate) fn remote_rebound(

@@ -39,7 +39,7 @@ use serde::Serialize;
 
 use automation::AutomationCommand;
 use comment::CommentCommand;
-use desktop::DesktopCommand;
+use desktop::DesktopArgs;
 use mcp::McpCommand;
 use project::ProjectCommand;
 use remote::RemoteCommand;
@@ -99,8 +99,12 @@ enum Command {
     Settings(SettingsCommand),
     /// Show and change the desktop app's settings: which blocks stand in which
     /// slots, widths, zoom, editor and other preferences. Open windows follow at once.
-    #[command(subcommand)]
-    Desktop(DesktopCommand),
+    ///
+    /// Screen settings (zoom, timeline-text, sidebar-width, side-panel-width) are each
+    /// device's own: the commands change those of the app on this computer, or with
+    /// `--device <ID|NAME>` those of a paired remote device (`qcc remote devices`).
+    /// The rest are shared by every device.
+    Desktop(DesktopArgs),
     /// Open the app in a browser on a phone in the local network: turn it on, pair
     /// devices with a QR code, revoke them.
     #[command(subcommand)]
@@ -292,7 +296,7 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
 
         Command::Settings(command) => return settings::run(&client, command, json).await,
 
-        Command::Desktop(command) => return desktop::run(&client, command, json).await,
+        Command::Desktop(args) => return desktop::run(&client, args, json).await,
 
         Command::Mcp(command) => return mcp::run(&client, command, json).await,
 
