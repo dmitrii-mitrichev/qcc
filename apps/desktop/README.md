@@ -551,7 +551,9 @@ side on every `visits` tick of the store, which counts each going somewhere (als
 already selected). The Settings screen turns its column of tabs into a strip above the pane that scrolls
 sideways, and scrolls the open tab into view. A card on a thread's Agents tab moves the agent and the time under its
 title. Rows of the thread list are dragged with a mouse only, so a finger scrolls the
-list. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
+list. A dialog (`DialogContent`) is never taller than the screen and scrolls inside, and on a
+touch screen (`TOUCH_SCREEN` in `ui/dialogFocus.ts`) it focuses itself rather than a text field, so
+the keyboard does not cover it and does not jump the page away under a tap on a select. `public/` holds the web manifest and icons a phone uses to add the page to its home screen.
 
 To try it, build the frontend (`pnpm build` here), start the dev daemon (`./dev`, which serves
 `apps/desktop/dist`), then `./dev qcc remote enable --listen 127.0.0.1:7470` and open the link of

@@ -68,7 +68,7 @@ export function AutomationDialog({ close, automation }: { close: () => void; aut
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="max-h-[90vh] sm:max-w-2xl">
         <form
           className="flex flex-col gap-4"
           onSubmit={(event) => {
