@@ -25,7 +25,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "
 
 export const SKILLS_VIEW = "skills";
 
-export const PLUGIN_SKILLS_HINT =
+const PLUGIN_SKILLS_HINT =
   "Instructions qcc's plugins offer agents: a session is told each one's name and where to read it. One offered on request reaches only the threads that ask for it. A switch reaches sessions that start after it.";
 
 const AGENTS_HINT =
@@ -38,14 +38,6 @@ const INSPECTOR: Bounds = { min: 320, max: 960, initial: 440 };
 const LIST_MIN = 340;
 
 type Selection = { group: string; key: string };
-
-/** A skill to show when the screen opens next, chosen elsewhere (the settings' tab). */
-let pending: Selection | null = null;
-
-export function openSkill(name: string) {
-  pending = { group: QCC_GROUP, key: name };
-  store().openView(SKILLS_VIEW);
-}
 
 function readFolds(): Record<string, boolean> {
   const saved = readJson(FOLDS);
@@ -111,11 +103,7 @@ export function SkillsView() {
   const terms = useMemo(() => searchTerms(deferred), [deferred]);
   const searching = terms.length > 0;
   const [folds, setFolds] = useState(readFolds);
-  const [selection, setSelection] = useState<Selection | null>(() => {
-    const chosen = pending;
-    pending = null;
-    return chosen;
-  });
+  const [selection, setSelection] = useState<Selection | null>(null);
   const [width, setWidth] = useState(() => clampWidth(readJson(INSPECTOR_WIDTH), INSPECTOR));
   const frame = useRef<HTMLDivElement>(null);
 
@@ -322,29 +310,5 @@ function GroupView(props: {
         </SkillRows>
       )}
     </SkillGroup>
-  );
-}
-
-/** qcc's skills on a tab of the settings; a row opens it on the Skills screen, with the agents' own. */
-export function SkillsSettings() {
-  const entries = usePluginEntries();
-  const open = useCallback((entry: SkillEntry) => openSkill(entry.name), []);
-  return (
-    <div className="flex flex-col gap-3">
-      {entries.length === 0 ? (
-        <p className="rounded-card border border-dashed p-4 text-sm text-muted-foreground">No plugin offers skills.</p>
-      ) : (
-        <div className="overflow-hidden rounded-card border bg-card [&>ul]:border-t-0">
-          <SkillRows>
-            {entries.map((entry) => (
-              <SkillRow key={entry.key} entry={entry} selected={false} open={open} />
-            ))}
-          </SkillRows>
-        </div>
-      )}
-      <Button variant="outline" size="sm" className="self-start" onClick={() => store().openView(SKILLS_VIEW)}>
-        All skills, the agents' own too
-      </Button>
-    </div>
   );
 }

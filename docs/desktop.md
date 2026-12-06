@@ -778,8 +778,7 @@ the editor. An agent's skill shows its text only when its file is known: Codex a
 where it is, and for Claude Code it is the user's or the project's `.claude/skills/<name>/SKILL.md`;
 skills of Claude Code's plugins are listed without their text.
 
-The "Skills" tab of the settings lists qcc's skills with their switches; a row opens it on the
-screen. One thread's own choice is made from the CLI: `qcc thread skills <thread> --on/--off <name>`.
+Skills live on this screen only, not in the settings. One thread's own choice is made from the CLI: `qcc thread skills <thread> --on/--off <name>`.
 
 ### Agents started by agents
 

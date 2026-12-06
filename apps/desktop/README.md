@@ -436,8 +436,7 @@ it holds Files, Context and, from `modules/insights`, Activity (turns and
 their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
 calls by server, skills and programs used) and Thread (directory, environment, project,
 session, the parent, then the thread's MCP servers with their switches, drawn by `ThreadMcp` of
-`modules/mcp`; qcc's skills are switched only for all threads, on the Skills screen and the
-settings tab `modules/skills` registers). What the composer's chips
+`modules/mcp`; qcc's skills are switched only for all threads, on the Skills screen). What the composer's chips
 show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
 were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`, `changes.panel`) are listed in
 `RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
