@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import type { ModelInfo, Project, Settings } from "../api/protocol.gen";
-import { agentChoice, newThreadStart, readNewThreadMemory, rememberNewThread, startingProvider } from "./newThread";
+import {
+  advancedSummary,
+  agentChoice,
+  memoryFor,
+  newThreadStart,
+  readNewThreadMemory,
+  rememberNewThread,
+  startingProvider,
+} from "./newThread";
 
 const app: Project = { id: "prj_app", name: "App", folders: ["/src/app", "/src/app-docs"], created_at: 0 };
 const site: Project = { id: "prj_site", name: "Site", folders: ["/src/site"], created_at: 0 };
@@ -147,5 +155,59 @@ describe("agentChoice", () => {
     expect(agentChoice(memory, undefined, "codex", { loading: true, items: [], error: null })).toEqual(kept);
     expect(agentChoice(memory, undefined, "codex", { loading: false, items: [], error: "offline" })).toEqual(kept);
     expect(agentChoice(memory, undefined, "codex", listed(model("gpt-5")))).toEqual(kept);
+  });
+});
+
+describe("choices per project", () => {
+  const pickable = [{ id: "claude-code" }, { id: "codex" }];
+  const global = rememberNewThread({}, { ...started, provider: "codex", model: "o3", mode: "plan", project: undefined, cwd: "/tmp" });
+  const memory = rememberNewThread(global, { ...started, model: "haiku", mode: "ask", project: app, cwd: "/src/app" });
+
+  it("starts a project with the agent and choices last used there", () => {
+    expect(startingProvider(memory, settings({ default_provider: "codex" }), pickable, "prj_app")).toBe("claude-code");
+    expect(agentChoice(memoryFor(memory, "prj_app"), undefined, "claude-code", undefined)).toEqual({
+      model: "haiku",
+      effort: null,
+      mode: "ask",
+    });
+  });
+
+  it("starts a project never used with the last choices overall", () => {
+    expect(startingProvider(memory, undefined, pickable, "prj_site")).toBe("claude-code");
+    expect(agentChoice(memoryFor(memory, "prj_site"), undefined, "codex", undefined)).toEqual({
+      model: "o3",
+      effort: null,
+      mode: "plan",
+    });
+  });
+
+  it("keeps the last choices overall for the agents not used in the project", () => {
+    expect(agentChoice(memoryFor(memory, "prj_app"), undefined, "codex", undefined)?.model).toBe("o3");
+  });
+
+  it("does not let a project's agent leak into threads outside projects", () => {
+    const outside = rememberNewThread(memory, { ...started, provider: "codex", project: undefined, cwd: "/tmp" });
+    expect(startingProvider(outside, undefined, pickable, "prj_app")).toBe("claude-code");
+    expect(startingProvider(outside, undefined, pickable, null)).toBe("codex");
+  });
+
+  it("skips a project's agent that can no longer be picked", () => {
+    expect(startingProvider(memory, settings({ default_provider: "codex" }), [{ id: "codex" }], "prj_app")).toBe("codex");
+  });
+
+  it("round-trips", () => {
+    expect(readNewThreadMemory(JSON.parse(JSON.stringify(memory)))).toEqual(memory);
+    expect(readNewThreadMemory({ projects: { prj_app: { agents: {} }, prj_x: 3 } }).projects).toBeUndefined();
+  });
+});
+
+describe("advancedSummary", () => {
+  it("names the defaults and keeps the permissions in view", () => {
+    expect(advancedSummary({ model: null, effort: null, mode: null })).toBe(
+      "Default model · Default effort · Default permissions",
+    );
+    expect(advancedSummary({ model: "Opus", effort: "high", mode: "Ask every time" })).toBe(
+      "Opus · high effort · Ask every time",
+    );
   });
 });

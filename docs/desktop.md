@@ -531,20 +531,33 @@ Modules add items through `ui.threadMenuItem`.
 
 ### New thread
 
-`Ctrl+N`: the project and its folder (or any directory), the agent, a separate git worktree (a
-switch; off by default and not remembered — decided for each thread) and its base, the model (from
-the list the agent returns), effort (the levels of the selected model), the permission mode.
+`Ctrl+N`. The agents are cards in a row: pick one with a click. Under "Workspace" are the project
+and its folder (or any directory) and the "Isolated worktree" switch: the agent works in a separate
+git checkout on a new branch, from the base given under it (off by default and not remembered —
+decided for each thread). Then the first message, and "Advanced settings", folded into one line
+that sums them up (model, effort and permissions): the model (from the list the agent returns),
+effort (the levels of the selected model) and the permission mode. On a phone the dialog is a
+sheet from the bottom, with "Start thread" always at its foot.
 
-The agent, model, effort and permission mode start as they were for the last thread. The project
-does not: the dialog opened with `Ctrl+N`, the "New thread" button or the palette starts with "No
-project" and the directory of the last thread started outside a project; opened with a project's
-"new thread in the project" button, it starts in that project and the folder last used there (the
-first one otherwise).
+The agent, model, effort and permission mode start as they were for the last thread in the same
+project, or, in a project with no threads started from the dialog yet and outside projects, for
+the last thread overall. The project does not carry over: the dialog opened with `Ctrl+N`, the "New
+thread" button or the palette starts with "No project" and the directory of the last thread
+started outside a project; opened with a project's "new thread in the project" button, it starts
+in that project and the folder last used there (the first one otherwise).
 
 ### Projects
 
 In the sidebar threads are grouped by project. A project has the buttons "new thread in the
 project" and "project settings" (name, folders and, on its own tab, [secrets](#secrets)).
+
+In the project dialog, folders are added by typing a path (`~` stands for the home directory) and
+`Enter` or "+", with "Browse folders", or from "Recent folders": the directories of existing
+threads, filtered by what is typed. A folder that a thread works in, or below one, is marked "Git
+repository" when it is in one, and "Not found" when it is gone; the app asks the daemon only
+through threads, so other folders are shown without a mark. Until it is given a name, a new project
+is named after its first folder. Threads outside any project that already work in its folders join
+it.
 
 A project can have an icon: the button left of its name in the project dialog opens a grid of
 about sixty icons, a palette to color them (the shades follow the light or dark theme) and a field
