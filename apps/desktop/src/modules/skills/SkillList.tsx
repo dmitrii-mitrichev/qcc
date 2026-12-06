@@ -102,6 +102,15 @@ export function SkillRows({ children }: { children: ReactNode }) {
   return <ul className="flex flex-col divide-y border-t">{children}</ul>;
 }
 
+/** A part of a group's rows, such as the agent's built-in skills. */
+export function RowsHeading({ children }: { children: ReactNode }) {
+  return (
+    <li role="presentation" className="bg-muted/40 px-3 pt-2 pb-1 text-meta font-semibold tracking-wide text-muted-foreground uppercase">
+      {children}
+    </li>
+  );
+}
+
 /** A line in a group that is not a skill: asking, failed, none. */
 export function GroupNote({ children }: { children: ReactNode }) {
   return <p className="border-t px-3 py-3 text-sm text-muted-foreground">{children}</p>;

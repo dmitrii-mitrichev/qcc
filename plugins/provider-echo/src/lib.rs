@@ -1012,6 +1012,7 @@ impl Provider for Echo {
             description: "A skill the agent finds by itself.".into(),
             source: Some("user".into()),
             path: Some("/echo/skills/echo-own/SKILL.md".into()),
+            origin: SkillOrigin::Installed,
         }];
         if let Some(cwd) = cwd {
             skills.push(AgentSkill {
@@ -1019,6 +1020,7 @@ impl Provider for Echo {
                 description: "A skill of the project the thread works in.".into(),
                 source: Some("project".into()),
                 path: Some(format!("{cwd}/.agents/skills/echo-project/SKILL.md")),
+                origin: SkillOrigin::Installed,
             });
         }
         Ok(Reply::Now(skills))

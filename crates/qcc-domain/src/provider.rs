@@ -224,6 +224,19 @@ pub struct AgentSkill {
     /// the working directory asked about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    #[serde(default)]
+    pub origin: SkillOrigin,
+}
+
+/// Whether a skill is one the user has (installed by them, their project, an agent's
+/// plugin, an administrator, their account) or one the agent itself comes with. The
+/// provider says, since only it reads the agent's own way of telling.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum SkillOrigin {
+    #[default]
+    Installed,
+    BuiltIn,
 }
 
 /// A slash command an agent runs when a message sent through qcc starts with

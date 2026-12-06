@@ -86,6 +86,8 @@ export type SkillEntry = {
   onRequest: boolean;
   /** Off for every thread; an agent's own are never off here. */
   off: boolean;
+  /** One the agent comes with, as its provider says, not one the user has. */
+  builtIn: boolean;
   /** Lowercased name, description and plugin or source, what a search looks in. */
   haystack: string;
 };
@@ -103,14 +105,19 @@ export function pluginSkillEntries(skills: readonly SkillStatus[], settings: Set
     path: skill.path,
     onRequest: skill.on_request ?? false,
     off: skillOff(settings, skill.name),
+    builtIn: false,
     haystack: entryHaystack(skill.name, skill.description, skill.plugin),
   }));
 }
 
-/** An agent may list two skills of one name from different places, so the key has the path. */
+/**
+ * The user's first, then the ones the agent comes with, each by name. An agent may list two
+ * skills of one name from different places, so the key has the path.
+ */
 export function agentSkillEntries(skills: readonly AgentSkill[]): SkillEntry[] {
+  const builtIn = (skill: AgentSkill) => (skill.origin === "built-in" ? 1 : 0);
   return [...skills]
-    .sort((a, b) => a.name.localeCompare(b.name))
+    .sort((a, b) => builtIn(a) - builtIn(b) || a.name.localeCompare(b.name))
     .map((skill) => ({
       key: `${skill.name}\u0000${skill.path ?? ""}`,
       name: skill.name,
@@ -119,8 +126,17 @@ export function agentSkillEntries(skills: readonly AgentSkill[]): SkillEntry[] {
       path: skill.path ?? null,
       onRequest: false,
       off: false,
+      builtIn: skill.origin === "built-in",
       haystack: entryHaystack(skill.name, skill.description, skill.source),
     }));
+}
+
+/** A group's rows in its two parts; `entries` keep their order, so the installed ones are first. */
+export function byOrigin(entries: readonly SkillEntry[]): { installed: SkillEntry[]; builtIn: SkillEntry[] } {
+  const installed: SkillEntry[] = [];
+  const builtIn: SkillEntry[] = [];
+  for (const entry of entries) (entry.builtIn ? builtIn : installed).push(entry);
+  return { installed, builtIn };
 }
 
 /** Terms are matched each on its own, in any order. */

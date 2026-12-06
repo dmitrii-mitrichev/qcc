@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.10.0;
+package qcc:plugin@0.11.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1192,7 +1192,13 @@ interface types {
     /// Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
     /// the working directory asked about.
     path: option<string>,
+    origin: skill-origin,
   }
+
+  /// `installed`: the user's, their project's, from an agent's plugin, an
+  /// administrator's or their account's; also when the agent does not tell.
+  /// `built-in`: comes with the agent itself.
+  enum skill-origin { installed, built-in }
 
   /// A slash command an agent runs when a message starts with `/name`.
   record agent-command {

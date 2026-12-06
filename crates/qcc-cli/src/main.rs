@@ -34,7 +34,9 @@ use qcc_client::protocol::methods::{
     SettingsSet, SettingsSetParams,
 };
 use qcc_client::protocol::paths;
-use qcc_domain::{InteractionId, InteractionResolution, ProviderId, QuestionAnswer, ThreadId};
+use qcc_domain::{
+    InteractionId, InteractionResolution, ProviderId, QuestionAnswer, SkillOrigin, ThreadId,
+};
 use serde::Serialize;
 
 use automation::AutomationCommand;
@@ -465,9 +467,15 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                 out("the agent reports no skills of its own");
             } else {
                 for skill in &result.skills {
-                    let source =
-                        skill.source.as_deref().map(|s| format!("  ({s})")).unwrap_or_default();
-                    out(format!("{}{source}", skill.name));
+                    let built_in = (skill.origin == SkillOrigin::BuiltIn).then_some("built-in");
+                    let tags: Vec<&str> =
+                        skill.source.as_deref().into_iter().chain(built_in).collect();
+                    let tags = if tags.is_empty() {
+                        String::new()
+                    } else {
+                        format!("  ({})", tags.join(", "))
+                    };
+                    out(format!("{}{tags}", skill.name));
                     let about = skill.path.as_deref().unwrap_or(&skill.description);
                     out(format!("    {about}"));
                 }

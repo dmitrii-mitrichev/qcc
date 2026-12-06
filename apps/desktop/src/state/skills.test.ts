@@ -4,6 +4,7 @@ import type { SkillStatus, Thread } from "../api/protocol.gen";
 import {
   QCC_GROUP,
   agentSkillEntries,
+  byOrigin,
   groupOpen,
   matchingEntries,
   offeredCommands,
@@ -88,13 +89,27 @@ describe("the Skills screen", () => {
 
   it("keeps an agent's two skills of one name apart", () => {
     const rows = agentSkillEntries([
-      { name: "tdd", description: "b", path: "/p/tdd/SKILL.md", source: "project" },
-      { name: "tdd", description: "a", path: "/u/tdd/SKILL.md", source: "user" },
-      { name: "alpha", description: "c" },
+      { name: "tdd", description: "b", path: "/p/tdd/SKILL.md", source: "project", origin: "installed" },
+      { name: "tdd", description: "a", path: "/u/tdd/SKILL.md", source: "user", origin: "installed" },
+      { name: "alpha", description: "c", origin: "installed" },
     ]);
     expect(rows.map((row) => row.name)).toEqual(["alpha", "tdd", "tdd"]);
     expect(new Set(rows.map((row) => row.key)).size).toBe(3);
     expect(rows[0]?.path).toBeNull();
+  });
+
+  it("puts the agent's built-in skills after the installed ones", () => {
+    const rows = agentSkillEntries([
+      { name: "loop", description: "", origin: "built-in" },
+      { name: "zeta", description: "", origin: "installed" },
+      { name: "init", description: "", origin: "built-in" },
+      { name: "alpha", description: "", source: "claude.ai sync", origin: "installed" },
+    ]);
+    expect(rows.map((row) => row.name)).toEqual(["alpha", "zeta", "init", "loop"]);
+    const { installed, builtIn } = byOrigin(matchingEntries(rows, searchTerms("ini")));
+    expect(installed.map((row) => row.name)).toEqual([]);
+    expect(builtIn.map((row) => row.name)).toEqual(["init"]);
+    expect(byOrigin(pluginSkillEntries(skills, {})).builtIn).toEqual([]);
   });
 
   it("finds by name, description and plugin, every term anywhere", () => {

@@ -558,6 +558,12 @@ its skills only inside a session, so qcc reads its folders the way its documenta
 above it, which opencode also reads) and `~/.config/opencode/skills`, `~/.agents/skills`,
 `~/.claude/skills`. Turning these skills on and off is up to the agent's own configuration.
 
+Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or
+`built-in`; `qcc provider skills` marks the latter `built-in`). The provider decides from what the
+agent tells: Claude Code marks its bundled skills `builtin`, Codex gives its own the scope `system`,
+and opencode has none of its own. Skills of agent plugins, an administrator's (Codex's `admin`) and
+the ones synced from claude.ai count as installed.
+
 Where a skill's `SKILL.md` is comes back with it when the agent tells (Codex, and opencode's folders
 above), as an absolute path. Claude Code does not tell: for its user's and project's skills qcc
 names `~/.claude/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md`, which is where

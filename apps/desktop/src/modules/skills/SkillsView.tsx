@@ -9,6 +9,7 @@ import {
   QCC_GROUP,
   type SkillEntry,
   agentSkillEntries,
+  byOrigin,
   groupOpen,
   matchingEntries,
   pluginSkillEntries,
@@ -19,7 +20,7 @@ import { type AgentSkillList, store, useApp } from "../../state/store";
 import { ResizeHandle } from "../../ui/kit/ResizeHandle";
 import { readJson, saveJson } from "../../util/storage";
 import { type SkillOwner, SkillInspector } from "./SkillInspector";
-import { GroupNote, RefreshButton, SkillGroup, SkillRow, SkillRows, skillCount } from "./SkillList";
+import { GroupNote, RefreshButton, RowsHeading, SkillGroup, SkillRow, SkillRows, skillCount } from "./SkillList";
 import { Button } from "@/components/ui/button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 
@@ -303,12 +304,25 @@ function GroupView(props: {
       ) : entries.length === 0 ? (
         <GroupNote>{loading ? "Asking the agent…" : provider ? "It finds no skills." : "No plugin offers skills."}</GroupNote>
       ) : (
-        <SkillRows>
-          {entries.map((entry) => (
-            <SkillRow key={entry.key} entry={entry} selected={entry.key === selectedKey} open={select} />
-          ))}
-        </SkillRows>
+        <OriginRows entries={entries} selectedKey={selectedKey} select={select} />
       )}
     </SkillGroup>
+  );
+}
+
+/** The installed skills, then the agent's built-in ones; a heading over each only when both are there. */
+function OriginRows(props: { entries: readonly SkillEntry[]; selectedKey: string | null; select: (entry: SkillEntry) => void }) {
+  const { entries, selectedKey, select } = props;
+  const parts = byOrigin(entries);
+  const titled = parts.installed.length > 0 && parts.builtIn.length > 0;
+  const rows = (part: readonly SkillEntry[]) =>
+    part.map((entry) => <SkillRow key={entry.key} entry={entry} selected={entry.key === selectedKey} open={select} />);
+  return (
+    <SkillRows>
+      {titled && <RowsHeading>Installed</RowsHeading>}
+      {rows(parts.installed)}
+      {titled && <RowsHeading>Built-in</RowsHeading>}
+      {rows(parts.builtIn)}
+    </SkillRows>
   );
 }

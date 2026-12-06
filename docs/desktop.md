@@ -766,7 +766,10 @@ the groups that have a match and hides the rest. A group's header says how many 
 wide screen, how many of qcc's are on or a button that asks the agent again; which groups are open
 is remembered. A row is the skill's name, its plugin (not on a phone) and the first line of its
 description; qcc's skills have a switch for all threads ("on request" marks those only threads that
-ask for them get), and a skill switched off is dimmed.
+ask for them get), and a skill switched off is dimmed. In an agent's group the skills the user has
+(their own, the project's, from the agent's plugins or their account) come first, under "Installed",
+and the ones the agent comes with after them, under "Built-in"; with only one kind there is no
+heading. The search and the counts treat both alike.
 
 A click on a row opens the skill: in a panel at the right of the list (drag its edge to resize it,
 the width is kept; the cross or Escape closes it) or, on a phone, on a screen of its own with a

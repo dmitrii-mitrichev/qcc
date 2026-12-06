@@ -28,6 +28,7 @@ export type AgentSkill = {
 	 *  the working directory asked about.
 	 */
 	path?: string | null,
+	origin?: SkillOrigin,
 };
 
 export type AgentWait = {
@@ -1659,6 +1660,13 @@ export type SkillListResult = {
 	/**  By name. */
 	skills: SkillStatus[],
 };
+
+/**
+ *  Whether a skill is one the user has (installed by them, their project, an agent's
+ *  plugin, an administrator, their account) or one the agent itself comes with. The
+ *  provider says, since only it reads the agent's own way of telling.
+ */
+export type SkillOrigin = "installed" | "built-in";
 
 export type SkillReadParams = {
 	/**  A skill a plugin offers (`skill.list`). */

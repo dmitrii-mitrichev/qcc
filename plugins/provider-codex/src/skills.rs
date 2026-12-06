@@ -1,4 +1,4 @@
-use qcc_plugin_sdk::types::{AgentSkill, Outcome};
+use qcc_plugin_sdk::types::{AgentSkill, Outcome, SkillOrigin};
 use serde_json::{Value, json};
 
 use crate::probe::{self, ListProbe};
@@ -32,9 +32,15 @@ fn parse(entries: &Value) -> Vec<AgentSkill> {
             description: skill["description"].as_str().unwrap_or("").to_owned(),
             source: skill["scope"].as_str().map(str::to_owned),
             path,
+            origin: origin(skill["scope"].as_str()),
         });
     }
     skills
+}
+
+/// Codex's own skills have the scope `system`; `user`, `repo` and `admin` are the user's.
+fn origin(scope: Option<&str>) -> SkillOrigin {
+    if scope == Some("system") { SkillOrigin::BuiltIn } else { SkillOrigin::Installed }
 }
 
 #[cfg(test)]
@@ -62,5 +68,19 @@ mod tests {
         assert_eq!(skills[0].name, "tdd");
         assert_eq!(skills[0].source.as_deref(), Some("user"));
         assert_eq!(skills[0].path.as_deref(), Some("/s/tdd/SKILL.md"));
+        assert_eq!(skills[0].origin, SkillOrigin::Installed);
+    }
+
+    #[test]
+    fn the_system_scope_is_built_in() {
+        let line = json!({"id": LIST_ID, "result": {"data": [{"cwd": "/a", "skills": [
+            {"name": "imagegen", "description": "D", "scope": "system", "enabled": true},
+            {"name": "policy", "description": "D", "scope": "admin", "enabled": true},
+        ]}]}});
+        let Some(Ok(Outcome::Skills(skills))) = probe().on_line(&line.to_string()) else {
+            panic!("no skills");
+        };
+        let origins: Vec<_> = skills.iter().map(|s| s.origin).collect();
+        assert_eq!(origins, [SkillOrigin::BuiltIn, SkillOrigin::Installed]);
     }
 }

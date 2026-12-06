@@ -151,7 +151,9 @@ is `plugins/reviewers`, see [Reviewers](reviewers.md)):
   permissions.
 - **An agent's skills and commands** (provider capabilities `list-skills`, `list-commands`):
   `Provider::skills` and `Provider::commands` answer what the agent finds by itself, in a thread's
-  working directory when `cwd` is given. Commands are the ones the agent runs when a message sent
+  working directory when `cwd` is given. A skill's `origin` says whether the user has it (`installed`:
+  their own, their project's, an agent plugin's, an administrator's, their account's; also when the
+  agent does not tell) or the agent comes with it (`built-in`); the app lists the two apart. Commands are the ones the agent runs when a message sent
   through qcc starts with `/name`; leave out those that only work in the agent's own terminal UI or
   that qcc does itself (choosing the model, starting over). A message that starts with a command
   must reach the agent the way it runs one: `qcc_plugin_sdk::slash_command` recognises it, and

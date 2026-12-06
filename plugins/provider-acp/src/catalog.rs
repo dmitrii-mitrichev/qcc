@@ -2,7 +2,7 @@
 //! announces them only inside a session (`available_commands_update`), so to list them without one
 //! the plugin reads the agent's folders itself through the `files` import.
 
-use qcc_plugin_sdk::types::{AgentCommand, AgentSkill};
+use qcc_plugin_sdk::types::{AgentCommand, AgentSkill, SkillOrigin};
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +67,8 @@ impl Catalog {
                         description,
                         source: Some(location.place.source().to_owned()),
                         path: Some(location.place.reported(&path)),
+                        // opencode ships no skills: every one it finds is in a folder.
+                        origin: SkillOrigin::Installed,
                     });
                 }
             }

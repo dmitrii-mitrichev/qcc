@@ -1,7 +1,7 @@
 //! Skills Claude Code finds by itself: `reload_skills` answers with the same list
 //! `/skills` shows.
 
-use qcc_plugin_sdk::types::{AgentSkill, Outcome};
+use qcc_plugin_sdk::types::{AgentSkill, Outcome, SkillOrigin};
 use serde_json::Value;
 
 use crate::probe::{self, ControlProbe};
@@ -41,7 +41,14 @@ fn parse(skills: &Value) -> Vec<AgentSkill> {
                 None => (text.to_owned(), None),
             };
             let path = conventional_path(&name, source.as_deref());
-            Some(AgentSkill { name, description, source, path })
+            // Skills Claude Code ships are marked `builtin`; the user's, the project's, its
+            // plugins' and the ones synced from claude.ai are not.
+            let origin = if entry["builtin"] == true {
+                SkillOrigin::BuiltIn
+            } else {
+                SkillOrigin::Installed
+            };
+            Some(AgentSkill { name, description, source, path, origin })
         })
         .collect()
 }
@@ -75,6 +82,7 @@ mod tests {
             {"name": "tdd", "description": "Test first. (user)", "argumentHint": ""},
             {"name": "docs", "description": "Write docs (claude.ai sync)"},
             {"name": "bare", "description": "No source"},
+            {"name": "loop", "description": "Run it again", "builtin": true},
         ]}}});
         let Some(Ok(Outcome::Skills(skills))) = probe().on_line(&line.to_string()) else {
             panic!("no skills");
@@ -89,10 +97,14 @@ mod tests {
                 ("tdd", "Test first.", Some("user")),
                 ("docs", "Write docs", Some("claude.ai sync")),
                 ("bare", "No source", None),
+                ("loop", "Run it again", None),
             ]
         );
         let paths: Vec<_> = skills.iter().map(|s| s.path.as_deref()).collect();
-        assert_eq!(paths, [Some("~/.claude/skills/tdd/SKILL.md"), None, None]);
+        assert_eq!(paths, [Some("~/.claude/skills/tdd/SKILL.md"), None, None, None]);
+        let origins: Vec<_> = skills.iter().map(|s| s.origin).collect();
+        let installed = SkillOrigin::Installed;
+        assert_eq!(origins, [installed, installed, installed, SkillOrigin::BuiltIn]);
     }
 
     #[test]

@@ -54,8 +54,8 @@ pub use provider::{
     AgentCommand, AgentSkill, ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam,
     DeliverMode, EnvironmentChanges, EnvironmentInfo, ForkSupport, McpServer, McpServerStatus,
     McpState, McpTransport, ModelInfo, PermissionMode, ProviderCapabilities, ProviderInfo, Record,
-    Revision, SettingColumn, SettingColumnKind, SettingField, SettingKind, SkillInfo, SkillRef,
-    UiPlacement, UiScope, UiViewInfo, plausible_icon, records,
+    Revision, SettingColumn, SettingColumnKind, SettingField, SettingKind, SkillInfo, SkillOrigin,
+    SkillRef, UiPlacement, UiScope, UiViewInfo, plausible_icon, records,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

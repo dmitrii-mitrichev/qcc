@@ -2,7 +2,7 @@
 
 use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, SettingColumn,
-    SettingColumnKind, SettingField, SettingKind,
+    SettingColumnKind, SettingField, SettingKind, SkillOrigin,
 };
 use qcc_domain::{
     ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam, DeliverMode, Delta,
@@ -667,6 +667,10 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
                     description: s.description,
                     source: s.source,
                     path: s.path,
+                    origin: match s.origin {
+                        wit::SkillOrigin::Installed => SkillOrigin::Installed,
+                        wit::SkillOrigin::BuiltIn => SkillOrigin::BuiltIn,
+                    },
                 })
                 .collect(),
         ),

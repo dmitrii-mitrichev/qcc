@@ -2887,6 +2887,7 @@ fn skills_are_switched_for_all_threads_and_for_one() {
     let own = daemon.qcc(&["provider", "skills", "echo", "--json"]).json();
     assert_eq!(own["skills"][0]["name"], "echo-own");
     assert_eq!(own["skills"][0]["source"], "user");
+    assert_eq!(own["skills"][0]["origin"], "installed");
     let shown = daemon.qcc(&["provider", "skills", "echo"]).stdout;
     assert!(shown.contains("echo-own  (user)"), "{shown}");
     let settings = daemon.qcc(&["settings", "show", "--json"]).json();

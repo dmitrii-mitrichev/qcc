@@ -107,7 +107,11 @@ export function SkillInspector(props: { entry: SkillEntry; owner: SkillOwner; cl
       </header>
 
       {!params ? (
-        <Unavailable entry={entry}>{owner.label} does not say where this skill's file is, so qcc cannot show it.</Unavailable>
+        <Unavailable entry={entry}>
+          {entry.builtIn
+            ? `Built into ${owner.label}, which does not give out its text.`
+            : `${owner.label} does not say where this skill's file is, so qcc cannot show it.`}
+        </Unavailable>
       ) : read?.state === "failed" ? (
         <Unavailable entry={entry}>Cannot read it: {read.error}</Unavailable>
       ) : (
@@ -298,6 +302,7 @@ function Details({ entry, owner, result }: { entry: SkillEntry; owner: SkillOwne
         <>
           <Detail term="Agent">{owner.label}</Detail>
           {entry.source && <Detail term="Source">{entry.source}</Detail>}
+          <Detail term="Kind">{entry.builtIn ? "Built into the agent" : "Installed"}</Detail>
           <Detail term="Switched">In the agent's own configuration</Detail>
         </>
       )}
