@@ -28,6 +28,8 @@ export const groupOf = (id: string): Group => GROUP_OF[id] ?? "other";
 
 export type Part = ContextCategory & {
   group: Group;
+  /** Its place among the used parts of its group: the first is drawn in the group's color, the rest lighter. */
+  shade: number;
   /** Largest first. */
   entries: readonly ContextEntry[];
 };
@@ -46,13 +48,13 @@ export type ContextView = {
 
 function view(context: ContextUsage): ContextView {
   const entries = context.entries ?? [];
-  const parts = context.categories.map(
-    (category): Part => ({
-      ...category,
-      group: groupOf(category.id),
-      entries: entries.filter((entry) => entry.category === category.id),
-    }),
-  );
+  const seen = new Map<Group, number>();
+  const parts = context.categories.map((category): Part => {
+    const group = groupOf(category.id);
+    const shade = seen.get(group) ?? 0;
+    if (category.kind === "used" && category.tokens > 0) seen.set(group, shade + 1);
+    return { ...category, group, shade, entries: entries.filter((entry) => entry.category === category.id) };
+  });
   const sum = (kind: ContextKind) =>
     parts.filter((part) => part.kind === kind).reduce((total, part) => total + part.tokens, 0);
   const window = context.window ?? null;
@@ -107,3 +109,44 @@ export function contextOf(thread: Thread, stats: ThreadStats | undefined): Conte
 /** 0–100. */
 export const share = (tokens: number, window: number | null): number | null =>
   window ? (tokens / window) * 100 : null;
+
+/** `2.3` below 10%, whole numbers above; `<0.1` for a sliver. */
+export function percentText(value: number): string {
+  if (value > 0 && value < 0.1) return "<0.1";
+  return value < 10 ? value.toFixed(1).replace(/\.0$/, "") : String(Math.round(value));
+}
+
+export type RequestChart = {
+  /** Context per shown request, oldest first. */
+  values: number[];
+  /** The number of the first shown request, from 1. */
+  first: number;
+  /** What the full height stands for. */
+  scale: number;
+  /** A dashed line across the chart. */
+  guide: { value: number; label: string } | null;
+};
+
+/**
+ * The context of the latest `limit` requests. The bars fill the height rather than the window,
+ * where they would be slivers; the line is where the agent compacts when that is in sight, or
+ * else the average request.
+ */
+export function requestChart(points: readonly UsagePoint[], window: number | null, buffer: number, limit = 48): RequestChart {
+  const shown = points.slice(-limit);
+  const values = shown.map((point) => contextUsed(point.usage));
+  const peak = Math.max(1, ...values);
+  const compactsAt = window && buffer > 0 ? window - buffer : null;
+  let guide: RequestChart["guide"] = null;
+  if (compactsAt !== null && compactsAt > 0 && compactsAt <= peak * 1.5) {
+    guide = { value: compactsAt, label: "Compacts at" };
+  } else if (values.length > 1) {
+    guide = { value: Math.round(values.reduce((sum, value) => sum + value, 0) / values.length), label: "Average" };
+  }
+  return {
+    values,
+    first: points.length - shown.length + 1,
+    scale: Math.max(peak, guide?.value ?? 0) * 1.08,
+    guide,
+  };
+}

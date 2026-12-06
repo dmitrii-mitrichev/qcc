@@ -462,26 +462,40 @@ to the agent.
 
 ### Right panel
 
-`Ctrl+B` or a button in the thread header. The tabs are icons, with the name in the tooltip;
-a plugin tab shows the icon its plugin chose, or a puzzle icon if it chose none (see
-[View icons](plugins.md#view-icons)), and a tab without an icon shows its name. Tabs:
+`Ctrl+B` or a button in the thread header. The tabs are icons of one size, with the name in the
+tooltip: a quiet icon, a raised fill under the pointer, a darker one while pressed, and the bright
+icon over a line of the brand color for the open tab. A plugin tab shows the icon its plugin chose,
+or a puzzle icon if it chose none (see [View icons](plugins.md#view-icons)), and a tab without an
+icon shows its name. The panel remembers the last tab, and each tab, in each thread, comes back
+scrolled where it was left (until the app restarts). Tabs:
 
 - "Files": the tree of the thread's directory (see [Files](#files)).
-- "Context": the window fill and a bar of its parts (conversation, system prompt and tools, MCP,
-  memory/skills/agents; the compaction buffer hatched), a list of parts with their share of the
-  window and expandable contents, with the "loaded when needed" parts separate. Below, a chart of
-  the context per request in the current conversation, context compactions, and the tokens the
-  thread spent over all its sessions in one line. For agents without a breakdown, an estimate
-  marked "estimate"; its tooltip says how it is reckoned (see
+- "Context": how full the window is, large, with the tokens used of the window and how many are
+  still available, and a bar of used, reserved (kept for compacting, hatched) and free room. Then
+  "Context breakdown": the tokens in use, a bar of their parts, and a row per part (system prompt,
+  tools, memory files, skills, MCP, conversation…) with its tokens and its share of the context in
+  use; a part with contents (memory files, skills, MCP tools) unfolds into them. Parts loaded only
+  when needed ("deferred tools") have a row of their own, outside the window. "Request history":
+  the context of the latest request (a hover shows another), and a bar per request of the
+  conversation, the latest in the brand color; a dashed line marks where the agent compacts when
+  the requests come near it, or else the average request. Then context compactions and the tokens
+  the thread spent over all its sessions. For agents without a breakdown, an estimate marked
+  "estimate"; its tooltip says how it is reckoned (see
   [What the context is made of](agents.md#what-the-context-is-made-of)).
-- "Activity": turns (running for, completed, failed, interrupted, working time, average and
-  longest turn), errors and unanswered questions or approvals, commands and how many failed, then
-  tools, MCP calls by server, skills used and programs run (count, failures; the tooltip has the
-  average and longest time).
-- "Thread": where the thread works (directory, environment, source, project), the agent's session
-  id with a copy button, the thread that started it, and the thread's MCP servers with switches
-  for this thread alone (see [MCP servers](#mcp-servers)). The agent,
-  model, effort and permissions are beside the composer.
+- "Activity": the thread's state (Running, Waiting, Failed, Idle); the current turn with its
+  number and a clock that ticks, or the last turn with how long it took and how it ended; cards of
+  turns completed, commands (and how many failed), working time and program runs; failed and
+  interrupted turns, average and longest turn, errors and unanswered questions when there are any.
+  Below, programs run, tools, MCP calls by server and skills used as bars, the six most used and
+  "Other" for the rest, which **View all** unfolds (a row's tooltip has failures and the average and
+  longest time).
+- "Thread info": the project and the state of the thread's environment ("Git worktree ready");
+  the working directory and the directory it was made from, each on a line of its own, whole and
+  wrapped, with `~` for the home directory and a copy button; the thread id, the agent's session id
+  and the environment's base with copy buttons, and when it was created; the thread it was started
+  from (and the one that started it on the user's behalf), a click opens it. Below, the thread's
+  MCP servers (see [MCP servers](#mcp-servers)). The agent, model, effort and permissions are
+  beside the composer.
 - "Reviewers" (the `reviewers` plugin): **Run a review**, how each reviewer of the running round
   gets on, and the findings of every round with their status (open, sent, fixed, dismissed),
   grouped by reviewer or severity; `file:line` opens that line in Changes; findings are sent,
@@ -753,9 +767,12 @@ server, that agent's config file or command), which agents get it, the errors ag
 the tools agents have called from it (qcc learns of a tool when it is called). Changes are written
 to the daemon immediately and reach running threads too: Claude Code takes them at once, Codex and
 opencode after the current turn (see
-[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The right panel of a
-thread has the "MCP servers" section of its "Thread" tab with the status of each server of its session and switches next to the qcc
-servers that turn them off in this thread only.
+[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The "Thread info" tab
+of a thread's right panel has its "MCP servers": how many are ready, need sign-in, are off or
+failed; "Managed by qcc" and the agent's own servers in groups that fold, each row with the state
+in this thread (and the transport of a qcc server), opening the same details; switches next to the
+qcc servers turn them off in this thread only (and let go of an agent's own server it turned off
+earlier). The gear and **Manage MCP servers** open this screen.
 
 ### Skills
 

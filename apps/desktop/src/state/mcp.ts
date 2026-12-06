@@ -298,3 +298,29 @@ export function mcpToolsOf(buckets: readonly ToolBucket[], server: string): McpT
   }
   return [...tools.values()].sort((a, b) => b.calls - a.calls || a.name.localeCompare(b.name));
 }
+
+/** How a server stands in one thread: off there, as its session reports it, or not reported. */
+export function threadMcpState(row: ThreadMcpRow): McpOverall {
+  return row.off ? "disabled" : (row.status?.state ?? "unreported");
+}
+
+const SUMMARY_ORDER: McpOverall[] = ["ready", "needs-auth", "starting", "failed", "disabled", "unreported"];
+
+const summaryWord: Record<McpOverall, string> = {
+  ready: "ready",
+  "needs-auth": "need sign-in",
+  starting: "starting",
+  failed: "failed",
+  disabled: "off",
+  unreported: "not reported",
+};
+
+/** `3 ready · 3 need sign-in · 1 off`, as parts; the states no server is in are left out. */
+export function threadMcpSummary(rows: readonly ThreadMcpRow[]): { state: McpOverall; count: number; label: string }[] {
+  const counts = new Map<McpOverall, number>();
+  for (const row of rows) counts.set(threadMcpState(row), (counts.get(threadMcpState(row)) ?? 0) + 1);
+  return SUMMARY_ORDER.flatMap((state) => {
+    const count = counts.get(state) ?? 0;
+    return count > 0 ? [{ state, count, label: `${count} ${summaryWord[state]}` }] : [];
+  });
+}

@@ -161,3 +161,11 @@ const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 export const kindLabel = (kind: ToolKind) => KIND_LABEL[kind];
 
 export const failureShare = (row: ToolRow): number | null => (row.calls === 0 ? null : row.failed / row.calls);
+
+/** The first `limit` rows, and what the rest add up to as one "other" row. */
+export function topRows<T extends { calls: number }>(rows: readonly T[], limit: number): { top: T[]; rest: T[]; otherCalls: number } {
+  // An "Other" row for a single row would hide no more than the row itself.
+  const cut = rows.length > limit + 1 ? limit : rows.length;
+  const rest = rows.slice(cut);
+  return { top: rows.slice(0, cut), rest, otherCalls: rest.reduce((sum, row) => sum + row.calls, 0) };
+}

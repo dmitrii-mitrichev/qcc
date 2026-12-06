@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { baseName, exactNumber, formatSize, percent } from "./format";
+import { baseName, clock, exactNumber, formatSize, percent } from "./format";
 
 describe("formatSize", () => {
   it("counts bytes by 1024 and keeps a decimal only for small numbers", () => {
@@ -30,5 +30,13 @@ describe("numbers", () => {
     expect(percent(0.426)).toBe("43%");
     expect(percent(0)).toBe("0%");
     expect(percent(null)).toBe("—");
+  });
+});
+
+describe("clock", () => {
+  it("pads minutes and seconds and adds hours when there are some", () => {
+    expect(clock(549_000)).toBe("09m 09s");
+    expect(clock(0)).toBe("00m 00s");
+    expect(clock(3_909_000)).toBe("1h 05m 09s");
   });
 });

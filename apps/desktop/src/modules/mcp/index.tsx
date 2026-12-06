@@ -1,4 +1,4 @@
-// Per-thread switches live in the side panel's Thread tab (`ThreadMcp`).
+// Per-thread switches live in the side panel's Thread info tab (`ThreadMcp`).
 
 import { ServerIcon } from "lucide-react";
 

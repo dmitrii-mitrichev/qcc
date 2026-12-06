@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ContextUsage, Thread, UsageSnapshot } from "../api/protocol.gen";
-import { contextOf, estimate, groupOf } from "./context";
+import { contextOf, estimate, groupOf, percentText, requestChart } from "./context";
 import { emptyStats } from "./stats";
 
 const thread = (extra: Partial<Thread> = {}): Thread =>
@@ -72,5 +72,55 @@ describe("context", () => {
   it("keeps a part's color whatever else is there", () => {
     expect(groupOf("mcp_tools")).toBe("mcp");
     expect(groupOf("something_new")).toBe("other");
+  });
+});
+
+describe("context parts", () => {
+  it("shades the second part of a group lighter", () => {
+    const view = contextOf(thread(), {
+      ...emptyStats,
+      context: {
+        used: 60,
+        window: 1000,
+        categories: [
+          { id: "system_prompt", name: "System prompt", tokens: 10, kind: "used" },
+          { id: "system_tools", name: "System tools", tokens: 20, kind: "used" },
+          { id: "skills", name: "Skills", tokens: 30, kind: "used" },
+        ],
+      },
+    })!;
+    expect(view.usedParts.map((part) => [part.id, part.shade])).toEqual([
+      ["system_prompt", 0],
+      ["system_tools", 1],
+      ["skills", 0],
+    ]);
+  });
+});
+
+describe("percentText", () => {
+  it("keeps a decimal below ten", () => {
+    expect(percentText(2.34)).toBe("2.3");
+    expect(percentText(2)).toBe("2");
+    expect(percentText(0.04)).toBe("<0.1");
+    expect(percentText(0)).toBe("0");
+    expect(percentText(42.6)).toBe("43");
+  });
+});
+
+describe("requestChart", () => {
+  const points = (values: number[]) => values.map((value, index) => ({ ts: index, usage: snapshot(value) }));
+
+  it("marks where the agent compacts when the requests come near it", () => {
+    const chart = requestChart(points([500, 600, 700]), 1000, 200, 48);
+    expect(chart.guide).toEqual({ value: 800, label: "Compacts at" });
+    expect(chart.scale).toBeCloseTo(864);
+    expect(chart.first).toBe(1);
+  });
+
+  it("falls back to the average far from the window and counts from the first shown request", () => {
+    const chart = requestChart(points([10, 20, 30, 40]), 1000, 200, 3);
+    expect(chart.values).toEqual([20, 30, 40]);
+    expect(chart.first).toBe(2);
+    expect(chart.guide).toEqual({ value: 30, label: "Average" });
   });
 });
