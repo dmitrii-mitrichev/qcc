@@ -1,0 +1,24 @@
+id = "github"
+name = "GitHub"
+description = "Pull requests of the branch a thread works on, with their checks, mergeability, reviews and unresolved review threads, in the panel beside the thread."
+version = "0.1.0"
+api = "0.9"
+wasm = "plugin.wasm"
+
+[permissions]
+# Refresh what the panel shows while it is open.
+timers = true
+# threads.get, for the folder a thread works in. The plugin never starts or
+# drives a thread.
+threads = true
+# Refresh after an agent's turn: it may have pushed or opened a pull request.
+turn-events = true
+# The branch and the origin remote of a thread's folder.
+process = ["git"]
+# The token of each GitHub: GITHUB_TOKEN unless the user names another, which
+# must start with GITHUB_ too.
+secrets = ["GITHUB_*"]
+# The API of github.com and of the GitHub Enterprise servers the user names in
+# the settings, which can be anywhere; plain http only for a server named with
+# http://.
+http = ["https://*", "http://*"]

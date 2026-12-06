@@ -1,0 +1,100 @@
+//! The GitLab REST API v4 as every feature of the plugin talks to it: the forge's
+//! description, how the token is sent, the URLs of a project and what a failed
+//! answer means.
+
+use qcc_forge::Forge;
+use serde::Deserialize;
+
+pub const FORGE: Forge = Forge {
+    name: "GitLab",
+    plugin: "gitlab",
+    secret_prefix: "GITLAB_",
+    default_secret: "GITLAB_TOKEN",
+    default_instances: r#"[{"url":"https://gitlab.com"}]"#,
+    setting_example: "https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN",
+    token_kind: "with the read_api scope",
+};
+
+/// Personal, project and group access tokens go in `PRIVATE-TOKEN`.
+pub fn auth(token: &str) -> Vec<(String, String)> {
+    vec![("PRIVATE-TOKEN".into(), token.into())]
+}
+
+/// `unreserved` characters stay, everything else is %-encoded: a project path
+/// becomes one segment (`group%2Fproject`), and a branch a safe query value.
+pub fn encode(text: &str) -> String {
+    let mut encoded = String::with_capacity(text.len());
+    for byte in text.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' => {
+                encoded.push(byte as char);
+            }
+            _ => encoded.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    encoded
+}
+
+pub fn project_url(base: &str, project: &str) -> String {
+    format!("{base}/api/v4/projects/{}", encode(project))
+}
+
+/// What a failed answer says, for the panel: GitLab puts it in `message` or
+/// `error`.
+pub fn error_message(status: u16, body: &[u8]) -> String {
+    #[derive(Deserialize)]
+    struct Raw {
+        message: Option<serde_json::Value>,
+        error: Option<String>,
+    }
+    let said = serde_json::from_slice::<Raw>(body).ok().and_then(|raw| {
+        raw.message
+            .map(|message| match message {
+                serde_json::Value::String(text) => text,
+                other => other.to_string(),
+            })
+            .or(raw.error)
+    });
+    let hint = match status {
+        401 => "the token was refused: it may be wrong, expired or revoked",
+        403 => "the token may not read this project: it needs the read_api scope",
+        404 => "no such project, or the token cannot see it",
+        429 => "too many requests: GitLab asks to wait",
+        500..=599 => "GitLab failed to answer",
+        _ => "GitLab refused the request",
+    };
+    match said {
+        Some(said) if !said.is_empty() => format!("{hint} ({status}: {said})"),
+        _ => format!("{hint} ({status})"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_failure_says_what_gitlab_said_and_what_it_likely_means() {
+        assert_eq!(
+            error_message(401, br#"{"message":"401 Unauthorized"}"#),
+            "the token was refused: it may be wrong, expired or revoked (401: 401 Unauthorized)"
+        );
+        assert_eq!(
+            error_message(403, br#"{"error":"insufficient_scope"}"#),
+            "the token may not read this project: it needs the read_api scope (403: insufficient_scope)"
+        );
+        assert_eq!(
+            error_message(502, b"<html>bad gateway</html>"),
+            "GitLab failed to answer (502)"
+        );
+    }
+
+    #[test]
+    fn names_are_encoded_as_one_segment() {
+        assert_eq!(encode("ünï"), "%C3%BCn%C3%AF");
+        assert_eq!(
+            project_url("https://example.org/gitlab", "a/b"),
+            "https://example.org/gitlab/api/v4/projects/a%2Fb"
+        );
+    }
+}

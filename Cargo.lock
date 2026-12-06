@@ -1859,9 +1859,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "github"
+version = "0.4.0"
+dependencies = [
+ "qcc-forge",
+ "qcc-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "gitlab"
 version = "0.4.0"
 dependencies = [
+ "qcc-forge",
  "qcc-plugin-sdk",
  "serde",
  "serde_json",
@@ -3906,6 +3917,14 @@ dependencies = [
  "serde",
  "serde_json",
  "specta",
+]
+
+[[package]]
+name = "qcc-forge"
+version = "0.4.0"
+dependencies = [
+ "qcc-plugin-sdk",
+ "serde_json",
 ]
 
 [[package]]

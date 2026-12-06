@@ -76,7 +76,7 @@ icon. The app bundles only a set of them, so the name has to be one of: `activit
 `message-square`, `message-square-code`, `notebook-pen`, `package`, `palette`, `puzzle`, `rocket`,
 `search`, `server`, `settings`, `shield`, `sparkles`, `terminal`, `users`, `workflow`, `wrench`. A
 name outside the set, or no icon, gives the puzzle icon; a name that is not kebab-case is dropped by
-the daemon. The built-in plugins use `git-pull-request` (GitLab) and `message-square-code`
+the daemon. The built-in plugins use `git-pull-request` (GitHub, GitLab) and `message-square-code`
 (Reviewers).
 
 ## Commands, skills and threads
@@ -148,8 +148,9 @@ is `plugins/reviewers`, see [Reviewers](reviewers.md)):
 ## Secrets and HTTP
 
 A plugin that talks to a service on the user's behalf needs the user's token and the network. Both
-are imports with permissions that name exactly what the plugin may reach; `plugins/gitlab` uses
-them (see [GitLab](gitlab.md)).
+are imports with permissions that name exactly what the plugin may reach; `plugins/github` and
+`plugins/gitlab` use them (see [GitHub](github.md), [GitLab](gitlab.md)); what they share, in
+`crates/qcc-forge`, is an ordinary library on the same SDK.
 
 - **Secrets** (permission `secrets = ["GITLAB_TOKEN", "SENTRY_*"]`): `secrets::get(name, thread)`
   gives the value of one of the user's [secrets](secrets.md), or none when there is no such secret.

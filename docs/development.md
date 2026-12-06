@@ -46,6 +46,7 @@ crates/qcc-protocol       daemon API (JSON-RPC over a unix socket)
 crates/qcc-client         Rust client of the API
 crates/qcc-daemon         qccd
 crates/qcc-cli            qcc
+crates/qcc-forge          what the forge plugins (GitHub, GitLab) share: remotes, instances, the panel
 apps/desktop              control panel: src-tauri (proxy to qccd) + React
 plugins/provider-echo     example provider
 plugins/provider-claude-code, provider-acp, provider-codex   bridges to real agents
@@ -53,6 +54,7 @@ plugins/env-git-worktree  environment: a git worktree per thread
 plugins/orchestration     skill for agents, handoff and review commands
 plugins/notify            desktop notifications when an agent finishes, fails or asks
 plugins/reviewers         reviewer agents that look at a thread's changes and comment
+plugins/github            pull requests of a thread's branch, beside the thread
 plugins/gitlab            merge requests of a thread's branch, beside the thread
 ```
 

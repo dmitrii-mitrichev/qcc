@@ -155,7 +155,8 @@ thread is an interaction of type `secret` (`{"type": "secret", "name", "prompt",
 
 A plugin reads a secret with the `secrets` import, and only names its manifest lists
 (`secrets = ["GITLAB_*"]`); the daemon resolves the scope by the thread's project like `exec` does.
-The bundled `gitlab` plugin reads its token this way ([GitLab](gitlab.md)); how it works is in
+The bundled `github` and `gitlab` plugins read their tokens this way ([GitHub](github.md),
+[GitLab](gitlab.md)); how it works is in
 [Writing a plugin](plugins.md#secrets-and-http).
 
 A plugin's settings can name the secrets it needs (the `secret` kind, or a `secret` column of a

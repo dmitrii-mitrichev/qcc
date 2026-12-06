@@ -1,0 +1,20 @@
+[package]
+name = "github"
+description = "Pull requests of a thread's branch on GitHub, with their checks, reviews and review threads"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+qcc-forge.workspace = true
+qcc-plugin-sdk = { workspace = true, features = ["ui"] }
+serde.workspace = true
+serde_json.workspace = true
+
+# Generated component glue needs `unsafe`, which the workspace lints forbid.
+[lints]

@@ -441,6 +441,9 @@ a plugin tab shows the icon its plugin chose, or a puzzle icon if it chose none 
   effort, delivery, trigger, delay, rounds at most, and the rounds' history (see
   [Reviewers](reviewers.md)). Reviewers themselves are service threads, kept out of the sidebar;
   "reasoning" opens one.
+- "Pull requests" (the `github` plugin): the pull requests of the thread's branch on GitHub, with
+  their state, checks, mergeability, reviews and unresolved review threads; like "Merge requests"
+  below, it says why when it cannot show them (see [GitHub](github.md)).
 - "Merge requests" (the `gitlab` plugin): the merge requests of the thread's branch in GitLab, with
   their state, pipeline, mergeability, approvals and unresolved threads; a title opens the merge
   request in the browser, **Refresh** asks GitLab again. Without a token or a GitLab remote it
@@ -584,9 +587,10 @@ window, and its threads can be read but take no messages until it is back on. Tu
 whose agents are working asks first; confirming cuts their turns short. See
 [Turning plugins on and off](plugins.md#turning-plugins-on-and-off). A plugin setting that names a
 secret shows whether it is set, with buttons to set it, give it a new value or delete it (the
-global value; a project's own is set in the project); a list of rows (the GitLab servers) is edited
+global value; a project's own is set in the project); a list of rows (the GitHub or GitLab servers) is edited
 as a small table with Add and Remove. A plugin's view can open its card: the GitLab panel's **Open
-GitLab settings** goes to the Plugins tab with the GitLab card unfolded.
+GitLab settings** goes to the Plugins tab with the GitLab card unfolded (and the GitHub panel's to
+the GitHub card).
 
 About: the version of the app and whether a newer one is released. The app asks GitHub for the
 latest release when it starts and then every hour (**Check now** and "Check for updates" in the
