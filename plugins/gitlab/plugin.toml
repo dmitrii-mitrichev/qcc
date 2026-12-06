@@ -2,7 +2,7 @@ id = "gitlab"
 name = "GitLab"
 description = "Merge requests of the branch a thread works on, with their pipeline, approvals and open discussions, in the panel beside the thread."
 version = "0.1.0"
-api = "0.9"
+api = "0.10"
 wasm = "plugin.wasm"
 
 [permissions]

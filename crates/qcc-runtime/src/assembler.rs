@@ -45,6 +45,8 @@ struct Place {
 struct PendingInteraction {
     id: InteractionId,
     request_id: String,
+    /// What was asked: an answer is checked against it.
+    request: InteractionRequest,
 }
 
 /// Consumes a bridge's deltas and constructs canonical event payloads.
@@ -102,6 +104,10 @@ impl DeltaAssembler {
 
     /// Forget a pending interaction and return the provider-side request id the
     /// resolution has to be sent back with.
+    pub fn pending_request(&self, id: &InteractionId) -> Option<&InteractionRequest> {
+        self.interactions.iter().find(|pending| &pending.id == id).map(|pending| &pending.request)
+    }
+
     pub fn take_interaction(&mut self, id: &InteractionId) -> Option<String> {
         let index = self.interactions.iter().position(|pending| &pending.id == id)?;
         Some(self.interactions.remove(index).request_id)
@@ -262,8 +268,11 @@ impl DeltaAssembler {
                 let item_id = item
                     .and_then(|key| self.position(&key))
                     .map(|index| self.open[index].item.id.clone());
-                self.interactions
-                    .push(PendingInteraction { id: interaction_id.clone(), request_id });
+                self.interactions.push(PendingInteraction {
+                    id: interaction_id.clone(),
+                    request_id,
+                    request: request.clone(),
+                });
                 out.push(EventPayload::InteractionRequested {
                     interaction_id,
                     turn_id: self.turn.clone(),
@@ -300,7 +309,11 @@ impl DeltaAssembler {
     pub fn own_interaction(&mut self, request: InteractionRequest) -> EventPayload {
         let interaction_id = self.mint.interaction();
         let request_id = format!("qcc:{interaction_id}");
-        self.interactions.push(PendingInteraction { id: interaction_id.clone(), request_id });
+        self.interactions.push(PendingInteraction {
+            id: interaction_id.clone(),
+            request_id,
+            request: request.clone(),
+        });
         EventPayload::InteractionRequested {
             interaction_id,
             turn_id: self.turn.clone(),

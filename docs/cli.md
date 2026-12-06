@@ -509,13 +509,14 @@ Answer approvals and questions agents are waiting on.
 Answer a pending approval or question.
 
 ```sh
-qcc interaction resolve [OPTIONS] <--option <OPTION>|--text <TEXT>|--cancel> <THREAD> <INTERACTION>
+qcc interaction resolve [OPTIONS] <--option <OPTION>|--text <TEXT>|--answer <OPTIONS[=TEXT]>|--cancel> <THREAD> <INTERACTION>
 ```
 
 - `<THREAD>`
 - `<INTERACTION>`
 - `--option <OPTION>` — Pick one of the offered options by id.
 - `--text <TEXT>` — Answer with free text.
+- `--answer <OPTIONS[=TEXT]>` — Answer one of several questions asked together: give it once per question, in order. `a,b` picks options by id, `=words` writes an answer, `a=words` does both.
 - `--cancel` — Decline to answer.
 
 ## qcc secret

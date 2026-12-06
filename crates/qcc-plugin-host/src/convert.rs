@@ -15,6 +15,7 @@ use qcc_domain::{
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 use qcc_domain::{LimitStatus, LimitWindow, RateLimits};
+use qcc_domain::{Question, QuestionOption};
 use qcc_domain::{SubAgent, Todo, TodoStatus, WaitKind, WaitReport};
 use qcc_domain::{is_icon_name, plausible_icon};
 
@@ -154,11 +155,28 @@ fn interaction_request(request: wit::InteractionRequest) -> InteractionRequest {
             detail: a.detail,
             options: options(a.options),
         },
-        wit::InteractionRequest::Question(q) => InteractionRequest::Question {
-            question: q.question,
-            options: options(q.options),
-            allow_text: q.allow_text,
+        wit::InteractionRequest::Questions(questions) => InteractionRequest::Questions {
+            questions: questions.into_iter().map(question).collect(),
         },
+    }
+}
+
+fn question(question: wit::Question) -> Question {
+    Question {
+        header: question.header,
+        question: question.question,
+        options: question
+            .options
+            .into_iter()
+            .map(|option| QuestionOption {
+                id: option.id,
+                label: option.label,
+                description: option.description,
+                preview: option.preview,
+            })
+            .collect(),
+        multi_select: question.multi_select,
+        allow_text: question.allow_text,
     }
 }
 
@@ -797,6 +815,12 @@ fn resolution(resolution: InteractionResolution) -> wit::InteractionResolution {
             wit::InteractionResolution::Selected(option_id)
         }
         InteractionResolution::Text { text } => wit::InteractionResolution::Text(text),
+        InteractionResolution::Answers { answers } => wit::InteractionResolution::Answers(
+            answers
+                .into_iter()
+                .map(|answer| wit::QuestionAnswer { selected: answer.selected, text: answer.text })
+                .collect(),
+        ),
         InteractionResolution::Cancelled => wit::InteractionResolution::Cancelled,
     }
 }

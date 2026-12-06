@@ -4,7 +4,8 @@
 //! `generate-ts`). The bridge relies on: `initialize`/`initialized`, then `thread/start`,
 //! `thread/resume` or `thread/fork`, then one `turn/start` per turn; turn notifications name their
 //! `turnId` and end with `turn/completed`; items have ids and a started/delta/completed lifecycle;
-//! approvals are requests answered with a `decision`; usage limits answer
+//! approvals are requests answered with a `decision`; `item/tool/requestUserInput` (its
+//! `request_user_input` tool) asks questions answered with labels by question id; usage limits answer
 //! `account/rateLimits/read` and come again in `account/rateLimits/updated` after each turn (see
 //! [`crate::limits`]). A `sleep` item (from its sleep tool, on by default) is the agent pausing
 //! within its turn: it is a wait from `item/started` until `item/completed` or the turn's end.
@@ -83,6 +84,72 @@ enum Waiting {
 
 struct Approval {
     id: Value,
+    /// Set for `item/tool/requestUserInput`.
+    questions: Option<Vec<Asked>>,
+}
+
+/// A question of `request_user_input`: its id and its options' labels, which are what
+/// the answers carry; an option's id in qcc is its index.
+struct Asked {
+    id: String,
+    labels: Vec<String>,
+}
+
+impl Approval {
+    /// What tells the agent nobody answered.
+    fn refusal(&self) -> Value {
+        match self.questions {
+            Some(_) => json!({"answers": {}}),
+            None => json!({"decision": "cancel"}),
+        }
+    }
+}
+
+/// Answers by question id, as Codex's own UI gives them: the chosen labels, then the
+/// text as a `user_note`, or the text alone when nothing was chosen.
+fn user_input_answers(questions: &[Asked], resolution: &InteractionResolution) -> Value {
+    let InteractionResolution::Answers(answers) = resolution else {
+        return json!({"answers": {}});
+    };
+    let mut keyed = serde_json::Map::new();
+    for (question, answer) in questions.iter().zip(answers) {
+        let mut said: Vec<String> = answer
+            .selected
+            .iter()
+            .filter_map(|id| question.labels.get(id.parse::<usize>().ok()?).cloned())
+            .collect();
+        if let Some(text) = answer.text.as_deref().map(str::trim).filter(|text| !text.is_empty()) {
+            said.push(if said.is_empty() { text.to_owned() } else { format!("user_note: {text}") });
+        }
+        keyed.insert(question.id.clone(), json!({"answers": said}));
+    }
+    json!({"answers": keyed})
+}
+
+fn user_input_question(question: &Value) -> Question {
+    let options: Vec<QuestionOption> = question["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(at, option)| QuestionOption {
+            id: at.to_string(),
+            label: str_field(option, "label").to_owned(),
+            description: Some(str_field(option, "description"))
+                .filter(|text| !text.is_empty())
+                .map(str::to_owned),
+            preview: None,
+        })
+        .collect();
+    let header = str_field(question, "header");
+    Question {
+        header: (!header.is_empty()).then(|| header.to_owned()),
+        question: str_field(question, "question").to_owned(),
+        // A question without options is answered in words.
+        allow_text: options.is_empty() || question["isOther"].as_bool() == Some(true),
+        options,
+        multi_select: false,
+    }
 }
 
 #[derive(Debug, Default)]
@@ -444,7 +511,7 @@ impl Bridge {
             return output;
         }
         for (_, approval) in self.approvals.drain() {
-            output.writes.push(self.peer.respond(&approval.id, json!({"decision": "cancel"})));
+            output.writes.push(self.peer.respond(&approval.id, approval.refusal()));
         }
         let turn = self.turn_id.take();
         match &turn {
@@ -476,6 +543,11 @@ impl Bridge {
             .approvals
             .remove(request_id)
             .ok_or_else(|| format!("no approval request {request_id:?} is pending"))?;
+        if let Some(questions) = &approval.questions {
+            let response =
+                self.peer.respond(&approval.id, user_input_answers(questions, resolution));
+            return Ok(Output { writes: vec![response], ..Output::default() });
+        }
         let decision = match resolution {
             InteractionResolution::Selected(option)
                 if option == "accept" || option == "acceptForSession" =>
@@ -483,7 +555,9 @@ impl Bridge {
                 option.as_str()
             }
             // `cancel` would also stop the turn; a refusal lets the agent go on.
-            InteractionResolution::Selected(_) | InteractionResolution::Text(_) => "decline",
+            InteractionResolution::Selected(_)
+            | InteractionResolution::Text(_)
+            | InteractionResolution::Answers(_) => "decline",
             InteractionResolution::Cancelled => "cancel",
         };
         let response = self.peer.respond(&approval.id, json!({"decision": decision}));
@@ -892,6 +966,10 @@ impl Bridge {
     }
 
     fn request(&mut self, id: Value, method: &str, params: &Value, output: &mut Output) {
+        if method == "item/tool/requestUserInput" {
+            self.ask_user(id, params, output);
+            return;
+        }
         let (default_title, detail) = match method {
             "item/commandExecution/requestApproval" => {
                 ("Run this command?", params.get("command").and_then(Value::as_str))
@@ -924,7 +1002,37 @@ impl Bridge {
                 ],
             }),
         }));
-        self.approvals.insert(request_id, Approval { id });
+        self.approvals.insert(request_id, Approval { id, questions: None });
+    }
+
+    fn ask_user(&mut self, id: Value, params: &Value, output: &mut Output) {
+        let asked: Vec<&Value> = params["questions"].as_array().into_iter().flatten().collect();
+        if !self.turn_open
+            || self.interrupted.contains(str_field(params, "turnId"))
+            || asked.is_empty()
+        {
+            output.writes.push(self.peer.respond(&id, json!({"answers": {}})));
+            return;
+        }
+        let questions: Vec<Question> =
+            asked.iter().map(|question| user_input_question(question)).collect();
+        let kept = asked
+            .iter()
+            .zip(&questions)
+            .map(|(question, shown)| Asked {
+                id: str_field(question, "id").to_owned(),
+                labels: shown.options.iter().map(|option| option.label.clone()).collect(),
+            })
+            .collect();
+        let request_id = id.to_string();
+        output.deltas.push(Delta::InteractionRequest(InteractionAsk {
+            request_id: request_id.clone(),
+            item: Some(str_field(params, "itemId"))
+                .filter(|item| !item.is_empty())
+                .map(|item| ItemKey::Provider(item.to_owned())),
+            request: InteractionRequest::Questions(questions),
+        }));
+        self.approvals.insert(request_id, Approval { id, questions: Some(kept) });
     }
 }
 
@@ -1090,6 +1198,53 @@ mod tests {
         bridge.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
         assert_eq!(bridge.prompt("go").deltas, [Delta::TurnOpen]);
         bridge
+    }
+
+    #[test]
+    fn request_user_input_is_asked_at_once_and_answered_by_question_id() {
+        let mut bridge = started();
+        let ask = json!({"id": 9, "method": "item/tool/requestUserInput", "params": {
+        "threadId": "th", "turnId": "tu", "itemId": "call-1", "isBlocking": true,
+        "questions": [
+            {"id": "scope", "header": "Scope", "question": "How far?", "isOther": true,
+             "options": [{"label": "Small", "description": "One file"},
+                         {"label": "Large", "description": "Everything"}]},
+            {"id": "name", "header": "Name", "question": "What name?", "options": null},
+        ]}})
+        .to_string();
+        let output = bridge.on_line(&ask);
+        let [Delta::InteractionRequest(asked)] = output.deltas.as_slice() else {
+            panic!("expected one interaction, got {:?}", output.deltas);
+        };
+        let InteractionRequest::Questions(questions) = &asked.request else {
+            panic!("expected questions, got {:?}", asked.request);
+        };
+        assert_eq!(questions[0].header.as_deref(), Some("Scope"));
+        assert_eq!(questions[0].options[1].label, "Large");
+        assert_eq!(questions[0].options[1].description.as_deref(), Some("Everything"));
+        assert!(questions[0].allow_text && !questions[0].multi_select);
+        assert!(questions[1].options.is_empty() && questions[1].allow_text);
+
+        let answers = InteractionResolution::Answers(vec![
+            QuestionAnswer { selected: vec!["1".into()], text: Some("but not docs".into()) },
+            QuestionAnswer { selected: vec![], text: Some("qcc".into()) },
+        ]);
+        let reply = bridge.resolve(&asked.request_id, &answers).unwrap();
+        let reply: Value = serde_json::from_str(&reply.writes[0]).unwrap();
+        assert_eq!(reply["id"], 9);
+        assert_eq!(
+            reply["result"],
+            json!({"answers": {"scope": {"answers": ["Large", "user_note: but not docs"]},
+                               "name": {"answers": ["qcc"]}}})
+        );
+
+        // Unanswered, or cut short by an interrupt, it comes back empty.
+        bridge.on_line(&ask);
+        let interrupt = bridge.interrupt();
+        assert!(
+            interrupt.writes.iter().any(|line| line.contains(r#""result":{"answers":{}}"#)),
+            "{interrupt:?}"
+        );
     }
 
     #[test]
@@ -1590,8 +1745,7 @@ mod tests {
         let mcp = notify("error", json!({"willRetry": false, "error": {"message": "mcp down"}}));
         assert_eq!(idle.on_line(&mcp).deltas, [Delta::ProviderError("mcp down".into())]);
 
-        let refused =
-            bridge.on_line(r#"{"id":9,"method":"item/tool/requestUserInput","params":{}}"#);
+        let refused = bridge.on_line(r#"{"id":9,"method":"item/tool/call","params":{}}"#);
         assert!(refused.writes[0].contains("-32601"));
         assert!(bridge.resolve("nope", &InteractionResolution::Cancelled).is_err());
 

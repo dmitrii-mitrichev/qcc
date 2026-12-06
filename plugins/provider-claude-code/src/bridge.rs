@@ -60,19 +60,16 @@ const MCP_POLLS: u32 = 30;
 
 /// Its permission prompt is really a set of questions for the user.
 const ASK_TOOL: &str = "AskUserQuestion";
-/// Joins a permission request's id and a question's index into an interaction id.
-const QUESTION_SEPARATOR: char = '#';
 
 struct Approval {
     tool_use_id: String,
     input: Value,
-    /// Set for `AskUserQuestion`: its questions are asked one at a time.
+    /// Set for `AskUserQuestion`: its questions, asked together.
     asking: Option<Asking>,
 }
 
 struct Asking {
     questions: Vec<Value>,
-    answers: serde_json::Map<String, Value>,
 }
 
 impl Asking {
@@ -83,56 +80,85 @@ impl Asking {
             .filter(|question| !str_field(question, "question").is_empty())
             .cloned()
             .collect();
-        (!questions.is_empty()).then(|| Asking { questions, answers: serde_json::Map::new() })
+        (!questions.is_empty()).then_some(Asking { questions })
     }
 
-    fn next(&self, request_id: &str, tool_use_id: &str) -> Option<Delta> {
-        let index = self.answers.len();
-        let question = self.questions.get(index)?;
-        let mut text = str_field(question, "question").to_owned();
-        // An interaction takes one option or a line of text, so several choices are
-        // typed; the agent reads the answer as written.
-        if question["multiSelect"].as_bool() == Some(true) {
-            text.push_str(" (several may apply: type them separated by commas)");
-        }
-        let options = question["options"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .filter_map(|(at, choice)| {
-                let label = str_field(choice, "label");
-                (!label.is_empty()).then(|| option(&at.to_string(), label, OptionKind::Other))
-            })
-            .collect();
-        Some(Delta::InteractionRequest(InteractionAsk {
-            request_id: format!("{request_id}{QUESTION_SEPARATOR}{index}"),
+    fn request(&self, request_id: &str, tool_use_id: &str) -> Delta {
+        let questions = self.questions.iter().map(asked).collect();
+        Delta::InteractionRequest(InteractionAsk {
+            request_id: request_id.to_owned(),
             item: (!tool_use_id.is_empty()).then(|| ItemKey::Provider(tool_use_id.to_owned())),
-            request: InteractionRequest::Question(QuestionRequest {
-                question: text,
-                options,
-                allow_text: true,
-            }),
-        }))
+            request: InteractionRequest::Questions(questions),
+        })
     }
 
-    /// `None` if the resolution says nothing.
-    fn answer(&mut self, resolution: &InteractionResolution) -> Option<()> {
-        let question = self.questions.get(self.answers.len())?;
-        let answer = match resolution {
-            InteractionResolution::Selected(id) => {
-                let at: usize = id.parse().ok()?;
-                str_field(question["options"].get(at)?, "label").to_owned()
-            }
-            InteractionResolution::Text(text) if !text.trim().is_empty() => text.trim().to_owned(),
-            _ => return None,
+    /// The `answers` Claude Code takes, keyed by question text; `None` unless every
+    /// question has one. Several choices are joined by ", ", as Claude Code joins them.
+    fn answers(
+        &self,
+        resolution: &InteractionResolution,
+    ) -> Option<serde_json::Map<String, Value>> {
+        let InteractionResolution::Answers(answers) = resolution else {
+            return None;
         };
-        self.answers.insert(str_field(question, "question").to_owned(), Value::String(answer));
-        Some(())
+        if answers.len() != self.questions.len() {
+            return None;
+        }
+        let mut keyed = serde_json::Map::new();
+        for (question, answer) in self.questions.iter().zip(answers) {
+            let mut parts: Vec<String> = answer
+                .selected
+                .iter()
+                .filter_map(|id| {
+                    let at: usize = id.parse().ok()?;
+                    Some(str_field(question["options"].get(at)?, "label").to_owned())
+                })
+                .collect();
+            parts.extend(
+                answer
+                    .text
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|text| !text.is_empty())
+                    .map(str::to_owned),
+            );
+            if parts.is_empty() {
+                return None;
+            }
+            keyed.insert(
+                str_field(question, "question").to_owned(),
+                Value::String(parts.join(", ")),
+            );
+        }
+        Some(keyed)
     }
+}
 
-    fn done(&self) -> bool {
-        self.answers.len() == self.questions.len()
+/// One of `AskUserQuestion`'s questions; an option's id is its index.
+fn asked(question: &Value) -> Question {
+    let text = |value: &Value, field: &str| {
+        Some(str_field(value, field)).filter(|text| !text.is_empty()).map(str::to_owned)
+    };
+    let options = question["options"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .filter(|(_, choice)| !str_field(choice, "label").is_empty())
+        .map(|(at, choice)| QuestionOption {
+            id: at.to_string(),
+            label: str_field(choice, "label").to_owned(),
+            description: text(choice, "description"),
+            preview: text(choice, "preview"),
+        })
+        .collect();
+    Question {
+        header: text(question, "header"),
+        question: str_field(question, "question").to_owned(),
+        options,
+        multi_select: question["multiSelect"].as_bool() == Some(true),
+        // Claude Code always offers to write an answer of one's own.
+        allow_text: true,
     }
 }
 
@@ -510,21 +536,29 @@ impl Bridge {
         request_id: &str,
         resolution: &InteractionResolution,
     ) -> Result<Output, String> {
-        if let Some((permission, _)) = request_id.rsplit_once(QUESTION_SEPARATOR)
-            && self.approvals.get(permission).is_some_and(|approval| approval.asking.is_some())
-        {
-            return Ok(self.answer_question(permission, resolution));
-        }
         let approval = self
             .approvals
             .remove(request_id)
             .ok_or_else(|| format!("no permission request {request_id:?} is pending"))?;
-        let line = match resolution {
-            InteractionResolution::Selected(option) if option == "allow" => {
+        let answers = approval.asking.as_ref().map(|asking| asking.answers(resolution));
+        let line = match (answers, resolution) {
+            (Some(Some(answers)), _) => {
+                let mut input = approval.input;
+                if let Some(fields) = input.as_object_mut() {
+                    fields.insert("answers".to_owned(), Value::Object(answers));
+                }
+                success(request_id, &json!({"behavior": "allow", "updatedInput": input}))
+            }
+            // A question left without an answer refuses the whole call.
+            (Some(None), _) => {
+                self.denied.insert(approval.tool_use_id);
+                denial(request_id, "The user did not answer.")
+            }
+            (None, InteractionResolution::Selected(option)) if option == "allow" => {
                 let response = json!({"behavior": "allow", "updatedInput": approval.input});
                 success(request_id, &response)
             }
-            other => {
+            (None, other) => {
                 self.denied.insert(approval.tool_use_id);
                 let message = match other {
                     InteractionResolution::Text(text) => text.as_str(),
@@ -534,37 +568,6 @@ impl Bridge {
             }
         };
         Ok(Output { writes: vec![line.to_string()], ..Output::default() })
-    }
-
-    /// A question left without an answer refuses the whole call.
-    fn answer_question(&mut self, request_id: &str, resolution: &InteractionResolution) -> Output {
-        let mut output = Output::default();
-        let Some(approval) = self.approvals.get_mut(request_id) else {
-            return output;
-        };
-        let Some(asking) = approval.asking.as_mut() else {
-            return output;
-        };
-        if asking.answer(resolution).is_none() {
-            let approval = self.approvals.remove(request_id).expect("looked up above");
-            self.denied.insert(approval.tool_use_id);
-            output.writes.push(denial(request_id, "The user did not answer.").to_string());
-            return output;
-        }
-        if let Some(next) = asking.next(request_id, &approval.tool_use_id) {
-            output.deltas.push(next);
-            return output;
-        }
-        debug_assert!(asking.done());
-        let approval = self.approvals.remove(request_id).expect("looked up above");
-        let mut input = approval.input;
-        let answers = approval.asking.map(|asking| asking.answers).unwrap_or_default();
-        if let Some(fields) = input.as_object_mut() {
-            fields.insert("answers".to_owned(), Value::Object(answers));
-        }
-        let response = json!({"behavior": "allow", "updatedInput": input});
-        output.writes.push(success(request_id, &response).to_string());
-        output
     }
 
     pub fn stopped(&mut self) -> Vec<Delta> {
@@ -733,7 +736,7 @@ impl Bridge {
         if str_field(request, "tool_name") == ASK_TOOL
             && let Some(asking) = Asking::of(&input)
         {
-            output.deltas.extend(asking.next(&request_id, &tool_use_id));
+            output.deltas.push(asking.request(&request_id, &tool_use_id));
             let approval = Approval { tool_use_id, input, asking: Some(asking) };
             self.approvals.insert(request_id, approval);
             return;
@@ -1608,54 +1611,71 @@ mod tests {
     }
 
     #[test]
-    fn ask_user_question_is_asked_question_by_question_and_answered_in_the_input() {
+    fn ask_user_question_is_asked_at_once_and_answered_in_the_input() {
         let input = json!({"questions": [
             {"question": "Which language?", "header": "Lang", "multiSelect": false,
              "options": [{"label": "English", "description": "e"},
-                         {"label": "Russian", "description": "r"}]},
+                         {"label": "Russian", "description": "r", "preview": "Привет"}]},
             {"question": "Which parts?", "header": "Parts", "multiSelect": true,
-             "options": [{"label": "A", "description": "a"}, {"label": "B", "description": "b"}]},
+             "options": [{"label": "A", "description": "a"}, {"label": "B", "description": "b"},
+                         {"label": "C", "description": "c"}]},
+            {"question": "Anything else?", "options": [{"label": "No"}]},
         ]});
         let ask = json!({"type": "control_request", "request_id": "r1",
                          "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
                                      "tool_use_id": "tu-1", "input": input}})
         .to_string();
-        let question = |deltas: &[Delta]| match deltas {
-            [Delta::InteractionRequest(ask)] => match &ask.request {
-                InteractionRequest::Question(question) => {
-                    (ask.request_id.clone(), question.clone())
-                }
-                other => panic!("expected a question, got {other:?}"),
-            },
-            other => panic!("expected one interaction, got {other:?}"),
-        };
         let mut bridge = Bridge::new(None);
         bridge.prompt("go");
 
-        let (id, first) = question(&bridge.on_line(&ask).deltas);
-        assert_eq!(id, "r1#0");
-        assert_eq!(first.question, "Which language?");
-        let labels: Vec<&str> = first.options.iter().map(|o| o.label.as_str()).collect();
-        assert_eq!(labels, ["English", "Russian"]);
-        assert!(first.allow_text);
+        let output = bridge.on_line(&ask);
+        let [Delta::InteractionRequest(asked)] = output.deltas.as_slice() else {
+            panic!("expected one interaction, got {:?}", output.deltas);
+        };
+        assert_eq!(asked.request_id, "r1");
+        assert_eq!(asked.item, Some(ItemKey::Provider("tu-1".into())));
+        let InteractionRequest::Questions(questions) = &asked.request else {
+            panic!("expected questions, got {:?}", asked.request);
+        };
+        assert_eq!(questions.len(), 3);
+        assert_eq!(questions[0].header.as_deref(), Some("Lang"));
+        assert_eq!(questions[0].question, "Which language?");
+        assert_eq!(
+            questions[0].options[1],
+            QuestionOption {
+                id: "1".into(),
+                label: "Russian".into(),
+                description: Some("r".into()),
+                preview: Some("Привет".into()),
+            }
+        );
+        assert!(!questions[0].multi_select && questions[1].multi_select);
+        assert!(questions.iter().all(|question| question.allow_text));
+        assert_eq!(questions[2].header, None);
+        assert_eq!(questions[2].options[0].description, None);
 
-        let next = bridge.resolve(&id, &InteractionResolution::Selected("1".into())).unwrap();
-        assert_eq!(next.writes, Vec::<String>::new());
-        let (id, second) = question(&next.deltas);
-        assert_eq!(id, "r1#1");
-        assert!(second.question.starts_with("Which parts? (several"), "{}", second.question);
-
-        let last = bridge.resolve(&id, &InteractionResolution::Text("A, B".into())).unwrap();
-        assert_eq!(last.deltas, []);
-        let reply: Value = serde_json::from_str(&last.writes[0]).unwrap();
+        let answer = |selected: &[&str], text: Option<&str>| QuestionAnswer {
+            selected: selected.iter().map(|id| (*id).to_owned()).collect(),
+            text: text.map(str::to_owned),
+        };
+        let answers = InteractionResolution::Answers(vec![
+            answer(&["1"], None),
+            answer(&["0", "2"], Some(" and D ")),
+            answer(&[], Some("Tests, please")),
+        ]);
+        let reply = bridge.resolve("r1", &answers).unwrap();
+        assert_eq!(reply.deltas, []);
+        let reply: Value = serde_json::from_str(&reply.writes[0]).unwrap();
         let response = &reply["response"]["response"];
         assert_eq!(reply["response"]["request_id"], "r1");
         assert_eq!(response["behavior"], "allow");
         assert_eq!(
             response["updatedInput"]["answers"],
-            json!({"Which language?": "Russian", "Which parts?": "A, B"})
+            json!({"Which language?": "Russian", "Which parts?": "A, C, and D",
+                   "Anything else?": "Tests, please"})
         );
         assert_eq!(response["updatedInput"]["questions"], input["questions"]);
+        assert!(bridge.resolve("r1", &answers).is_err(), "answered once");
     }
 
     #[test]
@@ -1664,19 +1684,28 @@ mod tests {
             json!({"type": "control_request", "request_id": id,
                    "request": {"subtype": "can_use_tool", "tool_name": "AskUserQuestion",
                                "tool_use_id": format!("tu-{id}"),
-                               "input": {"questions": [{"question": "Go?", "options": []}]}}})
+                               "input": {"questions": [{"question": "Go?", "options": []},
+                                                       {"question": "Now?", "options": []}]}}})
             .to_string()
         };
         let mut bridge = Bridge::new(None);
         bridge.prompt("go");
         bridge.on_line(&ask("r1"));
-        let refused = bridge.resolve("r1#0", &InteractionResolution::Cancelled).unwrap();
+        let refused = bridge.resolve("r1", &InteractionResolution::Cancelled).unwrap();
         assert!(refused.writes[0].contains("\"behavior\":\"deny\""), "{refused:?}");
-        assert!(bridge.resolve("r1#0", &InteractionResolution::Text("y".into())).is_err());
+        assert!(bridge.resolve("r1", &InteractionResolution::Text("y".into())).is_err());
 
         bridge.on_line(&ask("r2"));
+        let half = InteractionResolution::Answers(vec![
+            QuestionAnswer { selected: Vec::new(), text: Some("yes".into()) },
+            QuestionAnswer { selected: Vec::new(), text: Some("  ".into()) },
+        ]);
+        let refused = bridge.resolve("r2", &half).unwrap();
+        assert!(refused.writes[0].contains("\"behavior\":\"deny\""), "{refused:?}");
+
+        bridge.on_line(&ask("r3"));
         let interrupt = bridge.interrupt();
-        assert!(interrupt.writes[1].contains("\"request_id\":\"r2\""), "{interrupt:?}");
+        assert!(interrupt.writes[1].contains("\"request_id\":\"r3\""), "{interrupt:?}");
         assert!(interrupt.writes[1].contains("\"behavior\":\"deny\""));
     }
 

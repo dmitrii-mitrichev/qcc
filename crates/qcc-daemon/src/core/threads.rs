@@ -12,7 +12,7 @@ use qcc_protocol::methods::{
     ThreadSetModeParams, ThreadSetParentParams, ThreadSetProjectParams, ThreadSpawnParams,
     ThreadStopParams, ThreadUnqueueParams, ThreadUnqueueResult,
 };
-use qcc_runtime::{ForkStart, NewThread};
+use qcc_runtime::{EngineError, ForkStart, NewThread, Resolved};
 
 /// Why a thread is made, beyond what its parameters say.
 pub(super) enum SpawnOrigin {
@@ -948,9 +948,14 @@ impl Core {
         }
         let engine =
             self.supervisor.engine(&thread_id).map_err(|_| thread_not_found(&thread_id))?;
-        let (request_id, events) = engine
-            .resolve_interaction(interaction_id, resolution.clone(), now_ms())
-            .map_err(|error| RpcError::new(codes::INTERACTION_NOT_PENDING, error.to_string()))?;
+        let Resolved { request_id, resolution, events } =
+            engine.resolve_interaction(interaction_id, resolution, now_ms()).map_err(|error| {
+                let code = match error {
+                    EngineError::InteractionNotPending(_) => codes::INTERACTION_NOT_PENDING,
+                    EngineError::InvalidAnswer(_) => codes::INVALID_PARAMS,
+                };
+                RpcError::new(code, error.to_string())
+            })?;
         self.commit(events);
         self.call_provider(&thread_id, Action::Resolve, None, |thread| {
             ProviderRequest::ResolveInteraction { thread, request_id, resolution }

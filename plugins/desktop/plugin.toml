@@ -2,7 +2,7 @@ id = "desktop"
 name = "Desktop"
 description = "The qcc-desktop skill: how agents look at and change the desktop app's layout and settings with `qcc desktop`."
 version = "0.1.0"
-api = "0.9"
+api = "0.10"
 wasm = "plugin.wasm"
 
 [permissions]

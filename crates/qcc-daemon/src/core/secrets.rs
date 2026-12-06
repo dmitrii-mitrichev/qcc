@@ -399,8 +399,8 @@ impl Core {
         resolution: InteractionResolution,
     ) {
         let Ok(engine) = self.supervisor.engine(thread) else { return };
-        if let Ok((_, events)) = engine.resolve_interaction(id, resolution, now_ms()) {
-            self.commit(events);
+        if let Ok(resolved) = engine.resolve_interaction(id, resolution, now_ms()) {
+            self.commit(resolved.events);
         }
     }
 
@@ -416,7 +416,7 @@ impl Core {
         let declined = match resolution {
             InteractionResolution::Cancelled => true,
             InteractionResolution::Selected { option_id } => option_id == SECRET_DECLINED,
-            InteractionResolution::Text { .. } => false,
+            InteractionResolution::Text { .. } | InteractionResolution::Answers { .. } => false,
         };
         if !declined || ask.storing {
             return Some(Err(invalid(
@@ -452,9 +452,9 @@ impl Core {
                 InteractionResolution::Selected { option_id } if option_id == SECRET_STORED => {
                     SecretAskOutcome::Stored
                 }
-                InteractionResolution::Selected { .. } | InteractionResolution::Text { .. } => {
-                    SecretAskOutcome::Declined
-                }
+                InteractionResolution::Selected { .. }
+                | InteractionResolution::Text { .. }
+                | InteractionResolution::Answers { .. } => SecretAskOutcome::Declined,
                 InteractionResolution::Cancelled => SecretAskOutcome::Cancelled,
             };
             let SecretAsk { name, scope, responder, .. } = ask;

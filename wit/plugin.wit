@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.9.0;
+package qcc:plugin@0.10.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -156,21 +156,46 @@ interface types {
     options: list<interaction-option>,
   }
 
-  record question-request {
+  record question-option {
+    /// Unique within its question; what an answer names.
+    id: string,
+    label: string,
+    description: option<string>,
+    /// What choosing it would look like (a snippet, a mockup), shown in a
+    /// monospace block.
+    preview: option<string>,
+  }
+
+  record question {
+    /// A short title for the question's tab or step.
+    header: option<string>,
     question: string,
-    options: list<interaction-option>,
+    options: list<question-option>,
+    /// Several options may be chosen together.
+    multi-select: bool,
+    /// Free text may be written instead of, or along with, the options.
     allow-text: bool,
+  }
+
+  /// The answer to one question.
+  record question-answer {
+    /// The ids of the chosen options, in the order they were offered.
+    selected: list<string>,
+    text: option<string>,
   }
 
   variant interaction-request {
     approval(approval-request),
-    question(question-request),
+    /// Questions asked together and answered together, in one go.
+    questions(list<question>),
   }
 
   variant interaction-resolution {
     /// The id of the chosen option.
     selected(string),
     text(string),
+    /// One answer per question of a `questions` request, in its order.
+    answers(list<question-answer>),
     /// Nobody answered: the turn settled or the session went away first.
     cancelled,
   }

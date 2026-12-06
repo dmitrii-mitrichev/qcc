@@ -16,11 +16,13 @@ import type {
   InteractionResolution,
   ThreadId,
 } from "../../api/protocol.gen";
+import { answersSummary } from "../../state/questions";
 import { store } from "../../state/store";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { Trace, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
+import { QuestionsPrompt } from "./QuestionsPrompt";
 import { SecretPrompt } from "./SecretPrompt";
 
 function optionVariant(option: InteractionOption) {
@@ -33,6 +35,10 @@ function requestTitle(request: InteractionRequest): string {
       return request.title;
     case "question":
       return request.question;
+    case "questions":
+      return request.questions.length === 1
+        ? (request.questions[0]?.question ?? "")
+        : `${request.questions.length} questions`;
     case "secret":
       return `The agent asks for the secret ${request.name}`;
   }
@@ -43,10 +49,13 @@ type Props = { threadId: ThreadId; id: InteractionId; request: InteractionReques
 export function InteractionPrompt(props: Props) {
   const { request } = props;
   if (request.type === "secret") return <SecretPrompt threadId={props.threadId} id={props.id} request={request} />;
+  if (request.type === "questions")
+    return <QuestionsPrompt threadId={props.threadId} id={props.id} questions={request.questions} />;
   return <QuestionPrompt {...props} request={request} />;
 }
 
-function QuestionPrompt(props: Props & { request: Exclude<InteractionRequest, { type: "secret" }> }) {
+/** An approval, or a single question as older journals hold it. */
+function QuestionPrompt(props: Props & { request: Extract<InteractionRequest, { type: "approval" | "question" }> }) {
   const { threadId, id, request } = props;
   const [text, setText] = useState("");
   const [sent, setSent] = useState(false);
@@ -118,14 +127,17 @@ function QuestionPrompt(props: Props & { request: Exclude<InteractionRequest, { 
 export function InteractionOutcome(props: { request: InteractionRequest; resolution: InteractionResolution }) {
   const { request, resolution } = props;
   if (request.type === "secret") return <SecretOutcome request={request} resolution={resolution} />;
+  const options = request.type === "questions" ? [] : (request.options ?? []);
   const option =
-    resolution.type === "selected" ? (request.options ?? []).find((candidate) => candidate.id === resolution.option_id) : undefined;
+    resolution.type === "selected" ? options.find((candidate) => candidate.id === resolution.option_id) : undefined;
   const answer =
     resolution.type === "selected"
       ? (option?.label ?? resolution.option_id)
       : resolution.type === "text"
         ? resolution.text
-        : "not answered";
+        : resolution.type === "answers" && request.type === "questions"
+          ? answersSummary(request.questions, resolution.answers)
+          : "not answered";
   const denied = option?.kind === "deny";
   const icon =
     resolution.type === "cancelled" ? <CircleSlashIcon /> : denied ? <CircleXIcon /> : <CircleCheckIcon />;

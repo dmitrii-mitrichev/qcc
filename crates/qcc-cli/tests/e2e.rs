@@ -266,7 +266,8 @@ fn question_is_answered_from_the_cli() {
     let id = daemon.spawn("/ask Deploy to production?");
 
     let request = daemon.wait_for(&id, "interaction/requested");
-    assert_eq!(request["request"]["question"], "Deploy to production?");
+    assert_eq!(request["request"]["type"], "questions");
+    assert_eq!(request["request"]["questions"][0]["question"], "Deploy to production?");
     assert_eq!(daemon.thread(&id)["status"], "active");
     let interaction = request["interaction_id"].as_str().unwrap();
 
@@ -284,6 +285,48 @@ fn question_is_answered_from_the_cli() {
     let again = daemon.qcc(&["interaction", "resolve", &id, interaction, "--cancel"]);
     assert!(!again.ok);
     assert!(again.stderr.contains("is not pending"), "{}", again.stderr);
+}
+
+#[test]
+fn questions_asked_together_are_answered_together() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("/survey");
+
+    let request = daemon.wait_for(&id, "interaction/requested");
+    let questions = request["request"]["questions"].as_array().unwrap();
+    assert_eq!(questions.len(), 3);
+    assert_eq!(questions[1]["multi_select"], true);
+    assert!(questions[2]["options"][0]["preview"].is_string());
+    let interaction = request["interaction_id"].as_str().unwrap();
+
+    let human = daemon.qcc(&["thread", "show", &id]);
+    assert!(human.stdout.contains("? [Checks] Which checks should run before a commit? (several"));
+    assert!(human.stdout.contains("--answer <ids>[=<text>]"), "{}", human.stdout);
+
+    // Every question needs its answer, and each answer has to fit its question.
+    let resolve = |answers: &[&str]| {
+        let mut args = vec!["interaction", "resolve", &id, interaction];
+        for answer in answers {
+            args.extend(["--answer", answer]);
+        }
+        daemon.qcc(&args)
+    };
+    let short = resolve(&["en", "fmt"]);
+    assert!(!short.ok);
+    assert!(short.stderr.contains("asks 3 questions"), "{}", short.stderr);
+    let two = resolve(&["en,ru", "fmt", "tabs"]);
+    assert!(two.stderr.contains("question 1: only one option"), "{}", two.stderr);
+    let single = daemon.qcc(&["interaction", "resolve", &id, interaction, "--option", "en"]);
+    assert!(!single.ok, "one option does not answer three questions");
+
+    let answered = resolve(&["ru", "fmt,test=and docs", "=a wizard"]);
+    assert!(answered.ok, "{}", answered.stderr);
+    daemon.wait_for(&id, "turn/completed");
+    assert_eq!(
+        messages(&daemon.events(&id)),
+        ["You answered:\n1. ru\n2. fmt, test, and docs\n3. a wizard"]
+    );
 }
 
 #[test]

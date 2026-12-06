@@ -41,7 +41,10 @@ pub use fork::{TurnRecord, fork_blocker, turns};
 pub use ids::{
     AutomationId, CommentId, InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId,
 };
-pub use interaction::{InteractionOption, InteractionRequest, InteractionResolution, OptionKind};
+pub use interaction::{
+    InteractionOption, InteractionRequest, InteractionResolution, OptionKind, Question,
+    QuestionAnswer, QuestionOption,
+};
 pub use item::{Item, ItemShape, ItemStatus, SubAgent, Todo, TodoStatus};
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
 pub use project::{

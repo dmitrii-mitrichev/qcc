@@ -14,6 +14,19 @@ use crate::timeline::Timeline;
 pub enum EngineError {
     #[error("interaction {0} is not pending")]
     InteractionNotPending(InteractionId),
+    #[error("{0}")]
+    InvalidAnswer(String),
+}
+
+/// An answer the engine recorded.
+#[derive(Debug, PartialEq)]
+pub struct Resolved {
+    /// The provider-side id the resolution has to be delivered with.
+    pub request_id: String,
+    /// The answer as it goes to the provider: a single question's `Selected` or
+    /// `Text` becomes `Answers`.
+    pub resolution: InteractionResolution,
+    pub events: Vec<ThreadEvent>,
 }
 
 /// One thread: its projection, its assembler and its sequence counter.
@@ -380,21 +393,27 @@ impl ThreadEngine {
         (id, self.emit(vec![payload], now))
     }
 
-    /// Record the user's answer. Returns the provider-side request id the resolution
-    /// has to be delivered with.
+    /// Record the user's answer, checked against what was asked (see
+    /// [`InteractionRequest::accept`]).
     pub fn resolve_interaction(
         &mut self,
         interaction_id: InteractionId,
         resolution: InteractionResolution,
         now: u64,
-    ) -> Result<(String, Vec<ThreadEvent>), EngineError> {
+    ) -> Result<Resolved, EngineError> {
+        let request = self
+            .assembler
+            .pending_request(&interaction_id)
+            .ok_or_else(|| EngineError::InteractionNotPending(interaction_id.clone()))?;
+        let resolution = request.accept(resolution).map_err(EngineError::InvalidAnswer)?;
         let request_id = self
             .assembler
             .take_interaction(&interaction_id)
             .ok_or_else(|| EngineError::InteractionNotPending(interaction_id.clone()))?;
-        let events =
-            self.emit(vec![EventPayload::InteractionResolved { interaction_id, resolution }], now);
-        Ok((request_id, events))
+        let resolved =
+            EventPayload::InteractionResolved { interaction_id, resolution: resolution.clone() };
+        let events = self.emit(vec![resolved], now);
+        Ok(Resolved { request_id, resolution, events })
     }
 
     /// Settle whatever is still open as interrupted. The backstop after a provider was

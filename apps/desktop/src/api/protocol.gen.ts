@@ -730,7 +730,17 @@ export type InteractionOption = {
 	kind: OptionKind,
 };
 
-export type InteractionRequest = { type: "approval"; title: string; detail?: string | null; options: InteractionOption[] } | { type: "question"; question: string; options?: InteractionOption[]; allow_text?: boolean } | 
+export type InteractionRequest = { type: "approval"; title: string; detail?: string | null; options: InteractionOption[] } | 
+/**
+ *  Questions asked together and answered together, resolved with
+ *  [`InteractionResolution::Answers`].
+ */
+{ type: "questions"; questions: Question[] } | 
+/**
+ *  A single question, as journals written before [`Self::Questions`] hold it.
+ *  Nothing asks it any more; resolved with `Selected` or `Text`.
+ */
+{ type: "question"; question: string; options?: InteractionOption[]; allow_text?: boolean } | 
 /**
  *  An agent asked for a secret (`qcc secret ask`). The core makes this request,
  *  not a provider; the value goes straight to the secret store, and the
@@ -741,6 +751,8 @@ export type InteractionRequest = { type: "approval"; title: string; detail?: str
 prompt: string; scope: SecretScope };
 
 export type InteractionResolution = { type: "selected"; option_id: string } | { type: "text"; text: string } | 
+/**  One answer per question of [`InteractionRequest::Questions`], in its order. */
+{ type: "answers"; answers: QuestionAnswer[] } | 
 /**  Nobody answered: the turn settled or the session went away first. */
 { type: "cancelled" };
 
@@ -1251,6 +1263,31 @@ export type ProviderSkillsParams = {
 export type ProviderSkillsResult = {
 	/**  By name. Empty when the agent cannot tell. */
 	skills: AgentSkill[],
+};
+
+export type Question = {
+	/**  A short title for the question's tab. */
+	header?: string | null,
+	question: string,
+	options?: QuestionOption[],
+	multi_select?: boolean,
+	/**  Free text may be written instead of, or along with, the options. */
+	allow_text?: boolean,
+};
+
+export type QuestionAnswer = {
+	/**  The ids of the chosen options. */
+	selected?: string[],
+	text?: string | null,
+};
+
+export type QuestionOption = {
+	/**  Unique within its question; what [`QuestionAnswer::selected`] names. */
+	id: string,
+	label: string,
+	description?: string | null,
+	/**  What choosing it would look like, shown in a monospace block. */
+	preview?: string | null,
 };
 
 export type RevealedSecret = {

@@ -5,9 +5,9 @@ use qcc_client::protocol::methods::{
 };
 use qcc_domain::{
     Attachment, ChangeKind, ContextKind, EnvironmentChanges, EnvironmentState, EventPayload,
-    InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState, PermissionMode,
-    ProviderLimits, SettingKind, SubAgent, Thread, ThreadEvent, ThreadId, ThreadState,
-    ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
+    InteractionId, InteractionRequest, Item, ItemShape, ItemStatus, LimitStatus, McpState,
+    PermissionMode, ProviderLimits, Question, SettingKind, SubAgent, Thread, ThreadEvent, ThreadId,
+    ThreadState, ThreadStatus, Todo, TodoStatus, TurnStatus, WaitKind,
 };
 
 fn status(status: ThreadStatus) -> &'static str {
@@ -622,6 +622,9 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
                 InteractionRequest::Question { question, options, allow_text } => {
                     (question.clone(), options, *allow_text)
                 }
+                InteractionRequest::Questions { questions } => {
+                    return Some(questions_prompt(&event.thread_id, interaction_id, questions));
+                }
                 InteractionRequest::Secret { name, prompt, scope } => {
                     return Some(format!(
                         "? the agent asks for the secret {name} ({scope}): {prompt}\n  answer: \
@@ -775,4 +778,42 @@ pub fn limits(limits: &ProviderLimits, now: u64) -> Vec<String> {
         );
     }
     lines
+}
+
+/// Each question with its options' ids, and how to answer them all.
+fn questions_prompt(
+    thread: &ThreadId,
+    interaction: &InteractionId,
+    questions: &[Question],
+) -> String {
+    let mut lines = Vec::new();
+    for question in questions {
+        let header =
+            question.header.as_deref().map(|header| format!("[{header}] ")).unwrap_or_default();
+        let several = if question.multi_select { " (several may apply)" } else { "" };
+        lines.push(format!("? {header}{}{several}", question.question));
+        for option in &question.options {
+            let description =
+                option.description.as_deref().map(|text| format!(" — {text}")).unwrap_or_default();
+            lines.push(format!("    {}  {}{description}", option.id, option.label));
+        }
+    }
+    let command = format!("qcc interaction resolve {thread} {interaction}");
+    match questions {
+        [only] => {
+            let mut answers: Vec<String> =
+                only.options.iter().map(|option| format!("--option {}", option.id)).collect();
+            if only.multi_select {
+                answers.push("--answer <id>,<id>".to_owned());
+            }
+            if only.allow_text {
+                answers.push("--text <answer>".to_owned());
+            }
+            lines.push(format!("  answer: {command} {}", answers.join(" | ")));
+        }
+        _ => lines.push(format!(
+            "  answer: {command} --answer <ids>[=<text>] (once per question, in order) | --cancel"
+        )),
+    }
+    lines.join("\n")
 }

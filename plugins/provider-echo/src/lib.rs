@@ -13,6 +13,8 @@
 //! | `/subagent-bg <ms> <task>` | a sub-agent in the background: the call returns and  |
 //! |                      | the turn ends; it takes a step every `<ms>` and is waited on |
 //! | `/ask <question>`    | asks the user a question and echoes the answer               |
+//! | `/survey`            | asks three questions at once (one takes several options, one |
+//! |                      | shows previews) and echoes the answers                       |
 //! | `/approve <command>` | asks for approval of a command item (not in `auto`/`full`;  |
 //! |                      | refused without asking in `read-only`)                       |
 //! | `/exec <prog> <args>`| runs a process and streams its stdout                        |
@@ -543,14 +545,22 @@ impl Echo {
                 out.push(Delta::InteractionRequest(InteractionAsk {
                     request_id: request_id.clone(),
                     item: None,
-                    request: InteractionRequest::Question(QuestionRequest {
+                    request: InteractionRequest::Questions(vec![Question {
+                        header: None,
                         question: rest.to_owned(),
-                        options: vec![
-                            option("yes", "Yes", OptionKind::Other),
-                            option("no", "No", OptionKind::Other),
-                        ],
+                        options: vec![choice("yes", "Yes", None), choice("no", "No", None)],
+                        multi_select: false,
                         allow_text: true,
-                    }),
+                    }]),
+                }));
+                session.turn = Some(Turn::Asking { request_id });
+            }
+            "/survey" => {
+                let request_id = session.request_id();
+                out.push(Delta::InteractionRequest(InteractionAsk {
+                    request_id: request_id.clone(),
+                    item: None,
+                    request: InteractionRequest::Questions(survey()),
                 }));
                 session.turn = Some(Turn::Asking { request_id });
             }
@@ -916,6 +926,7 @@ impl Provider for Echo {
                 let reply = match &answer.resolution {
                     InteractionResolution::Selected(option) => format!("You chose {option}."),
                     InteractionResolution::Text(text) => format!("You said: {text}"),
+                    InteractionResolution::Answers(answers) => echo_answers(answers),
                     InteractionResolution::Cancelled => "Never mind.".to_owned(),
                 };
                 vec![text(reply), text_close(), completed()]
@@ -1077,6 +1088,7 @@ impl Ui for Echo {
             ("/slow <text>", "streams one word per tick; can be interrupted"),
             ("/tool <name>", "a tool call"),
             ("/ask <question>", "asks a question"),
+            ("/survey", "asks three questions at once"),
             ("/approve <command>", "asks for approval"),
             ("/exec echo <args>", "runs a process"),
             ("/card <text>", "an item this plugin draws itself"),
@@ -1342,3 +1354,87 @@ impl Plugin for Echo {
 }
 
 qcc_plugin_sdk::export_plugin!(Echo);
+
+fn choice(id: &str, label: &str, description: Option<&str>) -> QuestionOption {
+    QuestionOption {
+        id: id.to_owned(),
+        label: label.to_owned(),
+        description: description.map(str::to_owned),
+        preview: None,
+    }
+}
+
+fn survey() -> Vec<Question> {
+    let layout = |id: &str, label: &str, description: &str, preview: &str| QuestionOption {
+        preview: Some(preview.to_owned()),
+        ..choice(id, label, Some(description))
+    };
+    vec![
+        Question {
+            header: Some("Language".into()),
+            question: "Which language should the docs be in?".into(),
+            options: vec![
+                choice("en", "English", Some("The default for the project")),
+                choice("ru", "Russian", Some("For the team's own notes")),
+            ],
+            multi_select: false,
+            allow_text: true,
+        },
+        Question {
+            header: Some("Checks".into()),
+            question: "Which checks should run before a commit?".into(),
+            options: vec![
+                choice("fmt", "Format", Some("rustfmt and prettier")),
+                choice("lint", "Lint", Some("clippy with warnings as errors")),
+                choice("test", "Tests", Some("The whole workspace")),
+            ],
+            multi_select: true,
+            allow_text: true,
+        },
+        Question {
+            header: Some("Layout".into()),
+            question: "How should the settings page be laid out?".into(),
+            options: vec![
+                layout(
+                    "tabs",
+                    "Tabs",
+                    "One tab per section",
+                    "[ General | Agents | Keys ]\n\n  Theme      ( ) Light (x) Dark\n  Font size  [ 13 ]",
+                ),
+                layout(
+                    "list",
+                    "One list",
+                    "Every setting on one page",
+                    "General\n  Theme      ( ) Light (x) Dark\nAgents\n  Default    [ claude-code ]",
+                ),
+            ],
+            multi_select: false,
+            allow_text: true,
+        },
+    ]
+}
+
+/// One line per question: the ids of the chosen options and the text, if any.
+fn echo_answers(answers: &[QuestionAnswer]) -> String {
+    let said = |answer: &QuestionAnswer| {
+        let mut parts = answer.selected.clone();
+        parts.extend(answer.text.clone());
+        parts.join(", ")
+    };
+    match answers {
+        [QuestionAnswer { selected, text: None }] if selected.len() == 1 => {
+            format!("You chose {}.", selected[0])
+        }
+        [QuestionAnswer { selected, text: Some(text) }] if selected.is_empty() => {
+            format!("You said: {text}")
+        }
+        answers => {
+            let lines: Vec<String> = answers
+                .iter()
+                .enumerate()
+                .map(|(at, answer)| format!("{}. {}", at + 1, said(answer)))
+                .collect();
+            format!("You answered:\n{}", lines.join("\n"))
+        }
+    }
+}

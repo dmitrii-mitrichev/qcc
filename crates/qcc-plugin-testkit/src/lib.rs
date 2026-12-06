@@ -29,7 +29,7 @@ use qcc_plugin_host::{
 };
 /// What a test asks of a provider beyond a session's own requests, and its answers.
 pub use qcc_plugin_host::{Outcome, ProviderRequest};
-use qcc_runtime::{GrammarViolation, NewThread, SequentialMint, ThreadEngine, Timeline};
+use qcc_runtime::{GrammarViolation, NewThread, Resolved, SequentialMint, ThreadEngine, Timeline};
 
 pub use bench::{Bench, BenchBuilder, Daemon, Network};
 pub use qcc_plugin_host::{
@@ -339,9 +339,9 @@ impl Harness {
     /// Answer the oldest pending interaction.
     pub fn resolve(&mut self, resolution: InteractionResolution) -> Result<(), PluginError> {
         let interaction_id = self.pending_interaction().expect("an interaction is pending");
-        let (request_id, events) = self
+        let Resolved { request_id, resolution, events } = self
             .engine
-            .resolve_interaction(interaction_id, resolution.clone(), 0)
+            .resolve_interaction(interaction_id, resolution, 0)
             .expect("pending interaction");
         self.events.extend(events);
         let thread = self.thread_id.clone();

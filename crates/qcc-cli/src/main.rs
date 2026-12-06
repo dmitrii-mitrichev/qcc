@@ -33,7 +33,7 @@ use qcc_client::protocol::methods::{
     SettingsSet, SettingsSetParams,
 };
 use qcc_client::protocol::paths;
-use qcc_domain::{InteractionId, InteractionResolution, ProviderId, ThreadId};
+use qcc_domain::{InteractionId, InteractionResolution, ProviderId, QuestionAnswer, ThreadId};
 use serde::Serialize;
 
 use automation::AutomationCommand;
@@ -150,6 +150,10 @@ struct Answer {
     /// Answer with free text.
     #[arg(long)]
     text: Option<String>,
+    /// Answer one of several questions asked together: give it once per question, in
+    /// order. `a,b` picks options by id, `=words` writes an answer, `a=words` does both.
+    #[arg(long, value_name = "OPTIONS[=TEXT]")]
+    answer: Vec<String>,
     /// Decline to answer.
     #[arg(long)]
     cancel: bool,
@@ -296,6 +300,9 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
                     InteractionResolution::Selected { option_id }
                 }
                 Answer { text: Some(text), .. } => InteractionResolution::Text { text },
+                Answer { answer, .. } if !answer.is_empty() => InteractionResolution::Answers {
+                    answers: answer.iter().map(|answer| question_answer(answer)).collect(),
+                },
                 Answer { .. } => InteractionResolution::Cancelled,
             };
             client
@@ -576,4 +583,33 @@ fn plugin_command(args: Vec<String>) -> anyhow::Result<(CommandRunParams, Vec<St
     let params =
         CommandRunParams { plugin, command, thread_id: thread_id.map(ThreadId::new), args: values };
     Ok((params, words))
+}
+
+/// One `--answer`: option ids separated by commas, then `=` and text, either part
+/// optional.
+fn question_answer(answer: &str) -> QuestionAnswer {
+    let (options, text) = match answer.split_once('=') {
+        Some((options, text)) => (options, Some(text.to_owned())),
+        None => (answer, None),
+    };
+    let selected =
+        options.split(',').map(str::trim).filter(|id| !id.is_empty()).map(str::to_owned).collect();
+    QuestionAnswer { selected, text }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_names_options_and_text() {
+        let answer = |selected: &[&str], text: Option<&str>| QuestionAnswer {
+            selected: selected.iter().map(|id| (*id).to_owned()).collect(),
+            text: text.map(str::to_owned),
+        };
+        assert_eq!(question_answer("0"), answer(&["0"], None));
+        assert_eq!(question_answer("0, 2"), answer(&["0", "2"], None));
+        assert_eq!(question_answer("=my own"), answer(&[], Some("my own")));
+        assert_eq!(question_answer("1=and a=b"), answer(&["1"], Some("and a=b")));
+    }
 }

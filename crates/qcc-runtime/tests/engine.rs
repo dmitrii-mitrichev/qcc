@@ -1,7 +1,7 @@
 use qcc_domain::{
     Delta, EventPayload, InteractionRequest, InteractionResolution, ItemKey, ItemShape,
-    McpServerStatus, McpState, TextChannel, Thread, ThreadEvent, ThreadStatus, TurnStatus,
-    WaitKind, WaitReport,
+    McpServerStatus, McpState, Question, QuestionAnswer, TextChannel, Thread, ThreadEvent,
+    ThreadStatus, TurnStatus, WaitKind, WaitReport,
 };
 use qcc_runtime::{EngineError, NewThread, SequentialMint, Supervisor, SupervisorError, Timeline};
 
@@ -251,10 +251,14 @@ fn interaction_roundtrip() {
             Delta::InteractionRequest {
                 request_id: "p1".into(),
                 item: None,
-                request: InteractionRequest::Question {
-                    question: "which?".into(),
-                    options: vec![],
-                    allow_text: true,
+                request: InteractionRequest::Questions {
+                    questions: vec![Question {
+                        header: None,
+                        question: "which?".into(),
+                        options: vec![],
+                        multi_select: false,
+                        allow_text: true,
+                    }],
                 },
             },
         ],
@@ -265,10 +269,22 @@ fn interaction_roundtrip() {
     };
 
     let resolution = InteractionResolution::Text { text: "that one".into() };
-    let (request_id, events) =
+    let wrong = InteractionResolution::Selected { option_id: "nope".into() };
+    assert!(matches!(
+        engine.resolve_interaction(interaction_id.clone(), wrong, 4),
+        Err(EngineError::InvalidAnswer(_))
+    ));
+    let resolved =
         engine.resolve_interaction(interaction_id.clone(), resolution.clone(), 4).unwrap();
-    assert_eq!(request_id, "p1");
-    assert_eq!(types(&events), ["interaction/resolved"]);
+    assert_eq!(resolved.request_id, "p1");
+    // A single question's text is its one answer.
+    assert_eq!(
+        resolved.resolution,
+        InteractionResolution::Answers {
+            answers: vec![QuestionAnswer { selected: vec![], text: Some("that one".into()) }]
+        }
+    );
+    assert_eq!(types(&resolved.events), ["interaction/resolved"]);
     assert_eq!(
         engine.resolve_interaction(interaction_id.clone(), resolution, 5),
         Err(EngineError::InteractionNotPending(interaction_id.clone()))
@@ -561,14 +577,14 @@ fn a_request_of_the_core_waits_like_a_providers_and_a_turn_end_cancels_it() {
     assert_eq!(engine.thread().pending_interactions.len(), 1);
 
     // Answered, it is gone.
-    let (_, events) = engine
+    let resolved = engine
         .resolve_interaction(
             asked,
             InteractionResolution::Selected { option_id: "stored".into() },
             150,
         )
         .unwrap();
-    journal.extend(events);
+    journal.extend(resolved.events);
     assert!(engine.thread().pending_interactions.is_empty());
 
     // Not answered before the turn ends, it is cancelled with the turn.
