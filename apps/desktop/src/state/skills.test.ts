@@ -1,7 +1,21 @@
 import { describe, expect, it } from "vitest";
 
 import type { SkillStatus, Thread } from "../api/protocol.gen";
-import { offeredCommands, offeredSkills, skillOff, threadSkills, visibleSkills, withSkillOff } from "./skills";
+import {
+  QCC_GROUP,
+  agentSkillEntries,
+  groupOpen,
+  matchingEntries,
+  offeredCommands,
+  offeredSkills,
+  pluginSkillEntries,
+  searchTerms,
+  skillOff,
+  splitFrontmatter,
+  threadSkills,
+  visibleSkills,
+  withSkillOff,
+} from "./skills";
 
 const skills: SkillStatus[] = [
   { name: "plan", description: "Planning", plugin: "orchestration", path: "/s/plan" },
@@ -60,5 +74,58 @@ describe("skills", () => {
       { name: "hello", description: "Hello", source: "project" },
     ];
     expect(offeredCommands(commands, offered).map((command) => command.name)).toEqual(["hello", "review"]);
+  });
+});
+
+describe("the Skills screen", () => {
+  it("makes rows of plugins' skills with their switch", () => {
+    const rows = pluginSkillEntries(skills, withSkillOff({}, "demo", true));
+    expect(rows.map((row) => [row.name, row.plugin, row.onRequest, row.off])).toEqual([
+      ["plan", "orchestration", false, false],
+      ["demo", "provider-echo", true, true],
+    ]);
+  });
+
+  it("keeps an agent's two skills of one name apart", () => {
+    const rows = agentSkillEntries([
+      { name: "tdd", description: "b", path: "/p/tdd/SKILL.md", source: "project" },
+      { name: "tdd", description: "a", path: "/u/tdd/SKILL.md", source: "user" },
+      { name: "alpha", description: "c" },
+    ]);
+    expect(rows.map((row) => row.name)).toEqual(["alpha", "tdd", "tdd"]);
+    expect(new Set(rows.map((row) => row.key)).size).toBe(3);
+    expect(rows[0]?.path).toBeNull();
+  });
+
+  it("finds by name, description and plugin, every term anywhere", () => {
+    const rows = pluginSkillEntries(skills, {});
+    const names = (query: string) => matchingEntries(rows, searchTerms(query)).map((row) => row.name);
+    expect(names("")).toEqual(["plan", "demo"]);
+    expect(names("PLAN")).toEqual(["plan"]);
+    expect(names("echo")).toEqual(["demo"]);
+    expect(names("demo provider")).toEqual(["demo"]);
+    expect(names("plan echo")).toEqual([]);
+  });
+
+  it("opens a group with matches while searching, else as left", () => {
+    expect(groupOpen(QCC_GROUP, {}, false, 0)).toBe(true);
+    expect(groupOpen("codex", {}, false, 3)).toBe(false);
+    expect(groupOpen("codex", { codex: true }, false, 3)).toBe(true);
+    expect(groupOpen("codex", {}, true, 2)).toBe(true);
+    expect(groupOpen(QCC_GROUP, { qcc: true }, true, 0)).toBe(false);
+  });
+
+  it("splits the frontmatter off a skill's file", () => {
+    const text = '---\nname: tdd\ndescription: "Test \\"first\\""\nmetadata:\n  short: x\nlong: >\n  one\n  two\n---\n\n# TDD\n';
+    expect(splitFrontmatter(text)).toEqual({
+      fields: [
+        ["name", "tdd"],
+        ["description", 'Test "first"'],
+        ["metadata", "short: x"],
+        ["long", "one two"],
+      ],
+      body: "# TDD\n",
+    });
+    expect(splitFrontmatter("# Plain\n")).toEqual({ fields: [], body: "# Plain\n" });
   });
 });

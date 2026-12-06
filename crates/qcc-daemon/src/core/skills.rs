@@ -1,9 +1,24 @@
+use std::path::Path;
+
 use qcc_domain::SkillRef;
 use qcc_protocol::jsonrpc::{RpcError, codes};
-use qcc_protocol::methods::{SkillListResult, SkillStatus, ThreadResult, ThreadSetSkillParams};
+use qcc_protocol::methods::{
+    SkillFile, SkillListResult, SkillReadParams, SkillReadResult, SkillStatus, ThreadResult,
+    ThreadSetSkillParams,
+};
 
-use super::{Core, now_ms, thread_not_found};
+use super::files::{DEFAULT_TEXT_BYTES, invalid, read_file};
+use super::{Core, Responder, now_ms, thread_not_found};
+use crate::paths::{slashed, walker};
 use crate::plugins::OfferedSkill;
+
+/// The most files of a skill's folder `skill.read` lists.
+const MAX_SKILL_FILES: usize = 200;
+
+/// How deep into a skill's folder `skill.read` looks.
+const MAX_SKILL_DEPTH: usize = 4;
+
+const SKILL_FILE: &str = "SKILL.md";
 
 impl Core {
     fn skill_switched_off(&self, name: &str) -> bool {
@@ -58,6 +73,46 @@ impl Core {
         SkillListResult { skills }
     }
 
+    /// Off the core task: it reads files.
+    pub(super) fn skill_read(&self, p: SkillReadParams, responder: Responder) {
+        let path = match self.known_skill(&p) {
+            Ok(path) => path,
+            Err(error) => return responder.reply::<SkillReadResult>(Err(error)),
+        };
+        tokio::task::spawn_blocking(move || responder.reply(read_skill(&path, p.file.as_deref())));
+    }
+
+    /// Only the files of skills a plugin offers or an agent reported are read, so
+    /// `skill.read` cannot be pointed at any file on the disk.
+    fn known_skill(&self, p: &SkillReadParams) -> Result<String, RpcError> {
+        match (&p.name, &p.path) {
+            (Some(name), None) => self
+                .skills
+                .iter()
+                .find(|skill| &skill.reference.name == name)
+                .map(|skill| skill.reference.path.clone())
+                .ok_or_else(|| {
+                    invalid(format!(
+                        "no plugin offers a skill called {name:?}; `qcc skill list` lists them"
+                    ))
+                }),
+            (None, Some(path)) => {
+                let plugins = self.skills.iter().any(|skill| &skill.reference.path == path);
+                let agents = self
+                    .agent_skills
+                    .values()
+                    .flatten()
+                    .any(|skill| skill.path.as_ref() == Some(path));
+                if (plugins || agents) && path.ends_with(".md") {
+                    Ok(path.clone())
+                } else {
+                    Err(invalid(format!("no agent reported a skill at {path}")))
+                }
+            }
+            _ => Err(invalid("name a skill by its name or by its path, not both")),
+        }
+    }
+
     pub(super) fn thread_set_skill(
         &mut self,
         p: ThreadSetSkillParams,
@@ -104,5 +159,91 @@ impl Core {
             );
         }
         self.thread_result(&thread_id)
+    }
+}
+
+/// A skill is its `SKILL.md` and whatever else its folder holds; a skill kept as a
+/// single markdown file (as opencode allows) is that file alone.
+fn read_skill(path: &str, file: Option<&str>) -> Result<SkillReadResult, RpcError> {
+    let not_found = || invalid(format!("{path} does not exist"));
+    let skill = Path::new(path).canonicalize().map_err(|_| not_found())?;
+    let own = skill.file_name().and_then(|name| name.to_str()).ok_or_else(not_found)?.to_owned();
+    let dir = skill.parent().ok_or_else(not_found)?;
+    let alone = own != SKILL_FILE;
+    let asked = file.unwrap_or(&own);
+    if alone && asked != own {
+        return Err(invalid(format!("{path} is a skill of one file")));
+    }
+    let read = read_file(dir, asked, DEFAULT_TEXT_BYTES)?;
+    let (files, incomplete) = if alone {
+        (vec![SkillFile { path: own, size: read.size }], false)
+    } else {
+        skill_files(dir)
+    };
+    Ok(SkillReadResult { path: path.to_owned(), file: read, files, incomplete })
+}
+
+fn skill_files(dir: &Path) -> (Vec<SkillFile>, bool) {
+    let mut files = Vec::new();
+    let mut incomplete = false;
+    for entry in walker(dir).max_depth(Some(MAX_SKILL_DEPTH)).build().flatten() {
+        if !entry.file_type().is_some_and(|kind| kind.is_file()) {
+            continue;
+        }
+        let Ok(relative) = entry.path().strip_prefix(dir) else { continue };
+        let Some(relative) = relative.to_str() else { continue };
+        if files.len() == MAX_SKILL_FILES {
+            incomplete = true;
+            break;
+        }
+        let size = entry.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+        files.push(SkillFile { path: slashed(relative), size });
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    (files, incomplete)
+}
+
+#[cfg(test)]
+mod tests {
+    use qcc_protocol::methods::FileContent;
+
+    use super::*;
+
+    #[test]
+    fn a_skill_is_read_with_the_files_of_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let skill = dir.path().join("tdd");
+        std::fs::create_dir_all(skill.join("scripts")).unwrap();
+        std::fs::write(skill.join("SKILL.md"), "---\nname: tdd\n---\nTest first.").unwrap();
+        std::fs::write(skill.join("scripts/run.sh"), "echo").unwrap();
+        std::fs::write(dir.path().join("secret"), "s").unwrap();
+        let path = skill.join("SKILL.md").display().to_string();
+
+        let read = read_skill(&path, None).unwrap();
+        assert!(
+            matches!(&read.file.content, FileContent::Text { text } if text.ends_with("Test first."))
+        );
+        let files: Vec<_> = read.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(files, ["SKILL.md", "scripts/run.sh"]);
+
+        let script = read_skill(&path, Some("scripts/run.sh")).unwrap();
+        assert_eq!(script.file.path, "scripts/run.sh");
+        assert!(
+            read_skill(&path, Some("../secret")).is_err(),
+            "a file outside the folder is refused"
+        );
+    }
+
+    #[test]
+    fn a_skill_of_one_file_has_no_other_files() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("tdd.md"), "Test first.").unwrap();
+        std::fs::write(dir.path().join("other.md"), "Other.").unwrap();
+        let path = dir.path().join("tdd.md").display().to_string();
+
+        let read = read_skill(&path, None).unwrap();
+        let files: Vec<_> = read.files.iter().map(|file| file.path.as_str()).collect();
+        assert_eq!(files, ["tdd.md"]);
+        assert!(read_skill(&path, Some("other.md")).is_err());
     }
 }

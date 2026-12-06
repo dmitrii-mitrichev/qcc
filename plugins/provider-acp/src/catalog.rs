@@ -12,6 +12,15 @@ pub enum Place {
 }
 
 impl Place {
+    /// A path as `AgentSkill::path` has it: from the home as `~/…`, a project's
+    /// relative to the working directory.
+    fn reported(self, path: &str) -> String {
+        match self {
+            Self::Home => format!("~/{path}"),
+            Self::Project => path.to_owned(),
+        }
+    }
+
     fn source(self) -> &'static str {
         match self {
             Self::Home => "user",
@@ -57,7 +66,7 @@ impl Catalog {
                         name,
                         description,
                         source: Some(location.place.source().to_owned()),
-                        path: Some(path),
+                        path: Some(location.place.reported(&path)),
                     });
                 }
             }
@@ -313,6 +322,7 @@ mod tests {
             ]
         );
         assert_eq!(skills[2].path.as_deref(), Some(".opencode/skills/tdd/SKILL.md"));
+        assert_eq!(skills[1].path.as_deref(), Some("~/.config/opencode/skills/notes.md"));
         // Without a project, only the user's.
         let names: Vec<_> = CATALOG.skills(&fs, false).into_iter().map(|s| s.name).collect();
         assert_eq!(names, ["notes", "tdd"]);

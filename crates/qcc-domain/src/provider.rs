@@ -220,7 +220,8 @@ pub struct AgentSkill {
     /// Where the agent has it from, in its own words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source: Option<String>,
-    /// Its `SKILL.md`, when the agent says.
+    /// Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
+    /// the working directory asked about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
 }

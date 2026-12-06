@@ -40,9 +40,24 @@ fn parse(skills: &Value) -> Vec<AgentSkill> {
                 Some((description, source)) => (description.to_owned(), Some(source.to_owned())),
                 None => (text.to_owned(), None),
             };
-            Some(AgentSkill { name, description, source, path: None })
+            let path = conventional_path(&name, source.as_deref());
+            Some(AgentSkill { name, description, source, path })
         })
         .collect()
+}
+
+/// Claude Code does not say where a skill's file is. Its own folders keep a skill as
+/// `<name>/SKILL.md`, so the user's and the project's are found there; a plugin's
+/// (`plugin:name`) and a synced one are not.
+fn conventional_path(name: &str, source: Option<&str>) -> Option<String> {
+    if name.contains([':', '/', '\\']) || name.starts_with('.') {
+        return None;
+    }
+    match source? {
+        "user" => Some(format!("~/.claude/skills/{name}/SKILL.md")),
+        "project" => Some(format!(".claude/skills/{name}/SKILL.md")),
+        _ => None,
+    }
 }
 
 #[cfg(test)]
@@ -76,6 +91,8 @@ mod tests {
                 ("bare", "No source", None),
             ]
         );
+        let paths: Vec<_> = skills.iter().map(|s| s.path.as_deref()).collect();
+        assert_eq!(paths, [Some("~/.claude/skills/tdd/SKILL.md"), None, None]);
     }
 
     #[test]
