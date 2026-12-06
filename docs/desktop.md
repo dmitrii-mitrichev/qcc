@@ -583,7 +583,8 @@ from the palette. Timeline text size (85% to 150%) scales only the conversation 
 code blocks, tool steps — and the text typed in the message box, on top of the interface scale, so
 the timeline can be read larger while the sidebar and headers stay compact. Change it here or with
 "Larger timeline text", "Smaller timeline text" and "Reset timeline text size" in the palette, or
-with `qcc desktop set zoom 125` and `qcc desktop set timeline-text 110`. Editor: what
+with `qcc desktop set zoom 125` and `qcc desktop set timeline-text 110`. In a phone's browser the
+interface scale is the browser's own zoom: the page is laid out narrower and stretched to the screen. Editor: what
 [Open in editor](#open-in-editor) runs.
 
 Agents: one folded card per agent. Its header shows the name, a short summary of what its new

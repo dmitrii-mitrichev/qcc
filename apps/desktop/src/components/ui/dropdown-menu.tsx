@@ -4,6 +4,8 @@ import * as React from "react"
 import { Menu as MenuPrimitive } from "@base-ui/react/menu"
 import { cn } from "cn"
 
+import { POPUP_EDGE_GAP } from "@/components/ui/popup"
+
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
 function DropdownMenu({ ...props }: MenuPrimitive.Root.Props) {
@@ -38,6 +40,7 @@ function DropdownMenuContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        collisionPadding={POPUP_EDGE_GAP}
       >
         <MenuPrimitive.Popup
           data-slot="dropdown-menu-content"

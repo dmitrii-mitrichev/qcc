@@ -4,6 +4,8 @@ import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "@base-ui/react/context-menu"
 import { cn } from "cn"
 
+import { POPUP_EDGE_GAP } from "@/components/ui/popup"
+
 import { CheckIcon, ChevronRightIcon } from "lucide-react"
 
 
@@ -50,6 +52,7 @@ function ContextMenuContent({
         alignOffset={alignOffset}
         side={side}
         sideOffset={sideOffset}
+        collisionPadding={POPUP_EDGE_GAP}
       >
         <ContextMenuPrimitive.Popup
           data-slot="context-menu-content"

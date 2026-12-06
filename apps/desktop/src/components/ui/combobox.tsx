@@ -4,6 +4,8 @@ import * as React from "react"
 import { Combobox as ComboboxPrimitive } from "@base-ui/react/combobox"
 import { cn } from "cn"
 
+import { POPUP_EDGE_GAP } from "@/components/ui/popup"
+
 import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -107,6 +109,7 @@ function ComboboxContent({
       <ComboboxPrimitive.Positioner
         side={side}
         sideOffset={sideOffset}
+        collisionPadding={POPUP_EDGE_GAP}
         align={align}
         alignOffset={alignOffset}
         anchor={anchor}
