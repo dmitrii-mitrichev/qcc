@@ -4,8 +4,15 @@ qcc runs on Linux (x86_64, aarch64) and macOS (Apple silicon, Intel). Windows is
 `qccd` listens on a unix socket. Releases are built by GitHub Actions and published on the
 [releases page](https://github.com/quantk/qcc/releases).
 
-## Installing a release
+Pick one way to install it:
 
+- **Linux (other than NixOS) and macOS:** [`install.sh`](#installing-a-release) installs the
+  release binaries and the desktop app with one command.
+- **Nix and NixOS:** [the flake](#nix-and-nixos), `nix profile install github:quantk/qcc` or a
+  flake input. On NixOS this is the way: the desktop app from `install.sh` does not start there.
+- **Working on qcc itself:** [build it from source](#building-from-source).
+
+## Installing a release
 
 `install.sh` in the root of the repository installs the CLI, the daemon and the desktop app of the
 latest release, without root:
@@ -50,6 +57,13 @@ another release is running, it says so with its pid: that daemon runs the old co
 another protocol than the new CLI and app. The script does not stop it, since it runs your
 threads; stop it yourself when the agents are idle and start the new one (or open the app, which
 starts it).
+
+**NixOS.** The AppImage does not start on NixOS (it looks for libGL, libX11, fontconfig and the
+like in `/usr/lib`), so there the script skips the app and points to the
+[flake](#nix-and-nixos); `QCC_NO_DESKTOP=0` makes it install the app anyway. The `qcc` and `qccd`
+of a release are linked against glibc and run on NixOS only through
+[nix-ld](https://github.com/nix-community/nix-ld) (`programs.nix-ld.enable = true`): with it the
+script installs them as usual, without it it stops and installs nothing.
 
 ### By hand
 

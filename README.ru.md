@@ -162,8 +162,10 @@ flowchart LR
 Релизы для Linux (x86_64, aarch64) и macOS (Apple silicon, Intel) — на
 [странице релизов](https://github.com/quantk/qcc/releases).
 
-Одна команда ставит CLI и демон (`qcc` и `qccd`, в `$XDG_BIN_HOME` или `~/.local/bin`) и
-десктоп-приложение, без root:
+Способов установки два; подробности — в [Installation](docs/installation.md).
+
+**Linux (кроме NixOS) и macOS:** одна команда ставит CLI и демон (`qcc` и `qccd`, в
+`$XDG_BIN_HOME` или `~/.local/bin`) и десктоп-приложение, без root:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
@@ -173,23 +175,20 @@ curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
 нужен WebKitGTK 4.1 (Ubuntu 22.04 или новее). На macOS `qcc.app` копируется в `/Applications`, а
 если туда нельзя писать — в `~/Applications`. Для Linux aarch64 сборки приложения нет, там ставятся
 только CLI и демон. Без приложения — `sh -s -- --no-desktop` (или `QCC_NO_DESKTOP=1`), конкретный
-релиз — `QCC_VERSION=vX.Y.Z`.
+релиз — `QCC_VERSION=vX.Y.Z`. Приложение запускает свой `qccd`, если демон не запущен; приложение и
+CLI держите из одного релиза.
 
-Приложение запускает свой `qccd`, если демон не запущен. Приложение и CLI держите из одного
-релиза: демон и клиент разных версий протокола не станут разговаривать друг с другом. `.deb`,
-AppImage и `.dmg` можно поставить и вручную — см. [Installation](docs/installation.md#installing-a-release).
-
-**Nix и NixOS:** flake собирает CLI, демон и приложение из исходников (бинарного кэша нет, так
-что первая сборка займёт время):
+**Nix и NixOS:** ставьте через flake. На NixOS только так и получится запустить приложение:
+AppImage из `install.sh` там не стартует. Flake собирает CLI, демон и приложение из исходников
+(бинарного кэша нет, так что первая сборка займёт время):
 
 ```sh
-nix run github:quantk/qcc                  # открыть приложение
-nix profile install github:quantk/qcc      # поставить приложение, qcc и qccd
+nix profile install github:quantk/qcc      # приложение, qcc и qccd
 ```
 
-Как input во flake: `inputs.qcc.url = "github:quantk/qcc";` и
-`inputs.qcc.packages.${pkgs.system}.default` в `environment.systemPackages` или `home.packages`;
-`nix flake update qcc` обновляет, `github:quantk/qcc/vX.Y.Z` закрепляет релиз. Подробнее — в
+`nix run github:quantk/qcc` открывает приложение без установки. Как input во flake:
+`inputs.qcc.url = "github:quantk/qcc";` и `inputs.qcc.packages.${pkgs.system}.default` в
+`environment.systemPackages` или `home.packages`; см.
 [Installation](docs/installation.md#nix-and-nixos).
 
 **Из исходников:** qcc разрабатывается на Linux. Всё собирается внутри Nix flake, и `./dev`

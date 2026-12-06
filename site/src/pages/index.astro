@@ -12,6 +12,7 @@ import demo from '../../../docs/images/demo.gif?url';
 import { repoUrl } from '../lib/docs.mjs';
 
 const install = 'curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh';
+const installNix = 'nix profile install github:quantk/qcc';
 
 const features = [
   {
@@ -112,8 +113,19 @@ const agents = [
   </figure>
 
   <section class="install">
-    <p>Linux and macOS. One command installs the CLI, the daemon and the desktop app, without root:</p>
-    <Code code={install} lang="sh" />
+    <p>One command installs the CLI, the daemon and the desktop app.</p>
+    <div class="install-way">
+      <p class="install-label">Linux and macOS</p>
+      <Code code={install} lang="sh" />
+    </div>
+    <div class="install-way">
+      <p class="install-label">Nix and NixOS</p>
+      <Code code={installNix} lang="sh" />
+    </div>
+    <p class="install-note">
+      On NixOS use the flake: the AppImage from <code>install.sh</code> does not start there. Flake
+      inputs and pinning a release are in <a href="/installation/#nix-and-nixos">Installation</a>.
+    </p>
   </section>
 
   <h2>What it does</h2>
@@ -224,6 +236,23 @@ const agents = [
     max-width: 48rem;
     margin: 0 auto;
     text-align: center;
+  }
+  .install-way {
+    margin-top: 1rem;
+    text-align: left;
+  }
+  .install-label {
+    margin-bottom: 0.35rem;
+    color: var(--sl-color-gray-2);
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+  }
+  .install-way :global(.expressive-code) {
+    margin-top: 0;
+  }
+  .install-note {
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
   }
   .lead {
     font-size: var(--sl-text-lg);

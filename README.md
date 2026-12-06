@@ -162,8 +162,10 @@ branches on which agent it talks to, and the built-in plugins use the same publi
 Releases for Linux (x86_64, aarch64) and macOS (Apple silicon, Intel) are on the
 [releases page](https://github.com/quantk/qcc/releases).
 
-One command installs the CLI and the daemon (`qcc` and `qccd`, into `$XDG_BIN_HOME` or
-`~/.local/bin`) and the desktop app, without root:
+There are two ways to install it; [Installation](docs/installation.md) has the details.
+
+**Linux (other than NixOS) and macOS:** one command installs the CLI and the daemon (`qcc` and
+`qccd`, into `$XDG_BIN_HOME` or `~/.local/bin`) and the desktop app, without root:
 
 ```sh
 curl -LsSf https://raw.githubusercontent.com/quantk/qcc/main/install.sh | sh
@@ -173,24 +175,20 @@ On Linux x86_64 the app goes to `~/.local/lib/qcc-desktop` with an entry in the 
 it needs WebKitGTK 4.1 (Ubuntu 22.04 or newer). On macOS `qcc.app` goes to `/Applications`, or
 `~/Applications` if that is not writable. Linux aarch64 has no app build and gets only the CLI and
 the daemon. Pass `sh -s -- --no-desktop` (or set `QCC_NO_DESKTOP=1`) to skip the app,
-`QCC_VERSION=vX.Y.Z` for a particular release.
+`QCC_VERSION=vX.Y.Z` for a particular release. The app starts the `qccd` it carries when no daemon
+is running; keep the app and the CLI from the same release.
 
-The app starts the `qccd` it carries when no daemon is running. Keep the app and the CLI from the
-same release: a daemon and a client of different protocol versions refuse to talk to each other.
-The `.deb`, AppImage and `.dmg` can also be installed by hand; see
-[Installation](docs/installation.md#installing-a-release).
-
-**Nix and NixOS:** the flake builds the CLI, the daemon and the app from source (there is no binary
-cache, so the first build takes a while):
+**Nix and NixOS:** use the flake. On NixOS it is the only way to get the app: the AppImage from
+`install.sh` does not start there. It builds the CLI, the daemon and the app from source (there is
+no binary cache, so the first build takes a while):
 
 ```sh
-nix run github:quantk/qcc                  # open the app
-nix profile install github:quantk/qcc      # install the app, qcc and qccd
+nix profile install github:quantk/qcc      # the app, qcc and qccd
 ```
 
-As a flake input: `inputs.qcc.url = "github:quantk/qcc";` and
-`inputs.qcc.packages.${pkgs.system}.default` in `environment.systemPackages` or `home.packages`;
-`nix flake update qcc` updates it, `github:quantk/qcc/vX.Y.Z` pins a release. More in
+`nix run github:quantk/qcc` opens the app without installing it. As a flake input:
+`inputs.qcc.url = "github:quantk/qcc";` and `inputs.qcc.packages.${pkgs.system}.default` in
+`environment.systemPackages` or `home.packages`; see
 [Installation](docs/installation.md#nix-and-nixos).
 
 **From source:** qcc is developed on Linux. Everything builds inside a Nix flake, and `./dev`
