@@ -20,10 +20,10 @@ export function SkillsView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-6 pt-3.5 pb-3">
+      <header className="flex items-center gap-3 border-b px-6 pt-3.5 pb-3 max-sm:px-4">
         <h1 className="text-lg">Skills</h1>
       </header>
-      <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 pt-6 pb-10">
+      <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 pt-6 pb-10 max-sm:px-4">
         <h2 className="text-base font-semibold">Offered by qcc's plugins</h2>
         <p className="text-[13px] text-muted-foreground">{PLUGIN_SKILLS_HINT}</p>
         <PluginSkills />
@@ -64,13 +64,17 @@ export function PluginSkills() {
         const enabled = !skillOff(settings, skill.name);
         return (
           <article key={skill.name} className={`flex flex-col gap-1.5 rounded-lg border p-4${enabled ? "" : " opacity-70"}`}>
-            <header className="flex items-center gap-2">
-              <h3 className="font-mono text-sm font-semibold">{skill.name}</h3>
-              <Badge variant="outline">{skill.plugin}</Badge>
-              {skill.on_request && <Badge variant="secondary">on request</Badge>}
-              {!enabled && <Badge variant="outline">off</Badge>}
-              <span className="flex-1" />
+            <header className="flex items-start gap-2">
+              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                <h3 className="min-w-0 font-mono text-sm font-semibold wrap-anywhere">{skill.name}</h3>
+                <Badge variant="outline" className="max-w-full">
+                  <span className="truncate">{skill.plugin}</span>
+                </Badge>
+                {skill.on_request && <Badge variant="secondary">on request</Badge>}
+                {!enabled && <Badge variant="outline">off</Badge>}
+              </div>
               <Switch
+                className="mt-[0.8px]"
                 aria-label={`Offer ${skill.name} to agents`}
                 title={enabled ? "Sessions get it" : "No session gets it"}
                 checked={enabled}
@@ -120,11 +124,11 @@ function AgentSkills({ provider }: { provider: ProviderInfo }) {
     <Collapsible className="rounded-lg border">
       <div className="flex items-center gap-2 px-4 py-2.5">
         <CollapsibleTrigger
-          className="group flex flex-1 items-center gap-2 text-left disabled:cursor-default"
+          className="group flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
           disabled={!can || skills.length === 0}
         >
-          <ChevronRightIcon className="size-4 transition-transform group-data-[panel-open]:rotate-90" />
-          <span className="font-semibold">{provider.name}</span>
+          <ChevronRightIcon className="size-4 shrink-0 transition-transform group-data-[panel-open]:rotate-90" />
+          <span className="shrink-0 font-semibold">{provider.name}</span>
           <span className="truncate text-[13px] text-muted-foreground">{summary}</span>
         </CollapsibleTrigger>
         {can && (
@@ -144,9 +148,13 @@ function AgentSkills({ provider }: { provider: ProviderInfo }) {
         <ul className="flex flex-col divide-y border-t">
           {skills.map((skill) => (
             <li key={`${skill.name}:${skill.path ?? ""}`} className="flex flex-col gap-0.5 px-4 py-2">
-              <div className="flex items-center gap-2">
-                <span className="font-mono text-sm font-semibold">{skill.name}</span>
-                {skill.source && <Badge variant="outline">{skill.source}</Badge>}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="min-w-0 font-mono text-sm font-semibold wrap-anywhere">{skill.name}</span>
+                {skill.source && (
+                  <Badge variant="outline" className="max-w-full">
+                    <span className="truncate">{skill.source}</span>
+                  </Badge>
+                )}
               </div>
               <p className="line-clamp-2 text-xs text-muted-foreground" title={skill.description}>
                 {skill.description}

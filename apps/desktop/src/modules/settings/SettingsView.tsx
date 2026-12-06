@@ -1,6 +1,6 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, FolderOpenIcon, MinusIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type {
   PermissionMode,
@@ -11,6 +11,8 @@ import type {
   Settings,
 } from "../../api/protocol.gen";
 import { native } from "../../api/platform";
+import { useMediaQuery } from "../../hooks/use-media-query";
+import { NARROW } from "../../state/layout";
 import { defaultLabel, effectiveSetting, pluginSetting, withPluginSetting } from "../../state/pluginSettings";
 import { modeLabel, providersOf, visiblePlugins } from "../../state/selectors";
 import {
@@ -85,7 +87,7 @@ function Group(props: { title: string; children: React.ReactNode }) {
 
 function Pane(props: { title: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="flex max-w-3xl flex-col gap-4 px-6 pt-5 pb-10">
+    <div className="flex max-w-3xl flex-col gap-4 px-6 pt-5 pb-10 max-sm:px-4">
       <div>
         <h2 className="text-base font-semibold">{props.title}</h2>
         {props.hint && <p className="text-[13px] text-muted-foreground">{props.hint}</p>}
@@ -158,6 +160,13 @@ export function SettingsView() {
     tabs.map((tab) => tab.id),
   );
 
+  const narrow = useMediaQuery(NARROW);
+  const nav = useRef<HTMLElement>(null);
+  // A tab opened from elsewhere (a link to Secrets, say) may sit off the strip's visible part.
+  useEffect(() => {
+    if (narrow) nav.current?.querySelector("[data-active]")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [narrow, tab]);
+
   const save = async () => {
     if (!draft) return;
     setSaving(true);
@@ -170,12 +179,12 @@ export function SettingsView() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b px-6 pt-3.5 pb-3">
+      <header className="flex flex-wrap items-center gap-3 border-b px-6 pt-3.5 pb-3 max-sm:px-4">
         <h1 className="text-lg">Settings</h1>
         <span className="flex-1" />
         {dirty && (
           <>
-            <span className="text-[13px] text-muted-foreground">Unsaved changes</span>
+            <span className="text-[13px] text-muted-foreground max-sm:hidden">Unsaved changes</span>
             <Button variant="outline" size="sm" onClick={() => setDraft(null)}>
               Discard
             </Button>
@@ -186,15 +195,28 @@ export function SettingsView() {
         )}
       </header>
       <Tabs
-        orientation="vertical"
+        orientation={narrow ? "horizontal" : "vertical"}
         value={tab}
         onValueChange={(value) => selectSettingsTab(String(value))}
         className="min-h-0 flex-1 gap-0"
       >
-        <nav className="w-40 shrink-0 overflow-auto border-r p-2">
-          <TabsList variant="line" className="w-full items-stretch">
+        {/* A phone has no room for a column of tabs beside the pane, so they become a strip above it. */}
+        <nav
+          ref={nav}
+          className={
+            narrow
+              ? "shrink-0 overflow-x-auto border-b px-2 pt-1 pb-1.5 [scrollbar-width:none]"
+              : "w-40 shrink-0 overflow-auto border-r p-2"
+          }
+        >
+          <TabsList variant="line" className={narrow ? "w-max" : "w-full items-stretch"}>
             {tabs.map((tab) => (
-              <TabsTrigger key={tab.id} value={tab.id} title={tab.problem} className="px-2.5 py-1.5 hover:bg-muted">
+              <TabsTrigger
+                key={tab.id}
+                value={tab.id}
+                title={tab.problem}
+                className={narrow ? "flex-none px-2.5 py-1.5" : "px-2.5 py-1.5 hover:bg-muted"}
+              >
                 {tab.title}
                 {tab.problem && (
                   <CircleAlertIcon aria-label={tab.problem} className="ml-auto size-3.5 text-destructive" />

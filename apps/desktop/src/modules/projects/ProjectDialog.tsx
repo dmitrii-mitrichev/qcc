@@ -154,7 +154,8 @@ export function ProjectDialog(props: {
         </DialogHeader>
         {project && sections.length > 0 ? (
           <Tabs defaultValue={sections.some((section) => section.id === props.section) ? props.section : "general"}>
-            <TabsList>
+            {/* Scrolls rather than squeezes when more sections than a phone's width can show are added. */}
+            <TabsList className="max-w-full justify-start overflow-x-auto [scrollbar-width:none]">
               <TabsTrigger value="general">General</TabsTrigger>
               {sections.map((section) => (
                 <TabsTrigger key={section.id} value={section.id}>

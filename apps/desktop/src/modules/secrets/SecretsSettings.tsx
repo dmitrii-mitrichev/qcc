@@ -21,7 +21,7 @@ export function SecretsSettings() {
       <div className="flex items-start gap-3 rounded-md border px-3 py-2 text-[13px]">
         {backend.kind === "keyring" ? <KeyRoundIcon className="mt-0.5 size-4 shrink-0" /> : <DatabaseIcon className="mt-0.5 size-4 shrink-0" />}
         <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <span className="font-medium">Values are kept in</span>
             <Badge variant={backend.kind === "keyring" ? "secondary" : "outline"}>
               {backend.kind === "keyring" ? "the system keyring" : "a file"}
@@ -29,7 +29,9 @@ export function SecretsSettings() {
           </div>
           <p className="wrap-anywhere text-muted-foreground">{backend.detail}</p>
         </div>
-        <AddSecret scope={{ kind: "global" }} />
+        <div className="shrink-0">
+          <AddSecret scope={{ kind: "global" }} />
+        </div>
       </div>
       <section className="flex flex-col gap-1.5">
         <h3 className="text-sm font-semibold">Global</h3>

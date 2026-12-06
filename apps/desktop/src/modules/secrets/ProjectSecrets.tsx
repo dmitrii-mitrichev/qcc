@@ -19,11 +19,13 @@ export function ProjectSecrets(props: { project: Project }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-start gap-3">
-        <p className="flex-1 text-[13px] text-muted-foreground">
+        <p className="min-w-0 flex-1 text-[13px] text-muted-foreground">
           The project's threads get these through <code>qcc secret exec</code>; one here wins over a global secret of
           the same name. Values are never shown again.
         </p>
-        <AddSecret scope={scope} />
+        <div className="shrink-0">
+          <AddSecret scope={scope} />
+        </div>
       </div>
       <SecretList
         secrets={secretsIn(list.secrets, scope)}
