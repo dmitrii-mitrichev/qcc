@@ -219,10 +219,19 @@ Known limits: a command that looks may still take an option that writes (`git di
 --output=<file>`); Claude Code's allow rules match by prefix and cannot tell. Requests addressed to the user arrive in the timeline and are closed with
 `qcc interaction resolve`.
 
-Claude Code's questions (`AskUserQuestion`) are not a permission request. The bridge asks them in
-the timeline one at a time; the options become buttons, and a custom value can be typed as text.
-Where several options can be chosen, they are written separated by commas. The answers to all
-questions go to the agent; a question left unanswered cancels the whole call.
+Claude Code's questions (`AskUserQuestion`, up to four in one call) are not a permission request.
+The bridge asks all of a call's questions at once, as one request: each with its short header, its
+options (label, description and, if the agent gave one, a preview), whether several options may be
+chosen, and room for an answer of one's own. They are answered together, in the app's question card
+or with `qcc interaction resolve … --answer` once per question. Claude Code gets the answers keyed by
+question text; several choices, and one's own words after them, are joined by ", " as Claude Code
+joins them itself. Cancelling, or a turn ending first, refuses the whole call, and the agent is told
+that nobody answered.
+
+Codex asks the same way with its `request_user_input` tool (in plan mode): its questions become one
+request, a question without options takes only words, and the answers go back by question id as
+Codex's own UI gives them (the chosen label, then one's own words as `user_note: …`). opencode has
+no tool that asks the user.
 
 ## Messages during a turn
 

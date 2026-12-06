@@ -192,7 +192,8 @@ something new. What happened before the plugin started is not replayed. A `Threa
 - `turn_ended`: a turn ended since then. A short turn can begin and end between two reports, and
   a thread can go idle without a turn (a session released), so the states alone do not tell;
 - `last_message`: the start of what the agent said last, for a thread that is not working;
-- `request`: what a waiting agent asks (the title of the approval or the question).
+- `request`: what a waiting agent asks (the title of the approval or the question; for several
+  questions asked together, the first and how many more).
 
 The permission is separate from `threads` on purpose: it lets a plugin read what every agent does
 and says, but not start or drive threads.

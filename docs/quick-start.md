@@ -46,6 +46,14 @@ When an agent waits for an answer (its state is `waiting`), the request is in it
 qcc thread list --state waiting
 qcc thread show <thread-id> --last 5
 qcc interaction resolve <thread-id> <interaction-id> --option <option-id>   # or --text '…', or --cancel
+qcc interaction resolve <thread-id> <interaction-id> --answer 0 --answer 1,2 --answer '=my own words'
+```
+
+Several questions asked together take one `--answer` per question, in order: option ids separated
+by commas, `=` and words of your own, or both (`1=but only on weekdays`). `qcc thread show` lists
+each question with its options' ids.
+
+```sh
 ```
 
 ### Work in a worktree

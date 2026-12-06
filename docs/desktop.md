@@ -111,6 +111,20 @@ agent, removing its worktree, archived, not archived, kept) and how many are don
 dialog lets the archive go on. A quick archive shows nothing extra. If a thread still refuses, the
 app says which ones stayed and offers to archive them anyway.
 
+When the agent asks questions ([Claude Code's `AskUserQuestion`, Codex's
+`request_user_input`](agents.md#permission-mode)), they come in one card. Several questions get a
+tab each, named by the question's header and checked once answered, and a last **Submit** tab with
+every answer; you can go back and forth between them without losing any. A question's options are a
+list with their descriptions: a radio button where one may be chosen (choosing it moves on to the
+next question), check boxes where several may. The last row, "Other", takes your own words. When an
+option has a preview, it is shown in a monospace block beside the list (below it in a narrow
+timeline) for the option under the mouse or the keyboard. **Submit** sends once every question has
+an answer; **Cancel** refuses the call, as a question nobody answers does. A single question has
+neither tabs nor the last step. Click the card to answer from the keyboard: `↑`/`↓` move through the
+options, `1`–`9` pick one, `Space` picks the highlighted one, `←`/`→` or `Tab` go between questions,
+`Enter` goes on (and on the last step sends), `Esc` leaves the "Other" field. Once answered, the
+timeline keeps one line with each question's header and its answer.
+
 A [sub-agent](agents.md#sub-agents) the agent started is one line in the timeline: its kind and
 task, how many steps it took, how many tokens it spent (the hint has its tool calls and time by
 its agent's count too), how long, and whether it still runs — in the background too, after
