@@ -156,6 +156,7 @@ function Toolbar({
           size="sm"
           variant="outline"
           spacing={0}
+          className="max-[720px]:max-w-full max-[720px]:overflow-x-auto max-[720px]:[scrollbar-width:none]"
           aria-label="Status"
           value={[...filter.states]}
           onValueChange={(values: unknown[]) => change({ states: values as ChildState[] })}
@@ -179,6 +180,7 @@ function Toolbar({
           size="sm"
           variant="outline"
           spacing={0}
+          className="max-[720px]:max-w-full max-[720px]:overflow-x-auto max-[720px]:[scrollbar-width:none]"
           aria-label="Agent"
           value={[...filter.providers]}
           onValueChange={(values: unknown[]) => change({ providers: values as string[] })}
@@ -324,10 +326,10 @@ function PathRow({ row }: { row: ChildRow }) {
       <span className={`dot ${attention}`} title={attentionLabel[attention]} />
       <Button
         variant="link"
-        className="h-auto min-w-0 truncate p-0 text-muted-foreground"
+        className="h-auto min-w-0 shrink p-0 text-muted-foreground"
         onClick={() => store().select(row.thread.id)}
       >
-        {threadTitle(row.thread)}
+        <span className="truncate">{threadTitle(row.thread)}</span>
       </Button>
       {row.thread.archived && <Badge variant="outline">Archived</Badge>}
     </div>
@@ -342,24 +344,26 @@ function ChildCard({ row, nestedShown }: { row: ChildRow; nestedShown: boolean }
   const provider = providerName(plugins, child.provider);
   return (
     <article className={cn("child-card", attention, child.archived && "opacity-70")} style={indent(depth)}>
-      <header>
-        <span className={`dot ${attention}`} title={attentionLabel[attention]} />
-        <Button
-          variant="link"
-          className="h-auto min-w-0 justify-start truncate p-0 font-semibold text-foreground"
-          onClick={() => store().select(child.id)}
-        >
-          {threadTitle(child)}
-        </Button>
-        {child.archived && <Badge variant="outline">Archived</Badge>}
-        {/* Hidden in the direct view, a child's own agents are at least counted. */}
-        {!nestedShown && row.children > 0 && (
-          <Badge variant="secondary" title="Threads this one started">
-            <NetworkIcon /> {row.children}
-          </Badge>
-        )}
-        <span className="flex-1" />
-        <span className="child-facts">
+      {/* On a phone the agent and the time go under the title, which keeps the whole first line. */}
+      <header className="max-[720px]:flex-wrap max-[720px]:gap-y-0.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-[720px]:basis-full">
+          <span className={`dot ${attention}`} title={attentionLabel[attention]} />
+          <Button
+            variant="link"
+            className="h-auto min-w-0 shrink justify-start p-0 font-semibold text-foreground"
+            onClick={() => store().select(child.id)}
+          >
+            <span className="truncate">{threadTitle(child)}</span>
+          </Button>
+          {child.archived && <Badge variant="outline">Archived</Badge>}
+          {/* Hidden in the direct view, a child's own agents are at least counted. */}
+          {!nestedShown && row.children > 0 && (
+            <Badge variant="secondary" title="Threads this one started">
+              <NetworkIcon /> {row.children}
+            </Badge>
+          )}
+        </div>
+        <span className="child-facts max-[720px]:ml-4 max-[720px]:min-w-0 max-[720px]:flex-initial max-[720px]:truncate">
           {provider}
           {child.environment ? " · worktree" : ""}
         </span>

@@ -78,7 +78,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
           <div className="thread-head-main">
             <h1>
               <span className={`dot ${attention}`} title={attentionLabel[attention]} />
-              {threadTitle(thread)}
+              <span className="truncate">{threadTitle(thread)}</span>
             </h1>
             <div className="thread-facts">
               <span className="path" title={thread.cwd}>
