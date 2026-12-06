@@ -1,5 +1,6 @@
 // The project is never carried over from the last thread: the dialog is in a project only when
-// opened from one. Directories are remembered apart for threads outside projects and per project.
+// opened from one. Directories are remembered apart for threads outside projects and per project,
+// and so are the agent and its choices: a project with none yet starts from the last ones overall.
 
 import type { ModelInfo, Project, ProjectId, ProviderId, Settings } from "../api/protocol.gen";
 import { effortFor } from "./models";
@@ -20,7 +21,11 @@ export type NewThreadMemory = {
   cwd?: string;
   /** The folder last used in each project. */
   folders?: Record<ProjectId, string>;
+  /** The agent and choices last used in each project. */
+  projects?: Record<ProjectId, ProjectChoice>;
 };
+
+export type ProjectChoice = { provider: ProviderId; agents: Record<ProviderId, AgentChoice> };
 
 const text = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
@@ -32,12 +37,7 @@ export function readNewThreadMemory(raw: unknown): NewThreadMemory {
   if (!raw || typeof raw !== "object") return {};
   const value = raw as Record<string, unknown>;
   const memory: NewThreadMemory = { provider: text(value.provider) };
-  const agents: Record<ProviderId, AgentChoice> = {};
-  if (value.agents && typeof value.agents === "object") {
-    for (const [agent, choice] of Object.entries(value.agents as Record<string, unknown>)) {
-      if (choice && typeof choice === "object") agents[agent] = readChoice(choice as Record<string, unknown>);
-    }
-  }
+  const agents = readAgents(value.agents);
   // Earlier versions kept one flat choice, made for the last thread's agent.
   if (memory.provider && !(memory.provider in agents) && (value.model || value.effort || value.mode)) {
     agents[memory.provider] = readChoice(value);
@@ -57,21 +57,59 @@ export function readNewThreadMemory(raw: unknown): NewThreadMemory {
     memory.cwd = cwd;
   }
   if (Object.keys(folders).length > 0) memory.folders = folders;
+  const projects: Record<ProjectId, ProjectChoice> = {};
+  if (value.projects && typeof value.projects === "object") {
+    for (const [project, raw] of Object.entries(value.projects as Record<string, unknown>)) {
+      const choice = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+      const provider = text(choice.provider);
+      if (!provider) continue;
+      projects[project] = { provider, agents: readAgents(choice.agents) };
+    }
+  }
+  if (Object.keys(projects).length > 0) memory.projects = projects;
   return memory;
+}
+
+function readAgents(raw: unknown): Record<ProviderId, AgentChoice> {
+  const agents: Record<ProviderId, AgentChoice> = {};
+  if (raw && typeof raw === "object") {
+    for (const [agent, choice] of Object.entries(raw as Record<string, unknown>)) {
+      if (choice && typeof choice === "object") agents[agent] = readChoice(choice as Record<string, unknown>);
+    }
+  }
+  return agents;
+}
+
+/**
+ * The memory as seen from a project: its own choices over the last ones overall, which still
+ * stand for the agents never used there.
+ */
+export function memoryFor(memory: NewThreadMemory, project: ProjectId | null | undefined): NewThreadMemory {
+  const own = project ? memory.projects?.[project] : undefined;
+  if (!own) return memory;
+  return { ...memory, agents: { ...memory.agents, ...own.agents } };
 }
 
 function readChoice(value: Record<string, unknown>): AgentChoice {
   return { model: text(value.model) || null, effort: text(value.effort) || null, mode: text(value.mode) ?? "" };
 }
 
-/** The agent the dialog starts with: the default from the settings, else the last one used. */
+/**
+ * The agent the dialog starts with: the one last used in the project, else the default from the
+ * settings, else the last one used.
+ */
 export function startingProvider(
   memory: NewThreadMemory,
   settings: Settings | undefined,
   pickable: readonly { id: ProviderId }[],
+  project?: ProjectId | null,
 ): ProviderId | undefined {
-  const wanted = settings?.default_provider ?? memory.provider;
-  return (pickable.find((candidate) => candidate.id === wanted) ?? pickable[0])?.id;
+  const own = project ? memory.projects?.[project]?.provider : undefined;
+  const wanted = [own, settings?.default_provider ?? memory.provider];
+  for (const id of wanted) {
+    if (id && pickable.some((candidate) => candidate.id === id)) return id;
+  }
+  return pickable[0]?.id;
 }
 
 /**
@@ -117,14 +155,20 @@ export function rememberNewThread(
     cwd: string;
   },
 ): NewThreadMemory {
+  const choice = { model: started.model, effort: started.effort, mode: started.mode };
   const next: NewThreadMemory = {
     ...previous,
     provider: started.provider,
-    agents: {
-      ...previous.agents,
-      [started.provider]: { model: started.model, effort: started.effort, mode: started.mode },
-    },
+    agents: { ...previous.agents, [started.provider]: choice },
   };
+  if (started.project) {
+    const id = started.project.id;
+    const own = previous.projects?.[id];
+    next.projects = {
+      ...previous.projects,
+      [id]: { provider: started.provider, agents: { ...own?.agents, [started.provider]: choice } },
+    };
+  }
   if (!started.project) {
     next.cwd = started.cwd;
   } else if (started.project.folders.includes(started.cwd)) {
@@ -133,4 +177,21 @@ export function rememberNewThread(
   // A one-off directory picked inside a project ("Another directory…") is neither the
   // project's folder nor a choice for threads outside projects, so it is not remembered.
   return next;
+}
+
+export type AdvancedSummaryParts = {
+  /** The model's name, or `null` for the agent's default. */
+  model: string | null;
+  effort: string | null;
+  /** The permission mode's label, or `null` for the agent's default. */
+  mode: string | null;
+};
+
+/** The closed "Advanced settings" in one line; the permissions are always in it. */
+export function advancedSummary(parts: AdvancedSummaryParts): string {
+  return [
+    parts.model ?? "Default model",
+    parts.effort ? `${parts.effort} effort` : "Default effort",
+    parts.mode ?? "Default permissions",
+  ].join(" · ");
 }

@@ -77,7 +77,7 @@ sheet on a phone's (full width, a handle, up to 90% of the height, content that 
 footer that stays, closed by a swipe down, a tap outside or Esc, room for the home indicator).
 Its parts are `Dialog`'s under other names (`Sheet`, `SheetContent`, `SheetHeader`, `SheetTitle`,
 `SheetDescription`, `SheetFooter`, `SheetClose`), so a dialog moves to it by renaming; prefer it
-for new dialogs. `modules/thread-menu`'s Rename and Isolate dialogs use it.
+for new dialogs. `modules/thread-menu`'s Rename and Isolate dialogs, the new thread dialog and the project dialog use it.
 
 A status is drawn with `StatusBadge` (a dot and a label) or `StatusDot` (the dot alone, named by
 its `title`) from `ui/kit`, in one of five tones (`StatusTone` in `state/status.ts`): `running`
