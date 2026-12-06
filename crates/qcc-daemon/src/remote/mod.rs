@@ -35,6 +35,8 @@ struct Stored {
     listen: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hosts: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    trusted_proxies: Vec<IpAddr>,
     #[serde(default)]
     devices: Vec<StoredDevice>,
 }
@@ -82,15 +84,54 @@ impl KeyRing {
 struct Running {
     address: SocketAddr,
     url: String,
-    task: tokio::task::JoinHandle<()>,
+    gateway: Arc<gateway::Gateway>,
+    /// Owns the listener. None once [`Running::shut_down`] took it.
+    task: Option<tokio::task::JoinHandle<()>>,
     /// Tells the gateway's open connections to close.
     stop: watch::Sender<bool>,
 }
 
+impl Running {
+    /// Stops the gateway. The listener is closed only when the aborted task is dropped,
+    /// which the runtime does later: whoever wants the address again awaits the handle.
+    fn shut_down(mut self) -> Option<tokio::task::JoinHandle<()>> {
+        let task = self.task.take();
+        if let Some(task) = &task {
+            task.abort();
+        }
+        task
+    }
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
-        self.task.abort();
+        if let Some(task) = &self.task {
+            task.abort();
+        }
         let _ = self.stop.send(true);
+    }
+}
+
+/// Answers a `remote.enable`, at once or after the old listener let its address go.
+pub(crate) type EnableReply = Box<dyn FnOnce(Result<RemoteStatusResult, RpcError>) + Send>;
+
+/// The settings a `remote.enable` asks for, checked.
+pub(crate) struct Wanted {
+    listen: Option<String>,
+    address: SocketAddr,
+    access: gateway::Access,
+}
+
+/// Why the gateway did not listen.
+struct ListenError {
+    message: String,
+    /// Another socket holds the address: maybe the gateway's own previous one.
+    in_use: bool,
+}
+
+impl From<String> for ListenError {
+    fn from(message: String) -> Self {
+        Self { message, in_use: false }
     }
 }
 
@@ -130,6 +171,12 @@ impl Remote {
             enabled: self.stored.enabled,
             listen: self.stored.listen.clone(),
             hosts: self.stored.hosts.clone(),
+            trusted_proxies: self
+                .stored
+                .trusted_proxies
+                .iter()
+                .map(|address| address.to_string())
+                .collect(),
             address: self.running.as_ref().map(|running| running.address.to_string()),
             url: self.running.as_ref().map(|running| running.url.clone()),
             error: self.error.clone(),
@@ -142,10 +189,94 @@ impl Remote {
         }
     }
 
-    pub(crate) fn enable(
+    /// Applies new settings without losing a working gateway: names and proxies change
+    /// on the fly when the address stays; a new address is listened on before the old
+    /// one is let go, or, when it is the same socket address, right after it, and the
+    /// old one is taken back if the new one fails.
+    pub(crate) fn enable(&mut self, params: RemoteEnableParams, reply: EnableReply) {
+        let wanted = match self.wanted(params) {
+            Ok(wanted) => wanted,
+            Err(error) => return reply(Err(error)),
+        };
+        if let Some(running) = &self.running
+            && same_socket(wanted.address, running.address)
+        {
+            running.gateway.set_access(wanted.access.clone());
+            return reply(self.enabled(wanted));
+        }
+        match self.listen(wanted.address, wanted.access.clone()) {
+            Ok(running) => {
+                self.stop();
+                self.running = Some(running);
+                reply(self.enabled(wanted));
+            }
+            Err(error)
+                if error.in_use
+                    && self
+                        .running
+                        .as_ref()
+                        .is_some_and(|running| overlaps(wanted.address, running.address)) =>
+            {
+                self.rebind(wanted, reply);
+            }
+            Err(error) => reply(Err(RpcError::new(codes::INTERNAL_ERROR, error.message))),
+        }
+    }
+
+    /// The new address overlaps the one the gateway listens on: let that go, then
+    /// listen once the runtime has really closed it.
+    fn rebind(&mut self, wanted: Wanted, reply: EnableReply) {
+        let old = self.running.take().expect("rebind is for a running gateway");
+        let old_address = old.address;
+        let task = old.shut_down();
+        self.generation += 1;
+        let generation = self.generation;
+        let commands = self.commands.clone();
+        tokio::spawn(async move {
+            if let Some(task) = task {
+                let _ = task.await;
+            }
+            let rebind = move |core: &mut crate::core::Core| {
+                core.remote_rebound(generation, wanted, old_address, reply);
+            };
+            let _ = commands.send(Command::Continue(Box::new(rebind)));
+        });
+    }
+
+    pub(crate) fn rebound(
         &mut self,
-        params: RemoteEnableParams,
-    ) -> Result<RemoteStatusResult, RpcError> {
+        generation: u64,
+        wanted: Wanted,
+        old_address: SocketAddr,
+        reply: EnableReply,
+    ) {
+        if generation != self.generation {
+            let message = "remote access was changed again meanwhile";
+            return reply(Err(RpcError::new(codes::INTERNAL_ERROR, message)));
+        }
+        let error = match self.listen(wanted.address, wanted.access.clone()) {
+            Ok(running) => {
+                self.error = None;
+                self.running = Some(running);
+                return reply(self.enabled(wanted));
+            }
+            Err(error) => error.message,
+        };
+        // The settings stored are still the old ones: go back to them.
+        let message = match self.listen(old_address, self.access()) {
+            Ok(running) => {
+                self.running = Some(running);
+                format!("{error}; still listening on {old_address}")
+            }
+            Err(back) => {
+                self.start_or_retry();
+                format!("{error}; and cannot listen on {old_address} again: {}", back.message)
+            }
+        };
+        reply(Err(RpcError::new(codes::INTERNAL_ERROR, message)))
+    }
+
+    fn wanted(&self, params: RemoteEnableParams) -> Result<Wanted, RpcError> {
         let listen = params.listen.or_else(|| self.stored.listen.clone());
         if let Some(listen) = &listen {
             parse_listen(listen).map_err(invalid)?;
@@ -156,20 +287,38 @@ impl Remote {
                 return Err(invalid(format!("{host:?} is not a host name")));
             }
         }
-        let previous = (self.stored.listen.clone(), std::mem::take(&mut self.stored.hosts));
-        self.stored.listen = listen;
-        self.stored.hosts = hosts;
-        if let Err(error) = self.start() {
-            (self.stored.listen, self.stored.hosts) = previous;
-            if self.stored.enabled {
-                // It was listening before: go back to that rather than stay off.
-                self.start_or_retry();
-            }
-            return Err(RpcError::new(codes::INTERNAL_ERROR, error));
-        }
+        let trusted_proxies = match params.trusted_proxies {
+            None => self.stored.trusted_proxies.clone(),
+            Some(proxies) => proxies
+                .iter()
+                .map(|proxy| {
+                    proxy
+                        .parse::<IpAddr>()
+                        .map_err(|_| invalid(format!("{proxy:?} is not an IP address of a proxy")))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let address = listen_address(listen.as_deref())
+            .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error))?;
+        Ok(Wanted { listen, address, access: gateway::Access { hosts, trusted_proxies } })
+    }
+
+    /// The gateway listens with `wanted`: remember it.
+    fn enabled(&mut self, wanted: Wanted) -> Result<RemoteStatusResult, RpcError> {
+        self.stored.listen = wanted.listen;
+        self.stored.hosts = wanted.access.hosts;
+        self.stored.trusted_proxies = wanted.access.trusted_proxies;
         self.stored.enabled = true;
+        self.error = None;
         self.save()?;
         Ok(self.status())
+    }
+
+    fn access(&self) -> gateway::Access {
+        gateway::Access {
+            hosts: self.stored.hosts.clone(),
+            trusted_proxies: self.stored.trusted_proxies.clone(),
+        }
     }
 
     pub(crate) fn disable(&mut self) -> Result<RemoteStatusResult, RpcError> {
@@ -260,7 +409,10 @@ impl Remote {
 
     fn start(&mut self) -> Result<(), String> {
         self.stop();
-        let result = self.listen();
+        let result = listen_address(self.stored.listen.as_deref())
+            .map_err(ListenError::from)
+            .and_then(|address| self.listen(address, self.access()))
+            .map_err(|error| error.message);
         self.error = result.as_ref().err().cloned();
         let running = result?;
         tracing::info!(address = %running.address, "the remote gateway is listening");
@@ -268,17 +420,16 @@ impl Remote {
         Ok(())
     }
 
-    fn listen(&self) -> Result<Running, String> {
-        let wanted = match &self.stored.listen {
-            Some(listen) => parse_listen(listen)?,
-            None => SocketAddr::new(lan_address()?, DEFAULT_PORT),
-        };
+    fn listen(&self, wanted: SocketAddr, access: gateway::Access) -> Result<Running, ListenError> {
         let listener = std::net::TcpListener::bind(wanted)
             .and_then(|listener| {
                 listener.set_nonblocking(true)?;
                 tokio::net::TcpListener::from_std(listener)
             })
-            .map_err(|error| format!("cannot listen on {wanted}: {error}"))?;
+            .map_err(|error| ListenError {
+                message: format!("cannot listen on {wanted}: {error}"),
+                in_use: error.kind() == std::io::ErrorKind::AddrInUse,
+            })?;
         let address = listener.local_addr().map_err(|error| error.to_string())?;
         let shown = if address.ip().is_unspecified() {
             SocketAddr::new(lan_address()?, address.port())
@@ -286,17 +437,18 @@ impl Remote {
             address
         };
         let (stop, stopped) = watch::channel(false);
-        let gateway = gateway::Gateway {
+        let gateway = Arc::new(gateway::Gateway {
             keys: self.keys.clone(),
             port: address.port(),
-            hosts: self.stored.hosts.clone(),
+            access: RwLock::new(access),
             web_dir: self.web_dir.clone(),
             commands: self.commands.clone(),
             limiter: Mutex::new(auth::Limiter::new(Duration::from_secs(300), 10, 50)),
             stopped,
-        };
-        let task = tokio::spawn(gateway::serve(listener, Arc::new(gateway)));
-        Ok(Running { address, url: format!("http://{shown}/"), task, stop })
+        });
+        let task = tokio::spawn(gateway::serve(listener, gateway.clone()));
+        let url = format!("http://{shown}/");
+        Ok(Running { address, url, gateway, task: Some(task), stop })
     }
 
     fn stop(&mut self) {
@@ -337,6 +489,28 @@ impl Remote {
 
 fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
+}
+
+/// Where to listen: `listen` as given, else this computer's address in the local
+/// network on the default port.
+fn listen_address(listen: Option<&str>) -> Result<SocketAddr, String> {
+    match listen {
+        Some(listen) => parse_listen(listen),
+        None => Ok(SocketAddr::new(lan_address()?, DEFAULT_PORT)),
+    }
+}
+
+/// Whether listening on `wanted` is listening where the gateway already does; port 0
+/// asks for any port, so the one it got will do.
+fn same_socket(wanted: SocketAddr, running: SocketAddr) -> bool {
+    wanted.ip() == running.ip() && (wanted.port() == 0 || wanted.port() == running.port())
+}
+
+/// Whether the two can be in each other's way: the same port, on the same address or
+/// with one of them listening on every address.
+fn overlaps(one: SocketAddr, other: SocketAddr) -> bool {
+    one.port() == other.port()
+        && (one.ip() == other.ip() || one.ip().is_unspecified() || other.ip().is_unspecified())
 }
 
 /// `ip:port`, or an IP alone for the default port.
@@ -390,5 +564,17 @@ mod tests {
         assert_eq!(parse_listen("192.168.1.10").unwrap().port(), DEFAULT_PORT);
         assert_eq!(parse_listen("[::1]:9000").unwrap().port(), 9000);
         assert!(parse_listen("pc.lan:8000").is_err());
+    }
+
+    #[test]
+    fn the_same_address_or_any_port_is_where_the_gateway_listens() {
+        let running: SocketAddr = "192.168.1.183:7470".parse().unwrap();
+        assert!(same_socket(running, running));
+        assert!(same_socket("192.168.1.183:0".parse().unwrap(), running));
+        assert!(!same_socket("192.168.1.183:7471".parse().unwrap(), running));
+        assert!(!same_socket("0.0.0.0:7470".parse().unwrap(), running));
+        assert!(overlaps("0.0.0.0:7470".parse().unwrap(), running));
+        assert!(!overlaps("0.0.0.0:7471".parse().unwrap(), running));
+        assert!(!overlaps("127.0.0.1:7470".parse().unwrap(), running));
     }
 }

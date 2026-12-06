@@ -6,7 +6,7 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use axum::Router;
@@ -36,11 +36,20 @@ const CLOSE_GOING_AWAY: u16 = 1001;
 pub(crate) struct Gateway {
     pub(super) keys: Arc<KeyRing>,
     pub(super) port: u16,
-    pub(super) hosts: Vec<String>,
+    pub(super) access: RwLock<Access>,
     pub(super) web_dir: Option<PathBuf>,
     pub(super) commands: UnboundedSender<Command>,
     pub(super) limiter: Mutex<Limiter>,
     pub(super) stopped: watch::Receiver<bool>,
+}
+
+/// What the user may change while the gateway listens, without opening it again.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Access {
+    /// Names besides IP addresses the gateway answers to.
+    pub(crate) hosts: Vec<String>,
+    /// Reverse proxies whose `X-Forwarded-For` names the client.
+    pub(crate) trusted_proxies: Vec<IpAddr>,
 }
 
 enum Verdict {
@@ -50,6 +59,14 @@ enum Verdict {
 }
 
 impl Gateway {
+    pub(super) fn set_access(&self, access: Access) {
+        *self.access.write().expect("the access settings are never poisoned") = access;
+    }
+
+    fn access(&self) -> std::sync::RwLockReadGuard<'_, Access> {
+        self.access.read().expect("the access settings are never poisoned")
+    }
+
     /// No token counts as a wrong one.
     fn verify(&self, token: Option<&str>, address: IpAddr) -> Verdict {
         let mut limiter = self.limiter.lock().expect("the limiter is never poisoned");
@@ -101,21 +118,25 @@ async fn guard(State(gateway): State<Arc<Gateway>>, request: Request, next: Next
     if *gateway.stopped.borrow() {
         return plain(StatusCode::SERVICE_UNAVAILABLE, "remote access is off");
     }
-    let headers = request.headers();
-    let host = headers.get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
-    if !auth::host_allowed(host, gateway.port, &gateway.hosts) {
-        return plain(
-            StatusCode::MISDIRECTED_REQUEST,
-            "this host name is not one qcc answers to; add it with `qcc remote enable --host`",
-        );
-    }
-    if let Some(origin) = headers.get(header::ORIGIN) {
-        let allowed = origin.to_str().is_ok_and(|origin| auth::origin_allowed(origin, host));
-        if !allowed {
-            return plain(StatusCode::FORBIDDEN, "requests from other sites are refused");
-        }
+    if let Some(refused) = refuse_request(&gateway, request.headers()) {
+        return refused;
     }
     next.run(request).await
+}
+
+fn refuse_request(gateway: &Gateway, headers: &HeaderMap) -> Option<Response> {
+    let host = headers.get(header::HOST).and_then(|host| host.to_str().ok()).unwrap_or_default();
+    let access = gateway.access();
+    if !auth::host_allowed(host, gateway.port, &access.hosts) {
+        return Some(plain(
+            StatusCode::MISDIRECTED_REQUEST,
+            "this host name is not one qcc answers to; add it with `qcc remote enable --host`",
+        ));
+    }
+    let origin = headers.get(header::ORIGIN)?;
+    let allowed =
+        origin.to_str().is_ok_and(|origin| auth::origin_allowed(origin, host, &access.hosts));
+    (!allowed).then(|| plain(StatusCode::FORBIDDEN, "requests from other sites are refused"))
 }
 
 fn bearer(headers: &HeaderMap) -> Option<&str> {
@@ -129,7 +150,8 @@ async fn websocket(
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
-    let address = peer.ip();
+    let forwarded_for = headers.get("x-forwarded-for").and_then(|value| value.to_str().ok());
+    let address = auth::client_address(peer.ip(), forwarded_for, &gateway.access().trusted_proxies);
     let device = match bearer(&headers) {
         None => None,
         Some(token) => match gateway.verify(Some(token), address) {

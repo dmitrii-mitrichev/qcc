@@ -15,7 +15,8 @@ qcc remote disable         # stop serving the network; devices stay paired
 
 ## Security: read this first
 
-This first version speaks **plain HTTP**. Nothing between the phone and the computer is
+The gateway itself speaks **plain HTTP**. Unless you put a reverse proxy with HTTPS in front of
+it ([below](#behind-a-reverse-proxy-with-https)), nothing between the phone and the computer is
 encrypted:
 
 - Anyone who can see the network's traffic — on the same Wi-Fi, or on a router or access point
@@ -28,9 +29,9 @@ encrypted:
 - Revoke a device you lost or no longer use (`qcc remote revoke`), and any device whose link you
   may have shown to someone: the link holds its token.
 
-HTTPS (a certificate of qcc's own, or a reverse proxy in front of the gateway) is planned; until
-then, if you need to reach qcc from outside your home, use a VPN to your network rather than
-exposing the port.
+A reverse proxy with HTTPS encrypts the way from the phone to the proxy; the way from the proxy to
+the gateway stays plain HTTP, so keep the two in the same trusted network or on one machine. To
+reach qcc from outside your home, use a VPN to your network rather than exposing the port.
 
 What the gateway does to keep others out:
 
@@ -42,12 +43,15 @@ What the gateway does to keep others out:
   on the upgrade instead. There are no cookies, so a page of another site cannot borrow the
   browser's access.
 - After 10 wrong tokens from one address in five minutes (50 from all addresses together),
-  further attempts are refused until the five minutes are over, even with a right token.
-- Every request must name the gateway in its `Host`: an IP address, `localhost`, or a name you
-  allowed with `--host`. That stops DNS rebinding, where a page of an attacker's domain made to
-  resolve to your computer talks to the gateway from your own browser. A browser's request with an
-  `Origin` must come from a page of the gateway itself, which stops other sites from opening a
-  WebSocket to it.
+  further attempts are refused until the five minutes are over, even with a right token. Behind a
+  reverse proxy every device comes from the proxy's address unless you trust the proxy (see
+  [below](#the-devices-addresses)).
+- Every request must name the gateway in its `Host`: an IP address or `localhost` with the
+  gateway's port, or a name you allowed with `--host`, with any port. That stops DNS rebinding,
+  where a page of an attacker's domain made to resolve to your computer talks to the gateway from
+  your own browser: the attacker's name is not on your list. A browser's request with an `Origin`
+  must come from a page of the gateway itself, which stops other sites from opening a WebSocket to
+  it.
 - A device may not manage remote access (pair others, revoke, turn it off) and may not read
   secret values (`secret.reveal`), which would cross the network in the clear.
 
@@ -74,10 +78,89 @@ again.
 `--host` adds a name the app may be opened by besides IP addresses, such as the name your router
 gives the computer (`desktop.lan`) or an mDNS name (`desktop.local`); repeat it for several, and
 give the full list each time, as it replaces the one before. A name that is not on the list is
-refused (HTTP 421), so an attacker's domain cannot be pointed at your computer.
+refused (HTTP 421), so an attacker's domain cannot be pointed at your computer. A name on the list
+is accepted with any port or none, as a reverse proxy sends it.
+
+Running `qcc remote enable` again while the gateway is on changes it in place. With the same
+address, new names and proxies apply at once and connected devices stay connected. With a new
+address the gateway listens there and lets the old one go; if the new address cannot be used, the
+command fails and the gateway keeps listening where it was.
 
 If the daemon starts before the network is up, the gateway tries again every 30 seconds;
 `qcc remote status` shows why it does not listen meanwhile.
+
+## Behind a reverse proxy with HTTPS
+
+A reverse proxy (Caddy, nginx, Traefik, …) on this computer or another one in your network can
+give the app a name and HTTPS, such as `https://qcc.home.example` in front of
+`http://192.168.1.10:7470`. Over HTTPS the page is a secure context: the browser offers to install
+it as an app rather than only adding a shortcut to the home screen, and the token never crosses
+the Wi-Fi in the clear.
+
+Tell the gateway the name, and the proxy's address if you want to see the devices' own addresses:
+
+```sh
+qcc remote enable --host qcc.home.example --trusted-proxy 192.168.1.20
+```
+
+The proxy must:
+
+- send everything to the gateway: the app's files under `/` and the API's WebSocket at `/ws`,
+  passing on the WebSocket upgrade (`Upgrade` and `Connection` headers, HTTP/1.1 to the gateway);
+- keep the `Host` the browser sent (`qcc.home.example`), so that it matches `--host` and the
+  browser's `Origin`; a proxy that sends the gateway's own address instead gets HTTP 403 for the
+  WebSocket;
+- not close a quiet WebSocket: the connection stays open as long as the app is, with no traffic
+  while nothing happens, so give it read and send timeouts of hours, not a minute.
+
+Pairing prints a link with the gateway's own address; on the phone, open the proxy's address
+instead (`https://qcc.home.example/`) and paste the link or the token when the app asks for it.
+
+Caddy keeps `Host`, passes WebSockets and does not time them out by itself:
+
+```caddy
+qcc.home.example {
+	reverse_proxy 192.168.1.10:7470
+}
+```
+
+nginx needs the upgrade and the timeouts spelled out:
+
+```nginx
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 443 ssl;
+    server_name qcc.home.example;
+    ssl_certificate     /etc/ssl/qcc.home.example.crt;
+    ssl_certificate_key /etc/ssl/qcc.home.example.key;
+
+    location / {
+        proxy_pass http://192.168.1.10:7470;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_read_timeout 1d;
+        proxy_send_timeout 1d;
+    }
+}
+```
+
+### The devices' addresses
+
+The gateway sees every request behind a proxy coming from the proxy. By default it believes no
+`X-Forwarded-For` header, since anyone could write one: then the limit on wrong tokens counts all
+devices as one address (a few wrong tries from anywhere slow down every device for five minutes),
+and the list of devices shows the proxy's address for each. `--trusted-proxy <ip>` (repeatable,
+replaces the list) names proxies whose `X-Forwarded-For` the gateway believes; for requests from
+them it takes the last address there that is not itself a trusted proxy. Give only the proxy's
+exact address, and make sure the proxy sets or appends the header (Caddy does by itself; nginx with
+the line above).
 
 ## Pairing a phone
 
@@ -131,7 +214,8 @@ status` says the browser app is not found, and only the WebSocket API is served.
 
 ## Protocol
 
-The methods behind the commands are `remote.status`, `remote.enable` (`listen`, `hosts`),
+The methods behind the commands are `remote.status`, `remote.enable` (`listen`, `hosts`,
+`trusted_proxies`),
 `remote.disable`, `remote.pair` (`name`; returns the device, the token and the link) and
 `remote.revoke` (`device`: an id, or a name only one device has). A device's WebSocket at `/ws`
 carries the same line-delimited JSON-RPC as the unix socket, one message per frame, after the

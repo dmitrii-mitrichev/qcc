@@ -29,6 +29,11 @@ pub(crate) enum RemoteCommand {
         /// replaces the names set before.
         #[arg(long = "host", value_name = "NAME")]
         hosts: Vec<String>,
+        /// The IP address of a reverse proxy in front of the gateway whose
+        /// `X-Forwarded-For` tells the device's address; repeatable, replaces the ones set
+        /// before. Without it every device behind a proxy has the proxy's address.
+        #[arg(long = "trusted-proxy", value_name = "IP")]
+        trusted_proxies: Vec<String>,
     },
     /// Stop serving the network and close the devices' connections. They stay paired.
     Disable,
@@ -64,9 +69,11 @@ pub(crate) async fn run(
                 print_status(&status);
             }
         }
-        RemoteCommand::Enable { listen, hosts } => {
+        RemoteCommand::Enable { listen, hosts, trusted_proxies } => {
             let hosts = (!hosts.is_empty()).then_some(hosts);
-            let status = client.call::<RemoteEnable>(RemoteEnableParams { listen, hosts }).await?;
+            let trusted_proxies = (!trusted_proxies.is_empty()).then_some(trusted_proxies);
+            let params = RemoteEnableParams { listen, hosts, trusted_proxies };
+            let status = client.call::<RemoteEnable>(params).await?;
             if json {
                 print_json(&status)?;
             } else {
@@ -150,6 +157,9 @@ fn print_status(status: &RemoteStatusResult) {
     out(format!("  listen: {listen}"));
     if !status.hosts.is_empty() {
         out(format!("  host names: {}", status.hosts.join(", ")));
+    }
+    if !status.trusted_proxies.is_empty() {
+        out(format!("  trusted proxies: {}", status.trusted_proxies.join(", ")));
     }
     match &status.web_dir {
         Some(dir) => out(format!("  browser app: {dir}")),

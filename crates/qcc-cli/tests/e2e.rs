@@ -5007,4 +5007,102 @@ mod remote {
         assert_eq!(status["devices"].as_array().unwrap().len(), 1);
         daemon.stop();
     }
+    /// A plain HTTP GET with this `Host`; the status code.
+    async fn get(address: &str, host: &str, headers: &[(&str, &str)]) -> u16 {
+        use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+        let mut stream = tokio::net::TcpStream::connect(address).await.unwrap();
+        let mut request = format!("GET / HTTP/1.1\r\nhost: {host}\r\nconnection: close\r\n");
+        for (name, value) in headers {
+            request.push_str(&format!("{name}: {value}\r\n"));
+        }
+        request.push_str("\r\n");
+        stream.write_all(request.as_bytes()).await.unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).await.unwrap();
+        response.split(' ').nth(1).unwrap().parse().unwrap()
+    }
+
+    #[test]
+    fn enabling_again_changes_the_gateway_without_losing_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        let output = daemon.qcc(&["remote", "enable", "--listen", "127.0.0.1:0", "--json"]);
+        assert!(output.ok, "{}", output.stderr);
+        let address = output.json()["address"].as_str().unwrap().to_owned();
+        let port = address.rsplit_once(':').unwrap().1.to_owned();
+        let output = daemon.qcc(&["remote", "pair", "--json"]);
+        let token = output.json()["token"].as_str().unwrap().to_owned();
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            let proxied = "qcc.home.example";
+            assert_eq!(get(&address, proxied, &[]).await, 421);
+            let mut socket = authenticated(&address, &token).await;
+
+            // The same address: the names change on the fly, connections stay.
+            let output = daemon.qcc(&[
+                "remote",
+                "enable",
+                "--host",
+                proxied,
+                "--trusted-proxy",
+                "127.0.0.1",
+                "--json",
+            ]);
+            assert!(output.ok, "{}", output.stderr);
+            let status = output.json();
+            assert_eq!(status["address"], address.as_str());
+            assert_eq!(status["hosts"], json!([proxied]));
+            assert_eq!(status["trusted_proxies"], json!(["127.0.0.1"]));
+            assert!(status.get("error").is_none(), "{status}");
+            let listed = call(&mut socket, 1, "thread.list").await;
+            assert!(listed["result"]["threads"].is_array(), "{listed}");
+
+            // Behind a proxy: the name without a port or with the proxy's, from its own page.
+            let origin = [("origin", "https://qcc.home.example")];
+            assert_eq!(get(&address, proxied, &origin).await, 404, "no web dir, but let in");
+            assert_eq!(get(&address, "qcc.home.example:443", &origin).await, 404);
+            assert_eq!(get(&address, "127.0.0.1", &[]).await, 421, "an IP keeps its port");
+            let evil = [("origin", "https://evil.example")];
+            assert_eq!(get(&address, proxied, &evil).await, 403);
+
+            // The proxy's X-Forwarded-For names the device.
+            let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+            request.headers_mut().insert("host", proxied.parse().unwrap());
+            request.headers_mut().insert("x-forwarded-for", "192.168.1.50".parse().unwrap());
+            let (mut forwarded, _) = tokio_tungstenite::connect_async(request).await.unwrap();
+            forwarded.send(Message::text(json!({ "auth": token }).to_string())).await.unwrap();
+            assert_eq!(json(&mut forwarded).await["auth"], "ok");
+            let mut seen = Value::Null;
+            for _ in 0..250 {
+                let output = daemon.qcc(&["remote", "devices", "--json"]);
+                seen = output.json()[0]["last_address"].clone();
+                if seen == "192.168.1.50" {
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+            }
+            assert_eq!(seen, "192.168.1.50");
+
+            // The same port on every address: the old listener lets it go first.
+            let everywhere = format!("0.0.0.0:{port}");
+            let output = daemon.qcc(&["remote", "enable", "--listen", &everywhere, "--json"]);
+            assert!(output.ok, "{}", output.stderr);
+            assert_eq!(output.json()["address"], everywhere.as_str());
+            assert_eq!(close_code(&mut socket).await, 1001);
+            assert_eq!(get(&address, proxied, &[]).await, 404);
+
+            // An address another program holds: the gateway stays where it was.
+            let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let taken = taken.local_addr().unwrap().to_string();
+            let output = daemon.qcc(&["remote", "enable", "--listen", &taken]);
+            assert!(!output.ok);
+            assert!(output.stderr.contains("Address already in use"), "{}", output.stderr);
+            let status = daemon.qcc(&["remote", "status", "--json"]).json();
+            assert_eq!(status["address"], everywhere.as_str());
+            assert_eq!(status["listen"], everywhere.as_str());
+            assert_eq!(get(&address, proxied, &[]).await, 404);
+        });
+        daemon.stop();
+    }
 }

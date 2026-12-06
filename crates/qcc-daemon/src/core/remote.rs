@@ -1,6 +1,6 @@
 //! `remote.*`: the network gateway, run by [`crate::remote`].
 
-use std::net::IpAddr;
+use std::net::{IpAddr, SocketAddr};
 
 use qcc_protocol::Method;
 use qcc_protocol::jsonrpc::RpcError;
@@ -22,10 +22,13 @@ impl Core {
                 let result = params::<RemoteStatus>(raw).map(|_| self.remote.status());
                 responder.reply(result);
             }
-            RemoteEnable::NAME => {
-                let result = params::<RemoteEnable>(raw).and_then(|p| self.remote.enable(p));
-                responder.reply(result);
-            }
+            RemoteEnable::NAME => match params::<RemoteEnable>(raw) {
+                Ok(params) => {
+                    let reply = Box::new(move |result| responder.reply(result));
+                    self.remote.enable(params, reply);
+                }
+                Err(error) => responder.reply::<()>(Err(error)),
+            },
             RemoteDisable::NAME => {
                 let result = params::<RemoteDisable>(raw).and_then(|_| self.remote.disable());
                 responder.reply(result);
@@ -46,6 +49,16 @@ impl Core {
 
     pub(crate) fn remote_seen(&mut self, device: &str, address: IpAddr, now: u64) {
         self.remote.seen(device, address, now);
+    }
+
+    pub(crate) fn remote_rebound(
+        &mut self,
+        generation: u64,
+        wanted: crate::remote::Wanted,
+        old_address: SocketAddr,
+        reply: crate::remote::EnableReply,
+    ) {
+        self.remote.rebound(generation, wanted, old_address, reply);
     }
 
     pub(crate) fn remote_retry(&mut self, generation: u64) {

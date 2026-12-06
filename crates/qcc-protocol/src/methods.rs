@@ -2104,9 +2104,14 @@ pub struct RemoteEnableParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen: Option<String>,
     /// Names besides IP addresses the app is opened by (`pc.lan`, `pc.local`); they
-    /// replace the ones set before. Absent: the ones set before stay.
+    /// replace the ones set before. Absent: the ones set before stay. A listed name is
+    /// accepted with any port, as a reverse proxy in front of the gateway sends it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hosts: Option<Vec<String>>,
+    /// IP addresses of reverse proxies whose `X-Forwarded-For` names the device's
+    /// address; they replace the ones set before. Absent: the ones set before stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trusted_proxies: Option<Vec<String>>,
 }
 
 method!(
@@ -2164,6 +2169,9 @@ pub struct RemoteStatusResult {
     /// Names besides IP addresses the app may be opened by.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// Reverse proxies whose `X-Forwarded-For` is believed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub trusted_proxies: Vec<String>,
     /// Where it actually listens, while it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,

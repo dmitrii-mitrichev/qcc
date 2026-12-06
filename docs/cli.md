@@ -1061,6 +1061,7 @@ qcc remote enable [OPTIONS]
 
 - `--listen <ADDR>` — The address to listen on, `ip:port` or an IP for port 7470 [default: the one set before, else this computer's address in the local network].
 - `--host <NAME>` — A name the app is also opened by besides IP addresses (`pc.lan`); repeatable, replaces the names set before.
+- `--trusted-proxy <IP>` — The IP address of a reverse proxy in front of the gateway whose `X-Forwarded-For` tells the device's address; repeatable, replaces the ones set before. Without it every device behind a proxy has the proxy's address.
 
 ### qcc remote disable
 

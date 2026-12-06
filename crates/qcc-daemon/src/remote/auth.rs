@@ -96,28 +96,80 @@ impl Limiter {
 
 /// Whether a request's `Host` names this gateway. An IP address or `localhost` with
 /// the gateway's port always does: DNS rebinding needs a domain name the attacker
-/// controls, and such a name is accepted only when the user listed it.
+/// controls, and such a name is accepted only when the user listed it. A listed name
+/// is accepted with any port or none, as a reverse proxy in front of the gateway keeps
+/// the name the browser used along with its own port (443).
 pub(crate) fn host_allowed(host: &str, port: u16, names: &[String]) -> bool {
     let Some((name, host_port)) = split_host(host) else {
         return false;
     };
-    if host_port.unwrap_or(80) != port {
-        return false;
+    if is_listed(name, names) {
+        return true;
     }
-    name.eq_ignore_ascii_case("localhost")
-        || name.trim_start_matches('[').trim_end_matches(']').parse::<IpAddr>().is_ok()
-        || names.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
+    let bare = name.trim_start_matches('[').trim_end_matches(']');
+    host_port.unwrap_or(80) == port
+        && (name.eq_ignore_ascii_case("localhost") || bare.parse::<IpAddr>().is_ok())
 }
 
 /// A browser's `Origin` must be the page the gateway served: the same host, so a
-/// page of another site cannot open a WebSocket to it with the user's browser.
-pub(crate) fn origin_allowed(origin: &str, host: &str) -> bool {
+/// page of another site cannot open a WebSocket to it with the user's browser. For a
+/// listed name only the name has to match: a proxy may keep the name in `Host` but
+/// not the port the browser used.
+pub(crate) fn origin_allowed(origin: &str, host: &str, names: &[String]) -> bool {
     let Some(authority) =
         origin.strip_prefix("http://").or_else(|| origin.strip_prefix("https://"))
     else {
         return false;
     };
-    authority.eq_ignore_ascii_case(host)
+    if authority.eq_ignore_ascii_case(host) {
+        return true;
+    }
+    match (split_host(authority), split_host(host)) {
+        (Some((origin_name, _)), Some((host_name, _))) => {
+            is_listed(host_name, names) && origin_name.eq_ignore_ascii_case(host_name)
+        }
+        _ => false,
+    }
+}
+
+fn is_listed(name: &str, names: &[String]) -> bool {
+    names.iter().any(|allowed| allowed.eq_ignore_ascii_case(name))
+}
+
+/// The address a request came from. Behind a reverse proxy the gateway sees the
+/// proxy's address; only when the peer is a proxy the user trusts does its
+/// `X-Forwarded-For` count, read from the right: each trusted proxy appends the
+/// address it was reached from, and what is left of that a client could have written.
+pub(crate) fn client_address(
+    peer: IpAddr,
+    forwarded_for: Option<&str>,
+    trusted: &[IpAddr],
+) -> IpAddr {
+    if !trusted.contains(&peer) {
+        return peer;
+    }
+    let Some(forwarded_for) = forwarded_for else {
+        return peer;
+    };
+    let mut client = peer;
+    for entry in forwarded_for.rsplit(',') {
+        let Some(address) = parse_forwarded(entry.trim()) else {
+            break;
+        };
+        client = address;
+        if !trusted.contains(&address) {
+            break;
+        }
+    }
+    client
+}
+
+/// An entry of `X-Forwarded-For`: an IP, possibly with a port (`[v6]:port`, `v4:port`).
+fn parse_forwarded(entry: &str) -> Option<IpAddr> {
+    if let Ok(address) = entry.parse::<IpAddr>() {
+        return Some(address);
+    }
+    entry.parse::<std::net::SocketAddr>().ok().map(|socket| socket.ip())
 }
 
 /// `name[:port]`, with an IPv6 address in brackets. None for something that is not a host.
@@ -205,8 +257,11 @@ mod tests {
         assert!(host_allowed("localhost:7470", 7470, &names));
         assert!(host_allowed("PC.lan:7470", 7470, &names));
         assert!(!host_allowed("evil.example:7470", 7470, &names));
+        assert!(!host_allowed("evil.example", 7470, &names));
         assert!(!host_allowed("192.168.1.10:80", 7470, &names));
         assert!(!host_allowed("192.168.1.10", 7470, &names));
+        assert!(!host_allowed("192.168.1.10:443", 7470, &names));
+        assert!(!host_allowed("localhost", 7470, &names));
         assert!(host_allowed("192.168.1.10", 80, &names));
         assert!(!host_allowed("", 7470, &names));
         assert!(!host_allowed("user@192.168.1.10:7470", 7470, &names));
@@ -214,11 +269,62 @@ mod tests {
     }
 
     #[test]
+    fn a_listed_name_is_accepted_with_any_port_as_behind_a_proxy() {
+        let names = vec!["qcc.home.quantick.dev".to_owned()];
+        assert!(host_allowed("qcc.home.quantick.dev", 7470, &names));
+        assert!(host_allowed("qcc.home.quantick.dev:443", 7470, &names));
+        assert!(host_allowed("QCC.home.quantick.dev:7470", 7470, &names));
+        assert!(!host_allowed("home.quantick.dev", 7470, &names));
+        assert!(!host_allowed("qcc.home.quantick.dev.evil.example", 7470, &names));
+    }
+
+    #[test]
     fn an_origin_must_be_the_same_host() {
-        assert!(origin_allowed("http://192.168.1.10:7470", "192.168.1.10:7470"));
-        assert!(origin_allowed("https://pc.lan", "pc.lan"));
-        assert!(!origin_allowed("http://evil.example", "192.168.1.10:7470"));
-        assert!(!origin_allowed("null", "192.168.1.10:7470"));
-        assert!(!origin_allowed("http://192.168.1.10:7470.evil", "192.168.1.10:7470"));
+        let none: Vec<String> = Vec::new();
+        assert!(origin_allowed("http://192.168.1.10:7470", "192.168.1.10:7470", &none));
+        assert!(origin_allowed("https://pc.lan", "pc.lan", &none));
+        assert!(!origin_allowed("http://evil.example", "192.168.1.10:7470", &none));
+        assert!(!origin_allowed("null", "192.168.1.10:7470", &none));
+        assert!(!origin_allowed("http://192.168.1.10:7470.evil", "192.168.1.10:7470", &none));
+        assert!(!origin_allowed("http://192.168.1.10:8000", "192.168.1.10:7470", &none));
+    }
+
+    #[test]
+    fn behind_a_proxy_the_origin_matches_a_listed_name_with_any_port() {
+        let names = vec!["qcc.home.quantick.dev".to_owned()];
+        let host = "qcc.home.quantick.dev";
+        assert!(origin_allowed("https://qcc.home.quantick.dev", host, &names));
+        assert!(origin_allowed("https://qcc.home.quantick.dev:8443", host, &names));
+        assert!(origin_allowed(
+            "https://qcc.home.quantick.dev",
+            "qcc.home.quantick.dev:443",
+            &names
+        ));
+        assert!(!origin_allowed("https://evil.example", host, &names));
+        assert!(!origin_allowed("https://qcc.home.quantick.dev.evil.example", host, &names));
+        assert!(!origin_allowed("https://qcc.home.quantick.dev:8443", host, &[]));
+    }
+
+    #[test]
+    fn forwarded_for_counts_only_from_a_trusted_proxy() {
+        let proxy: IpAddr = "192.168.1.135".parse().unwrap();
+        let phone: IpAddr = "192.168.1.50".parse().unwrap();
+        let trusted = [proxy];
+        assert_eq!(client_address(proxy, Some("192.168.1.50"), &trusted), phone);
+        assert_eq!(client_address(proxy, Some("1.2.3.4, 192.168.1.50"), &trusted), phone);
+        assert_eq!(client_address(proxy, None, &trusted), proxy);
+        assert_eq!(client_address(proxy, Some("garbage"), &trusted), proxy);
+        assert_eq!(client_address(proxy, Some("192.168.1.50"), &[]), proxy);
+        let other: IpAddr = "192.168.1.77".parse().unwrap();
+        assert_eq!(client_address(other, Some("192.168.1.50"), &trusted), other);
+        let v6: IpAddr = "fe80::1".parse().unwrap();
+        assert_eq!(client_address(proxy, Some("[fe80::1]:5000"), &trusted), v6);
+        // A chain of trusted proxies: the first untrusted address from the right.
+        let inner: IpAddr = "10.0.0.2".parse().unwrap();
+        let chain = [proxy, inner];
+        assert_eq!(
+            client_address(inner, Some("6.6.6.6, 192.168.1.50, 192.168.1.135"), &chain),
+            phone
+        );
     }
 }

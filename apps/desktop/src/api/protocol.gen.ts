@@ -1310,9 +1310,15 @@ export type RemoteEnableParams = {
 	listen?: string | null,
 	/**
 	 *  Names besides IP addresses the app is opened by (`pc.lan`, `pc.local`); they
-	 *  replace the ones set before. Absent: the ones set before stay.
+	 *  replace the ones set before. Absent: the ones set before stay. A listed name is
+	 *  accepted with any port, as a reverse proxy in front of the gateway sends it.
 	 */
 	hosts?: string[] | null,
+	/**
+	 *  IP addresses of reverse proxies whose `X-Forwarded-For` names the device's
+	 *  address; they replace the ones set before. Absent: the ones set before stay.
+	 */
+	trusted_proxies?: string[] | null,
 };
 
 export type RemotePairParams = {
@@ -1344,6 +1350,8 @@ export type RemoteStatusResult = {
 	listen?: string | null,
 	/**  Names besides IP addresses the app may be opened by. */
 	hosts?: string[],
+	/**  Reverse proxies whose `X-Forwarded-For` is believed. */
+	trusted_proxies?: string[],
 	/**  Where it actually listens, while it does. */
 	address?: string | null,
 	/**  The app's address for a browser, while the gateway listens. */
