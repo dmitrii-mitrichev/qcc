@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { EventPayload, Item, ItemShape, ThreadEvent, ToolBucket } from "../api/protocol.gen";
 import { applyEvents, emptyTimeline } from "./timeline";
-import { byServer, ofKind, program, rowLabel, toolsOfBuckets, toolsOfTimeline } from "./tools";
+import { byServer, ofKind, program, rowLabel, toolsOfBuckets, toolsOfTimeline, topRows } from "./tools";
 
 const tool = (name: string, extra: { mcp_server?: string; skill?: string } = {}): ItemShape =>
   ({ type: "tool", name, input: {}, ...extra }) as ItemShape;
@@ -80,5 +80,21 @@ describe("tools", () => {
   it("reads a command's program as the daemon does", () => {
     expect(program("RUST_LOG=debug /usr/bin/cargo test")).toBe("cargo");
     expect(program("  git status")).toBe("git");
+  });
+});
+
+describe("topRows", () => {
+  const rows = (...calls: number[]) => calls.map((count, index) => ({ name: `p${index}`, calls: count }));
+
+  it("folds the rest into one count", () => {
+    const { top, rest, otherCalls } = topRows(rows(9, 8, 7, 3, 2), 2);
+    expect(top.map((row) => row.name)).toEqual(["p0", "p1"]);
+    expect(rest).toHaveLength(3);
+    expect(otherCalls).toBe(12);
+  });
+
+  it("shows a single extra row rather than an Other of one", () => {
+    expect(topRows(rows(3, 2, 1), 2).top).toHaveLength(3);
+    expect(topRows(rows(3, 2, 1), 2).otherCalls).toBe(0);
   });
 });

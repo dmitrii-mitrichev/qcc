@@ -70,3 +70,12 @@ export function plural(count: number, noun: string): string {
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** A running clock: `09m 09s`, `1h 05m 09s`. */
+export function clock(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  const pad = (value: number) => String(value).padStart(2, "0");
+  const hours = Math.floor(seconds / 3600);
+  const rest = `${pad(Math.floor(seconds / 60) % 60)}m ${pad(seconds % 60)}s`;
+  return hours > 0 ? `${hours}h ${rest}` : rest;
+}

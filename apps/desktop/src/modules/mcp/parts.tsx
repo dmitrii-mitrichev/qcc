@@ -1,5 +1,5 @@
 import { GlobeIcon, ServerIcon, TerminalIcon } from "lucide-react";
-import { useMemo } from "react";
+import { type ReactNode, useMemo } from "react";
 
 import type { McpServerSettings } from "../../api/protocol.gen";
 import { type McpEntry, type McpOverall, mcpEntries, mcpStateLabel, withMcpServer } from "../../state/mcp";
@@ -46,3 +46,12 @@ export function McpOverallBadge({ state, className }: { state: McpOverall; class
     </StatusBadge>
   );
 }
+
+/** The card the rows of a group of servers sit in, on the MCP screen and in a thread's panel. */
+export function McpRows({ children }: { children: ReactNode }) {
+  return <ul className="flex flex-col divide-y overflow-hidden rounded-card border bg-card">{children}</ul>;
+}
+
+/** A server's row is a button that opens its details; switches and menus sit beside it. */
+export const MCP_ROW_BUTTON =
+  "flex min-h-touch min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 pl-3 text-left transition-colors duration-(--motion-fast) hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none";

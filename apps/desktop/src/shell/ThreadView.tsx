@@ -1,10 +1,11 @@
 import { PanelRightIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef } from "react";
+import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import type { ThreadId } from "../api/protocol.gen";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { SIDE_PANEL_WIDTH, THREAD_MIN } from "../state/layout";
 import { tabsOf } from "../state/openTabs";
+import { panelScroll, panelScrollKey } from "../state/panelScroll";
 import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } from "../state/selectors";
 import { SIDE_PANEL_BESIDE, store, useApp } from "../state/store";
 import { ResizeHandle, ThreadFiles } from "../ui/kit";
@@ -141,26 +142,84 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
             resize={store().setSidePanelWidth}
             label="Side panel width"
           />
-          <div className="flex items-center gap-1 border-b pr-2 pl-3">
+          <div className="flex items-center gap-1 border-b pr-2 pl-2">
             <Tabs value={panel.id} onValueChange={(value) => store().setSidePanel({ tab: String(value) })} className="min-w-0 flex-1">
               {/* A narrow panel wraps its tabs onto more lines rather than hiding some. */}
-              <TabsList variant="line" className="h-auto! min-h-10 max-w-full flex-wrap justify-start! gap-y-0 py-1">
+              <TabsList variant="line" className="h-auto! min-h-11 max-w-full flex-wrap justify-start! gap-1 py-1">
                 {panels.map((candidate) => (
                   <PanelTab key={candidate.id} block={candidate} />
                 ))}
               </TabsList>
             </Tabs>
-            <Button variant="ghost" size="icon-xs" title="Hide the side panel (Ctrl+B)" onClick={store().toggleSidePanel}>
+            <Button variant="ghost" size="icon-sm" title="Hide the side panel (Ctrl+B)" onClick={store().toggleSidePanel}>
               <XIcon />
             </Button>
           </div>
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <PanelScroll key={`${threadId}/${panel.id}`} place={panelScrollKey(threadId, panel.id)}>
             <BlockContent block={panel} context={context} />
-          </div>
+          </PanelScroll>
         </aside>
       )}
     </div>
     </ThreadFiles>
+  );
+}
+
+/**
+ * Each tab, in each thread, comes back scrolled where it was left. A tab that scrolls a part of
+ * itself (a header above a list) marks that part `data-panel-scroll`. What it shows may load
+ * after it is drawn, so the place is sought again as the content grows, until the user scrolls.
+ */
+function PanelScroll({ place, children }: { place: string; children: ReactNode }) {
+  const viewport = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = viewport.current;
+    if (!element) return;
+    const scroller = () => element.querySelector<HTMLElement>("[data-panel-scroll]") ?? element;
+    const target = panelScroll.get(place);
+    let seeking = target > 0;
+    const stop = () => {
+      seeking = false;
+      grown.disconnect();
+      changed.disconnect();
+    };
+    const seek = () => {
+      if (!seeking) return;
+      const current = scroller();
+      current.scrollTop = target;
+      if (current.scrollTop >= target - 1) stop();
+    };
+    const save = (event: Event) => {
+      const current = scroller();
+      if (!seeking && event.target === current) panelScroll.set(place, current.scrollTop);
+    };
+    const watch = () => {
+      for (const child of scroller().children) grown.observe(child);
+    };
+    // A tab may draw its scrolled part only once its data is in.
+    const grown = new ResizeObserver(() => seek());
+    const changed = new MutationObserver(() => {
+      watch();
+      seek();
+    });
+    if (seeking) {
+      watch();
+      changed.observe(element, { childList: true, subtree: true });
+      seek();
+    }
+    const inputs = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+    for (const input of inputs) element.addEventListener(input, stop, { passive: true });
+    element.addEventListener("scroll", save, { passive: true, capture: true });
+    return () => {
+      stop();
+      for (const input of inputs) element.removeEventListener(input, stop);
+      element.removeEventListener("scroll", save, { capture: true });
+    };
+  }, [place]);
+  return (
+    <div ref={viewport} className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+      {children}
+    </div>
   );
 }
 
@@ -196,7 +255,7 @@ function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null 
   if (!Icon) {
     // Without an icon the title is the face; it may wrap the row, but stays readable.
     return (
-      <BlockMenu block={block} render={<TabsTrigger value={block.id} className="h-8 flex-none gap-1 px-2 after:bg-primary" />}>
+      <BlockMenu block={block} render={<TabsTrigger value={block.id} className={cn(TAB, "gap-1 px-2")} />}>
         {block.title}
         {count}
       </BlockMenu>
@@ -210,7 +269,7 @@ function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null 
             <TabsTrigger
               value={block.id}
               aria-label={badge ? `${block.title}: ${badge.label}` : block.title}
-              className="relative h-8 flex-none px-2 after:bg-primary"
+              className={cn(TAB, "w-9 narrow:w-11")}
             />
           }
         >
@@ -225,3 +284,14 @@ function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null 
     </BlockMenu>
   );
 }
+
+// Default: a quiet icon; hover: a raised fill; pressed: a darker one; selected: the bright icon
+// over the brand line. Every tab is as tall as the next, a touch target on a phone.
+const TAB = cn(
+  "relative h-9 flex-none rounded-control px-0 text-muted-foreground transition-colors duration-(--motion-fast) ease-standard narrow:h-11",
+  // `!`: the line variant of the tabs keeps its triggers transparent with a stronger selector.
+  "dark:text-muted-foreground hover:bg-card! hover:text-foreground dark:hover:text-foreground",
+  "active:bg-[color-mix(in_oklab,var(--raised),var(--text)_9%)]!",
+  "data-active:text-foreground dark:data-active:text-foreground",
+  "after:inset-x-1.5! after:rounded-full after:bg-primary group-data-horizontal/tabs:after:bottom-[-5px]",
+);

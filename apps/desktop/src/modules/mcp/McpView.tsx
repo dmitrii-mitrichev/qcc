@@ -36,7 +36,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { openMcpDetails, openMcpServer } from "./open";
-import { McpOverallBadge, McpServerIcon, removeMcpServer, setMcpEnabled, useMcpEntries } from "./parts";
+import { MCP_ROW_BUTTON, McpOverallBadge, McpRows, McpServerIcon, removeMcpServer, setMcpEnabled, useMcpEntries } from "./parts";
 
 const counterTone: Record<McpFilter, string> = {
   ready: "text-success",
@@ -119,22 +119,22 @@ export function McpView() {
                   </button> to give it to every agent.
                 </p>
               ) : (
-                <Rows>
+                <McpRows>
                   {shownManaged.map((entry) => (
                     <ServerRow key={entry.name} entry={entry} />
                   ))}
-                </Rows>
+                </McpRows>
               )}
             </Group>
           )}
 
           {shownAgents.length > 0 && (
             <Group title="From agents" count={agents.length} info={<AgentsInfo />}>
-              <Rows>
+              <McpRows>
                 {shownAgents.map((entry) => (
                   <ServerRow key={entry.name} entry={entry} />
                 ))}
-              </Rows>
+              </McpRows>
             </Group>
           )}
 
@@ -220,10 +220,6 @@ function AgentsInfo() {
   return <p>Servers that running threads report from the agent's own configuration. Change them in the agent itself.</p>;
 }
 
-function Rows({ children }: { children: ReactNode }) {
-  return <ul className="flex flex-col divide-y overflow-hidden rounded-card border bg-card">{children}</ul>;
-}
-
 function ServerRow({ entry }: { entry: McpEntry }) {
   const { name, server } = entry;
   const plugins = useApp((state) => state.allPlugins);
@@ -236,7 +232,7 @@ function ServerRow({ entry }: { entry: McpEntry }) {
         type="button"
         data-slot="mcp-row"
         onClick={() => openMcpDetails(name)}
-        className="flex min-h-touch min-w-0 flex-1 cursor-pointer items-center gap-3 py-2 pl-3 text-left transition-colors duration-(--motion-fast) hover:bg-muted/50 focus-visible:bg-muted focus-visible:outline-none"
+        className={MCP_ROW_BUTTON}
         aria-label={`${name}: details`}
       >
         <McpServerIcon server={server} className={cn(off && "opacity-60")} />

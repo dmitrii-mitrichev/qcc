@@ -4,6 +4,7 @@ import type { McpServerStatus, Settings, Thread, ToolBucket } from "../api/proto
 import {
   agentOwnMcpServers,
   threadMcpRows,
+  threadMcpSummary,
   draftOf,
   filterMcpEntries,
   joinArgs,
@@ -142,6 +143,22 @@ describe("a thread's servers", () => {
     // Turned back on before a session took it: still listed, as qcc's.
     const again = threadMcpRows({ ...thread("b", "codex", []), mcp_disabled: [] }, settings);
     expect(again.map((row) => [row.name, row.off, row.status])).toEqual([["docs", false, undefined]]);
+  });
+
+  it("are summed up by how they stand in the thread", () => {
+    const rows = threadMcpRows(
+      {
+        ...thread("a", "claude-code", [
+          { name: "web", state: "ready" },
+          { name: "mail", state: "needs-auth" },
+          { name: "drive", state: "needs-auth" },
+          { name: "docs", state: "ready" },
+        ]),
+        mcp_disabled: ["docs"],
+      },
+      { mcp_servers: { notes: { transport: { type: "stdio", command: "uvx" } } } },
+    );
+    expect(threadMcpSummary(rows).map((part) => part.label)).toEqual(["1 ready", "2 need sign-in", "1 off", "1 not reported"]);
   });
 });
 

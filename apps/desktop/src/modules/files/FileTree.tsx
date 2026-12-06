@@ -211,7 +211,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
           <RefreshCwIcon className={busy ? "animate-spin" : undefined} />
         </Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
+      <div data-panel-scroll className="min-h-0 flex-1 overflow-auto px-1 py-1">
         {root?.state === "read" && root.entries.length === 0 ? (
           <p className="p-3 text-sm text-muted-foreground">The directory is empty.</p>
         ) : (

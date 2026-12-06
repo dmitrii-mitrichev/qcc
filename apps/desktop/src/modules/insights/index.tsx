@@ -11,6 +11,6 @@ export const insightsModule: UiModule = {
       ui.block({ id, title, scope: "thread", placement: { slot: "thread.panel", order }, icon, render });
     panel("insights.activity", "Activity", 10, ActivityIcon, ActivityPanel);
     // Replaces `insights.details`, `mcp.panel` and `skills.panel` (see `RETIRED_BLOCKS`).
-    panel("insights.thread", "Thread", 20, InfoIcon, ThreadPanel);
+    panel("insights.thread", "Thread info", 20, InfoIcon, ThreadPanel);
   },
 };
