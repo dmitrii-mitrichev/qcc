@@ -13,12 +13,9 @@ import { Switch } from "@/components/ui/switch";
 
 export const SKILLS_VIEW = "skills";
 
-/** The switch gives a skill to no thread. */
 export function SkillsView() {
-  const all = useApp((state) => state.skills);
   const plugins = useApp((state) => state.plugins);
   const settings = useApp((state) => state.settings?.settings);
-  const skills = useMemo(() => visibleSkills(all, plugins), [all, plugins]);
   const providers = useMemo(() => pickableProviders(plugins, settings), [plugins, settings]);
 
   return (
@@ -28,38 +25,8 @@ export function SkillsView() {
       </header>
       <div className="flex w-full max-w-3xl flex-col gap-3 overflow-auto px-6 pt-6 pb-10">
         <h2 className="text-base font-semibold">Offered by qcc's plugins</h2>
-        <p className="text-[13px] text-muted-foreground">
-          Instructions plugins offer agents: a session is told each one's name and where to read it, and the agent reads
-          it when a task needs it. Most reach every thread; one offered on request reaches only the threads that ask for
-          it. A switch here reaches the sessions that start after it; one thread's choice is on its Skills tab.
-        </p>
-        {skills.length === 0 && (
-          <p className="rounded-lg border border-dashed p-4 text-[13px] text-muted-foreground">No plugin offers skills.</p>
-        )}
-        {skills.map((skill) => {
-          const enabled = !skillOff(settings, skill.name);
-          return (
-            <article key={skill.name} className={`flex flex-col gap-1.5 rounded-lg border p-4${enabled ? "" : " opacity-70"}`}>
-              <header className="flex items-center gap-2">
-                <h3 className="font-mono text-sm font-semibold">{skill.name}</h3>
-                <Badge variant="outline">{skill.plugin}</Badge>
-                {skill.on_request && <Badge variant="secondary">on request</Badge>}
-                {!enabled && <Badge variant="outline">off</Badge>}
-                <span className="flex-1" />
-                <Switch
-                  aria-label={`Offer ${skill.name} to agents`}
-                  title={enabled ? "Sessions get it" : "No session gets it"}
-                  checked={enabled}
-                  onCheckedChange={(on) => void store().changeSettings((next) => withSkillOff(next, skill.name, !on))}
-                />
-              </header>
-              <p className="text-[13px]">{skill.description}</p>
-              <code className="truncate text-xs text-muted-foreground" title={skill.path}>
-                {skill.path}
-              </code>
-            </article>
-          );
-        })}
+        <p className="text-[13px] text-muted-foreground">{PLUGIN_SKILLS_HINT}</p>
+        <PluginSkills />
         {providers.length > 0 && (
           <section className="mt-4 flex flex-col gap-2">
             <h2 className="text-base font-semibold">The agents' own</h2>
@@ -74,6 +41,61 @@ export function SkillsView() {
           </section>
         )}
       </div>
+    </div>
+  );
+}
+
+export const PLUGIN_SKILLS_HINT =
+  "Instructions plugins offer agents: a session is told each one's name and where to read it, and the agent reads it when a task needs it. Most reach every thread; one offered on request reaches only the threads that ask for it. A switch reaches the sessions that start after it.";
+
+/** The switch gives a skill to no thread. */
+export function PluginSkills() {
+  const all = useApp((state) => state.skills);
+  const plugins = useApp((state) => state.plugins);
+  const settings = useApp((state) => state.settings?.settings);
+  const skills = useMemo(() => visibleSkills(all, plugins), [all, plugins]);
+
+  if (skills.length === 0) {
+    return <p className="rounded-lg border border-dashed p-4 text-[13px] text-muted-foreground">No plugin offers skills.</p>;
+  }
+  return (
+    <div className="flex flex-col gap-3">
+      {skills.map((skill) => {
+        const enabled = !skillOff(settings, skill.name);
+        return (
+          <article key={skill.name} className={`flex flex-col gap-1.5 rounded-lg border p-4${enabled ? "" : " opacity-70"}`}>
+            <header className="flex items-center gap-2">
+              <h3 className="font-mono text-sm font-semibold">{skill.name}</h3>
+              <Badge variant="outline">{skill.plugin}</Badge>
+              {skill.on_request && <Badge variant="secondary">on request</Badge>}
+              {!enabled && <Badge variant="outline">off</Badge>}
+              <span className="flex-1" />
+              <Switch
+                aria-label={`Offer ${skill.name} to agents`}
+                title={enabled ? "Sessions get it" : "No session gets it"}
+                checked={enabled}
+                onCheckedChange={(on) => void store().changeSettings((next) => withSkillOff(next, skill.name, !on))}
+              />
+            </header>
+            <p className="text-[13px]">{skill.description}</p>
+            <code className="truncate text-xs text-muted-foreground" title={skill.path}>
+              {skill.path}
+            </code>
+          </article>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The plugins' skills on a tab of the settings; the agents' own stay on the screen. */
+export function SkillsSettings() {
+  return (
+    <div className="flex flex-col gap-3">
+      <PluginSkills />
+      <Button variant="outline" size="sm" className="self-start" onClick={() => store().openView(SKILLS_VIEW)}>
+        The agents' own skills
+      </Button>
     </div>
   );
 }

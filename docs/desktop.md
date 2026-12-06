@@ -431,8 +431,8 @@ a plugin tab shows the icon its plugin chose, or a puzzle icon if it chose none 
   tools, MCP calls by server, skills used and programs run (count, failures; the tooltip has the
   average and longest time).
 - "Thread": where the thread works (directory, environment, source, project), the agent's session
-  id with a copy button, the thread that started it, and the thread's MCP servers and skills with
-  switches for this thread alone (see [MCP servers](#mcp-servers) and [Skills](#skills)). The agent,
+  id with a copy button, the thread that started it, and the thread's MCP servers with switches
+  for this thread alone (see [MCP servers](#mcp-servers)). The agent,
   model, effort and permissions are beside the composer.
 - "Reviewers" (the `reviewers` plugin): **Run a review**, how each reviewer of the running round
   gets on, and the findings of every round with their status (open, sent, fixed, dismissed),
@@ -665,8 +665,9 @@ servers that turn them off in this thread only.
 
 ### Skills
 
-The "Skills" screen and the palette: plugin skills with a switch for all threads. The right panel
-of a thread has the "Skills" section of its "Thread" tab with switches for that thread only.
+The "Skills" screen, the "Skills" tab of the settings and the palette: plugin skills with a switch
+for all threads. The screen also lists the skills each agent finds by itself. One thread's own
+choice is made from the CLI: `qcc thread skills <thread> --on/--off <name>`.
 
 ### Agents started by agents
 

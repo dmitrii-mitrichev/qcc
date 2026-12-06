@@ -1226,14 +1226,6 @@ export class AppStore {
     this.set({ automations: withAutomation(this.state.automations, entry) });
   }
 
-  async setThreadSkill(threadId: ThreadId, skill: string, enabled: boolean): Promise<boolean> {
-    const result = await this.attempt(() =>
-      this.api.call("thread.set_skill", { thread_id: threadId, skill, enabled }),
-    );
-    if (result) this.mergeThreads([result.thread]);
-    return result !== null;
-  }
-
   async setThreadMcp(threadId: ThreadId, server: string, enabled: boolean): Promise<boolean> {
     const result = await this.attempt(() =>
       this.api.call("thread.set_mcp", { thread_id: threadId, server, enabled }),

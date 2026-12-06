@@ -5,14 +5,12 @@ import { CopyButton, ProjectIconView } from "../../ui/kit";
 import type { ThreadContext } from "../../ui/registry";
 import { tailPath } from "../../util/format";
 import { ThreadMcp, hasThreadMcp } from "../mcp/ThreadMcp";
-import { ThreadSkills, useHasThreadSkills } from "../skills/ThreadSkills";
 import { Fact, Section } from "./Facts";
 
 /** The agent, model, effort and permissions are in the header, so not here. */
 export function ThreadPanel({ thread, provider, parent }: ThreadContext) {
   const project = useProject(thread.project ?? null);
   const settings = useApp((state) => state.settings?.settings);
-  const skills = useHasThreadSkills();
   return (
     <>
       <Section title="Where">
@@ -54,11 +52,6 @@ export function ThreadPanel({ thread, provider, parent }: ThreadContext) {
       {hasThreadMcp(thread, settings) && (
         <Section title="MCP servers">
           <ThreadMcp thread={thread} provider={provider} />
-        </Section>
-      )}
-      {skills && (
-        <Section title="Skills">
-          <ThreadSkills thread={thread} />
         </Section>
       )}
     </>
