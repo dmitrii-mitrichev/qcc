@@ -1189,7 +1189,8 @@ interface types {
     description: string,
     /// Where the agent has it from, in its own words (`user`, a plugin, a folder).
     source: option<string>,
-    /// Its `SKILL.md`, when the agent says.
+    /// Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
+    /// the working directory asked about.
     path: option<string>,
   }
 

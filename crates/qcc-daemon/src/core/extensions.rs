@@ -12,6 +12,8 @@ use qcc_protocol::methods::{
     ThreadSpawnParams, UI_CHANGED, UiChangedNotification, UiContributionsResult,
     UiItemContribution, UiTreeResult, UiViewContribution,
 };
+use std::path::{Path, PathBuf};
+
 use serde_json::Value;
 
 use super::{
@@ -163,6 +165,18 @@ impl Core {
         result: Result<Vec<AgentSkill>, String>,
         responder: Responder,
     ) {
+        let home = std::env::var_os("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+        let result = result.map(|skills| {
+            skills
+                .into_iter()
+                .map(|skill| AgentSkill {
+                    path: skill.path.as_deref().and_then(|path| {
+                        absolute_skill_path(path, home.as_deref(), key.1.as_deref())
+                    }),
+                    ..skill
+                })
+                .collect()
+        });
         let reply = listed(&mut self.agent_skills, key, result);
         responder.reply(reply.map(|skills| ProviderSkillsResult { skills }));
     }
@@ -600,6 +614,20 @@ impl Core {
     }
 }
 
+/// A provider reports a skill's path absolute, from the home (`~/…`) or from the
+/// working directory it was asked about; the app gets it absolute, or not at all
+/// when there is nothing to resolve it against.
+fn absolute_skill_path(path: &str, home: Option<&Path>, cwd: Option<&str>) -> Option<String> {
+    let resolved = if let Some(rest) = path.strip_prefix("~/") {
+        home?.join(rest)
+    } else if Path::new(path).is_absolute() {
+        PathBuf::from(path)
+    } else {
+        Path::new(cwd?).join(path)
+    };
+    Some(resolved.display().to_string())
+}
+
 fn listed<K: std::hash::Hash + Eq, T: Clone>(
     cache: &mut std::collections::HashMap<K, Vec<T>>,
     key: K,
@@ -608,4 +636,26 @@ fn listed<K: std::hash::Hash + Eq, T: Clone>(
     let items = result.map_err(|message| RpcError::new(codes::PLUGIN_ERROR, message))?;
     cache.insert(key, items.clone());
     Ok(items)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reported_skill_path_becomes_absolute() {
+        let home = Path::new("/home/u");
+        let resolve = |path, cwd| absolute_skill_path(path, Some(home), cwd);
+        assert_eq!(
+            resolve("~/.claude/skills/a/SKILL.md", None).unwrap(),
+            "/home/u/.claude/skills/a/SKILL.md"
+        );
+        assert_eq!(resolve("/opt/s/SKILL.md", None).unwrap(), "/opt/s/SKILL.md");
+        assert_eq!(
+            resolve(".claude/skills/a/SKILL.md", Some("/w")).unwrap(),
+            "/w/.claude/skills/a/SKILL.md"
+        );
+        assert_eq!(resolve(".claude/skills/a/SKILL.md", None), None);
+        assert_eq!(absolute_skill_path("~/a/SKILL.md", None, None), None);
+    }
 }

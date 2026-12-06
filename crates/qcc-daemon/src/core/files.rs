@@ -26,7 +26,7 @@ use crate::paths::{DEFAULT_LIMIT, MAX_LIMIT, list_dir, slashed, walker};
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 /// The largest text `thread.read_file` reads unless asked for less or more.
-const DEFAULT_TEXT_BYTES: u64 = 2 * 1024 * 1024;
+pub(super) const DEFAULT_TEXT_BYTES: u64 = 2 * 1024 * 1024;
 
 /// The most `thread.read_file` reads of anything.
 const MAX_READ_BYTES: u64 = 16 * 1024 * 1024;
@@ -54,7 +54,7 @@ const MAX_LINE_CHARS: usize = 300;
 /// How much of a cut line comes before its match, in characters.
 const LINE_LEAD_CHARS: usize = 100;
 
-fn invalid(message: impl Into<String>) -> RpcError {
+pub(super) fn invalid(message: impl Into<String>) -> RpcError {
     RpcError::new(codes::INVALID_PARAMS, message)
 }
 
@@ -228,7 +228,11 @@ fn normalized(relative: &str) -> String {
 
 /// A file under `root` read to be shown: text up to `limit` bytes, a picture up to
 /// [`MAX_READ_BYTES`], anything else only named.
-fn read_file(root: &Path, relative: &str, limit: u64) -> Result<ThreadReadFileResult, RpcError> {
+pub(super) fn read_file(
+    root: &Path,
+    relative: &str,
+    limit: u64,
+) -> Result<ThreadReadFileResult, RpcError> {
     let not_found = || invalid(format!("{relative} does not exist"));
     let path = inside(root, relative).map_err(invalid)?.ok_or_else(not_found)?;
     let metadata = std::fs::metadata(&path).map_err(|_| not_found())?;

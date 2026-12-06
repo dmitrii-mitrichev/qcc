@@ -548,7 +548,7 @@ qcc thread skills <thread-id> --on echo-demo --off qcc-orchestration
 ```
 
 **The agents' own skills** (from `~/.claude/skills`, `~/.agents/skills`, their plugins) are only
-shown by qcc: `qcc provider skills claude-code [--refresh]` and the "The agents' own" section on the
+shown by qcc: `qcc provider skills claude-code [--refresh]` and a group per agent on the
 "Skills" screen. With `--thread <id>` the agent is asked in that thread's working directory, so the
 project's own skills (`.claude/skills`, `.agents/skills` there) are among them; the app's composer
 asks this way for the skills it offers after `/`. The list is requested from the agent itself, without a model request: Claude Code
@@ -557,6 +557,13 @@ its skills only inside a session, so qcc reads its folders the way its documenta
 `.opencode/skills`, `.agents/skills`, `.claude/skills` in the working directory (not in the folders
 above it, which opencode also reads) and `~/.config/opencode/skills`, `~/.agents/skills`,
 `~/.claude/skills`. Turning these skills on and off is up to the agent's own configuration.
+
+Where a skill's `SKILL.md` is comes back with it when the agent tells (Codex, and opencode's folders
+above), as an absolute path. Claude Code does not tell: for its user's and project's skills qcc
+names `~/.claude/skills/<name>/SKILL.md` and `.claude/skills/<name>/SKILL.md`, which is where
+Claude Code keeps them; its plugins' skills have no path. The app reads a skill's text and the files
+of its folder with `skill.read` (a plugin's skill by name, an agent's by that path); the daemon reads
+only skills it knows of that way, never another file.
 
 **Slash commands.** `qcc provider commands <provider> [--thread <id>] [--refresh]` lists what an
 agent runs when a message starts with `/name`, and the app's composer offers them after `/` next to

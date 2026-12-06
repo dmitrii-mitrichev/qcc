@@ -1640,6 +1640,48 @@ pub struct SkillStatus {
     pub path: String,
 }
 
+method!(
+    /// A skill's text and the files of its folder: a plugin's skill by `name`, or an
+    /// agent's own by the `path` `provider.skills` gave for it. Nothing else is read:
+    /// a path no agent reported is refused, and `file` stays inside the skill's folder.
+    SkillRead, "skill.read", SkillReadParams => SkillReadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SkillReadParams {
+    /// A skill a plugin offers (`skill.list`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// An agent's own skill, by the path its provider reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// A file of the skill's folder, relative to it and `/`-separated; the skill's
+    /// own file when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SkillReadResult {
+    /// The skill's own file (`SKILL.md`), absolute.
+    pub path: String,
+    /// The file asked for; its `path` is relative to the skill's folder.
+    pub file: ThreadReadFileResult,
+    /// The files of the skill's folder, relative to it, by path. A skill kept as a
+    /// single file has only that one.
+    pub files: Vec<SkillFile>,
+    /// There were more files than are listed.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub incomplete: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct SkillFile {
+    /// Relative to the skill's folder, `/`-separated.
+    pub path: String,
+    pub size: u64,
+}
+
 // ----- providers --------------------------------------------------------------------
 
 method!(

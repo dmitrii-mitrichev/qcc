@@ -23,7 +23,10 @@ export type AgentSkill = {
 	description: string,
 	/**  Where the agent has it from, in its own words. */
 	source?: string | null,
-	/**  Its `SKILL.md`, when the agent says. */
+	/**
+	 *  Its `SKILL.md`, when known: absolute, from the home as `~/…`, or relative to
+	 *  the working directory asked about.
+	 */
 	path?: string | null,
 };
 
@@ -1646,9 +1649,41 @@ export type SettingsSetParams = {
 	settings: Settings,
 };
 
+export type SkillFile = {
+	/**  Relative to the skill's folder, `/`-separated. */
+	path: string,
+	size: number,
+};
+
 export type SkillListResult = {
 	/**  By name. */
 	skills: SkillStatus[],
+};
+
+export type SkillReadParams = {
+	/**  A skill a plugin offers (`skill.list`). */
+	name?: string | null,
+	/**  An agent's own skill, by the path its provider reported. */
+	path?: string | null,
+	/**
+	 *  A file of the skill's folder, relative to it and `/`-separated; the skill's
+	 *  own file when absent.
+	 */
+	file?: string | null,
+};
+
+export type SkillReadResult = {
+	/**  The skill's own file (`SKILL.md`), absolute. */
+	path: string,
+	/**  The file asked for; its `path` is relative to the skill's folder. */
+	file: ThreadReadFileResult,
+	/**
+	 *  The files of the skill's folder, relative to it, by path. A skill kept as a
+	 *  single file has only that one.
+	 */
+	files: SkillFile[],
+	/**  There were more files than are listed. */
+	incomplete?: boolean,
 };
 
 export type SkillSettings = {
@@ -2594,6 +2629,7 @@ export type Methods = {
 	"thread.fork": { params: ThreadForkParams; result: ThreadResult },
 	"thread.compact": { params: ThreadCompactParams; result: ThreadResult },
 	"skill.list": { params: Empty; result: SkillListResult },
+	"skill.read": { params: SkillReadParams; result: SkillReadResult },
 	"thread.set_agent": { params: ThreadSetAgentParams; result: ThreadResult },
 	"thread.set_project": { params: ThreadSetProjectParams; result: ThreadResult },
 	"thread.set_parent": { params: ThreadSetParentParams; result: ThreadResult },

@@ -49,6 +49,7 @@ fn generate() -> String {
         .method::<ThreadFork>()
         .method::<ThreadCompact>()
         .method::<SkillList>()
+        .method::<SkillRead>()
         .method::<ThreadSetAgent>()
         .method::<ThreadSetProject>()
         .method::<ThreadSetParent>()

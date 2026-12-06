@@ -9,16 +9,16 @@ use qcc_protocol::methods::{
     DesktopSet, Empty, InteractionResolve, PluginDisable, PluginEnable, PluginList, ProjectCreate,
     ProjectDelete, ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
-    SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, ThreadArchive, ThreadAttachment,
-    ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
-    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
-    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset, ThreadSearch, ThreadSend,
-    ThreadSetAgent, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill,
-    ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
-    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
-    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
-    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
-    UsageToolsResult,
+    SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, SkillRead, ThreadArchive,
+    ThreadAttachment, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
+    ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
+    ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset,
+    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetMcp, ThreadSetMode, ThreadSetParent,
+    ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns,
+    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
+    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
+    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
+    UsageHistoryResult, UsageTools, UsageToolsResult,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -207,6 +207,10 @@ impl Core {
                 let result = params::<SkillList>(raw).map(|Empty {}| self.skill_list());
                 responder.reply(result);
             }
+            SkillRead::NAME => match params::<SkillRead>(raw) {
+                Ok(p) => self.skill_read(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
             ThreadSetAgent::NAME => {
                 let result = params::<ThreadSetAgent>(raw).and_then(|p| self.thread_set_agent(p));
                 responder.reply(result);
