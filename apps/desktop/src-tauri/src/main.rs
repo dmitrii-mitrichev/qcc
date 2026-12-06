@@ -5,6 +5,7 @@
 
 mod editor;
 mod notifications;
+mod qr;
 mod releases;
 
 use std::os::unix::process::CommandExt;
@@ -146,6 +147,11 @@ async fn latest_release() -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(releases::latest)
         .await
         .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn qr_svg(text: String) -> Result<String, String> {
+    qr::svg(&text)
 }
 
 #[tauri::command]
@@ -320,7 +326,8 @@ fn main() {
             detect_editor,
             directory_exists,
             open_with_default_app,
-            latest_release
+            latest_release,
+            qr_svg
         ])
         .run(tauri::generate_context!())
         .expect("the qcc desktop app runs");

@@ -3974,6 +3974,7 @@ dependencies = [
  "notify-rust",
  "qcc-client",
  "qcc-protocol",
+ "qrcode",
  "serde",
  "serde_json",
  "tauri",

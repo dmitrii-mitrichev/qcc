@@ -20,6 +20,7 @@ import { openInEditorModule } from "./open-in-editor";
 import { pluginCommandsModule } from "./plugin-commands";
 import { pluginUiModule } from "./plugin-ui";
 import { projectsModule } from "./projects";
+import { remoteModule } from "./remote";
 import { secretsModule } from "./secrets";
 import { settingsModule } from "./settings";
 import { skillsModule } from "./skills";
@@ -59,6 +60,7 @@ export const builtinModules: UiModule[] = [
   limitsModule,
   notificationsModule,
   secretsModule,
+  remoteModule,
   settingsModule,
   updatesModule,
 ];
