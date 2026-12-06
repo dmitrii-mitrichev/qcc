@@ -1,26 +1,25 @@
-//! The GitLab servers the user named, and which of them a remote points to.
+//! The servers of a forge the user named, the secret with the token of each, and
+//! which of them a remote points to.
 
 use std::collections::BTreeMap;
 
+use qcc_plugin_sdk::types::{SettingColumn, SettingColumnKind, SettingField, SettingKind};
+
+use crate::Forge;
 use crate::remote::{self, Remote};
 
-pub const DEFAULT_SECRET: &str = "GITLAB_TOKEN";
-/// What the manifest's `secrets` permission allows: any other name is refused by
-/// the host, so it is refused here first, with a message that says why.
-pub const SECRET_PREFIX: &str = "GITLAB_";
-pub const DEFAULT_INSTANCES: &str = r#"[{"url":"https://gitlab.com"}]"#;
 /// Columns of the `instances` setting.
 pub const URL: &str = "url";
 pub const TOKEN: &str = "token";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Instance {
-    /// Where the API lives, without a slash at the end: `https://gitlab.example.com`
-    /// or, for GitLab under a path, `https://example.com/gitlab`.
+    /// The server's base URL, without a slash at the end: `https://gitlab.example.com`
+    /// or, for a server under a path, `https://example.com/gitlab`.
     pub url: String,
     /// Lowercase; remotes are matched by it.
     pub host: String,
-    /// The path GitLab is served under, without slashes at either end; usually empty.
+    /// The path the server is under, without slashes at either end; usually empty.
     pub prefix: String,
     /// The name of the secret holding the token.
     pub secret: String,
@@ -30,25 +29,53 @@ pub struct Instance {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project<'a> {
     pub instance: &'a Instance,
-    /// `group/sub/project`.
+    /// `group/sub/project`, `owner/repository`.
     pub path: String,
+}
+
+/// The `instances` setting as the user's settings show it: rows of a URL and a
+/// token; `description` says what token the forge wants.
+pub fn setting_field(forge: &Forge, id: &str, description: &str) -> SettingField {
+    SettingField {
+        id: id.into(),
+        label: format!("{} instances", forge.name),
+        description: Some(description.into()),
+        kind: SettingKind::Records(vec![
+            SettingColumn {
+                id: URL.into(),
+                label: "URL".into(),
+                kind: SettingColumnKind::Text,
+                default: None,
+            },
+            SettingColumn {
+                id: TOKEN.into(),
+                label: "Token".into(),
+                kind: SettingColumnKind::Secret,
+                default: Some(forge.default_secret.into()),
+            },
+        ]),
+        default: Some(forge.default_instances.into()),
+    }
 }
 
 /// The `instances` setting: rows of a URL and the name of the secret with its
 /// token, as the daemon keeps them (`[{"url": "…", "token": "GITLAB_WORK"}]`), or
 /// written the short way, as settings set before they were rows still are:
 /// `https://gitlab.com, https://gitlab.example.com GITLAB_WORK_TOKEN`.
-pub fn parse(setting: &str) -> Result<Vec<Instance>, String> {
+pub fn parse(forge: &Forge, setting: &str) -> Result<Vec<Instance>, String> {
     let mut instances: Vec<Instance> = Vec::new();
     for (url, secret) in rows(setting)? {
-        let secret = secret.unwrap_or_else(|| DEFAULT_SECRET.to_owned());
-        if !secret.starts_with(SECRET_PREFIX) || !valid_secret_name(&secret) {
+        let secret = secret.unwrap_or_else(|| forge.default_secret.to_owned());
+        // What the manifest's `secrets` permission allows: any other name is refused
+        // by the host, so it is refused here first, with a message that says why.
+        if !secret.starts_with(forge.secret_prefix) || !valid_secret_name(&secret) {
             return Err(format!(
                 "{secret:?} cannot hold the token of {url}: the plugin may read only secrets \
-                 named {SECRET_PREFIX}…, letters, digits and _"
+                 named {}…, letters, digits and _",
+                forge.secret_prefix
             ));
         }
-        let instance = instance(&url, secret)?;
+        let instance = instance(forge, &url, secret)?;
         if instances.iter().any(|known| known.host == instance.host) {
             return Err(format!("{} is named twice", instance.host));
         }
@@ -56,7 +83,6 @@ pub fn parse(setting: &str) -> Result<Vec<Instance>, String> {
     }
     Ok(instances)
 }
-
 /// Each row's URL and secret name, if it names one.
 fn rows(setting: &str) -> Result<Vec<(String, Option<String>)>, String> {
     let filled = |cell: Option<String>| cell.filter(|cell| !cell.trim().is_empty());
@@ -94,9 +120,9 @@ fn rows(setting: &str) -> Result<Vec<(String, Option<String>)>, String> {
 
 /// The setting in its short form with one more instance, which uses the default
 /// token: what to give `qcc plugin set` to add it.
-pub fn with_added(instances: &[Instance], url: &str) -> String {
+pub fn with_added(forge: &Forge, instances: &[Instance], url: &str) -> String {
     let known = instances.iter().map(|instance| {
-        if instance.secret == DEFAULT_SECRET {
+        if instance.secret == forge.default_secret {
             instance.url.clone()
         } else {
             format!("{} {}", instance.url, instance.secret)
@@ -105,8 +131,8 @@ pub fn with_added(instances: &[Instance], url: &str) -> String {
     known.chain([url.to_owned()]).collect::<Vec<_>>().join(", ")
 }
 
-fn instance(url: &str, secret: String) -> Result<Instance, String> {
-    let bad = || format!("{url:?} is not the http or https URL of a GitLab");
+fn instance(forge: &Forge, url: &str, secret: String) -> Result<Instance, String> {
+    let bad = || format!("{url:?} is not the http or https URL of a {}", forge.name);
     let lower = url.to_ascii_lowercase();
     if !lower.starts_with("https://") && !lower.starts_with("http://") {
         return Err(bad());
@@ -129,10 +155,10 @@ fn valid_secret_name(name: &str) -> bool {
 }
 
 /// The instance `remote` is on, and the project's path there. Remotes are matched
-/// by host alone: the SSH port and the web port of one GitLab usually differ.
+/// by host alone: the SSH port and the web port of one server usually differ.
 pub fn find<'a>(instances: &'a [Instance], remote: &Remote) -> Option<Project<'a>> {
     let instance = instances.iter().find(|instance| instance.host == remote.host)?;
-    // An http(s) remote of a GitLab under a path carries that path too; an SSH one
+    // An http(s) remote of a server under a path carries that path too; an SSH one
     // does not.
     let path = match remote.scheme.as_str() {
         "https" | "http" if !instance.prefix.is_empty() => remote
@@ -148,6 +174,11 @@ pub fn find<'a>(instances: &'a [Instance], remote: &Remote) -> Option<Project<'a
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tests::GITLAB;
+
+    fn parse(setting: &str) -> Result<Vec<Instance>, String> {
+        super::parse(&GITLAB, setting)
+    }
 
     #[test]
     fn instances_with_their_secrets() {
@@ -169,7 +200,7 @@ mod tests {
             ]
         );
         assert_eq!(parse("").unwrap(), []);
-        assert_eq!(parse(DEFAULT_INSTANCES).unwrap()[0].secret, DEFAULT_SECRET);
+        assert_eq!(parse(GITLAB.default_instances).unwrap()[0].secret, GITLAB.default_secret);
     }
 
     #[test]
@@ -218,7 +249,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            with_added(&instances, "https://b.example"),
+            with_added(&GITLAB, &instances, "https://b.example"),
             "https://gitlab.com, https://a.example GITLAB_A, https://b.example"
         );
     }

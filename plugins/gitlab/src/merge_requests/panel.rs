@@ -1,124 +1,12 @@
-//! The panel beside a thread, drawn from what the plugin knows about its branch.
+//! A merge request in the panel beside a thread.
 
-use std::time::Duration;
-
+use qcc_forge::panel;
 use qcc_plugin_sdk::ui::{self, Node, Tone};
 
-use crate::api::{Approvals, MergeRequest, State};
+use super::api::{Approvals, MergeRequest, State};
 
-/// Where the merge requests were looked for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Context {
-    pub branch: String,
-    pub project: String,
-    /// The instance's URL.
-    pub instance: String,
-}
-
-/// Something the panel explains instead of, or on top of, the merge requests.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Notice {
-    pub text: String,
-    /// A command or setting to fix it, shown as code.
-    pub hint: Option<String>,
-    /// Fixed in the plugin's settings, which the panel offers to open.
-    pub settings: bool,
-    pub tone: Tone,
-}
-
-impl Notice {
-    pub fn info(text: impl Into<String>) -> Self {
-        Self { text: text.into(), hint: None, settings: false, tone: Tone::Muted }
-    }
-
-    pub fn problem(text: impl Into<String>) -> Self {
-        Self { text: text.into(), hint: None, settings: false, tone: Tone::Warning }
-    }
-
-    pub fn hint(mut self, hint: impl Into<String>) -> Self {
-        self.hint = Some(hint.into());
-        self
-    }
-
-    pub fn in_settings(mut self) -> Self {
-        self.settings = true;
-        self
-    }
-}
-
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Panel {
-    pub context: Option<Context>,
-    /// The merge requests last fetched; `None` before the first answer.
-    pub requests: Option<Vec<MergeRequest>>,
-    pub notice: Option<Notice>,
-    pub updating: bool,
-    /// How long ago the last answer came.
-    pub age: Option<Duration>,
-}
-
-pub const REFRESH: &str = "refresh";
-
-pub fn render(panel: &Panel) -> Node {
-    let mut nodes = Vec::new();
-    if let Some(context) = &panel.context {
-        let host = context.instance.split_once("://").map_or(context.instance.as_str(), |(_, h)| h);
-        nodes.push(
-            ui::text(format!("{} · {} on {host}", context.branch, context.project))
-                .tone(Tone::Muted),
-        );
-    }
-    if let Some(notice) = &panel.notice {
-        nodes.push(ui::text(&notice.text).tone(notice.tone));
-        if notice.settings {
-            nodes.push(ui::settings("Open GitLab settings"));
-        }
-        if let Some(hint) = &notice.hint {
-            nodes.push(ui::code(hint));
-        }
-    }
-    match (&panel.requests, &panel.context) {
-        (Some(requests), Some(context)) if requests.is_empty() => {
-            nodes.push(ui::text(format!("No merge requests for branch {}.", context.branch)));
-        }
-        (Some(requests), _) => {
-            for (index, request) in requests.iter().enumerate() {
-                if index > 0 {
-                    nodes.push(ui::divider());
-                }
-                nodes.push(merge_request(request));
-            }
-        }
-        (None, _) if panel.notice.is_none() => {
-            nodes.push(ui::text("Looking for merge requests…").tone(Tone::Muted));
-        }
-        (None, _) => {}
-    }
-    let status = if panel.updating {
-        Some("updating…".to_owned())
-    } else {
-        panel.age.map(|age| format!("updated {}", ago(age)))
-    };
-    let mut footer = vec![ui::button("Refresh", REFRESH)];
-    if let Some(status) = status {
-        footer.push(ui::text(status).tone(Tone::Muted));
-    }
-    nodes.push(ui::row(footer));
-    ui::stack(nodes)
-}
-
-fn merge_request(request: &MergeRequest) -> Node {
+pub fn merge_request(request: &MergeRequest) -> Node {
     let label = format!("!{} {}", request.iid, request.title);
-    let title = if is_web_url(&request.web_url) {
-        format!("[{}](<{}>)", escape(&label), request.web_url)
-    } else {
-        escape(&label)
-    };
-    let target = if request.target_branch.is_empty() {
-        String::new()
-    } else {
-        format!(" → {}", escape(&request.target_branch))
-    };
     let mut badges = vec![ui::badge(request.state.label()).tone(state_tone(request.state))];
     if let Some(pipeline) = &request.pipeline {
         badges.push(
@@ -135,14 +23,8 @@ fn merge_request(request: &MergeRequest) -> Node {
     if let Some(approvals) = &request.approvals {
         badges.push(approval_badge(approvals));
     }
-    if let Some(unresolved) = request.unresolved.filter(|u| u.count > 0) {
-        let plus = if unresolved.more { "+" } else { "" };
-        let noun = if unresolved.count == 1 && !unresolved.more { "thread" } else { "threads" };
-        badges.push(
-            ui::badge(format!("{}{plus} unresolved {noun}", unresolved.count)).tone(Tone::Warning),
-        );
-    }
-    ui::stack([ui::markdown(format!("{title}{target}")), ui::row(badges)])
+    badges.extend(request.unresolved.and_then(|unresolved| unresolved.badge()));
+    ui::stack([panel::title(&label, &request.web_url, &request.target_branch), ui::row(badges)])
 }
 
 fn approval_badge(approvals: &Approvals) -> Node {
@@ -201,44 +83,29 @@ fn merge_status(status: &str, state: State) -> Option<(String, Tone)> {
     Some((label.to_owned(), tone))
 }
 
-/// A link only to a web page: the app opens it in the browser.
-fn is_web_url(url: &str) -> bool {
-    (url.starts_with("https://") || url.starts_with("http://"))
-        && !url.contains(|c: char| c.is_whitespace() || c == '<' || c == '>')
-}
-
-/// Text that markdown shows as it is: a title is the author's, not markup.
-fn escape(text: &str) -> String {
-    let mut escaped = String::with_capacity(text.len());
-    for c in text.chars() {
-        if "\\`*_{}[]()<>#+-.!|~".contains(c) {
-            escaped.push('\\');
-        }
-        escaped.push(c);
-    }
-    escaped
-}
-
-fn ago(age: Duration) -> String {
-    match age.as_secs() {
-        0..=9 => "just now".to_owned(),
-        seconds @ 10..=59 => format!("{seconds} s ago"),
-        seconds @ 60..=3599 => format!("{} min ago", seconds / 60),
-        seconds => format!("{} h ago", seconds / 3600),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::{Value, json};
 
-    use super::*;
-    use crate::api::{self, Unresolved};
+    use qcc_forge::panel::{Context, Notice};
+    use qcc_forge::{Unresolved, panel};
 
-    const LIST: &str = include_str!("../tests/fixtures/merge_requests.json");
-    const DETAIL: &str = include_str!("../tests/fixtures/merge_request.json");
-    const APPROVALS: &str = include_str!("../tests/fixtures/approvals.json");
-    const DISCUSSIONS: &str = include_str!("../tests/fixtures/discussions.json");
+    use super::super::api;
+    use super::*;
+    use crate::client::FORGE;
+
+    type Panel = panel::Panel<MergeRequest>;
+
+    fn render(shown: &Panel) -> Node {
+        panel::render(shown, &FORGE, "merge requests", merge_request)
+    }
+
+    const LIST: &str = include_str!("../../tests/fixtures/merge_requests.json");
+    const DETAIL: &str = include_str!("../../tests/fixtures/merge_request.json");
+    const APPROVALS: &str = include_str!("../../tests/fixtures/approvals.json");
+    const DISCUSSIONS: &str = include_str!("../../tests/fixtures/discussions.json");
 
     fn context() -> Context {
         Context {
@@ -278,7 +145,7 @@ mod tests {
         api::apply_discussions(&mut requests[0], DISCUSSIONS.as_bytes(), None).unwrap();
         let panel = Panel {
             context: Some(context()),
-            requests: Some(requests),
+            items: Some(requests),
             notice: None,
             updating: false,
             age: Some(Duration::from_secs(42)),
@@ -307,8 +174,7 @@ mod tests {
 
     #[test]
     fn a_branch_without_merge_requests_says_so() {
-        let panel =
-            Panel { context: Some(context()), requests: Some(Vec::new()), ..Panel::default() };
+        let panel = Panel { context: Some(context()), items: Some(Vec::new()), ..Panel::default() };
         assert!(
             shown(&panel).contains(&"No merge requests for branch feature/mr-panel.".to_owned())
         );
