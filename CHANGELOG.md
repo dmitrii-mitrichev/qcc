@@ -4,6 +4,53 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.6.0] - 2026-12-06
+
+Protocol version 26, plugin API 0.11: a daemon, the CLI and the app of 0.5.0 do not talk to those of
+this release, and plugins built for API 0.10 have to be rebuilt. An agent's skill now carries an
+`origin`, `installed` or `built-in`.
+
+### Added
+
+- Files and pictures can be attached to a new thread's first message: the composer's paperclip,
+  paste and drop.
+- A thread's right panel has tabs: Context window with a breakdown and the history of requests,
+  Activity with the current turn, Thread info with whole paths, and the thread's MCP servers.
+- A thread id in the text of the timeline, inline code included, is drawn as a chip with the
+  thread's status and title and leads to the thread.
+- Runs of the agent's finished steps in the timeline fold into one line that counts them.
+- The thread list has search, All/Running/Needs attention filters, pinned threads and groups,
+  two-line titles, an activity line and folded usage limits.
+- `skill.read` for plugins: a skill's text and the files of its folder.
+
+### Changed
+
+- The app's design is reworked: one scale of sizes and spacing, AA contrast for secondary text,
+  status badges, and dialogs that open as sheets on narrow screens.
+- The New thread dialog is denser: agent cards in a row, a large message field with project,
+  folder and worktree chips, model, effort and permission chips under it; advanced settings fold
+  away and are remembered per project. The New project dialog shows folder rows with Git marks and
+  recent folders.
+- Skills live on their own screen only, with no tab in the settings: one kind of folding group for
+  qcc and each agent, search, and an inspector of a skill's text, source, files and details. An
+  agent's own skills come first, in the agent's order, and the built-in ones under a heading of
+  their own.
+- The MCP servers screen is an integrations manager: state counters that filter, search, compact
+  rows with a switch and a menu, and a details sheet.
+- Metrics has a value axis on the chart and a ranking of projects, agents and models with share
+  bars.
+- The timeline uses one type scale: step lines at 13px, paths, commands and tool input in a smaller
+  monospace.
+- A thread is shown as Done in green only until it is opened.
+- Agents are told to name threads by their whole id.
+
+### Fixed
+
+- On a phone: bottom tabs that stay under the list and every screen, the system's back gesture
+  leaves a thread, select lists and popups stay on the screen, dialogs focus themselves rather than
+  a field and scroll when taller than the screen, and Settings, agent cards and titles fit the
+  width.
+
 ## [0.5.0] - 2026-12-06
 
 Protocol version 24, plugin API 0.10: a daemon, the CLI and the app of 0.4.0 do not talk to those of
