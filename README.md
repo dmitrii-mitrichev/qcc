@@ -25,7 +25,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/images/demo.gif" alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work" width="100%">
+  <img src="docs/images/demo.gif" alt="A lead agent starts three children in their own git worktrees; they appear under it in the sidebar, one asks for permission to run its tests and is allowed from the lead's Agents tab, and the lead sums up their work, naming each child by a chip that opens its thread" width="100%">
   <br>
   <sub><i>A lead agent hands three tasks to children in their own worktrees. They work side by side under it in the sidebar; one waits for permission to run its tests, answered from the lead's Agents tab, and the lead reports back.</i></sub>
 </p>
@@ -48,8 +48,9 @@ agents start other agents, and is extended with WebAssembly plugins.
     </td>
     <td width="33%" valign="top">
       <h3>🛰️ Many agents at once</h3>
-      The sidebar shows who needs you, who is working and who is done, and which idle agents still
-      wait on a background job or a timer. Metrics of tokens, turns and tools over time.
+      The thread list shows who needs you, who is working and who is done, and which idle agents
+      still wait on a background job or a timer. Search it, filter it by state, pin what matters.
+      Metrics of tokens, turns and tools over time.
     </td>
     <td width="33%" valign="top">
       <h3>✋ Answer from anywhere</h3>
@@ -79,7 +80,7 @@ agents start other agents, and is extended with WebAssembly plugins.
     <td valign="top">
       <h3>🔍 Context you can see</h3>
       How full the context window is, what fills it (system prompt, tools, MCP, memory, skills),
-      and compaction on request. How much of the Claude and Codex subscription limits is left,
+      how it grew request by request, and compaction on request. How much of the Claude and Codex subscription limits is left,
       always in the sidebar.
     </td>
     <td valign="top">
@@ -100,8 +101,8 @@ agents start other agents, and is extended with WebAssembly plugins.
 <table>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/timeline.png" alt="A thread: the agent runs the tests, edits the code and explains the fix; the Changes panel shows the diff">
-      <p align="center"><b>Timeline</b><br><sub>Commands, edits with highlighted diffs and the answer, with the Changes panel beside them.</sub></p>
+      <img src="docs/images/timeline.png" alt="A thread in a worktree: the agent edits the code, runs the tests and explains the fix; the right panel shows how full the context window is, what fills it and the size of each request">
+      <p align="center"><b>Timeline</b><br><sub>Commands, edits with highlighted diffs and the answer. Beside them, the context window: what fills it and how it grew request by request.</sub></p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/changes.png" alt="The Changes tab of a worktree thread with a review comment on a line">
@@ -110,12 +111,22 @@ agents start other agents, and is extended with WebAssembly plugins.
   </tr>
   <tr>
     <td width="50%" valign="top">
-      <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, shown under it in the sidebar">
-      <p align="center"><b>Orchestration</b><br><sub>A lead agent delegated three tasks, waited for them and reports back. Children sit under it.</sub></p>
+      <img src="docs/images/orchestration.png" alt="A lead thread summarising the work of its three children, each named by a chip with its status, and the children under it in the sidebar">
+      <p align="center"><b>Orchestration</b><br><sub>A lead agent delegated three tasks, waited for them and reports back. Each child is a chip that opens its thread.</sub></p>
     </td>
     <td width="50%" valign="top">
       <img src="docs/images/agents.png" alt="The Agents tab of a lead thread: one child is done, one is working, one waits for permission to run a command, with Allow and Deny right on its card">
       <p align="center"><b>Agents</b><br><sub>What each child of a thread is doing. Answer a permission prompt right from the card.</sub></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/images/mcp.png" alt="The MCP servers screen: counters of ready, needing sign-in and disabled servers, the servers qcc gives every agent with a switch each, and a server from the agent's own configuration">
+      <p align="center"><b>MCP servers</b><br><sub>Servers qcc gives every agent, each with a switch, next to the agents' own, with their state across threads.</sub></p>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/images/skills.png" alt="The Skills screen: Claude Code's installed skills in a list and one skill's text open beside it">
+      <p align="center"><b>Skills</b><br><sub>qcc's skills and each agent's own in one list. Open one to read its text, source and files.</sub></p>
     </td>
   </tr>
 </table>
