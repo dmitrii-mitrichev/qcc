@@ -360,7 +360,7 @@ fn exit_code(status: std::process::ExitStatus) -> u8 {
 }
 
 /// A time in the local time zone, to the minute.
-fn local_time(ms: u64) -> String {
+pub(crate) fn local_time(ms: u64) -> String {
     let Ok(at) = jiff::Timestamp::from_millisecond(ms.cast_signed()) else {
         return ms.to_string();
     };

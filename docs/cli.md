@@ -1032,6 +1032,73 @@ qcc desktop layout reset [OPTIONS] [BLOCK]
 
 - `<BLOCK>`
 
+## qcc remote
+
+Open the app in a browser on a phone in the local network: turn it on, pair devices with a QR code, revoke them.
+
+- [`qcc remote status`](#qcc-remote-status) — Whether remote access is on, its address, and the paired devices.
+- [`qcc remote enable`](#qcc-remote-enable) — Serve the app and the daemon's API to the local network, over plain HTTP: only for a network you trust. Stays on across restarts until `disable`.
+- [`qcc remote disable`](#qcc-remote-disable) — Stop serving the network and close the devices' connections. They stay paired.
+- [`qcc remote pair`](#qcc-remote-pair) — Pair a device: print a QR code and a link that open the app with a new token.
+- [`qcc remote devices`](#qcc-remote-devices) — List the paired devices.
+- [`qcc remote revoke`](#qcc-remote-revoke) — Revoke a device's token: it is disconnected and cannot connect again.
+
+### qcc remote status
+
+Whether remote access is on, its address, and the paired devices.
+
+```sh
+qcc remote status [OPTIONS]
+```
+
+### qcc remote enable
+
+Serve the app and the daemon's API to the local network, over plain HTTP: only for a network you trust. Stays on across restarts until `disable`.
+
+```sh
+qcc remote enable [OPTIONS]
+```
+
+- `--listen <ADDR>` — The address to listen on, `ip:port` or an IP for port 7470 [default: the one set before, else this computer's address in the local network].
+- `--host <NAME>` — A name the app is also opened by besides IP addresses (`pc.lan`); repeatable, replaces the names set before.
+
+### qcc remote disable
+
+Stop serving the network and close the devices' connections. They stay paired.
+
+```sh
+qcc remote disable [OPTIONS]
+```
+
+### qcc remote pair
+
+Pair a device: print a QR code and a link that open the app with a new token.
+
+```sh
+qcc remote pair [OPTIONS]
+```
+
+- `--name <NAME>` — What to call the device [default: Device N].
+- `--no-qr` — Print the link only.
+
+### qcc remote devices
+
+List the paired devices.
+
+```sh
+qcc remote devices [OPTIONS]
+```
+
+### qcc remote revoke
+
+Revoke a device's token: it is disconnected and cannot connect again.
+
+```sh
+qcc remote revoke [OPTIONS] <DEVICE>
+```
+
+- `<DEVICE>` — The device's id or name.
+
 ## qcc mcp
 
 MCP servers every agent session gets on top of those of the agent's own configuration.

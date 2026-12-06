@@ -40,6 +40,7 @@ mod extensions;
 mod files;
 mod fork;
 mod limits;
+mod remote;
 mod rpc;
 mod secrets;
 mod sessions;
@@ -369,6 +370,7 @@ pub(crate) struct Core {
     secret_values: secrets::KnownValues,
     /// `secret.ask` calls waiting for the user, by the request they made.
     secret_asks: HashMap<qcc_domain::InteractionId, secrets::SecretAsk>,
+    remote: crate::remote::Remote,
     /// Set when the journal cannot be written. The daemon stops rather than let
     /// memory and disk disagree.
     fatal: Option<anyhow::Error>,
@@ -466,6 +468,8 @@ impl Core {
             config.secrets_backend,
             format!("qcc {}", config.data_dir.display()),
         );
+        let remote =
+            crate::remote::Remote::open(config.remote(), config.web_dir.clone(), commands.clone());
         let mut core = Self {
             config: config.clone(),
             commands,
@@ -503,9 +507,11 @@ impl Core {
             vault,
             secret_values: secrets::KnownValues::default(),
             secret_asks: HashMap::new(),
+            remote,
             fatal: None,
         };
         core.load_secrets(migration);
+        core.remote.resume();
         let plugins: Vec<String> =
             core.host.plugins().iter().map(|plugin| plugin.id().to_owned()).collect();
         for plugin in plugins {

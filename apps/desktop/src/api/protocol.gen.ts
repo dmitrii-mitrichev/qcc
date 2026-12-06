@@ -1290,6 +1290,75 @@ export type QuestionOption = {
 	preview?: string | null,
 };
 
+export type RemoteDevice = {
+	id: string,
+	name: string,
+	/**  Milliseconds since the Unix epoch. */
+	created_at: number,
+	/**  When it last connected. */
+	last_seen_at?: number | null,
+	/**  The address it last connected from. */
+	last_address?: string | null,
+};
+
+export type RemoteEnableParams = {
+	/**
+	 *  `ip:port`. Absent: the address set before, else this computer's address in the
+	 *  local network on the default port. A wildcard address (`0.0.0.0`) is taken only
+	 *  when given here.
+	 */
+	listen?: string | null,
+	/**
+	 *  Names besides IP addresses the app is opened by (`pc.lan`, `pc.local`); they
+	 *  replace the ones set before. Absent: the ones set before stay.
+	 */
+	hosts?: string[] | null,
+};
+
+export type RemotePairParams = {
+	/**  What the user calls the device. Absent: a name of the daemon's choosing. */
+	name?: string | null,
+};
+
+export type RemotePairResult = {
+	device: RemoteDevice,
+	token: string,
+	/**
+	 *  The link that pairs a browser: the app's address with the token in its fragment.
+	 *  Absent while the gateway is off.
+	 */
+	url?: string | null,
+};
+
+export type RemoteRevokeParams = {
+	/**  The device's id, or its name when no id matches. */
+	device: string,
+};
+
+export type RemoteStatusResult = {
+	enabled: boolean,
+	/**
+	 *  The address set for the gateway, as given. Absent: this computer's address in
+	 *  the local network, found when the gateway starts.
+	 */
+	listen?: string | null,
+	/**  Names besides IP addresses the app may be opened by. */
+	hosts?: string[],
+	/**  Where it actually listens, while it does. */
+	address?: string | null,
+	/**  The app's address for a browser, while the gateway listens. */
+	url?: string | null,
+	/**  Why it is on but does not listen. */
+	error?: string | null,
+	/**
+	 *  The folder the browser app is served from. Absent: none was found, and only the
+	 *  API is served.
+	 */
+	web_dir?: string | null,
+	/**  Oldest first. */
+	devices: RemoteDevice[],
+};
+
 export type RevealedSecret = {
 	name: string,
 	scope: SecretScope,
@@ -2541,6 +2610,11 @@ export type Methods = {
 	"ui.action": { params: UiActionParams; result: UiTreeResult },
 	"ui.render_item": { params: UiRenderItemParams; result: UiTreeResult },
 	"ui.asset": { params: UiAssetParams; result: UiAssetResult },
+	"remote.status": { params: Empty; result: RemoteStatusResult },
+	"remote.enable": { params: RemoteEnableParams; result: RemoteStatusResult },
+	"remote.disable": { params: Empty; result: RemoteStatusResult },
+	"remote.pair": { params: RemotePairParams; result: RemotePairResult },
+	"remote.revoke": { params: RemoteRevokeParams; result: RemoteStatusResult },
 };
 
 /** Notifications the daemon pushes, by method name. */

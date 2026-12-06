@@ -176,6 +176,11 @@ export type AppState = {
   desktop: DesktopSettings;
   seen: Seen;
   history: History;
+  /**
+   * Counts every going somewhere, also to where the window is already: a phone's single
+   * column shows what was gone to, even the thread it showed before the list.
+   */
+  visits: number;
   /** Threads whose children the sidebar folds under them. */
   collapsed: ReadonlySet<ThreadId>;
   /** `ThreadGroup.key`s of folded sidebar groups. */
@@ -236,6 +241,7 @@ export class AppStore {
     desktop: this.starting.settings,
     seen: readSeen() ?? {},
     history: startHistory,
+    visits: 0,
     collapsed: readStringSet(COLLAPSED),
     foldedGroups: readStringSet(FOLDED_GROUPS),
     archivedShown: { all: false, groups: readStringSet(ARCHIVED_GROUPS) },
@@ -940,6 +946,7 @@ export class AppStore {
   };
 
   private go(place: Place, record: boolean) {
+    this.set({ visits: this.state.visits + 1 });
     if (record) this.set({ history: visit(this.state.history, place) });
     if (place.view !== this.state.view) this.set({ view: place.view });
     const threadId = place.thread;

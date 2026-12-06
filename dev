@@ -47,7 +47,9 @@ if [[ "${1:-}" == app ]]; then
   daemon_bin="$APP_DIR/qccd"
 else
   # The dev daemon keeps everything in the repository, away from ~/.local/share/qcc.
+  # Remote access serves the browser app from the last `pnpm build` in apps/desktop.
   export QCC_DATA_DIR="$PWD/.dev"
+  export QCC_WEB_DIR="${QCC_WEB_DIR:-$PWD/apps/desktop/dist}"
   export QCC_SOCKET="$QCC_DATA_DIR/qccd.sock"
   qcc_bin=./target/debug/qcc
   daemon_bin=./target/debug/qccd
@@ -185,6 +187,12 @@ case "$command" in
         updated+=("$binary")
       fi
     done
+    # The browser app of remote access, which qccd finds in web/ beside itself: the same
+    # frontend the build just embedded in the app.
+    rm -rf "$APP_DIR/.web.new"
+    cp -r apps/desktop/dist "$APP_DIR/.web.new"
+    rm -rf "$APP_DIR/web"
+    mv "$APP_DIR/.web.new" "$APP_DIR/web"
     if ((${#updated[@]})); then
       echo "installed in $APP_DIR: ${updated[*]}" >&2
     else

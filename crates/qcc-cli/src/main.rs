@@ -12,6 +12,7 @@ mod progress;
 mod project;
 #[cfg(test)]
 mod reference;
+mod remote;
 mod render;
 mod secret;
 mod settings;
@@ -41,6 +42,7 @@ use comment::CommentCommand;
 use desktop::DesktopCommand;
 use mcp::McpCommand;
 use project::ProjectCommand;
+use remote::RemoteCommand;
 use secret::SecretCommand;
 use settings::SettingsCommand;
 use skill::SkillCommand;
@@ -99,6 +101,10 @@ enum Command {
     /// slots, widths, zoom, editor and other preferences. Open windows follow at once.
     #[command(subcommand)]
     Desktop(DesktopCommand),
+    /// Open the app in a browser on a phone in the local network: turn it on, pair
+    /// devices with a QR code, revoke them.
+    #[command(subcommand)]
+    Remote(RemoteCommand),
     /// MCP servers every agent session gets on top of those of the agent's own
     /// configuration.
     #[command(subcommand)]
@@ -293,6 +299,8 @@ async fn run(cli: Cli) -> anyhow::Result<ExitCode> {
         Command::Skill(command) => return skill::run(&client, command, json).await,
 
         Command::Secret(command) => return secret::run(&client, command, json).await,
+
+        Command::Remote(command) => return remote::run(&client, command, json).await,
 
         Command::Interaction(InteractionCommand::Resolve { thread, interaction, answer }) => {
             let resolution = match answer {

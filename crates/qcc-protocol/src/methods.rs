@@ -2083,6 +2083,118 @@ pub struct UiAssetResult {
     pub content_type: String,
 }
 
+// ----- remote access ----------------------------------------------------------------
+
+method!(
+    /// Whether the network gateway is on, where it listens and which devices may use it.
+    RemoteStatus, "remote.status", Empty => RemoteStatusResult
+);
+
+method!(
+    /// Turn the network gateway on, remembered across restarts. The browser app and a
+    /// WebSocket to the daemon's API are then served on `listen`.
+    RemoteEnable, "remote.enable", RemoteEnableParams => RemoteStatusResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
+pub struct RemoteEnableParams {
+    /// `ip:port`. Absent: the address set before, else this computer's address in the
+    /// local network on the default port. A wildcard address (`0.0.0.0`) is taken only
+    /// when given here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<String>,
+    /// Names besides IP addresses the app is opened by (`pc.lan`, `pc.local`); they
+    /// replace the ones set before. Absent: the ones set before stay.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hosts: Option<Vec<String>>,
+}
+
+method!(
+    /// Turn the network gateway off and close its connections. Paired devices stay.
+    RemoteDisable, "remote.disable", Empty => RemoteStatusResult
+);
+
+method!(
+    /// Make a token for a new device. Its value is returned only here: the daemon keeps
+    /// a hash of it.
+    RemotePair, "remote.pair", RemotePairParams => RemotePairResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, specta::Type)]
+pub struct RemotePairParams {
+    /// What the user calls the device. Absent: a name of the daemon's choosing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RemotePairResult {
+    pub device: RemoteDevice,
+    pub token: String,
+    /// The link that pairs a browser: the app's address with the token in its fragment.
+    /// Absent while the gateway is off.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+impl std::fmt::Debug for RemotePairResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("RemotePairResult").field("device", &self.device).finish_non_exhaustive()
+    }
+}
+
+method!(
+    /// Revoke a device's token and close its connections.
+    RemoteRevoke, "remote.revoke", RemoteRevokeParams => RemoteStatusResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RemoteRevokeParams {
+    /// The device's id, or its name when no id matches.
+    pub device: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RemoteStatusResult {
+    pub enabled: bool,
+    /// The address set for the gateway, as given. Absent: this computer's address in
+    /// the local network, found when the gateway starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen: Option<String>,
+    /// Names besides IP addresses the app may be opened by.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hosts: Vec<String>,
+    /// Where it actually listens, while it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    /// The app's address for a browser, while the gateway listens.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Why it is on but does not listen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    /// The folder the browser app is served from. Absent: none was found, and only the
+    /// API is served.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web_dir: Option<String>,
+    /// Oldest first.
+    pub devices: Vec<RemoteDevice>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RemoteDevice {
+    pub id: String,
+    pub name: String,
+    /// Milliseconds since the Unix epoch.
+    pub created_at: u64,
+    /// When it last connected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_at: Option<u64>,
+    /// The address it last connected from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_address: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

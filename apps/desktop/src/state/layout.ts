@@ -8,6 +8,12 @@ export const SIDEBAR: Bounds = { min: 200, max: 520, initial: 280 };
 /** Diffs want room, so it may grow wide. */
 export const SIDE_PANEL_WIDTH: Bounds = { min: 260, max: 1000, initial: 300 };
 
+/**
+ * A phone's screen: one column, the thread list or what was opened from it. The desktop
+ * window never gets this narrow (its minimum width is larger).
+ */
+export const NARROW = "(max-width: 720px)";
+
 /** What the thread keeps at least when a side panel beside it grows. */
 export const THREAD_MIN = 420;
 

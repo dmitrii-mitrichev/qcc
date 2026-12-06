@@ -29,7 +29,8 @@ import {
   type TreeRow,
 } from "../state/selectors";
 import { groupSummary, visibleRows } from "../state/groups";
-import { SIDEBAR, THREAD_MIN } from "../state/layout";
+import { useMediaQuery } from "../hooks/use-media-query";
+import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
 import { isUnread } from "../state/reads";
 import { store, useApp } from "../state/store";
 import { BlockMenu, useSlot } from "../ui/blocks";
@@ -63,6 +64,7 @@ export function Sidebar() {
   const collapsed = useApp((state) => state.collapsed);
   const connected = useApp((state) => state.daemon.status === "connected");
   const width = useApp((state) => state.sidebarWidth);
+  const narrow = useMediaQuery(NARROW);
   const topSlot = useSlot("views");
   const footSlot = useSlot("views.foot");
   const top = useMemo(() => topSlot.filter(isAppBlock), [topSlot]);
@@ -99,7 +101,7 @@ export function Sidebar() {
         key={thread.id}
         data-thread-id={thread.id}
         data-group={group.key}
-        className={`relative touch-none select-none${drag?.id === thread.id ? " opacity-40" : ""}${
+        className={`relative select-none pointer-fine:touch-none${drag?.id === thread.id ? " opacity-40" : ""}${
           landing === "into" ? " rounded-md bg-primary/15 outline outline-1 outline-primary" : ""
         }`}
         onPointerDown={(event) => start(event, thread, group.threads, group.key)}
@@ -291,14 +293,16 @@ export function Sidebar() {
           </div>
         )}
         {drag && <DragGhost drag={drag} />}
-        <ResizeHandle
-          edge="right"
-          width={width}
-          bounds={SIDEBAR}
-          room={() => window.innerWidth - THREAD_MIN}
-          resize={store().setSidebarWidth}
-          label="Thread list width"
-        />
+        {!narrow && (
+          <ResizeHandle
+            edge="right"
+            width={width}
+            bounds={SIDEBAR}
+            room={() => window.innerWidth - THREAD_MIN}
+            resize={store().setSidebarWidth}
+            label="Thread list width"
+          />
+        )}
       </aside>
     </TooltipProvider>
   );

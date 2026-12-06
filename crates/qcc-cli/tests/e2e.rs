@@ -26,6 +26,7 @@ impl Daemon {
             socket: data_dir.join("qccd.sock"),
             cache_dir: cache_dir(),
             secrets_backend: qcc_daemon::SecretsBackend::File,
+            web_dir: None,
         };
         let socket = config.socket.clone();
         let (shutdown, stop) = tokio::sync::oneshot::channel::<()>();
@@ -936,6 +937,7 @@ fn plugins_and_daemon_are_listed() {
         socket: daemon.socket.clone(),
         cache_dir: cache_dir(),
         secrets_backend: qcc_daemon::SecretsBackend::File,
+        web_dir: None,
     };
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let second = runtime.block_on(qcc_daemon::serve(config, || {}, std::future::pending()));
@@ -4845,4 +4847,153 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
     assert!(daemon.qcc(&["desktop", "reset"]).ok);
     assert_eq!(daemon.qcc(&["desktop", "show", "--json"]).json()["settings"], json!({}));
     daemon.stop();
+}
+
+mod remote {
+    use futures_util::{SinkExt as _, StreamExt as _};
+    use serde_json::{Value, json};
+    use tokio_tungstenite::tungstenite::client::IntoClientRequest as _;
+    use tokio_tungstenite::tungstenite::http::HeaderName;
+    use tokio_tungstenite::tungstenite::{Error, Message};
+
+    use super::Daemon;
+
+    type Socket = tokio_tungstenite::WebSocketStream<
+        tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>,
+    >;
+
+    /// Open `/ws` with these headers on top of the usual ones; the HTTP status when refused.
+    async fn open(address: &str, headers: &[(&str, &str)]) -> Result<Socket, u16> {
+        let mut request = format!("ws://{address}/ws").into_client_request().unwrap();
+        for (name, value) in headers {
+            let name = HeaderName::from_bytes(name.as_bytes()).unwrap();
+            request.headers_mut().insert(name, value.parse().unwrap());
+        }
+        match tokio_tungstenite::connect_async(request).await {
+            Ok((socket, _)) => Ok(socket),
+            Err(Error::Http(response)) => Err(response.status().as_u16()),
+            Err(error) => panic!("cannot connect: {error}"),
+        }
+    }
+
+    async fn next(socket: &mut Socket) -> Message {
+        let message = tokio::time::timeout(std::time::Duration::from_secs(10), socket.next());
+        match message.await.expect("the gateway answers in time") {
+            Some(Ok(message)) => message,
+            other => panic!("the socket ended: {other:?}"),
+        }
+    }
+
+    async fn json(socket: &mut Socket) -> Value {
+        match next(socket).await {
+            Message::Text(text) => serde_json::from_str(&text).unwrap(),
+            other => panic!("not text: {other:?}"),
+        }
+    }
+
+    async fn close_code(socket: &mut Socket) -> u16 {
+        match next(socket).await {
+            Message::Close(Some(frame)) => frame.code.into(),
+            other => panic!("not a close: {other:?}"),
+        }
+    }
+
+    async fn call(socket: &mut Socket, id: u64, method: &str) -> Value {
+        let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": {} });
+        socket.send(Message::text(request.to_string())).await.unwrap();
+        loop {
+            let message = json(socket).await;
+            if message["id"] == id {
+                return message;
+            }
+        }
+    }
+
+    async fn authenticated(address: &str, token: &str) -> Socket {
+        let mut socket = open(address, &[]).await.expect("the upgrade is accepted");
+        socket.send(Message::text(json!({ "auth": token }).to_string())).await.unwrap();
+        let welcome = json(&mut socket).await;
+        assert_eq!(welcome["auth"], "ok", "{welcome}");
+        socket
+    }
+
+    #[test]
+    fn the_gateway_lets_in_paired_devices_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        let output = daemon.qcc(&["remote", "status", "--json"]);
+        assert!(output.ok, "{}", output.stderr);
+        assert_eq!(output.json()["enabled"], false);
+
+        let output = daemon.qcc(&["remote", "enable", "--listen", "127.0.0.1:0", "--json"]);
+        assert!(output.ok, "{}", output.stderr);
+        let address = output.json()["address"].as_str().unwrap().to_owned();
+        let output = daemon.qcc(&["remote", "pair", "--name", "phone", "--json"]);
+        assert!(output.ok, "{}", output.stderr);
+        let paired = output.json();
+        let token = paired["token"].as_str().unwrap().to_owned();
+        let device = paired["device"]["id"].as_str().unwrap().to_owned();
+        let url = paired["url"].as_str().unwrap();
+        assert_eq!(url, format!("http://{address}/#pair={token}"));
+        let stored = std::fs::read_to_string(dir.path().join("remote.json")).unwrap();
+        assert!(!stored.contains(&token), "only a hash of the token is kept");
+
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async {
+            // Without a token the socket opens, but its first message must be one.
+            let mut socket = open(&address, &[]).await.unwrap();
+            socket.send(Message::text(json!({ "auth": "guess" }).to_string())).await.unwrap();
+            assert_eq!(close_code(&mut socket).await, 4401);
+            let mut socket = open(&address, &[]).await.unwrap();
+            let request = json!({ "jsonrpc": "2.0", "id": 1, "method": "thread.list" });
+            socket.send(Message::text(request.to_string())).await.unwrap();
+            assert_eq!(close_code(&mut socket).await, 4401);
+
+            // A name that is not this gateway's (DNS rebinding) and a page of another site.
+            let bearer = format!("Bearer {token}");
+            let wrong_host = [("host", "evil.example"), ("authorization", bearer.as_str())];
+            assert_eq!(open(&address, &wrong_host).await.err(), Some(421));
+            let wrong_origin =
+                [("origin", "http://evil.example"), ("authorization", bearer.as_str())];
+            assert_eq!(open(&address, &wrong_origin).await.err(), Some(403));
+            let origin = format!("http://{address}");
+            assert!(
+                open(&address, &[("origin", &origin), ("authorization", &bearer)]).await.is_ok()
+            );
+
+            // With the token the API works, except what a device may not do.
+            let mut socket = authenticated(&address, &token).await;
+            let listed = call(&mut socket, 1, "thread.list").await;
+            assert!(listed["result"]["threads"].is_array(), "{listed}");
+            let refused = call(&mut socket, 2, "remote.pair").await;
+            assert_eq!(refused["error"]["code"], -32601, "{refused}");
+            let mut by_header = open(&address, &[("authorization", &bearer)]).await.unwrap();
+            assert_eq!(json(&mut by_header).await["auth"], "ok");
+
+            // Revoking closes the device's connections and its token stops working.
+            let output = daemon.qcc(&["remote", "revoke", &device]);
+            assert!(output.ok, "{}", output.stderr);
+            assert_eq!(close_code(&mut socket).await, 4401);
+            assert_eq!(close_code(&mut by_header).await, 4401);
+            assert_eq!(open(&address, &[("authorization", &bearer)]).await.err(), Some(401));
+
+            // Too many wrong tokens, and even a right one is refused for a while.
+            let output = daemon.qcc(&["remote", "pair", "--json"]);
+            let token = output.json()["token"].as_str().unwrap().to_owned();
+            for _ in 0..9 {
+                let guess = [("authorization", "Bearer guess")];
+                assert_eq!(open(&address, &guess).await.err(), Some(401));
+            }
+            let bearer = format!("Bearer {token}");
+            assert_eq!(open(&address, &[("authorization", &bearer)]).await.err(), Some(429));
+        });
+
+        let output = daemon.qcc(&["remote", "disable"]);
+        assert!(output.ok, "{}", output.stderr);
+        let output = daemon.qcc(&["remote", "status", "--json"]);
+        let status = output.json();
+        assert_eq!(status["enabled"], false);
+        assert_eq!(status["devices"].as_array().unwrap().len(), 1);
+        daemon.stop();
+    }
 }

@@ -648,6 +648,15 @@ failures, questions, threads started by other agents) is set in its card on the 
 and its switch there turns them off. Notifications reach you only while the app runs; the daemon does
 not keep them for later. See [Following every thread and notifying the user](plugins.md#following-every-thread-and-notifying-the-user).
 
+### Remote access
+
+Settings → Remote access turns on the daemon's gateway for a phone's browser in the local network
+(an address to listen on, or this computer's own), pairs a device — **Pair a device** shows the QR
+code to scan and the link, once — and lists the paired devices, when and from where each last
+connected, with **Revoke**. The tab warns that the traffic is plain HTTP. The palette has "Remote
+access". The same app then runs in the phone's browser, in one column on a narrow screen; what it
+leaves out there and how it is kept safe is in [Remote access](remote-access.md).
+
 ### Automations
 
 The "Automations" screen (calendar-clock icon) and the palette ("Automations", "New automation"):

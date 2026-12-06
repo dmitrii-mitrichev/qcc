@@ -30,13 +30,18 @@ pub(crate) async fn bind(socket: &Path) -> anyhow::Result<UnixListener> {
     Ok(listener)
 }
 
-pub(crate) async fn accept(listener: UnixListener, commands: UnboundedSender<Command>) {
+/// Connections of every kind, the socket's and the remote gateway's, share one count:
+/// the core keeps subscriptions and waits by it.
+pub(crate) fn next_connection() -> u64 {
     static NEXT_CONNECTION: AtomicU64 = AtomicU64::new(1);
+    NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed)
+}
+
+pub(crate) async fn accept(listener: UnixListener, commands: UnboundedSender<Command>) {
     loop {
         match listener.accept().await {
             Ok((stream, _)) => {
-                let connection = NEXT_CONNECTION.fetch_add(1, Ordering::Relaxed);
-                tokio::spawn(serve(stream, connection, commands.clone()));
+                tokio::spawn(serve(stream, next_connection(), commands.clone()));
             }
             Err(error) => {
                 tracing::error!(%error, "accept failed");
@@ -62,35 +67,56 @@ async fn serve(stream: UnixStream, connection: u64, commands: UnboundedSender<Co
 
     let mut lines = BufReader::new(reader).lines();
     while let Ok(Some(line)) = lines.next_line().await {
-        if line.trim().is_empty() {
-            continue;
-        }
-        match Incoming::parse(&line) {
-            Ok(Incoming::Request(request)) => {
-                let responder = Responder::new(out.clone(), request.id);
-                let command = Command::Rpc {
-                    connection,
-                    method: request.method,
-                    params: request.params,
-                    responder,
-                };
-                if commands.send(command).is_err() {
-                    break;
-                }
-            }
-            // The daemon sends no requests, so it expects no responses.
-            Ok(Incoming::Response(_)) => {}
-            Err(error) => {
-                // Never drop a bad request silently: the peer would wait forever.
-                let response = Response::err(
-                    Value::Null,
-                    RpcError::new(codes::PARSE_ERROR, format!("invalid JSON-RPC message: {error}")),
-                );
-                let _ = out.send(serde_json::to_string(&response).expect("responses serialize"));
-            }
+        if !dispatch(&line, connection, &out, &commands, |_| None) {
+            break;
         }
     }
     let _ = commands.send(Command::Disconnected { connection });
     // The writer ends by itself once the core drops its last handle to this queue.
     drop(write);
+}
+
+/// Hand one message of a connection to the core. `refuse` may turn a method away with
+/// an error before the core sees it. False once the core is gone.
+pub(crate) fn dispatch(
+    line: &str,
+    connection: u64,
+    out: &UnboundedSender<String>,
+    commands: &UnboundedSender<Command>,
+    refuse: impl Fn(&str) -> Option<RpcError>,
+) -> bool {
+    if line.trim().is_empty() {
+        return true;
+    }
+    match Incoming::parse(line) {
+        Ok(Incoming::Request(request)) => {
+            if let Some(error) = refuse(&request.method) {
+                if let Some(id) = request.id {
+                    let response = Response::err(id, error);
+                    let _ =
+                        out.send(serde_json::to_string(&response).expect("responses serialize"));
+                }
+                return true;
+            }
+            let responder = Responder::new(out.clone(), request.id);
+            let command = Command::Rpc {
+                connection,
+                method: request.method,
+                params: request.params,
+                responder,
+            };
+            commands.send(command).is_ok()
+        }
+        // The daemon sends no requests, so it expects no responses.
+        Ok(Incoming::Response(_)) => true,
+        Err(error) => {
+            // Never drop a bad request silently: the peer would wait forever.
+            let response = Response::err(
+                Value::Null,
+                RpcError::new(codes::PARSE_ERROR, format!("invalid JSON-RPC message: {error}")),
+            );
+            let _ = out.send(serde_json::to_string(&response).expect("responses serialize"));
+            true
+        }
+    }
 }

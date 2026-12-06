@@ -34,6 +34,9 @@ Guides and reference:
   hidden field in the app, redaction of values from every timeline, and what it does not protect.
 - [automations.md](automations.md) — prompts the daemon sends an agent on a schedule (cron or
   intervals): new thread or one thread per automation, overlapping and missed runs, history.
+- [remote-access.md](remote-access.md) — the app in a phone's browser in the local network:
+  turning it on, pairing devices with a QR code, revoking them, what it protects against and what
+  not (plain HTTP: for a network you trust), what the browser leaves out.
 - [desktop.md](desktop.md) — running the desktop app (`./dev desktop`, `./dev app`) and what each
   screen, panel and shortcut does.
 - [cli.md](cli.md) — every `qcc` command and option, generated from the CLI itself.
