@@ -53,6 +53,7 @@ export function Sidebar() {
   const newThread = useUi((snapshot) => snapshot.commands.find((command) => command.id === "thread.new"));
   const newProject = useUi((snapshot) => snapshot.commands.find((command) => command.id === "project.new"));
   const groupActions = useUi((snapshot) => snapshot.groupActions);
+  const footItems = useUi((snapshot) => snapshot.sidebarFoot);
   const threads = useApp((state) => state.threads);
   const plugins = useApp((state) => state.allPlugins);
   const projects = useApp((state) => state.projects);
@@ -258,6 +259,9 @@ export function Sidebar() {
           })}
         </nav>
         <SidebarBlocks />
+        {footItems.map((item) => (
+          <item.render key={item.id} />
+        ))}
         {(bottom.length > 0 || archivedCount > 0) && (
           <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
             <nav className="flex flex-1 flex-wrap items-center gap-1" aria-label="Setup">

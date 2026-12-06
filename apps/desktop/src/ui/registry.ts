@@ -343,6 +343,16 @@ export type SettingsSection = {
   render: ComponentType;
 };
 
+/**
+ * Drawn at the foot of the sidebar, above its buttons, in `order`: something the user should
+ * notice without it taking a section of its own. Renders nothing while it has nothing to say.
+ */
+export type SidebarFootItem = {
+  id: string;
+  order: number;
+  render: ComponentType;
+};
+
 /** A tab of an existing project's dialog, after the built-in "General", ordered by `order`. */
 export type ProjectSection = {
   id: string;
@@ -381,6 +391,7 @@ type Snapshot = {
   fileActions: readonly FileAction[];
   sourceDecorators: readonly SourceDecorator[];
   settingsSections: readonly SettingsSection[];
+  sidebarFoot: readonly SidebarFootItem[];
   projectSections: readonly ProjectSection[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
@@ -405,6 +416,7 @@ export class UiRegistry {
     fileActions: [],
     sourceDecorators: [],
     settingsSections: [],
+    sidebarFoot: [],
     projectSections: [],
     dialog: null,
     changesOpener: null,
@@ -532,6 +544,13 @@ export class UiRegistry {
     return this.track(() =>
       this.update({ settingsSections: this.snapshot.settingsSections.filter((other) => other !== section) }),
     );
+  }
+
+  sidebarFootItem(item: SidebarFootItem): () => void {
+    this.update({
+      sidebarFoot: [...this.snapshot.sidebarFoot.filter((other) => other.id !== item.id), item].sort(byOrder),
+    });
+    return this.track(() => this.update({ sidebarFoot: this.snapshot.sidebarFoot.filter((other) => other !== item) }));
   }
 
   projectSection(section: ProjectSection): () => void {

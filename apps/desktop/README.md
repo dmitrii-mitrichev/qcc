@@ -5,7 +5,8 @@ The control panel for qcc: a Tauri window over the daemon's API.
 ```
 src-tauri/        the backend: one connection to qccd, requests and notifications passed through;
                   system notifications (notifications.rs), which the webview cannot show, and
-                  starting the user's editor on a directory or a file (editor.rs)
+                  starting the user's editor on a directory or a file (editor.rs), and asking
+                  GitHub for the latest release (releases.rs), as the webview's CSP keeps it offline
 src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
                   delegated threads (children.ts: states, counts, filters of the Agents tab)
@@ -132,7 +133,8 @@ works as a screen, a tab or a panel tab.
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
-| A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets` |
+| A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
+| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say | `ui.sidebarFootItem` | `modules/updates` |
 | A tab of a project's dialog, after General | `ui.projectSection` | `modules/secrets` |
 
 `openSettings(tab)` from `modules/settings` opens the Settings screen on a tab: a

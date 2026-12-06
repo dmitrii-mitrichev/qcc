@@ -29,6 +29,15 @@ describe("UiRegistry", () => {
     expect(ui.activeModules()).toEqual(["b"]);
   });
 
+  it("orders the sidebar's foot and takes its items out with their module", () => {
+    const ui = new UiRegistry();
+    ui.activate({ id: "a", activate: (ui) => void ui.sidebarFootItem({ id: "late", order: 50, render: Nothing }) });
+    ui.activate({ id: "b", activate: (ui) => void ui.sidebarFootItem({ id: "early", order: 10, render: Nothing }) });
+    expect(ui.getSnapshot().sidebarFoot.map((item) => item.id)).toEqual(["early", "late"]);
+    ui.deactivate("b");
+    expect(ui.getSnapshot().sidebarFoot.map((item) => item.id)).toEqual(["late"]);
+  });
+
   it("orders project sections and takes them out with their module", () => {
     const ui = new UiRegistry();
     ui.activate({ id: "a", activate: (ui) => void ui.projectSection({ id: "late", order: 50, title: "Late", render: Nothing }) });

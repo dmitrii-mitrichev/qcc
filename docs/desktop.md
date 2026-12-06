@@ -553,7 +553,7 @@ kept, and only while the window is open.
 ### Settings
 
 The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
-plugin or module adds (Secrets). A red mark on a tab tells about a problem inside it: an agent whose
+plugin or module adds (Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
 program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
 the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
@@ -587,6 +587,12 @@ secret shows whether it is set, with buttons to set it, give it a new value or d
 global value; a project's own is set in the project); a list of rows (the GitLab servers) is edited
 as a small table with Add and Remove. A plugin's view can open its card: the GitLab panel's **Open
 GitLab settings** goes to the Plugins tab with the GitLab card unfolded.
+
+About: the version of the app and whether a newer one is released. The app asks GitHub for the
+latest release when it starts and then every hour (**Check now** and "Check for updates" in the
+palette ask at once); pre-releases are not offered. When a newer release is out, an **Update to
+vX.Y.Z** button appears at the foot of the sidebar; it opens the release's page in the browser,
+nothing is installed by itself. Without a network, or when GitHub refuses, nothing is shown.
 
 ### Secrets
 
