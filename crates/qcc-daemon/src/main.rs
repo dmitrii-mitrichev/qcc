@@ -22,6 +22,11 @@ struct Args {
     #[arg(long, env = "QCC_SECRETS_BACKEND", default_value = "auto", value_parser = parse_backend)]
     secrets_backend: SecretsBackend,
 
+    /// The browser app served when remote access is on (`qcc remote enable`): a folder
+    /// with its `index.html` [default: `web` beside qccd, or `../share/qcc/web`].
+    #[arg(long, env = "QCC_WEB_DIR")]
+    web_dir: Option<PathBuf>,
+
     /// Log filter in `tracing` syntax, for example `debug` or `qcc_daemon=trace`.
     #[arg(long, env = "QCC_LOG", default_value = "info")]
     log: String,
@@ -46,6 +51,7 @@ fn main() -> anyhow::Result<()> {
         socket,
         cache_dir: paths::default_cache_dir(),
         secrets_backend: args.secrets_backend,
+        web_dir: args.web_dir,
     };
 
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().build()?;

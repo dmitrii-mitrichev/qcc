@@ -406,10 +406,12 @@ impl Core {
                 }
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
-            unknown => responder.reply::<Empty>(Err(RpcError::new(
-                codes::METHOD_NOT_FOUND,
-                format!("unknown method {unknown:?}"),
-            ))),
+            remote if remote.starts_with("remote.") => {
+                if let Some(responder) = self.remote_rpc(remote, raw, responder) {
+                    unknown_method(remote, responder);
+                }
+            }
+            unknown => unknown_method(unknown, responder),
         }
     }
 }
@@ -418,4 +420,11 @@ impl Core {
 fn oldest_first(mut threads: Vec<Thread>) -> Vec<Thread> {
     threads.sort_by(|a, b| (a.created_at, &a.id).cmp(&(b.created_at, &b.id)));
     threads
+}
+
+fn unknown_method(method: &str, responder: Responder) {
+    responder.reply::<Empty>(Err(RpcError::new(
+        codes::METHOD_NOT_FOUND,
+        format!("unknown method {method:?}"),
+    )));
 }

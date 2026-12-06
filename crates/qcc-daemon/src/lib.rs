@@ -10,6 +10,7 @@ mod handover;
 mod paths;
 mod plugins;
 mod projects;
+mod remote;
 mod schedule;
 mod secrets;
 mod server;
@@ -30,6 +31,9 @@ pub struct Config {
     pub cache_dir: PathBuf,
     /// Where secret values are kept.
     pub secrets_backend: SecretsBackend,
+    /// The browser app that remote access serves. None: the one installed beside the
+    /// daemon, if any.
+    pub web_dir: Option<PathBuf>,
 }
 
 impl Config {
@@ -73,6 +77,11 @@ impl Config {
     /// The secrets' index (names, scopes, times) and, without a keyring, their values.
     pub fn secrets_dir(&self) -> PathBuf {
         self.data_dir.join("secrets")
+    }
+
+    /// Remote access: whether it is on, where it listens, the paired devices.
+    pub fn remote(&self) -> PathBuf {
+        self.data_dir.join("remote.json")
     }
 
     pub fn database(&self) -> PathBuf {

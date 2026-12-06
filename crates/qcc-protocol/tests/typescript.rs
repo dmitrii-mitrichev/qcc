@@ -112,7 +112,12 @@ fn generate() -> String {
         .method::<UiRender>()
         .method::<UiAction>()
         .method::<UiRenderItem>()
-        .method::<UiAsset>();
+        .method::<UiAsset>()
+        .method::<RemoteStatus>()
+        .method::<RemoteEnable>()
+        .method::<RemoteDisable>()
+        .method::<RemotePair>()
+        .method::<RemoteRevoke>();
     let types = api
         .types
         .register::<ThreadEventNotification>()
