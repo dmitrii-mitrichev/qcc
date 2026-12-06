@@ -4,7 +4,7 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
-## [0.6.0] - 2026-12-06
+## [0.6.0] - 2026-12-07
 
 Protocol version 26, plugin API 0.11: a daemon, the CLI and the app of 0.5.0 do not talk to those of
 this release, and plugins built for API 0.10 have to be rebuilt. An agent's skill now carries an
