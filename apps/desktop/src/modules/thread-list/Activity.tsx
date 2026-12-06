@@ -107,6 +107,7 @@ function ActivitySheet({ close }: { close: () => void }) {
 }
 
 function Section({ title, threads, go }: { title: string; threads: readonly Thread[]; go: (thread: Thread) => void }) {
+  const seen = useApp((state) => state.seen);
   return (
     <section className="flex flex-col gap-1" aria-label={title}>
       <h3 className="text-meta font-medium text-muted-foreground">{title}</h3>
@@ -120,7 +121,7 @@ function Section({ title, threads, go }: { title: string; threads: readonly Thre
                 className="flex w-full items-start gap-item rounded-control border-0 bg-transparent px-2 py-1.5 text-left hover:bg-card narrow:min-h-touch focus-visible:ring-2 focus-visible:ring-ring/50 focus-visible:outline-none"
                 onClick={() => go(thread)}
               >
-                <StatusDot tone={threadTone(thread)} title={threadToneLabel(thread)} className="mt-1.5" />
+                <StatusDot tone={threadTone(thread, seen)} title={threadToneLabel(thread, seen)} className="mt-1.5" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="line-clamp-2 text-sm break-words">{threadTitle(thread)}</span>
                   <span className="truncate text-meta text-muted-foreground">

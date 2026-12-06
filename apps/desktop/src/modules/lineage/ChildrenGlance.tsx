@@ -3,9 +3,9 @@ import { useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { tallyChildren, tallyLabel, tallyParts } from "../../state/lineage";
-import { attentionLabel, attentionOf, cardTime, threadTitle } from "../../state/selectors";
-import { childStateTone } from "../../state/status";
-import { store } from "../../state/store";
+import { attentionOf, cardTime, threadTitle } from "../../state/selectors";
+import { childStateTone, threadTone, threadToneLabel } from "../../state/status";
+import { store, useApp } from "../../state/store";
 import { StatusDot } from "../../ui/kit";
 import { showThreadBlock, useBlockSlot } from "../../ui/blocks";
 import { useNow } from "../../util/useNow";
@@ -45,6 +45,7 @@ export function ChildrenChip({ children }: { children: readonly Thread[] }) {
 
 /** The ones that want the user come first. */
 export function ChildrenGlance({ children }: { children: readonly Thread[] }) {
+  const seen = useApp((state) => state.seen);
   const now = useNow(1000);
   const tally = useMemo(() => tallyChildren(children), [children]);
   const agentsSlot = useBlockSlot(AGENTS);
@@ -67,7 +68,7 @@ export function ChildrenGlance({ children }: { children: readonly Thread[] }) {
                 render={<button type="button" onClick={() => store().select(child.id)} title={`Open ${threadTitle(child)}`} />}
               >
                 <ItemMedia>
-                  <span className={`dot ${attention}`} title={attentionLabel[attention]} />
+                  <StatusDot tone={threadTone(child, seen)} title={threadToneLabel(child, seen)} />
                 </ItemMedia>
                 <ItemContent className="min-w-0">
                   <ItemTitle className="w-full font-normal">

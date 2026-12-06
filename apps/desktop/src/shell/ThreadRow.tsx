@@ -116,8 +116,8 @@ export function ThreadRow({
         }
       >
         <StatusDot
-          tone={threadTone(thread)}
-          title={threadToneLabel(thread)}
+          tone={threadTone(thread, seen)}
+          title={threadToneLabel(thread, seen)}
           className={cn("mt-1.5", depth > 0 && "size-[7px]")}
         />
         <span

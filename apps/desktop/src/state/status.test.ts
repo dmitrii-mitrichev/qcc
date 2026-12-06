@@ -18,7 +18,9 @@ describe("status tones", () => {
       "running",
       "running",
     ]);
-    expect([childStateTone.done, mcpStateTone.ready]).toEqual(["ready", "ready"]);
+    expect(mcpStateTone.ready).toBe("ready");
+    // A finished thread is green only while its result is unseen (`threadTone`).
+    expect(childStateTone.done).toBe("muted");
     expect([attentionTone.idle, attentionTone.archived, childStateTone.idle, mcpStateTone.disabled]).toEqual([
       "muted",
       "muted",

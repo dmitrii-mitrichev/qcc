@@ -1,17 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import type { Project, Thread } from "../api/protocol.gen";
-import { startHistory } from "./history";
+import type { Thread } from "../api/protocol.gen";
+import { markSeen } from "./reads";
 import { threadGroups, threadTree } from "./selectors";
 import { threadTone } from "./status";
 import {
   activityOf,
   activityText,
-  filterCounts,
-  filterGroups,
-  lastThread,
-  matchesFilter,
-  parseFilter,
   pinnedFirst,
   searchThreads,
   showsProjectLabel,
@@ -35,37 +30,7 @@ function thread(id: string, extra: Partial<Thread> = {}): Thread {
 const waiting = thread("waiting", { pending_interactions: [{}] } as Partial<Thread>);
 const running = thread("running", { status: "active" });
 const failed = thread("failed", { last_turn_status: "failed" });
-const done = thread("done", { last_turn_status: "completed" });
 const archived = thread("archived", { archived: true, status: "failed" });
-
-describe("filters", () => {
-  it("counts a question and a failure as needing attention, a running turn as running", () => {
-    expect([waiting, running, failed, done].filter((each) => matchesFilter(each, "attention")).map((each) => each.id)).toEqual([
-      "waiting",
-      "failed",
-    ]);
-    expect([waiting, running, failed, done].filter((each) => matchesFilter(each, "running")).map((each) => each.id)).toEqual([
-      "running",
-    ]);
-  });
-
-  it("leaves archived threads out of the counts", () => {
-    expect(filterCounts([waiting, running, failed, done, archived])).toEqual({ all: 4, running: 1, attention: 2 });
-  });
-
-  it("drops groups, projects too, left without a thread that passes", () => {
-    const project = { id: "p", name: "P", folders: ["/work/repo"], created_at: 0 } as unknown as Project;
-    const groups = threadGroups([done, running], {}, [project]);
-    expect(filterGroups(groups, "running").map((group) => group.threads.map((each) => each.id))).toEqual([["running"]]);
-    expect(filterGroups(groups, "all")).toHaveLength(groups.length);
-  });
-
-  it("reads a remembered filter, and anything else as all", () => {
-    expect(parseFilter("running")).toBe("running");
-    expect(parseFilter("bogus")).toBe("all");
-    expect(parseFilter(null)).toBe("all");
-  });
-});
 
 describe("search", () => {
   const threads = [
@@ -76,18 +41,13 @@ describe("search", () => {
   ];
 
   it("finds archived threads and paths, titles first", () => {
-    expect(searchThreads(threads, "login", "all").map((each) => each.id)).toEqual(["c", "a", "b"]);
+    expect(searchThreads(threads, "login").map((each) => each.id)).toEqual(["c", "a", "b"]);
   });
 
   it("takes the words in any order, ignoring case", () => {
-    expect(searchThreads(threads, "FORM fix", "all").map((each) => each.id)).toEqual(["a"]);
+    expect(searchThreads(threads, "FORM fix").map((each) => each.id)).toEqual(["a"]);
   });
 
-  it("applies the filter too", () => {
-    expect(searchThreads([...threads, thread("e", { title: "login", status: "active" })], "login", "running").map((each) => each.id)).toEqual([
-      "e",
-    ]);
-  });
 });
 
 describe("pins", () => {
@@ -130,11 +90,14 @@ describe("rows", () => {
     expect(showsProjectLabel(thread("a"), null)).toBe(true);
   });
 
-  it("draws a finished turn green, as the Agents tab does, and archived muted", () => {
-    expect(threadTone(done)).toBe("ready");
-    expect(threadTone(thread("new"))).toBe("muted");
-    expect(threadTone(archived)).toBe("muted");
-    expect(threadTone(running)).toBe("running");
+  it("draws a finished turn green only until the thread is opened", () => {
+    const finished = thread("finished", { last_turn_status: "completed", last_turn_at: 10 });
+    expect(threadTone(finished, {})).toBe("ready");
+    expect(threadTone(finished, markSeen({}, finished))).toBe("muted");
+    expect(threadTone(thread("new"), {})).toBe("muted");
+    expect(threadTone(archived, {})).toBe("muted");
+    expect(threadTone(running, {})).toBe("running");
+    expect(threadTone(failed, {})).toBe("failed");
   });
 });
 
@@ -150,21 +113,5 @@ describe("activity", () => {
     expect(activityText({ running: 2, waiting: 1 })).toBe("2 agents running · 1 waiting");
     expect(activityText({ running: 1, waiting: 0 })).toBe("1 agent running");
     expect(activityText({ running: 0, waiting: 0 })).toBe("");
-  });
-});
-
-describe("last thread", () => {
-  it("is the selected one, or the latest one in the history", () => {
-    expect(lastThread(startHistory, "x")).toBe("x");
-    expect(lastThread(startHistory, null)).toBeNull();
-    const history = {
-      places: [
-        { thread: null, view: null },
-        { thread: "a", view: null },
-        { thread: null, view: "settings" },
-      ],
-      index: 2,
-    };
-    expect(lastThread(history, null)).toBe("a");
   });
 });

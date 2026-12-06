@@ -41,8 +41,9 @@ thread open the app shows the first screen in the list, Metrics unless you rearr
 ### Thread list
 
 The sidebar lists every thread. Its dot is the thread's state in the same colors as everywhere
-in the app: working (amber, pulsing), waiting for your answer (blue), failed (red), done — the
-last turn finished — (green), and idle or archived (grey). The title takes up to two lines. Under
+in the app (the sidebar, the list of agents at work, the Agents tab): working (amber, pulsing),
+waiting for your answer (blue), failed (red), a finished turn you have not opened yet (green), and
+grey for the rest — done and seen, idle, archived. The title takes up to two lines. Under
 it a row shows the agent as a short mark, its logo or else the initials of its name (the full name
 on hover), and the project the thread works on: the last folder of its directory, or of the
 checkout a worktree is made from, with a branch icon for a worktree; hover it for the full path.
@@ -68,9 +69,7 @@ archived threads) shows them in that project or folder only and is remembered.
 The field at the top of the list ("Find a thread", `Ctrl+Shift+F` or the palette's "Find a
 thread…"; on a phone the magnifier in the header) searches every thread, the archived ones too, by
 title, folder and worktree base; words may come in any order. The results are one flat list, titles
-that match first, each naming its project; Esc clears the field. The chips under it show All
-threads, those Running, or those that Need attention (waiting for your answer or failed), each with
-its count; the choice is remembered in this window and applies to the search too.
+that match first, each naming its project; Esc clears the field.
 
 "Pin to the top" in a thread's menu puts it first among its siblings, with a pin by its time; the
 pin button of a group's heading (on hover, or a right click on the heading) puts the project or
@@ -104,7 +103,8 @@ the `Skill` tool, Codex by `mcpToolCall`; opencode does not distinguish them yet
 ### Usage limits
 
 A section at the bottom of the sidebar, "Usage limits", keeps the subscription limits of the agents
-in view. Folded (as it starts) it is one line, each agent's window nearest its limit:
+in view. Folded (as it starts) it is one line, each agent's 5-hour window (its week, or the first it has,
+when there is none):
 `Claude ▬ 36% · Codex ▬ 9%`; a click on it unfolds a line per agent that reports them (Claude
 Code, Codex; opencode does not say) with its main windows as small bars,
 `Claude 5h 42% · week 18%`, and whether it is unfolded is remembered. A window turns amber past 80% and red at
@@ -705,8 +705,8 @@ connected, with **Revoke**. The tab warns that the traffic is plain HTTP. The pa
 access". The same app then runs in the phone's browser, in one column on a narrow screen; what it
 leaves out there and how it is kept safe is in [Remote access](remote-access.md). There the buttons
 at the foot of the thread list carry their names, a press and hold on a thread opens its menu (on
-a group's heading, the group's actions), and with a thread open behind the list a "Back to" line
-at the top of the list returns to it.
+a group's heading, the group's actions), and the header keeps one line: the screens' buttons stand
+in it and New thread is a `+`.
 
 ### Automations
 
