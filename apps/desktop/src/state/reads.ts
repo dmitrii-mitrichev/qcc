@@ -11,6 +11,18 @@ export function isUnread(thread: Thread, seen: Seen): boolean {
   return thread.last_turn_at > (seen[thread.id] ?? 0);
 }
 
+/**
+ * The last turn completed and the user has not opened the thread since: a result to look at.
+ * Unlike `isUnread`, threads started by agents count too, since their results show on their
+ * own rows and cards.
+ */
+export function hasUnseenResult(thread: Thread, seen: Seen): boolean {
+  if (thread.archived || thread.status === "active" || thread.last_turn_status !== "completed" || !thread.last_turn_at) {
+    return false;
+  }
+  return thread.last_turn_at > (seen[thread.id] ?? 0);
+}
+
 /** Unchanged when nothing is new. */
 export function markSeen(seen: Seen, thread: Thread): Seen {
   const at = thread.last_turn_at ?? 0;

@@ -4,7 +4,7 @@ import type { LimitWindow, PluginInfo, ProviderLimits } from "../api/protocol.ge
 import {
   age,
   allWindows,
-  fullest,
+  glanceWindow,
   glance,
   isStale,
   knownLimits,
@@ -30,17 +30,15 @@ function limits(windows: LimitWindow[], patch: Partial<ProviderLimits> = {}): Pr
 }
 
 describe("limits", () => {
-  it("glances at each agent's window nearest its limit, the shorter on a tie", () => {
-    const windows = mainWindows(
-      limits([
-        window({ id: "week", window_minutes: 10_080, used_percent: 36 }),
-        window({ id: "five_hour", used_percent: 36 }),
-        window({ id: "day", window_minutes: 1440, used_percent: 12 }),
-      ]),
-      now,
-    );
-    expect(fullest(windows)?.id).toBe("five_hour");
-    expect(fullest([])).toBeNull();
+  it("glances at the 5-hour window, else the week, else the shortest there is", () => {
+    const week = window({ id: "week", window_minutes: 10_080, used_percent: 80 });
+    const fiveHour = window({ id: "five_hour", used_percent: 10 });
+    const day = window({ id: "day", window_minutes: 1440, used_percent: 12 });
+    const scoped = window({ id: "opus", window_minutes: 300, scope: "Opus", used_percent: 90 });
+    expect(glanceWindow(limits([week, scoped, fiveHour, day]), now)?.id).toBe("five_hour");
+    expect(glanceWindow(limits([day, week, scoped]), now)?.id).toBe("week");
+    expect(glanceWindow(limits([window({ id: "month", window_minutes: 43_200 }), day]), now)?.id).toBe("day");
+    expect(glanceWindow(limits([scoped]), now)).toBeNull();
   });
 
   it("says spans and ages the way people do", () => {

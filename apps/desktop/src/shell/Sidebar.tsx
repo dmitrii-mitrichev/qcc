@@ -5,7 +5,6 @@ import {
   ArrowRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
-  CornerUpLeftIcon,
   PlusIcon,
   SearchIcon,
   XIcon,
@@ -14,30 +13,22 @@ import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
 
 import type { Thread } from "../api/protocol.gen";
 
-import { threadGroups, threadTitle, threadTree, type ThreadGroup } from "../state/selectors";
+import { threadGroups, threadTree, type ThreadGroup } from "../state/selectors";
 import { groupSummary, visibleRows } from "../state/groups";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
-import { threadTone, threadToneLabel } from "../state/status";
 import { store, useApp } from "../state/store";
 import {
-  THREAD_FILTERS,
-  type ThreadFilter,
-  filterCounts,
-  filterGroups,
   groupPlace,
-  lastThread,
   listPrefs,
   pinnedFirst,
   searchThreads,
-  threadFilterLabel,
   useListPrefs,
 } from "../state/threadList";
 import { BlockMenu, useSlot } from "../ui/blocks";
 import { type AppBlock, type ViewBadge, useUi } from "../ui/registry";
 import { isAppBlock, openViewCommand } from "../ui/views";
 import { ResizeHandle } from "../ui/kit";
-import { StatusDot } from "../ui/kit/StatusMark";
 import { plural } from "../util/format";
 import { useNow } from "../util/useNow";
 import { SidebarBlocks } from "./SidebarBlocks";
@@ -49,7 +40,6 @@ import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
@@ -77,7 +67,6 @@ export function Sidebar() {
   const current = selected === null ? viewId : undefined;
   const archivedShown = useApp((state) => state.archivedShown);
   const pins = useListPrefs((prefs) => prefs.pins);
-  const filter = useListPrefs((prefs) => prefs.filter);
   const query = useListPrefs((prefs) => prefs.query);
   const now = useNow(30_000);
   const { drag, start, wasDragged } = useThreadDrag();
@@ -85,20 +74,15 @@ export function Sidebar() {
   // A plugin's own threads are reached through the plugin, not listed.
   const all = useMemo(() => Object.values(threads).filter((thread) => !thread.hidden), [threads]);
   const archivedCount = all.filter((thread) => thread.archived).length;
-  const counts = useMemo(() => filterCounts(all), [all]);
   const groups = useMemo(
-    () => pinnedFirst(filterGroups(threadGroups(all, threads, projects, archivedShown), filter), pins.groups),
-    [all, threads, projects, archivedShown, filter, pins.groups],
+    () => pinnedFirst(threadGroups(all, threads, projects, archivedShown), pins.groups),
+    [all, threads, projects, archivedShown, pins.groups],
   );
   const searching = query !== null && query.trim() !== "";
-  const found = useMemo(() => (searching ? searchThreads(all, query, filter) : []), [searching, all, query, filter]);
-  // While a filter narrows the list, every group shows what passed.
-  const narrowed = filter !== "all";
+  const found = useMemo(() => (searching ? searchThreads(all, query) : []), [searching, all, query]);
 
   const foldedGroups = useApp((state) => state.foldedGroups);
   const allFolded = groups.length > 0 && groups.every((group) => foldedGroups.has(group.key));
-  // On a phone the list covers the thread it was opened from; one tap goes back to it.
-  const resume = narrow ? threads[lastThread(history, selected) ?? ""] : undefined;
 
   const renderRow = (row: Parameters<typeof ThreadRow>[0]["row"], group: ThreadGroup) => (
     <ThreadRow
@@ -142,6 +126,9 @@ export function Sidebar() {
             </Button>
           </span>
           <span className="flex-1" />
+          {/* On a phone the screens' buttons share the header's one line. */}
+          {narrow &&
+            top.map((view) => <ViewButton key={view.id} view={view} current={view.id === current} side="bottom" />)}
           {narrow && (
             <Button
               variant="ghost"
@@ -154,13 +141,18 @@ export function Sidebar() {
               <SearchIcon />
             </Button>
           )}
-          {newThread && (
-            <Button size="sm" disabled={!connected} onClick={newThread.run} title={newThread.shortcut}>
-              <PlusIcon /> {newThread.title}
-            </Button>
-          )}
+          {newThread &&
+            (narrow ? (
+              <Button size="icon-sm" disabled={!connected} onClick={newThread.run} aria-label={newThread.title}>
+                <PlusIcon />
+              </Button>
+            ) : (
+              <Button size="sm" disabled={!connected} onClick={newThread.run} title={newThread.shortcut}>
+                <PlusIcon /> {newThread.title}
+              </Button>
+            ))}
         </div>
-        {top.length > 0 && (
+        {!narrow && top.length > 0 && (
           <nav className="flex flex-wrap items-center gap-1 border-b border-border px-3 pb-2 narrow:px-gutter" aria-label="Screens">
             {top.map((view) => (
               <ViewButton key={view.id} view={view} current={view.id === current} side="bottom" />
@@ -168,18 +160,16 @@ export function Sidebar() {
           </nav>
         )}
         {(!narrow || query !== null) && <SearchField query={query ?? ""} shortcut={findShortcut} />}
-        <FilterChips filter={filter} counts={counts} />
         <nav className="thread-list" aria-label="Threads">
-          {resume && !searching && <ResumeRow thread={resume} />}
           {searching ? (
-            <SearchResults found={found} query={query} filter={filter} pins={pins.threads} now={now} />
+            <SearchResults found={found} query={query} pins={pins.threads} now={now} />
           ) : (
             <>
               <div className="flex items-center gap-0.5 pr-1 pl-3">
                 <span className="flex-1 text-meta text-muted-foreground">
                   {projects.length === 0 ? "Threads by folder" : "Projects"}
                 </span>
-                {groups.length > 1 && !narrowed && (
+                {groups.length > 1 && (
                   <Button
                     variant="ghost"
                     size="icon-xs"
@@ -204,10 +194,10 @@ export function Sidebar() {
                 )}
               </div>
               {groups.length === 0 && (
-                <p className="hint">{narrowed ? emptyFilter[filter] : "No threads yet."}</p>
+                <p className="hint">No threads yet.</p>
               )}
               {groups.map((group) => {
-                const folded = !narrowed && foldedGroups.has(group.key);
+                const folded = foldedGroups.has(group.key);
                 const rows = threadTree(group.threads, collapsed, selected, pins.threads);
                 // Folded, the selected thread stays in sight under the heading.
                 const peek = visibleRows(rows, folded, selected);
@@ -284,12 +274,6 @@ export function Sidebar() {
   );
 }
 
-const emptyFilter: Record<ThreadFilter, string> = {
-  all: "No threads yet.",
-  running: "No agent is running.",
-  attention: "Nothing needs your attention.",
-};
-
 /** Searches every thread, the archived ones too, by title, folder and worktree. */
 function SearchField({ query, shortcut }: { query: string; shortcut: string | undefined }) {
   const input = useRef<HTMLInputElement>(null);
@@ -304,7 +288,7 @@ function SearchField({ query, shortcut }: { query: string; shortcut: string | un
     if (!query) input.current?.blur();
   };
   return (
-    <div className="px-3 pb-1.5 narrow:px-gutter" role="search">
+    <div className="px-3 pt-2 pb-1.5 narrow:px-gutter narrow:pt-0" role="search">
       <InputGroup className="h-7 narrow:h-9">
         <InputGroupAddon>
           <SearchIcon />
@@ -330,48 +314,15 @@ function SearchField({ query, shortcut }: { query: string; shortcut: string | un
   );
 }
 
-function FilterChips({ filter, counts }: { filter: ThreadFilter; counts: Record<ThreadFilter, number> }) {
-  return (
-    <ToggleGroup
-      size="sm"
-      spacing={1}
-      className="flex-none gap-0.5 overflow-x-auto px-3 pb-1.5 [scrollbar-width:none] narrow:px-gutter"
-      aria-label="Show threads"
-      value={[filter]}
-      // A chip pressed again stays on: one of them is always chosen.
-      onValueChange={(values: unknown[]) => {
-        const [chosen] = values as ThreadFilter[];
-        if (chosen) listPrefs.setFilter(chosen);
-      }}
-    >
-      {THREAD_FILTERS.map((each) => (
-        <ToggleGroupItem
-          key={each}
-          value={each}
-          className={cn(
-            "h-6 min-w-0 gap-1 rounded-full border border-transparent px-2 text-meta font-normal text-muted-foreground tabular-nums narrow:h-8",
-            "data-pressed:border-border data-pressed:bg-card data-pressed:text-foreground",
-          )}
-        >
-          {threadFilterLabel[each]}
-          {each !== "all" && counts[each] > 0 && <span className="text-faint">{counts[each]}</span>}
-        </ToggleGroupItem>
-      ))}
-    </ToggleGroup>
-  );
-}
-
 /** Flat, most relevant first; each row names its project, since no heading does. */
 function SearchResults({
   found,
   query,
-  filter,
   pins,
   now,
 }: {
   found: readonly Thread[];
   query: string;
-  filter: ThreadFilter;
   pins: ReadonlySet<string>;
   now: number;
 }) {
@@ -379,7 +330,7 @@ function SearchResults({
     <section aria-label="Found threads">
       <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
         {found.length === 0
-          ? `No thread matches “${query.trim()}”${filter === "all" ? "" : ` among ${threadFilterLabel[filter].toLowerCase()}`}.`
+          ? `No thread matches “${query.trim()}”.`
           : plural(found.length, "thread")}
       </p>
       {found.map((thread) => (
@@ -395,23 +346,6 @@ function SearchResults({
         />
       ))}
     </section>
-  );
-}
-
-function ResumeRow({ thread }: { thread: Thread }) {
-  return (
-    <button
-      type="button"
-      className="mb-2 flex min-h-touch w-full items-center gap-item rounded-card border border-border bg-card px-3 text-left"
-      onClick={() => store().select(thread.id)}
-    >
-      <CornerUpLeftIcon aria-hidden className="size-4 flex-none text-primary" />
-      <span className="flex min-w-0 flex-1 flex-col py-1.5">
-        <span className="text-meta text-muted-foreground">Back to</span>
-        <span className="truncate text-sm">{threadTitle(thread)}</span>
-      </span>
-      <StatusDot tone={threadTone(thread)} title={threadToneLabel(thread)} />
-    </button>
   );
 }
 

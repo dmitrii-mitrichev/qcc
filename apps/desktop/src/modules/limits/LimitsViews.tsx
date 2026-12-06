@@ -7,7 +7,7 @@ import {
   type WindowView,
   age,
   allWindows,
-  fullest,
+  glanceWindow,
   glance,
   isStale,
   knownLimits,
@@ -156,7 +156,7 @@ function GlanceRow({ id, name, limits }: { id: ProviderId; name: string; limits:
 }
 
 /**
- * The block folded into one line: each agent's window nearest its limit, `Claude ▬ 36% · Codex ▬ 9%`.
+ * The block folded into one line: each agent's 5-hour window (or its week), `Claude ▬ 36% · Codex ▬ 9%`.
  * The block's heading opens the rows in full.
  */
 export function LimitsSummary() {
@@ -165,9 +165,9 @@ export function LimitsSummary() {
   if (providers.length === 0) return <span className="text-muted-foreground">Usage limits: none reported</span>;
   if (known.length === 0) return <span className="text-muted-foreground">Usage limits: not known yet</span>;
   return (
-    <span className="flex min-w-0 items-center gap-1.5 text-meta" title="Usage limits: the window of each agent nearest its limit">
+    <span className="flex min-w-0 items-center gap-1.5 text-meta" title="Usage limits: each agent's 5-hour window, or its week">
       {known.map(({ id, name, limits }, index) => {
-        const window = fullest(mainWindows(limits, now));
+        const window = glanceWindow(limits, now);
         const stale = isStale(limits, now);
         return (
           <span key={id} className="flex min-w-0 items-center gap-1.5">

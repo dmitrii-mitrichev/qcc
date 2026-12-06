@@ -19,7 +19,6 @@ import {
 import { useChildFilter } from "./agentsView";
 import {
   activityText,
-  attentionLabel,
   attentionOf,
   cardTime,
   failureText,
@@ -27,7 +26,7 @@ import {
   threadTitle,
 } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
-import { childStateTone } from "../../state/status";
+import { childStateTone, threadTone, threadToneLabel } from "../../state/status";
 import { Choice, InteractionPrompt, StatusDot } from "../../ui/kit";
 import { plural } from "../../util/format";
 import { useNow } from "../../util/useNow";
@@ -313,10 +312,10 @@ const indent = (depth: number) => ({ marginLeft: `${depth * 1.5}rem` });
 
 /** A thread shown only because something under it matches. */
 function PathRow({ row }: { row: ChildRow }) {
-  const attention = attentionOf(row.thread);
+  const seen = useApp((state) => state.seen);
   return (
     <div className="flex min-w-0 items-center gap-2 px-3 text-sm text-muted-foreground" style={indent(row.depth)}>
-      <span className={`dot ${attention}`} title={attentionLabel[attention]} />
+      <StatusDot tone={threadTone(row.thread, seen)} title={threadToneLabel(row.thread, seen)} />
       <Button
         variant="link"
         className="h-auto min-w-0 shrink p-0 text-muted-foreground"
@@ -332,6 +331,7 @@ function PathRow({ row }: { row: ChildRow }) {
 function ChildCard({ row, nestedShown }: { row: ChildRow; nestedShown: boolean }) {
   const { thread: child, depth } = row;
   const plugins = useApp((state) => state.allPlugins);
+  const seen = useApp((state) => state.seen);
   const now = useNow(1000);
   const attention = attentionOf(child);
   const provider = providerName(plugins, child.provider);
@@ -340,7 +340,7 @@ function ChildCard({ row, nestedShown }: { row: ChildRow; nestedShown: boolean }
       {/* On a phone the agent and the time go under the title, which keeps the whole first line. */}
       <header className="max-[720px]:flex-wrap max-[720px]:gap-y-0.5">
         <div className="flex min-w-0 flex-1 items-center gap-2 max-[720px]:basis-full">
-          <span className={`dot ${attention}`} title={attentionLabel[attention]} />
+          <StatusDot tone={threadTone(child, seen)} title={threadToneLabel(child, seen)} />
           <Button
             variant="link"
             className="h-auto min-w-0 shrink justify-start p-0 font-semibold text-foreground"

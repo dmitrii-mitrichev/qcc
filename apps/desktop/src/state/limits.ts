@@ -96,9 +96,17 @@ export function worst(windows: readonly WindowView[]): LimitLevel {
   return windows.reduce<LimitLevel>((level, window) => (rank[window.level] > rank[level] ? window.level : level), "ok");
 }
 
-/** What a one-line glance shows of an agent: the window nearest its limit, the shortest on a tie. */
-export function fullest(windows: readonly WindowView[]): WindowView | null {
-  return windows.reduce<WindowView | null>((most, window) => (most === null || window.percent > most.percent ? window : most), null);
+const FIVE_HOURS = 300;
+const WEEK = 10_080;
+
+/** What a one-line glance shows of an agent: its 5-hour window, else its week, else the first it has. */
+export function glanceWindow(limits: ProviderLimits, now: number): WindowView | null {
+  const main = limits.windows.filter((window) => !window.scope);
+  const chosen =
+    main.find((window) => window.window_minutes === FIVE_HOURS) ??
+    main.find((window) => window.window_minutes === WEEK) ??
+    [...main].sort((a, b) => (a.window_minutes ?? Infinity) - (b.window_minutes ?? Infinity))[0];
+  return chosen ? windowView(chosen, now) : null;
 }
 
 export function glance(name: string, windows: readonly WindowView[]): string {
