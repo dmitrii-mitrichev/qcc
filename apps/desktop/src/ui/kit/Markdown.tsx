@@ -4,7 +4,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { native } from "../../api/platform";
-import { THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
+import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
 import { FileLink, useFileRef } from "./FileLinks";
 import { MermaidDiagram } from "./MermaidDiagram";
@@ -77,8 +77,11 @@ const components: Components = {
   span: function Span({ node, children, ...props }) {
     const inCode = useContext(InCode);
     const thread = node?.properties?.[THREAD_REF_PROPERTY];
-    if (typeof thread === "string") return <ThreadRef id={thread} variant={inCode ? "code" : "chip"} />;
-    return <span {...props}>{children}</span>;
+    if (typeof thread !== "string") return <span {...props}>{children}</span>;
+    if (node?.properties?.[THREAD_REF_FROM_CODE_PROPERTY]) {
+      return <ThreadRef id={thread} variant="chip" unknown={<code>{thread}</code>} />;
+    }
+    return <ThreadRef id={thread} variant={inCode ? "code" : "chip"} />;
   },
   img({ alt, src }) {
     return <span className="md-image">[image: {alt || src}]</span>;

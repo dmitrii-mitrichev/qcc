@@ -59,17 +59,31 @@ type HastParent = { children: HastNode[] };
 export const THREAD_REF_PROPERTY = "dataThreadRef";
 
 /**
+ * Set on the span that replaced inline code holding nothing but an id: the view draws it as
+ * prose would, and as the code it was when the thread is unknown.
+ */
+export const THREAD_REF_FROM_CODE_PROPERTY = "dataThreadRefCode";
+
+/**
  * A rehype plugin: each id in the text becomes `<span data-thread-ref=id>id</span>`. Links
- * are left alone (a link in a link is no link), and so is a mermaid diagram's source.
+ * are left alone (a link in a link is no link), and so is a mermaid diagram's source. Inline
+ * code that is one id and nothing else becomes such a span itself: agents put ids in
+ * backticks out of habit, and the mention reads better as one in prose.
  */
 export function rehypeThreadRefs() {
-  return (tree: HastParent) => mark(tree);
+  return (tree: HastParent) => mark(tree, false);
 }
 
-function mark(parent: HastParent) {
+function mark(parent: HastParent, inPre: boolean) {
   const children: HastNode[] = [];
   let changed = false;
   for (const child of parent.children) {
+    const lone = inPre ? null : loneIdInCode(child);
+    if (lone) {
+      changed = true;
+      children.push(refNode(lone, true));
+      continue;
+    }
     if (child.type === "text") {
       const parts = splitThreadIds((child as HastText).value);
       if (parts.length > 1 || typeof parts[0] !== "string") {
@@ -78,7 +92,7 @@ function mark(parent: HastParent) {
         continue;
       }
     } else if (child.type === "element" && !skipped(child as HastElement)) {
-      mark(child as HastElement);
+      mark(child as HastElement, inPre || (child as HastElement).tagName === "pre");
     }
     children.push(child);
   }
@@ -92,11 +106,20 @@ function skipped(element: HastElement): boolean {
   return Array.isArray(className) && className.includes("language-mermaid");
 }
 
-function refNode(thread: string): HastElement {
+function loneIdInCode(node: HastNode): string | null {
+  if (node.type !== "element") return null;
+  const element = node as HastElement;
+  const [text, ...rest] = element.children;
+  if (element.tagName !== "code" || text?.type !== "text" || rest.length > 0) return null;
+  const [part, ...others] = splitThreadIds((text as HastText).value.trim());
+  return others.length === 0 && part !== undefined && typeof part !== "string" ? part.thread : null;
+}
+
+function refNode(thread: string, fromCode = false): HastElement {
   return {
     type: "element",
     tagName: "span",
-    properties: { [THREAD_REF_PROPERTY]: thread },
+    properties: { [THREAD_REF_PROPERTY]: thread, ...(fromCode && { [THREAD_REF_FROM_CODE_PROPERTY]: true }) },
     children: [{ type: "text", value: thread }],
   };
 }

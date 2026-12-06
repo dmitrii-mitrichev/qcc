@@ -84,6 +84,18 @@ describe("thread ids in markdown", () => {
     expect(render("```\n" + `${ID}  idle  Docs\n` + "```")).toBe(`<pre><code>${REF}  idle  Docs\n</code></pre>`);
   });
 
+  it("makes inline code holding one whole id a mention of its own", () => {
+    const LONE = `<span data-thread-ref="${ID}" data-thread-ref-code="true">${ID}</span>`;
+    expect(render(`Spawned \`${ID}\`.`)).toBe(`<p>Spawned ${LONE}.</p>`);
+    expect(render(`Spawned \`\` ${ID}  \`\`.`)).toBe(`<p>Spawned ${LONE}.</p>`);
+    expect(render(`\`${ID} ${OTHER}\``)).toBe(
+      `<p><code>${REF} <span data-thread-ref="${OTHER}">${OTHER}</span></code></p>`,
+    );
+    expect(render("`thr_01a24b7a`")).toBe("<p><code>thr_01a24b7a</code></p>");
+    expect(render(`\`/tmp/${ID}\``)).toBe(`<p><code>/tmp/${ID}</code></p>`);
+    expect(render("```\n" + `${ID}\n` + "```")).toBe(`<pre><code>${REF}\n</code></pre>`);
+  });
+
   it("leaves links and mermaid diagrams alone", () => {
     expect(render(`[the child](https://example.com/${ID})`)).toBe(
       `<p><a href="https://example.com/${ID}">the child</a></p>`,

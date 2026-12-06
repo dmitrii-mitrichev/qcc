@@ -14,10 +14,19 @@ import { store, useApp } from "../../state/store";
  * digits; the id is in its tooltip. In code and a command's output the id stays as written,
  * character for character, so the columns around it do not move.
  */
-export function ThreadRef({ id, variant }: { id: string; variant: "chip" | "code" }) {
+export function ThreadRef({
+  id,
+  variant,
+  unknown = id,
+}: {
+  id: string;
+  variant: "chip" | "code";
+  /** What stands in for an id this window does not know. */
+  unknown?: ReactNode;
+}) {
   const thread = useApp((state) => state.threads[id]);
   const shown = useApp((state) => state.selected === id);
-  if (!thread) return id;
+  if (!thread) return unknown;
   const attention = attentionOf(thread);
   const title = threadTitle(thread);
   const label = `${title} · ${attentionLabel[attention]}`;
