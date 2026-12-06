@@ -111,13 +111,21 @@ export function pluginSkillEntries(skills: readonly SkillStatus[], settings: Set
 }
 
 /**
- * The user's first, then the ones the agent comes with, each by name. An agent may list two
- * skills of one name from different places, so the key has the path.
+ * The installed first, then the ones the agent comes with. Within each, the sources keep the
+ * order the provider gave them in (the user's own first: the provider knows the agent's words for
+ * where a skill is from), and the skills of one source go by name. An agent may list two skills
+ * of one name from different places, so the key has the path.
  */
 export function agentSkillEntries(skills: readonly AgentSkill[]): SkillEntry[] {
   const builtIn = (skill: AgentSkill) => (skill.origin === "built-in" ? 1 : 0);
+  const sourceRank = new Map<string, number>();
+  for (const skill of skills) {
+    const source = skill.source ?? "";
+    if (!sourceRank.has(source)) sourceRank.set(source, sourceRank.size);
+  }
+  const rank = (skill: AgentSkill) => sourceRank.get(skill.source ?? "") ?? 0;
   return [...skills]
-    .sort((a, b) => builtIn(a) - builtIn(b) || a.name.localeCompare(b.name))
+    .sort((a, b) => builtIn(a) - builtIn(b) || rank(a) - rank(b) || a.name.localeCompare(b.name))
     .map((skill) => ({
       key: `${skill.name}\u0000${skill.path ?? ""}`,
       name: skill.name,

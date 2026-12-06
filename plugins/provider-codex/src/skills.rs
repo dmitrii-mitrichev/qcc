@@ -35,7 +35,22 @@ fn parse(entries: &Value) -> Vec<AgentSkill> {
             origin: origin(skill["scope"].as_str()),
         });
     }
+    skills.sort_by(|a, b| {
+        let rank = |skill: &AgentSkill| scope_rank(skill.source.as_deref());
+        rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name))
+    });
     skills
+}
+
+/// The user's own first, then the repository's, an administrator's, any other, Codex's own last.
+fn scope_rank(scope: Option<&str>) -> u8 {
+    match scope {
+        Some("user") => 0,
+        Some("repo") => 1,
+        Some("admin") => 2,
+        Some("system") => 4,
+        _ => 3,
+    }
 }
 
 /// Codex's own skills have the scope `system`; `user`, `repo` and `admin` are the user's.
@@ -81,6 +96,21 @@ mod tests {
             panic!("no skills");
         };
         let origins: Vec<_> = skills.iter().map(|s| s.origin).collect();
-        assert_eq!(origins, [SkillOrigin::BuiltIn, SkillOrigin::Installed]);
+        assert_eq!(origins, [SkillOrigin::Installed, SkillOrigin::BuiltIn]);
+    }
+
+    #[test]
+    fn lists_the_users_then_the_repos_then_an_administrators() {
+        let skill =
+            |name: &str, scope: &str| json!({"name": name, "description": "D", "scope": scope});
+        let line = json!({"id": LIST_ID, "result": {"data": [{"cwd": "/a", "skills": [
+            skill("imagegen", "system"), skill("policy", "admin"), skill("lint", "repo"),
+            skill("zeta", "user"), skill("alpha", "user"),
+        ]}]}});
+        let Some(Ok(Outcome::Skills(skills))) = probe().on_line(&line.to_string()) else {
+            panic!("no skills");
+        };
+        let names: Vec<_> = skills.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["alpha", "zeta", "lint", "policy", "imagegen"]);
     }
 }

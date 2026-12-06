@@ -561,7 +561,9 @@ above it, which opencode also reads) and `~/.config/opencode/skills`, `~/.agents
 Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or
 `built-in`; `qcc provider skills` marks the latter `built-in`). The provider decides from what the
 agent tells: Claude Code marks its bundled skills `builtin`, Codex gives its own the scope `system`,
-and opencode has none of its own. Skills of agent plugins, an administrator's (Codex's `admin`) and
+and opencode has none of its own. The list comes in the provider's order, the user's own first: Claude Code's
+user, project, plugins', claude.ai-synced, then built-in; Codex's `user`, `repo`, `admin`, then
+`system`; opencode's user, then project; by name within each. Skills of agent plugins, an administrator's (Codex's `admin`) and
 the ones synced from claude.ai count as installed.
 
 Where a skill's `SKILL.md` is comes back with it when the agent tells (Codex, and opencode's folders

@@ -28,7 +28,7 @@ pub fn probe() -> ControlProbe {
 /// `… (user)`, `… (claude.ai sync)`.
 fn parse(skills: &Value) -> Vec<AgentSkill> {
     let entries = skills.as_array().map(Vec::as_slice).unwrap_or_default();
-    entries
+    let mut skills: Vec<AgentSkill> = entries
         .iter()
         .filter_map(|entry| {
             let name = entry["name"].as_str()?.to_owned();
@@ -50,7 +50,24 @@ fn parse(skills: &Value) -> Vec<AgentSkill> {
             };
             Some(AgentSkill { name, description, source, path, origin })
         })
-        .collect()
+        .collect();
+    skills.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name)));
+    skills
+}
+
+/// The user's own first, then the project's, the plugins', the ones synced from claude.ai,
+/// any without a source, Claude Code's own last.
+fn rank(skill: &AgentSkill) -> u8 {
+    if skill.origin == SkillOrigin::BuiltIn {
+        return 5;
+    }
+    match skill.source.as_deref() {
+        Some("user") => 0,
+        Some("project") => 1,
+        Some("claude.ai sync") => 3,
+        Some(_) => 2,
+        None => 4,
+    }
 }
 
 /// Claude Code does not say where a skill's file is. Its own folders keep a skill as
@@ -112,5 +129,24 @@ mod tests {
         let other = json!({"type": "control_response", "response": {
             "subtype": "success", "request_id": "qcc-initialize", "response": {}}});
         assert!(probe().on_line(&other.to_string()).is_none());
+    }
+
+    #[test]
+    fn lists_the_users_first_and_its_own_last() {
+        let line = json!({"type": "control_response", "response": {
+        "subtype": "success", "request_id": REQUEST_ID,
+        "response": {"skills": [
+            {"name": "loop", "description": "Again", "builtin": true},
+            {"name": "pdf", "description": "PDF (claude.ai sync)"},
+            {"name": "zeta", "description": "Z (user)"},
+            {"name": "lint", "description": "L (project)"},
+            {"name": "deploy", "description": "D (ops-plugin)"},
+            {"name": "alpha", "description": "A (user)"},
+        ]}}});
+        let Some(Ok(Outcome::Skills(skills))) = probe().on_line(&line.to_string()) else {
+            panic!("no skills");
+        };
+        let names: Vec<_> = skills.iter().map(|s| s.name.as_str()).collect();
+        assert_eq!(names, ["alpha", "zeta", "lint", "deploy", "pdf", "loop"]);
     }
 }

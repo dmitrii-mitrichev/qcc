@@ -1288,7 +1288,11 @@ export type ProviderSkillsParams = {
 };
 
 export type ProviderSkillsResult = {
-	/**  By name. Empty when the agent cannot tell. */
+	/**
+	 *  In the provider's order: the user's own first, then the rest of where the agent
+	 *  has skills from, the built-in last; by name within each. Empty when the agent
+	 *  cannot tell.
+	 */
 	skills: AgentSkill[],
 };
 

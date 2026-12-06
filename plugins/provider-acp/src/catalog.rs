@@ -73,7 +73,9 @@ impl Catalog {
                 }
             }
         }
-        found.sort_by(|a, b| a.name.cmp(&b.name));
+        // The user's own first, then the project's.
+        let rank = |skill: &AgentSkill| skill.source.as_deref() != Some(Place::Home.source());
+        found.sort_by(|a, b| rank(a).cmp(&rank(b)).then_with(|| a.name.cmp(&b.name)));
         found
     }
 
@@ -318,13 +320,13 @@ mod tests {
         assert_eq!(
             summary,
             [
-                ("deep", "Nested", "project"),
                 ("notes", "Keep notes", "user"),
+                ("deep", "Nested", "project"),
                 ("tdd", "Project tdd", "project")
             ]
         );
         assert_eq!(skills[2].path.as_deref(), Some(".opencode/skills/tdd/SKILL.md"));
-        assert_eq!(skills[1].path.as_deref(), Some("~/.config/opencode/skills/notes.md"));
+        assert_eq!(skills[0].path.as_deref(), Some("~/.config/opencode/skills/notes.md"));
         // Without a project, only the user's.
         let names: Vec<_> = CATALOG.skills(&fs, false).into_iter().map(|s| s.name).collect();
         assert_eq!(names, ["notes", "tdd"]);

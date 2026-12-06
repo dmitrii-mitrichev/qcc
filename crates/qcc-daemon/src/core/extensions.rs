@@ -54,11 +54,9 @@ impl Core {
         if !refresh && let Some(skills) = self.agent_skills.get(&key) {
             return responder.reply(Ok(ProviderSkillsResult { skills: skills.clone() }));
         }
+        // The provider puts them in the order the user would look for them; that order is kept.
         let pick = |outcome| match outcome {
-            Outcome::Skills(mut skills) => {
-                skills.sort_by(|a: &AgentSkill, b| a.name.cmp(&b.name));
-                Ok(skills)
-            }
+            Outcome::Skills(skills) => Ok(skills),
             other => Err(other),
         };
         let done = move |result, responder| Command::SkillsListed { key, result, responder };

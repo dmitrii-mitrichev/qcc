@@ -1718,7 +1718,9 @@ pub struct ProviderSkillsParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ProviderSkillsResult {
-    /// By name. Empty when the agent cannot tell.
+    /// In the provider's order: the user's own first, then the rest of where the agent
+    /// has skills from, the built-in last; by name within each. Empty when the agent
+    /// cannot tell.
     pub skills: Vec<AgentSkill>,
 }
 

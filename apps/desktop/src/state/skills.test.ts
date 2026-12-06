@@ -93,9 +93,22 @@ describe("the Skills screen", () => {
       { name: "tdd", description: "a", path: "/u/tdd/SKILL.md", source: "user", origin: "installed" },
       { name: "alpha", description: "c", origin: "installed" },
     ]);
-    expect(rows.map((row) => row.name)).toEqual(["alpha", "tdd", "tdd"]);
+    expect(rows.map((row) => row.name)).toEqual(["tdd", "tdd", "alpha"]);
     expect(new Set(rows.map((row) => row.key)).size).toBe(3);
-    expect(rows[0]?.path).toBeNull();
+    expect(rows[2]?.path).toBeNull();
+  });
+
+  it("keeps the provider's order of sources, by name within one", () => {
+    const rows = agentSkillEntries([
+      { name: "zeta", description: "", source: "user", origin: "installed" },
+      { name: "loop", description: "", origin: "built-in" },
+      { name: "pdf", description: "", source: "claude.ai sync", origin: "installed" },
+      { name: "alpha", description: "", source: "user", origin: "installed" },
+      { name: "lint", description: "", source: "project", origin: "installed" },
+      { name: "docx", description: "", source: "claude.ai sync", origin: "installed" },
+    ]);
+    expect(rows.map((row) => row.name)).toEqual(["alpha", "zeta", "docx", "pdf", "lint", "loop"]);
+    expect(matchingEntries(rows, searchTerms("sync")).map((row) => row.name)).toEqual(["docx", "pdf"]);
   });
 
   it("puts the agent's built-in skills after the installed ones", () => {
@@ -105,7 +118,7 @@ describe("the Skills screen", () => {
       { name: "init", description: "", origin: "built-in" },
       { name: "alpha", description: "", source: "claude.ai sync", origin: "installed" },
     ]);
-    expect(rows.map((row) => row.name)).toEqual(["alpha", "zeta", "init", "loop"]);
+    expect(rows.map((row) => row.name)).toEqual(["zeta", "alpha", "init", "loop"]);
     const { installed, builtIn } = byOrigin(matchingEntries(rows, searchTerms("ini")));
     expect(installed.map((row) => row.name)).toEqual([]);
     expect(builtIn.map((row) => row.name)).toEqual(["init"]);

@@ -769,7 +769,9 @@ description; qcc's skills have a switch for all threads ("on request" marks thos
 ask for them get), and a skill switched off is dimmed. In an agent's group the skills the user has
 (their own, the project's, from the agent's plugins or their account) come first, under "Installed",
 and the ones the agent comes with after them, under "Built-in"; with only one kind there is no
-heading. The search and the counts treat both alike.
+heading. Within each, the user's own skills come first, then the project's, the agent's plugins',
+the synced ones, as the agent's provider orders them; by name among skills of one place. The search
+and the counts treat both alike.
 
 A click on a row opens the skill: in a panel at the right of the list (drag its edge to resize it,
 the width is kept; the cross or Escape closes it) or, on a phone, on a screen of its own with a
