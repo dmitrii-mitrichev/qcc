@@ -35,11 +35,13 @@ export const remoteModule: UiModule = {
       hint: "How this browser reaches qcc.",
       render: () => <ThisDeviceSettings api={api} />,
     });
+    const showPairing = () => ui.showDialog(({ close }) => <PairDialog api={api} close={close} />);
+    ui.command({ id: "remote.pair", title: "Pair this browser", run: showPairing });
     let asked = false;
     const askToPair = () => {
       const { daemon } = store().getState();
       const unpaired = daemon.status === "disconnected" && daemon.error.startsWith(NOT_PAIRED);
-      if (unpaired && !asked) ui.showDialog(({ close }) => <PairDialog api={api} close={close} />);
+      if (unpaired && !asked) showPairing();
       asked = unpaired;
     };
     askToPair();
