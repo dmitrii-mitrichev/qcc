@@ -4,6 +4,42 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.5.0] - 2026-12-06
+
+Protocol version 24, plugin API 0.10: a daemon, the CLI and the app of 0.4.0 do not talk to those of
+this release, and plugins built for API 0.9 have to be rebuilt. Interactions now carry a list of
+questions answered together instead of a single question.
+
+### Added
+
+- Remote access: `qccd` serves the app to a browser over HTTP and its API over a WebSocket, to
+  devices paired with a token. `qcc remote enable|disable|pair|devices|revoke`, pairing by a QR
+  code, and a Remote access section in the app's settings. Works behind a reverse proxy: `--host`
+  names, `--trusted-proxy`, and `--url` for the public address pairing links lead to. See
+  [Remote access](docs/remote-access.md).
+- The app in a browser and on a phone: one column on narrow screens, touch-friendly rows, a PWA
+  manifest; features that need the native app are left out.
+- Questions asked together are answered together in one card, with a tab per question, option
+  descriptions and previews, multi-select and own words. Claude Code's `AskUserQuestion` and
+  Codex's `request_user_input` come as one such interaction; the CLI answers with `--answer` once
+  per question.
+- The GitHub plugin shows the pull requests of a thread's branch beside the thread.
+- The app shows its version in the settings and a button when a newer release is out.
+- Nix packages in the flake (`qcc`, `desktop`, `default`); `install.sh` points NixOS to the flake.
+- The bundled `qcc-plugins` skill tells agents how to write, build and install a qcc plugin.
+- The MIT license text.
+
+### Changed
+
+- Zoom, timeline text size and panel widths are kept for each device apart: the desktop app and
+  every paired remote device.
+- qcc's skills are switched on and off in the settings, not in a thread's side panel.
+
+### Fixed
+
+- A plugin that claims the id of a bundled plugin from another directory is refused instead of
+  getting the bundled plugin's permissions.
+
 ## [0.4.0] - 2026-12-05
 
 Protocol version 19: a daemon, the CLI and the app of 0.3.0 do not talk to those of this release.
