@@ -1,7 +1,8 @@
 import { PanelRightIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
 import type { ThreadId } from "../api/protocol.gen";
+import { useMediaQuery } from "../hooks/use-media-query";
 import { SIDE_PANEL_WIDTH, THREAD_MIN } from "../state/layout";
 import { tabsOf } from "../state/openTabs";
 import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } from "../state/selectors";
@@ -222,16 +223,5 @@ function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null 
         </TooltipContent>
       </Tooltip>
     </BlockMenu>
-  );
-}
-
-function useMediaQuery(query: string): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      const list = window.matchMedia(query);
-      list.addEventListener("change", changed);
-      return () => list.removeEventListener("change", changed);
-    },
-    () => window.matchMedia(query).matches,
   );
 }

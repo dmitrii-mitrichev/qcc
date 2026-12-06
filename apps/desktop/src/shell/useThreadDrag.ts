@@ -100,7 +100,8 @@ export function useThreadDrag() {
 
   const start = useCallback(
     (event: React.PointerEvent, thread: Thread, group: readonly Thread[], groupKey: string) => {
-      if (event.button !== 0) return;
+      // A finger on a row scrolls the list; rows are moved with a mouse.
+      if (event.button !== 0 || event.pointerType === "touch") return;
       press.current = {
         id: thread.id,
         title: threadTitle(thread),
