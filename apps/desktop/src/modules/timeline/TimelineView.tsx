@@ -7,6 +7,7 @@ import { type Timing, turnTimings } from "../../state/durations";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import { type Entry, type Timeline, conversationStart, earlierConversations, forkedEntries } from "../../state/timeline";
+import { type TimelineRow, groupSteps } from "../../state/traceGroups";
 import {
   InteractionOutcome,
   InteractionPrompt,
@@ -17,9 +18,10 @@ import {
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
-import { listenReveal } from "./threadNotes";
+import { listenReveal, useThreadNotes } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
+import { StepGroupTrace } from "./StepGroup";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
@@ -79,7 +81,7 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
 
 /** `source` is set on entries of the thread a fork came from, shown before the fork. */
 type Row =
-  | { key: string; entry: Entry; source?: Thread }
+  | { key: string; entry: TimelineRow; source?: Thread }
   | { key: "earlier"; entry: null }
   | { key: "forked"; entry: null };
 
@@ -160,16 +162,28 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   const [originFor, setOriginFor] = useState<string | null>(null);
   const originShown = originFor === thread.id;
   const origin = useForkOrigin(thread, originShown);
+  // An entry with notes stays out of groups, so a note above the composer can lead to it.
+  const { notes, sent } = useThreadNotes(thread.id);
+  const noted = useMemo(
+    () => new Set([...notes, ...sent].map((note) => note.entryKey)),
+    [notes, sent],
+  );
   const rows = useMemo<Row[]>(() => {
-    const list: Row[] = entries.map((entry) => ({ key: entry.key, entry }));
+    const list: Row[] = groupSteps(entries, {
+      live: timeline.turnOpen,
+      apart: (entry) => noted.has(entry.key),
+    }).map((entry) => ({ key: entry.key, entry }));
     const own: Row[] = start > 0 ? [{ key: "earlier", entry: null }, ...list] : list;
     if (!thread.forked_from) return own;
     const before: Row[] =
       originShown && origin
-        ? forkedEntries(origin.timeline).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
+        ? groupSteps(forkedEntries(origin.timeline), {
+            live: false,
+            apart: (entry) => noted.has(`origin:${entry.key}`),
+          }).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
-  }, [entries, start, thread.forked_from, originShown, origin]);
+  }, [entries, timeline.turnOpen, noted, start, thread.forked_from, originShown, origin]);
   // The fork's origin has its own turns.
   const { turns, stats } = timeline;
   const turnsHere = useMemo(() => turnTimings(turns, stats.turns), [turns, stats.turns]);
@@ -399,7 +413,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                   <div
                     key={virtual.key}
                     data-index={virtual.index}
-                    data-entry-key={row.entry ? row.key : undefined}
+                    data-entry-key={row.entry && row.entry.kind !== "steps" ? row.key : undefined}
                     ref={virtualizer.measureElement}
                     className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
                     style={{ transform: `translateY(${virtual.start}px)` }}
@@ -416,15 +430,35 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                               )}
                             >
                               <div className={cn("flex min-w-0 flex-col", row.source && "opacity-75")}>
-                                <EntryView
-                                  thread={row.source ?? thread}
-                                  entry={row.entry}
-                                  turn={
-                                    row.entry.kind === "item"
-                                      ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
-                                      : undefined
-                                  }
-                                />
+                                {row.entry.kind === "steps" ? (
+                                  <StepGroupTrace
+                                    group={row.entry}
+                                    step={(entry) => {
+                                      // Keyed as it would be on a row of its own.
+                                      const key = row.source ? `origin:${entry.key}` : entry.key;
+                                      return (
+                                        <Remembered key={key} memory={memory} entryKey={key}>
+                                          <NoteTargetProvider threadId={thread.id} entryKey={key}>
+                                            <div data-entry-key={key} className="flex min-w-0 flex-col">
+                                              <EntryView thread={row.source ?? thread} entry={entry} />
+                                              <EntryNotes threadId={thread.id} entryKey={key} />
+                                            </div>
+                                          </NoteTargetProvider>
+                                        </Remembered>
+                                      );
+                                    }}
+                                  />
+                                ) : (
+                                  <EntryView
+                                    thread={row.source ?? thread}
+                                    entry={row.entry}
+                                    turn={
+                                      row.entry.kind === "item"
+                                        ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
+                                        : undefined
+                                    }
+                                  />
+                                )}
                               </div>
                               <EntryNotes threadId={thread.id} entryKey={row.key} />
                             </div>

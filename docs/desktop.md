@@ -201,6 +201,14 @@ An action still running counts up once it has gone on for 5 seconds. Under the l
 finished turn, beside its copy button, is how long the whole turn took. Hovering a duration shows
 when the action started and ended.
 
+Three or more finished actions in a row (commands, reads, searches, tool calls, thoughts) fold
+into one line that counts them: "6 steps · 2 commands · 2 reads · 2 thoughts 52s", the time from
+the start of the first to the end of the last. While the agent is still at them the line is open;
+once it writes a reply it folds, and clicking it unfolds the steps again. Thinking with nothing
+written is left out. What should not be missed stays a line of its own, where it happened: an
+action still running, one that failed or was declined, an edit, a sub-agent, anything that names a
+thread, and an action with a note on it.
+
 Under each of the agent's replies, a copy button (shown while the pointer is over the reply)
 puts the reply on the clipboard as the markdown the agent wrote. Selecting text anywhere in the
 timeline brings up a **Reply** button over the selection: it adds the selection to the composer

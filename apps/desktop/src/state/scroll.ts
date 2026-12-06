@@ -1,6 +1,7 @@
 // Pure: the virtualized timeline view measures, these decide.
 
 import type { Entry } from "./timeline";
+import type { TimelineRow } from "./traceGroups";
 
 const LINE = 24;
 const TRACE = 32;
@@ -18,8 +19,10 @@ function textHeight(text: string): number {
  * Only entries out of view are guessed and each is measured once drawn; a closer guess
  * just moves the scrollbar less.
  */
-export function estimateEntryHeight(entry: Entry): number {
+export function estimateEntryHeight(entry: TimelineRow): number {
   switch (entry.kind) {
+    case "steps":
+      return entry.live ? TRACE * (entry.entries.length + 1) : TRACE;
     case "user":
       return textHeight(entry.text) + 20 + entry.notes.length * 20 + (entry.attachments.length > 0 ? ATTACHMENTS : 0);
     case "notice":
