@@ -4,15 +4,19 @@ import type { Project, Thread, UsageBucket } from "../api/protocol.gen";
 import {
   UNKNOWN,
   averageTurn,
+  axisLabel,
   byDay,
   byGroup,
+  cachedShare,
   dayStart,
   failureRate,
   groupOf,
   inRange,
   seriesSlots,
+  shareOf,
   tokensOf,
   topThreads,
+  valueScale,
 } from "./metrics";
 
 const HOUR = 3_600_000;
@@ -96,5 +100,30 @@ describe("metrics", () => {
       ["unknown", 2],
     ]);
     expect(topThreads(buckets, 5).map((entry) => entry.threadId)).toEqual(["b", "a"]);
+  });
+
+  it("end the value axis on a round number above the tallest day", () => {
+    expect(valueScale(1_130_000)).toEqual({ top: 1_500_000, ticks: [0, 500_000, 1_000_000, 1_500_000] });
+    expect(valueScale(1_130_000, 5)).toEqual({ top: 1_250_000, ticks: [0, 250_000, 500_000, 750_000, 1_000_000, 1_250_000] });
+    expect(valueScale(900)).toEqual({ top: 1000, ticks: [0, 250, 500, 750, 1000] });
+    expect(valueScale(40, 3)).toEqual({ top: 40, ticks: [0, 20, 40] });
+    expect(valueScale(0)).toEqual({ top: 1, ticks: [0, 1] });
+    expect(valueScale(7).ticks.at(-1)).toBeGreaterThanOrEqual(7);
+  });
+
+  it("label the axis compactly and share what is there to share", () => {
+    expect([0, 250, 2500, 300_000, 1_000_000, 1_250_000, 12_000_000].map(axisLabel)).toEqual([
+      "0",
+      "250",
+      "2.5k",
+      "300k",
+      "1M",
+      "1.25M",
+      "12M",
+    ]);
+    expect(shareOf(1, 4)).toBe(0.25);
+    expect(shareOf(1, 0)).toBe(null);
+    const [row] = byGroup([bucket("a", 0, 15)], groupOf("agent", known));
+    expect(cachedShare(row!.totals)).toBe(0.25);
   });
 });

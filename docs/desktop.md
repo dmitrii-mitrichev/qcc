@@ -64,11 +64,16 @@ archived threads) shows them in that project or folder only and is remembered.
 ### Metrics
 
 Spending and turns of all agents over time (the daemon method `usage.history`, by hour). For the
-selected range (7/30/90 days or all time, days in local time) it shows tokens (input + output),
-turns, the share of failed turns and working time. Below: a chart of tokens by day, split by
-project, agent or model; a table by group (input, cached, output, turns, failure share, average
-turn, working time); and the threads that spent the most. Input is the input read fresh, cached
-input is counted apart from it for every agent and left out of the token totals. Cost in money is
+selected range (7d, 30d, 90d or All, days in local time) four cards show tokens (input + output,
+with the cached input beside them), turns, the share of failed turns (green while none failed) and
+the agents' working time with the average turn. Below: a chart of tokens by day on a value axis,
+split by project, agent or model; "Where tokens went", the groups of the tab picked (Projects,
+Agents, Models) from the largest, each with its share of the tokens as a bar and its input, cached,
+output, turns, failure share, average turn and working time (a table on a wide window; on a phone a
+list whose rows open to these numbers); how tokens split into fresh input, cached input and output,
+and among the agents; and the threads that spent the most. Input is the input read fresh, cached
+input is counted apart from it for every agent and left out of the token totals (some agents count
+cached input inside input, so its share there is a lower bound). Cost in money is
 not computed yet. Below them is "What agents used": which tools, MCP tools (with totals per server),
 skills and programs (by the first word of the command) the agents called in the range — how many
 times, in how many threads, the failure share, the user's refusals, average and longest time (the

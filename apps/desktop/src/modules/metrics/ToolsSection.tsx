@@ -1,6 +1,8 @@
 import { useMemo, useState } from "react";
 
 import type { ToolBucket } from "../../api/protocol.gen";
+import { useMediaQuery } from "../../hooks/use-media-query";
+import { NARROW } from "../../state/layout";
 import type { Group, Row } from "../../state/metrics";
 import {
   type KindFilter,
@@ -13,6 +15,7 @@ import {
   toolsOfBuckets,
 } from "../../state/tools";
 import { compactNumber, elapsed, percent } from "../../util/format";
+import { SectionTitle } from "./parts";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -43,6 +46,7 @@ export function ToolsSection({
   groupOf: (threadId: string) => Group;
   dimension: string;
 }) {
+  const narrow = useMediaQuery(NARROW);
   const [kind, setKind] = useState<KindFilter>("all");
   const [group, setGroup] = useState<string>(ALL);
   // A group from another dimension, or one gone from the range, means all of them.
@@ -58,13 +62,14 @@ export function ToolsSection({
   return (
     <section className="flex flex-col gap-2" aria-label="Tools used">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">What agents used</h2>
+        <SectionTitle>What agents used</SectionTitle>
         <span className="flex-1" />
         <ToggleGroup
           size="sm"
           variant="outline"
           spacing={0}
           aria-label="Kind"
+          className="narrow:w-full"
           value={[kind]}
           onValueChange={(values: unknown[]) => {
             const picked = KINDS.find((option) => option.value === values[0]);
@@ -72,13 +77,17 @@ export function ToolsSection({
           }}
         >
           {KINDS.map((option) => (
-            <ToggleGroupItem key={option.value} value={option.value} className="data-pressed:bg-accent data-pressed:text-foreground">
+            <ToggleGroupItem
+              key={option.value}
+              value={option.value}
+              className="data-pressed:bg-accent data-pressed:text-foreground narrow:h-9 narrow:flex-1"
+            >
               {option.label}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>
         <Select items={items} value={scope} onValueChange={(value) => setGroup(String(value ?? ALL))}>
-          <SelectTrigger size="sm" className="min-w-40" aria-label={`Narrow to one ${dimension}`}>
+          <SelectTrigger size="sm" className="min-w-40 narrow:w-full" aria-label={`Narrow to one ${dimension}`}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -93,8 +102,8 @@ export function ToolsSection({
       {servers.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {servers.map((server) => (
-            <div key={server.server} className="rounded-lg border bg-card px-3 py-2 text-sm">
-              <div className="text-xs text-muted-foreground">{server.server}</div>
+            <div key={server.server} className="rounded-card border bg-card px-3 py-2 text-sm">
+              <div className="text-meta text-muted-foreground">{server.server}</div>
               <div className="tabular-nums">
                 <span className="font-semibold">{compactNumber(server.calls)}</span> {server.calls === 1 ? "call" : "calls"} ·{" "}
                 {server.tools} {server.tools === 1 ? "tool" : "tools"}
@@ -106,6 +115,8 @@ export function ToolsSection({
       )}
       {shown.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nothing of this kind was used in this range.</p>
+      ) : narrow ? (
+        <ToolList rows={shown} />
       ) : (
         <ToolTable rows={shown} />
       )}
@@ -115,9 +126,9 @@ export function ToolsSection({
 
 function ToolTable({ rows }: { rows: readonly ToolRow[] }) {
   return (
-    <div className="overflow-x-auto rounded-lg border">
+    <div className="overflow-x-auto rounded-card border">
       <table className="w-full text-sm tabular-nums">
-        <thead className="bg-muted text-xs text-muted-foreground">
+        <thead className="bg-muted text-meta text-muted-foreground">
           <tr className="[&>th]:px-3 [&>th]:py-1.5 [&>th]:text-right [&>th]:font-medium">
             <th className="text-left!">Name</th>
             <th className="text-left!">Kind</th>
@@ -147,8 +158,45 @@ function ToolTable({ rows }: { rows: readonly ToolRow[] }) {
         </tbody>
       </table>
       {rows.length > LISTED && (
-        <p className="border-t px-3 py-1.5 text-xs text-muted-foreground">and {rows.length - LISTED} more</p>
+        <More count={rows.length - LISTED} />
       )}
+    </div>
+  );
+}
+
+const More = ({ count }: { count: number }) => (
+  <p className="border-t px-3 py-1.5 text-meta text-muted-foreground">and {count} more</p>
+);
+
+/** The table's columns as one line of facts under each name, for a phone's width. */
+function ToolList({ rows }: { rows: readonly ToolRow[] }) {
+  return (
+    <div className="overflow-hidden rounded-card border">
+      <ul className="flex flex-col">
+        {rows.slice(0, LISTED).map((row) => {
+          const facts = [
+            `${row.threads} ${row.threads === 1 ? "thread" : "threads"}`,
+            `${percent(failureShare(row))} failed`,
+            row.declined ? `${row.declined} declined` : null,
+            `avg ${duration(row.calls > 0 ? row.durationMs / row.calls : 0)}`,
+            `longest ${duration(row.longestMs)}`,
+          ].filter(Boolean);
+          return (
+            <li key={row.key} className="flex min-h-touch flex-col justify-center gap-0.5 border-t px-3 py-2 first:border-t-0">
+              <span className="flex items-baseline gap-2 text-sm">
+                <span className="min-w-0 flex-1 truncate" title={row.name || undefined}>
+                  {rowLabel(row)}
+                </span>
+                <span className="font-medium tabular-nums">{row.calls.toLocaleString("en")}</span>
+              </span>
+              <span className="truncate text-meta text-muted-foreground tabular-nums">
+                {kindLabel(row.kind)} · {facts.join(" · ")}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {rows.length > LISTED && <More count={rows.length - LISTED} />}
     </div>
   );
 }

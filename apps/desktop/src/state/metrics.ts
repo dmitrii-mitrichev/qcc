@@ -187,3 +187,36 @@ export function topThreads(buckets: readonly UsageBucket[], limit: number): { th
     .sort((a, b) => tokensOf(b.totals) - tokensOf(a.totals))
     .slice(0, limit);
 }
+
+/** `value` as a part of `total`; nothing when there is no total to be part of. */
+export const shareOf = (value: number, total: number): number | null => (total > 0 ? value / total : null);
+
+/**
+ * Cached input among all input read. Agents count differently (for some, cached input is
+ * already inside `input`), so this is a lower bound for them rather than an exact share.
+ */
+export const cachedShare = (totals: Totals): number | null => shareOf(totals.cached, totals.input + totals.cached);
+
+export type Scale = { top: number; ticks: number[] };
+
+/**
+ * A value axis from zero that ends on a round number at or above `max`, with at most
+ * `lines` steps of 1, 2, 2.5 or 5 times a power of ten, so labels stay short (`300k`, `1.2M`).
+ */
+export function valueScale(max: number, lines = 4): Scale {
+  if (!(max > 0)) return { top: 1, ticks: [0, 1] };
+  const rough = max / lines;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((factor) => factor * power).find((candidate) => candidate >= rough)!;
+  const top = Math.ceil(max / step - 1e-9) * step;
+  const ticks: number[] = [];
+  for (let index = 0; index * step <= top + step / 2; index += 1) ticks.push(index * step);
+  return { top, ticks };
+}
+
+/** `300k`, `1.2M`, `2M`: an axis label, without a trailing `.0`. */
+export function axisLabel(value: number): string {
+  if (value < 1000) return String(Math.round(value));
+  const [scaled, unit] = value < 1_000_000 ? [value / 1000, "k"] : [value / 1_000_000, "M"];
+  return `${Number(scaled.toFixed(scaled < 10 ? 2 : 0))}${unit}`;
+}
