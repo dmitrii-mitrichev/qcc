@@ -18,6 +18,7 @@ import {
   Trace,
   TraceCollapsible,
   TraceCollapsibleContent,
+  TraceCode,
   TraceCollapsibleTrigger,
   TraceDescription,
   TraceIcon,
@@ -164,8 +165,17 @@ export function CommandTrace(props: {
   return (
     <ItemTrace
       icon={<TerminalIcon />}
-      title={failed ? `${props.command} exited with code ${props.exitCode}` : `${verb} ${props.command}`}
-      titleClassName="font-mono text-xs"
+      title={
+        failed ? (
+          <>
+            <TraceCode>{props.command}</TraceCode> exited with code {props.exitCode}
+          </>
+        ) : (
+          <>
+            {verb} <TraceCode>{props.command}</TraceCode>
+          </>
+        )
+      }
       hint={props.command}
       status={props.status}
       failed={failed}
@@ -224,7 +234,12 @@ export function ReasoningTrace(props: { text: string; status: ItemStatus; timing
       timing={thinking ? props.timing : undefined}
       open={thinking}
     >
-      {props.text ? <Markdown text={props.text} /> : null}
+      {/* The step's size, not the answer's: thinking is part of the work, not what it says. */}
+      {props.text ? (
+        <div className="text-(length:--timeline-step-text)">
+          <Markdown text={props.text} />
+        </div>
+      ) : null}
     </ItemTrace>
   );
 }

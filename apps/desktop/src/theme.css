@@ -37,6 +37,15 @@
   --touch-target: 44px;
   --motion-fast: 120ms;
   --motion-base: 200ms;
+
+  /*
+   * The timeline's type scale under its main text (`text-sm`): a step's line (a command, an
+   * edit, a tool call, thinking) is a size smaller and muted, and the code in it (paths,
+   * commands, a tool's input, outputs, diffs) is monospace a little smaller again, since a
+   * monospace face looks larger than a sans one at the same size. `.timeline-text` scales both.
+   */
+  --timeline-step-text: 0.8125rem;
+  --timeline-mono-text: calc(var(--timeline-step-text) * 0.96);
 }
 
 @theme inline {
@@ -150,6 +159,9 @@
     --text-lg: calc(1.125rem * var(--text-scale));
     --text-xl: calc(1.25rem * var(--text-scale));
     --text-2xl: calc(1.5rem * var(--text-scale));
+    --timeline-step-text: calc(0.8125rem * var(--text-scale));
+    /* Recomputed here: a custom property inherits as the value computed on `:root`. */
+    --timeline-mono-text: calc(var(--timeline-step-text) * 0.96);
     font-size: calc(14px * var(--text-scale));
   }
 
@@ -157,10 +169,12 @@
   @media (max-width: 720px) {
     :root {
       --text-sm: 0.9375rem;
+      --timeline-step-text: 0.875rem;
     }
 
     .timeline-text {
       --text-sm: calc(0.9375rem * var(--text-scale));
+      --timeline-step-text: calc(0.875rem * var(--text-scale));
       font-size: calc(15px * var(--text-scale));
     }
   }
