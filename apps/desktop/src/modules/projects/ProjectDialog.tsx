@@ -144,7 +144,7 @@ export function ProjectDialog(props: {
 
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
-      <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{project ? project.name || "Project" : "New project"}</DialogTitle>
           <DialogDescription>
