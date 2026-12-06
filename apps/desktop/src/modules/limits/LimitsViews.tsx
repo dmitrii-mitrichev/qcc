@@ -7,6 +7,7 @@ import {
   type WindowView,
   age,
   allWindows,
+  fullest,
   glance,
   isStale,
   knownLimits,
@@ -151,6 +152,49 @@ function GlanceRow({ id, name, limits }: { id: ProviderId; name: string; limits:
         </div>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/**
+ * The block folded into one line: each agent's window nearest its limit, `Claude ▬ 36% · Codex ▬ 9%`.
+ * The block's heading opens the rows in full.
+ */
+export function LimitsSummary() {
+  const { providers, known } = useKnown();
+  const now = useNow(30_000);
+  if (providers.length === 0) return <span className="text-muted-foreground">Usage limits: none reported</span>;
+  if (known.length === 0) return <span className="text-muted-foreground">Usage limits: not known yet</span>;
+  return (
+    <span className="flex min-w-0 items-center gap-1.5 text-meta" title="Usage limits: the window of each agent nearest its limit">
+      {known.map(({ id, name, limits }, index) => {
+        const window = fullest(mainWindows(limits, now));
+        const stale = isStale(limits, now);
+        return (
+          <span key={id} className="flex min-w-0 items-center gap-1.5">
+            {index > 0 && (
+              <span aria-hidden className="text-faint">
+                ·
+              </span>
+            )}
+            <span className={cn("truncate font-medium text-foreground", stale && "text-muted-foreground")}>
+              {shortProviderName(name)}
+            </span>
+            {window ? (
+              <>
+                <Progress
+                  aria-label={`${window.name}`}
+                  value={Math.min(window.percent, 100)}
+                  className={cn("w-8 flex-none", barColor[window.level])}
+                />
+                <span className={cn("tabular-nums", textColor[window.level], stale && "opacity-70")}>{window.percent}%</span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">none</span>
+            )}
+          </span>
+        );
+      })}
+    </span>
   );
 }
 

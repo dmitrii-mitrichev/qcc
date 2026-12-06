@@ -161,8 +161,8 @@ works as a screen, a tab or a panel tab.
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A badge on a thread's row in the sidebar | `ui.threadBadge` | `modules/todos` |
 | A control in the thread header | `ui.threadAction` | `modules/thread-controls`, `modules/lineage`, `modules/open-in-editor` |
-| An entry of a thread's right-click menu | `ui.threadMenuItem` | `modules/thread-menu`, `modules/projects`, `modules/plugin-commands` |
-| A button on a project or folder in the sidebar | `ui.groupAction` | `modules/new-thread`, `modules/projects` |
+| An entry of a thread's right-click menu (a long press on a phone) | `ui.threadMenuItem` | `modules/thread-menu`, `modules/thread-list`, `modules/projects`, `modules/plugin-commands` |
+| A button on a project or folder in the sidebar, and an entry of its heading's right-click menu | `ui.groupAction` | `modules/new-thread`, `modules/projects`, `modules/thread-list` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
 | How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run | `ui.itemMenuItem` | `modules/fork` |
@@ -170,7 +170,8 @@ works as a screen, a tab or a panel tab.
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
-| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say | `ui.sidebarFootItem` | `modules/updates` |
+| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
+| The same on a phone, above every screen | `ui.narrowBarItem` | `modules/thread-list` |
 | A tab of a project's dialog, after General | `ui.projectSection` | `modules/secrets` |
 
 `openSettings(tab)` from `modules/settings` opens the Settings screen on a tab: a
@@ -184,6 +185,10 @@ button stands in the top row or at the foot with setup and preferences is not a
 property of the block but its slot, `views` or `views.foot`, so the user can move it.
 The navigation module binds `Alt+1`…`Alt+9` to the screens in the order of their
 buttons (`src/ui/views.ts`).
+
+In the sidebar's sections an app block's `summary` is its folded face: the section starts folded
+and shows the summary in one line where the title would be (`modules/limits`); whether each section
+is open is kept in local storage.
 
 A block beside the composer stands as a chip: its `summary` (a component given the
 same context as `render`, drawn inside the chip's button), or its icon and title when
@@ -577,7 +582,9 @@ the daemon state says the page is not paired) and the "This device" tab. In test
 false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugin-ui/index.test.ts`).
 
 Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
-one column: the sidebar, or what was opened from it with a button back. It switches to the opened
+one column: the sidebar, or what was opened from it with a button back. Above both stand the
+registry's `narrowBarItem`s (the activity line of `modules/thread-list`), the phone's counterpart
+of `sidebarFootItem`. It switches to the opened
 side on every `visits` tick of the store, which counts each going somewhere (also to the thread
 already selected). The Settings screen turns its column of tabs into a strip above the pane that scrolls
 sideways, and scrolls the open tab into view. A block's row on its Layout tab puts its controls on a line under the

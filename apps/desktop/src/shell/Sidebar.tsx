@@ -3,60 +3,63 @@ import {
   ArchiveIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
-  ChevronDownIcon,
-  ChevronRightIcon,
   ChevronsDownUpIcon,
   ChevronsUpDownIcon,
-  GitBranchIcon,
+  CornerUpLeftIcon,
   PlusIcon,
+  SearchIcon,
+  XIcon,
 } from "lucide-react";
-import { useMemo } from "react";
+import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
 
 import type { Thread } from "../api/protocol.gen";
 
-import {
-  attentionLabel,
-  agentMark,
-  attentionOf,
-  rowStatus,
-  type RowStatus,
-  type AgentMark as Mark,
-  threadGroups,
-  threadProject,
-  threadTitle,
-  threadTree,
-  type ThreadGroup,
-  type TreeRow,
-} from "../state/selectors";
+import { threadGroups, threadTitle, threadTree, type ThreadGroup } from "../state/selectors";
 import { groupSummary, visibleRows } from "../state/groups";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
-import { isUnread } from "../state/reads";
+import { threadTone, threadToneLabel } from "../state/status";
 import { store, useApp } from "../state/store";
+import {
+  THREAD_FILTERS,
+  type ThreadFilter,
+  filterCounts,
+  filterGroups,
+  groupPlace,
+  lastThread,
+  listPrefs,
+  pinnedFirst,
+  searchThreads,
+  threadFilterLabel,
+  useListPrefs,
+} from "../state/threadList";
 import { BlockMenu, useSlot } from "../ui/blocks";
 import { type AppBlock, type ViewBadge, useUi } from "../ui/registry";
 import { isAppBlock, openViewCommand } from "../ui/views";
-import { ThreadBadges } from "../ui/badges";
-import { AgentMarkView, ResizeHandle, ThreadMenu } from "../ui/kit";
-import { plural, relativeTime } from "../util/format";
+import { ResizeHandle } from "../ui/kit";
+import { StatusDot } from "../ui/kit/StatusMark";
+import { plural } from "../util/format";
 import { useNow } from "../util/useNow";
 import { SidebarBlocks } from "./SidebarBlocks";
 import { GroupSection } from "./SidebarGroup";
+import { ThreadRow } from "./ThreadRow";
 import { type DragState, useThreadDrag } from "./useThreadDrag";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 export function Sidebar() {
   const newThread = useUi((snapshot) => snapshot.commands.find((command) => command.id === "thread.new"));
   const newProject = useUi((snapshot) => snapshot.commands.find((command) => command.id === "project.new"));
+  const findShortcut = useUi((snapshot) => snapshot.commands.find((command) => command.id === "thread.find")?.shortcut);
   const groupActions = useUi((snapshot) => snapshot.groupActions);
   const footItems = useUi((snapshot) => snapshot.sidebarFoot);
   const threads = useApp((state) => state.threads);
-  const plugins = useApp((state) => state.allPlugins);
   const projects = useApp((state) => state.projects);
   const history = useApp((state) => state.history);
   const seen = useApp((state) => state.seen);
@@ -73,100 +76,48 @@ export function Sidebar() {
   // A view is current only while no thread covers it.
   const current = selected === null ? viewId : undefined;
   const archivedShown = useApp((state) => state.archivedShown);
+  const pins = useListPrefs((prefs) => prefs.pins);
+  const filter = useListPrefs((prefs) => prefs.filter);
+  const query = useListPrefs((prefs) => prefs.query);
   const now = useNow(30_000);
   const { drag, start, wasDragged } = useThreadDrag();
 
   // A plugin's own threads are reached through the plugin, not listed.
   const all = useMemo(() => Object.values(threads).filter((thread) => !thread.hidden), [threads]);
   const archivedCount = all.filter((thread) => thread.archived).length;
+  const counts = useMemo(() => filterCounts(all), [all]);
   const groups = useMemo(
-    () => threadGroups(all, threads, projects, archivedShown),
-    [all, threads, projects, archivedShown],
+    () => pinnedFirst(filterGroups(threadGroups(all, threads, projects, archivedShown), filter), pins.groups),
+    [all, threads, projects, archivedShown, filter, pins.groups],
   );
+  const searching = query !== null && query.trim() !== "";
+  const found = useMemo(() => (searching ? searchThreads(all, query, filter) : []), [searching, all, query, filter]);
+  // While a filter narrows the list, every group shows what passed.
+  const narrowed = filter !== "all";
 
   const foldedGroups = useApp((state) => state.foldedGroups);
   const allFolded = groups.length > 0 && groups.every((group) => foldedGroups.has(group.key));
+  // On a phone the list covers the thread it was opened from; one tap goes back to it.
+  const resume = narrow ? threads[lastThread(history, selected) ?? ""] : undefined;
 
-  const renderRow = (row: TreeRow, group: ThreadGroup) => {
-    const { thread, depth, children } = row;
-    const attention = attentionOf(thread);
-    const unread = isUnread(thread, seen);
-    const mark = agentMark(plugins, thread.provider);
-    const indent = Math.min(depth, MAX_INDENT);
-    const over = drag?.over?.target === thread.id ? drag.over : null;
-    const landing = over && drag?.drop && "parent" in drag.drop ? over.zone : null;
-    const status = rowStatus(thread, unread);
-    return (
-      <div
-        key={thread.id}
-        data-thread-id={thread.id}
-        data-group={group.key}
-        className={`relative select-none pointer-fine:touch-none${drag?.id === thread.id ? " opacity-40" : ""}${
-          landing === "into" ? " rounded-md bg-primary/15 outline outline-1 outline-primary" : ""
-        }`}
-        onPointerDown={(event) => start(event, thread, group.threads, group.key)}
-      >
-        {landing === "beside" && (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute right-1 bottom-0 z-10 h-0.5 rounded bg-primary"
-            style={{ left: `${8 + indent * INDENT}px` }}
-          />
-        )}
-        {Array.from({ length: indent }, (_, level) => (
-          <span
-            key={level}
-            aria-hidden
-            className="pointer-events-none absolute inset-y-0 border-l border-muted-foreground/30"
-            style={{ left: `${GUIDE_X + level * INDENT}px` }}
-          />
-        ))}
-        {indent > 0 && (
-          <span
-            aria-hidden
-            className="pointer-events-none absolute border-t border-muted-foreground/30"
-            style={{ left: `${GUIDE_X + (indent - 1) * INDENT}px`, top: `${DOT_Y}px`, width: `${INDENT - 6}px` }}
-          />
-        )}
-        <ThreadMenu
-          thread={thread}
-          render={
-            <button
-              className={`thread-row${thread.id === selected ? " selected" : ""}${thread.archived ? " archived" : ""}${depth > 0 ? " child" : ""}`}
-              style={depth > 0 ? { paddingLeft: `${8 + indent * INDENT}px` } : undefined}
-              onClick={() => {
-                if (!wasDragged()) store().select(thread.id);
-              }}
-            />
-          }
-        >
-          <span className={`dot ${attention}`} title={attentionLabel[attention]} />
-          <span
-            className={`thread-title${unread ? " font-semibold" : ""}${depth > 0 ? " text-[13px]" : ""}${depth > 0 && !unread && thread.id !== selected ? " text-foreground/80" : ""}`}
-          >
-            {threadTitle(thread)}
-          </span>
-          <span className="thread-time">{relativeTime(thread.updated_at, now)}</span>
-          <span className={`thread-meta flex min-w-0 items-center gap-1.5${children > 0 ? " mr-11" : ""}`}>
-            <AgentMark mark={mark} />
-            {/* The project always stays; ProjectLabel decides which of the two gives way first. */}
-            <ProjectLabel
-              thread={thread}
-              beside={status === null ? "nothing" : status.tone === "quiet" ? "quiet" : "loud"}
-            />
-            {status && <StatusText status={status} />}
-            <ThreadBadges thread={thread} className="ml-auto inline-flex shrink-0 items-center gap-1.5" />
-          </span>
-        </ThreadMenu>
-        {children > 0 && <FamilyToggle row={row} />}
-      </div>
-    );
-  };
+  const renderRow = (row: Parameters<typeof ThreadRow>[0]["row"], group: ThreadGroup) => (
+    <ThreadRow
+      key={row.thread.id}
+      row={row}
+      place={groupPlace(group)}
+      groupKey={group.key}
+      pinned={pins.threads.has(row.thread.id)}
+      now={now}
+      drag={drag}
+      onPointerDown={(event) => start(event, row.thread, group.threads, group.key)}
+      wasDragged={wasDragged}
+    />
+  );
 
   return (
     <TooltipProvider delay={300}>
       <aside className="sidebar relative">
-        <div className="sidebar-head">
+        <div className="sidebar-head narrow:px-gutter">
           <span className="brand">qcc</span>
           <span className="ml-2 flex gap-0.5">
             <Button
@@ -191,6 +142,18 @@ export function Sidebar() {
             </Button>
           </span>
           <span className="flex-1" />
+          {narrow && (
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="mr-1"
+              aria-label={query === null ? "Find a thread" : "Close the search"}
+              aria-pressed={query !== null}
+              onClick={() => (query === null ? listPrefs.openSearch() : listPrefs.setQuery(null))}
+            >
+              <SearchIcon />
+            </Button>
+          )}
           {newThread && (
             <Button size="sm" disabled={!connected} onClick={newThread.run} title={newThread.shortcut}>
               <PlusIcon /> {newThread.title}
@@ -198,77 +161,90 @@ export function Sidebar() {
           )}
         </div>
         {top.length > 0 && (
-          <nav className="flex flex-wrap items-center gap-1 border-b border-border px-3 pb-2" aria-label="Screens">
+          <nav className="flex flex-wrap items-center gap-1 border-b border-border px-3 pb-2 narrow:px-gutter" aria-label="Screens">
             {top.map((view) => (
               <ViewButton key={view.id} view={view} current={view.id === current} side="bottom" />
             ))}
           </nav>
         )}
+        {(!narrow || query !== null) && <SearchField query={query ?? ""} shortcut={findShortcut} />}
+        <FilterChips filter={filter} counts={counts} />
         <nav className="thread-list" aria-label="Threads">
-          <div className="flex items-center gap-0.5 pr-1 pl-3">
-            <span className="flex-1 text-xs text-muted-foreground">{projects.length === 0 ? "Threads by folder" : "Projects"}</span>
-            {groups.length > 1 && (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="text-muted-foreground"
-                aria-label={allFolded ? "Expand all groups" : "Collapse all groups"}
-                title={`${allFolded ? "Expand" : "Collapse"} all (Alt+click a group's heading)`}
-                onClick={() => store().foldGroups(groups.map((group) => group.key), !allFolded)}
-              >
-                {allFolded ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
-              </Button>
-            )}
-            {newProject && (
-              <Button
-                variant="ghost"
-                size="xs"
-                disabled={!connected}
-                onClick={newProject.run}
-                title="Group repositories and folders under one name"
-              >
-                <PlusIcon /> Project
-              </Button>
-            )}
-          </div>
-          {groups.length === 0 && <p className="hint">No threads yet.</p>}
-          {groups.map((group) => {
-            const folded = foldedGroups.has(group.key);
-            const rows = threadTree(group.threads, collapsed, selected);
-            // Folded, the selected thread stays in sight under the heading.
-            const peek = visibleRows(rows, folded, selected);
-            return (
-              <GroupSection
-                key={group.key}
-                group={group}
-                folded={folded}
-                summary={folded ? groupSummary(group.threads, seen) : null}
-                actions={groupActions}
-                connected={connected}
-                dropOnTop={
-                  drag?.over?.target === null &&
-                  !!drag.drop &&
-                  "parent" in drag.drop &&
-                  group.threads.some((thread) => thread.id === drag.id)
-                }
-                onFold={(fold, all) => store().foldGroups(all ? groups.map((each) => each.key) : [group.key], fold)}
-                peek={folded && peek.map((row) => renderRow(row, group))}
-              >
-                {group.kind === "project" && group.threads.length === 0 && <p className="hint">No threads yet.</p>}
-                {rows.filter((row) => !folded || row.thread.id !== selected).map((row) => renderRow(row, group))}
-              </GroupSection>
-            );
-          })}
+          {resume && !searching && <ResumeRow thread={resume} />}
+          {searching ? (
+            <SearchResults found={found} query={query} filter={filter} pins={pins.threads} now={now} />
+          ) : (
+            <>
+              <div className="flex items-center gap-0.5 pr-1 pl-3">
+                <span className="flex-1 text-meta text-muted-foreground">
+                  {projects.length === 0 ? "Threads by folder" : "Projects"}
+                </span>
+                {groups.length > 1 && !narrowed && (
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    className="text-muted-foreground"
+                    aria-label={allFolded ? "Expand all groups" : "Collapse all groups"}
+                    title={`${allFolded ? "Expand" : "Collapse"} all (Alt+click a group's heading)`}
+                    onClick={() => store().foldGroups(groups.map((group) => group.key), !allFolded)}
+                  >
+                    {allFolded ? <ChevronsUpDownIcon /> : <ChevronsDownUpIcon />}
+                  </Button>
+                )}
+                {newProject && (
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    disabled={!connected}
+                    onClick={newProject.run}
+                    title="Group repositories and folders under one name"
+                  >
+                    <PlusIcon /> Project
+                  </Button>
+                )}
+              </div>
+              {groups.length === 0 && (
+                <p className="hint">{narrowed ? emptyFilter[filter] : "No threads yet."}</p>
+              )}
+              {groups.map((group) => {
+                const folded = !narrowed && foldedGroups.has(group.key);
+                const rows = threadTree(group.threads, collapsed, selected, pins.threads);
+                // Folded, the selected thread stays in sight under the heading.
+                const peek = visibleRows(rows, folded, selected);
+                return (
+                  <GroupSection
+                    key={group.key}
+                    group={group}
+                    folded={folded}
+                    summary={folded ? groupSummary(group.threads, seen) : null}
+                    actions={groupActions}
+                    connected={connected}
+                    dropOnTop={
+                      drag?.over?.target === null &&
+                      !!drag.drop &&
+                      "parent" in drag.drop &&
+                      group.threads.some((thread) => thread.id === drag.id)
+                    }
+                    onFold={(fold, all) => store().foldGroups(all ? groups.map((each) => each.key) : [group.key], fold)}
+                    peek={folded && peek.map((row) => renderRow(row, group))}
+                  >
+                    {group.kind === "project" && group.threads.length === 0 && <p className="hint">No threads yet.</p>}
+                    {rows.filter((row) => !folded || row.thread.id !== selected).map((row) => renderRow(row, group))}
+                  </GroupSection>
+                );
+              })}
+            </>
+          )}
         </nav>
         <SidebarBlocks />
         {footItems.map((item) => (
           <item.render key={item.id} />
         ))}
         {(bottom.length > 0 || archivedCount > 0) && (
-          <div className="flex items-center gap-1 border-t border-border px-3 py-1.5">
-            <nav className="flex flex-1 flex-wrap items-center gap-1" aria-label="Setup">
+          <div className="flex items-center gap-1 border-t border-border px-3 py-1.5 narrow:px-gutter">
+            <nav className="flex flex-1 flex-wrap items-center gap-1 narrow:justify-around" aria-label="Setup">
               {bottom.map((view) => (
-                <ViewButton key={view.id} view={view} current={view.id === current} side="top" />
+                <ViewButton key={view.id} view={view} current={view.id === current} side="top" labelled={narrow} />
               ))}
             </nav>
             {archivedCount > 0 && (
@@ -308,19 +284,150 @@ export function Sidebar() {
   );
 }
 
+const emptyFilter: Record<ThreadFilter, string> = {
+  all: "No threads yet.",
+  running: "No agent is running.",
+  attention: "Nothing needs your attention.",
+};
+
+/** Searches every thread, the archived ones too, by title, folder and worktree. */
+function SearchField({ query, shortcut }: { query: string; shortcut: string | undefined }) {
+  const input = useRef<HTMLInputElement>(null);
+  const focus = useListPrefs((prefs) => prefs.focusSearch);
+  useEffect(() => {
+    if (focus > 0) input.current?.focus();
+  }, [focus]);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    listPrefs.setQuery(query ? "" : null);
+    if (!query) input.current?.blur();
+  };
+  return (
+    <div className="px-3 pb-1.5 narrow:px-gutter" role="search">
+      <InputGroup className="h-7 narrow:h-9">
+        <InputGroupAddon>
+          <SearchIcon />
+        </InputGroupAddon>
+        <InputGroupInput
+          ref={input}
+          placeholder="Find a thread"
+          aria-label="Find a thread by title, folder or branch, archived ones too"
+          title={shortcut ? `Find a thread (${shortcut})` : undefined}
+          value={query}
+          onChange={(event) => listPrefs.setQuery(event.target.value)}
+          onKeyDown={onKeyDown}
+        />
+        {query && (
+          <InputGroupAddon align="inline-end">
+            <InputGroupButton size="icon-xs" aria-label="Clear the search" onClick={() => listPrefs.setQuery("")}>
+              <XIcon />
+            </InputGroupButton>
+          </InputGroupAddon>
+        )}
+      </InputGroup>
+    </div>
+  );
+}
+
+function FilterChips({ filter, counts }: { filter: ThreadFilter; counts: Record<ThreadFilter, number> }) {
+  return (
+    <ToggleGroup
+      size="sm"
+      spacing={1}
+      className="flex-none gap-0.5 overflow-x-auto px-3 pb-1.5 [scrollbar-width:none] narrow:px-gutter"
+      aria-label="Show threads"
+      value={[filter]}
+      // A chip pressed again stays on: one of them is always chosen.
+      onValueChange={(values: unknown[]) => {
+        const [chosen] = values as ThreadFilter[];
+        if (chosen) listPrefs.setFilter(chosen);
+      }}
+    >
+      {THREAD_FILTERS.map((each) => (
+        <ToggleGroupItem
+          key={each}
+          value={each}
+          className={cn(
+            "h-6 min-w-0 gap-1 rounded-full border border-transparent px-2 text-meta font-normal text-muted-foreground tabular-nums narrow:h-8",
+            "data-pressed:border-border data-pressed:bg-card data-pressed:text-foreground",
+          )}
+        >
+          {threadFilterLabel[each]}
+          {each !== "all" && counts[each] > 0 && <span className="text-faint">{counts[each]}</span>}
+        </ToggleGroupItem>
+      ))}
+    </ToggleGroup>
+  );
+}
+
+/** Flat, most relevant first; each row names its project, since no heading does. */
+function SearchResults({
+  found,
+  query,
+  filter,
+  pins,
+  now,
+}: {
+  found: readonly Thread[];
+  query: string;
+  filter: ThreadFilter;
+  pins: ReadonlySet<string>;
+  now: number;
+}) {
+  return (
+    <section aria-label="Found threads">
+      <p className="px-3 pb-1 text-meta text-muted-foreground" role="status">
+        {found.length === 0
+          ? `No thread matches “${query.trim()}”${filter === "all" ? "" : ` among ${threadFilterLabel[filter].toLowerCase()}`}.`
+          : plural(found.length, "thread")}
+      </p>
+      {found.map((thread) => (
+        <ThreadRow
+          key={thread.id}
+          row={{ thread, depth: 0, children: 0, collapsed: false, hidden: 0, hiddenAttention: null }}
+          place={null}
+          groupKey={null}
+          pinned={pins.has(thread.id)}
+          now={now}
+          drag={null}
+          wasDragged={() => false}
+        />
+      ))}
+    </section>
+  );
+}
+
+function ResumeRow({ thread }: { thread: Thread }) {
+  return (
+    <button
+      type="button"
+      className="mb-2 flex min-h-touch w-full items-center gap-item rounded-card border border-border bg-card px-3 text-left"
+      onClick={() => store().select(thread.id)}
+    >
+      <CornerUpLeftIcon aria-hidden className="size-4 flex-none text-primary" />
+      <span className="flex min-w-0 flex-1 flex-col py-1.5">
+        <span className="text-meta text-muted-foreground">Back to</span>
+        <span className="truncate text-sm">{threadTitle(thread)}</span>
+      </span>
+      <StatusDot tone={threadTone(thread)} title={threadToneLabel(thread)} />
+    </button>
+  );
+}
+
 /** A view that counts something reads its count here, so only its own button redraws when it changes. */
-function ViewButton({ view, current, side }: { view: AppBlock; current: boolean; side: "top" | "bottom" }) {
+function ViewButton({ view, current, side, labelled = false }: { view: AppBlock; current: boolean; side: "top" | "bottom"; labelled?: boolean }) {
   return view.useBadge ? (
-    <CountedViewButton view={view} useBadge={view.useBadge} current={current} side={side} />
+    <CountedViewButton view={view} useBadge={view.useBadge} current={current} side={side} labelled={labelled} />
   ) : (
-    <ViewButtonBody view={view} badge={null} current={current} side={side} />
+    <ViewButtonBody view={view} badge={null} current={current} side={side} labelled={labelled} />
   );
 }
 
 function CountedViewButton({
   useBadge,
   ...props
-}: { view: AppBlock; useBadge: () => ViewBadge | null; current: boolean; side: "top" | "bottom" }) {
+}: { view: AppBlock; useBadge: () => ViewBadge | null; current: boolean; side: "top" | "bottom"; labelled: boolean }) {
   return <ViewButtonBody {...props} badge={useBadge()} />;
 }
 
@@ -329,11 +436,14 @@ function ViewButtonBody({
   badge,
   current,
   side,
+  labelled,
 }: {
   view: AppBlock;
   badge: ViewBadge | null;
   current: boolean;
   side: "top" | "bottom";
+  /** On a phone's bar the name stands under the icon: there is no hover to tell it. */
+  labelled: boolean;
 }) {
   const shortcut = useUi((snapshot) => snapshot.commands.find((command) => command.id === openViewCommand(view.id))?.shortcut);
   const Icon = view.icon ?? AppWindowIcon;
@@ -350,12 +460,14 @@ function ViewButtonBody({
               className={cn(
                 "relative text-muted-foreground hover:bg-card hover:text-foreground",
                 current && "border-border bg-card text-foreground shadow-xs",
+                labelled && "h-auto w-auto min-w-14 flex-col gap-0.5 px-1.5 py-1 text-[11px] leading-tight font-normal",
               )}
               onClick={() => store().openView(view.id)}
             />
           }
         >
           <Icon />
+          {labelled && <span className="max-w-20 truncate">{view.title}</span>}
           {badge && badge.count > 0 && (
             <Badge
               aria-hidden
@@ -377,88 +489,6 @@ function ViewButtonBody({
         </TooltipContent>
       </Tooltip>
     </BlockMenu>
-  );
-}
-
-function AgentMark({ mark }: { mark: Mark }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className="inline-flex flex-none text-muted-foreground" />}>
-        <AgentMarkView mark={mark} />
-      </TooltipTrigger>
-      <TooltipContent side="right">{mark.name}</TooltipContent>
-    </Tooltip>
-  );
-}
-
-function ProjectLabel({ thread, beside }: { thread: Thread; beside: "nothing" | "quiet" | "loud" }) {
-  // Beside what the agent is doing the project keeps up to its share of the row and the
-  // status is cut first; beside a question or a failure it takes what the status leaves.
-  const width = beside === "quiet" ? "max-w-[55%] flex-none" : "";
-  const project = threadProject(thread);
-  // Until it is ready, a worktree thread still works in the checkout itself.
-  const worktree = thread.environment?.state === "ready" && thread.cwd !== project.path;
-  return (
-    <Tooltip>
-      <TooltipTrigger render={<span className={`flex min-w-0 items-center gap-1 ${width}`} />}>
-        <span className="min-w-0 truncate">{project.name}</span>
-        {thread.environment && <GitBranchIcon aria-label="In a worktree" className="size-3 flex-none" />}
-      </TooltipTrigger>
-      <TooltipContent side="right" className="flex-col items-start gap-0.5 break-all">
-        <span>{project.path}</span>
-        {thread.environment && (
-          <span className="opacity-70">{worktree ? `In a worktree: ${thread.cwd}` : "In a worktree"}</span>
-        )}
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-function StatusText({ status }: { status: RowStatus }) {
-  const tone = { waiting: " font-medium text-(--blue)", failed: " font-medium text-destructive", quiet: "" }[status.tone];
-  // A quiet status takes what is left and is cut first. A loud one is short and keeps its
-  // width up to most of the row, so the project gives way to it but never wholly.
-  const room = status.tone === "quiet" ? "min-w-0 flex-1" : "max-w-[60%] min-w-0 flex-none";
-  return (
-    <span className={`flex items-center gap-1.5 ${room}`} title={status.text}>
-      <span aria-hidden className="flex-none">
-        ·
-      </span>
-      <span className={`min-w-0 truncate${tone}`}>{status.text}</span>
-    </span>
-  );
-}
-
-const INDENT = 14;
-const MAX_INDENT = 4;
-/** Where the middle of a root's dot is: its padding, its border, half the dot. */
-const GUIDE_X = 8 + 1 + 4 - 0.5;
-/** How far down a row the middle of its dot is: border, padding, half a line. */
-const DOT_Y = 1 + 6 + 10;
-
-/** Folded, it counts every hidden descendant and shows their most pressing state, so a
- *  child asking for an answer is not lost under a collapsed parent. */
-function FamilyToggle({ row }: { row: TreeRow }) {
-  const { thread, children, collapsed, hidden, hiddenAttention } = row;
-  const Chevron = collapsed ? ChevronRightIcon : ChevronDownIcon;
-  const count = collapsed ? hidden : children;
-  const label = `${collapsed ? "Show" : "Hide"} ${plural(count, "thread")} it started`;
-  return (
-    <Button
-      variant="ghost"
-      size="xs"
-      className="absolute right-1 bottom-1 h-5 gap-1 px-1 text-muted-foreground tabular-nums"
-      aria-label={label}
-      aria-expanded={!collapsed}
-      title={hiddenAttention && hiddenAttention !== "idle" ? `${label}\nAmong them: ${attentionLabel[hiddenAttention].toLowerCase()}` : label}
-      // A press on the toggle is not the start of dragging its row.
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={() => store().toggleCollapsed(thread.id)}
-    >
-      <Chevron />
-      {collapsed && hiddenAttention && hiddenAttention !== "idle" && <span className={`dot ${hiddenAttention}`} />}
-      {count}
-    </Button>
   );
 }
 

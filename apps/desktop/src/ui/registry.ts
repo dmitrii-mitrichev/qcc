@@ -353,6 +353,17 @@ export type SidebarFootItem = {
   render: ComponentType;
 };
 
+/**
+ * Drawn on a phone above whatever fills the screen, the thread list included, in `order`:
+ * something to reach from anywhere, as the sidebar's foot is on a wide screen. Renders
+ * nothing while it has nothing to say.
+ */
+export type NarrowBarItem = {
+  id: string;
+  order: number;
+  render: ComponentType;
+};
+
 /** A tab of an existing project's dialog, after the built-in "General", ordered by `order`. */
 export type ProjectSection = {
   id: string;
@@ -392,6 +403,7 @@ type Snapshot = {
   sourceDecorators: readonly SourceDecorator[];
   settingsSections: readonly SettingsSection[];
   sidebarFoot: readonly SidebarFootItem[];
+  narrowBar: readonly NarrowBarItem[];
   projectSections: readonly ProjectSection[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
@@ -417,6 +429,7 @@ export class UiRegistry {
     sourceDecorators: [],
     settingsSections: [],
     sidebarFoot: [],
+    narrowBar: [],
     projectSections: [],
     dialog: null,
     changesOpener: null,
@@ -551,6 +564,13 @@ export class UiRegistry {
       sidebarFoot: [...this.snapshot.sidebarFoot.filter((other) => other.id !== item.id), item].sort(byOrder),
     });
     return this.track(() => this.update({ sidebarFoot: this.snapshot.sidebarFoot.filter((other) => other !== item) }));
+  }
+
+  narrowBarItem(item: NarrowBarItem): () => void {
+    this.update({
+      narrowBar: [...this.snapshot.narrowBar.filter((other) => other.id !== item.id), item].sort(byOrder),
+    });
+    return this.track(() => this.update({ narrowBar: this.snapshot.narrowBar.filter((other) => other !== item) }));
   }
 
   projectSection(section: ProjectSection): () => void {

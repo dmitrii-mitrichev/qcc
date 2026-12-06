@@ -5,11 +5,19 @@ import type { KeyboardEvent, ReactNode } from "react";
 
 import { type GroupSummary, summaryText } from "../state/groups";
 import type { ThreadGroup } from "../state/selectors";
+import type { StatusTone } from "../state/status";
 import { ProjectIconView } from "../ui/kit/ProjectIcon";
+import { StatusDot } from "../ui/kit/StatusMark";
 import type { GroupAction } from "../ui/registry";
 import { baseName } from "../util/format";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
 import { cn } from "@/lib/utils";
 
 export function GroupSection({
@@ -37,6 +45,7 @@ export function GroupSection({
 }) {
   const name = group.kind === "project" ? group.project.name : baseName(group.folder);
   const FolderIcon = folded ? FolderClosedIcon : FolderOpenIcon;
+  const applicable = actions.filter((action) => action.when?.(group) ?? true);
 
   // Tree-view keys: Left folds or goes to the heading, Right unfolds or goes to the first row.
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -71,7 +80,7 @@ export function GroupSection({
           dropOnTop && "bg-primary/15",
         )}
       >
-        <h2 className="min-w-0 flex-1">
+        <GroupMenu group={group} actions={applicable} connected={connected}>
           <CollapsibleTrigger
             data-group-heading
             className={cn(
@@ -98,10 +107,8 @@ export function GroupSection({
             <span className="min-w-[4ch] truncate">{name}</span>
             {summary && <Summary summary={summary} />}
           </CollapsibleTrigger>
-        </h2>
-        {actions
-          .filter((action) => action.when?.(group) ?? true)
-          .map((action) => {
+        </GroupMenu>
+        {applicable.map((action) => {
             const pressed = action.pressed?.(group);
             return (
               <Button
@@ -144,12 +151,12 @@ function Summary({ summary }: { summary: GroupSummary }) {
   return (
     <span aria-label={summaryText(summary)} className="ml-auto flex flex-none items-center gap-1 pl-1 text-[11px] font-medium tabular-nums">
       {summary.waiting > 0 && (
-        <Pill className="bg-(--blue) text-background" dot="waiting" count={summary.waiting} inverted />
+        <Pill className="bg-info text-background" tone="waiting" count={summary.waiting} inverted />
       )}
-      {summary.failed > 0 && <Pill className="bg-(--red)/12 text-(--red)" dot="failed" count={summary.failed} />}
-      {summary.active > 0 && <Pill className="bg-(--brand)/12 text-(--brand)" dot="active" count={summary.active} />}
+      {summary.failed > 0 && <Pill className="bg-destructive/12 text-destructive" tone="failed" count={summary.failed} />}
+      {summary.active > 0 && <Pill className="bg-primary/12 text-primary" tone="running" count={summary.active} />}
       {summary.unread > 0 && (
-        <Pill className="bg-foreground/10 text-foreground" dot="border-foreground bg-foreground" count={summary.unread} />
+        <Pill className="bg-foreground/10 text-foreground" count={summary.unread} />
       )}
       <span className="min-w-4 text-right text-muted-foreground group-has-[:focus-visible]/section:hidden group-hover/section:hidden">
         {summary.threads}
@@ -158,21 +165,55 @@ function Summary({ summary }: { summary: GroupSummary }) {
   );
 }
 
+/** Without a tone, a dot in the text's color: replies not read yet. */
 function Pill({
   className,
-  dot,
+  tone,
   count,
   inverted = false,
 }: {
   className: string;
-  dot: string;
+  tone?: StatusTone;
   count: number;
   inverted?: boolean;
 }) {
   return (
     <span aria-hidden className={cn("inline-flex h-4 items-center gap-1 rounded-full px-1.5", className)}>
-      <span className={cn("dot size-1.5", dot, inverted && "border-background bg-background")} />
+      {tone && !inverted ? (
+        <StatusDot tone={tone} className="size-1.5" />
+      ) : (
+        <span className="inline-block size-1.5 flex-none rounded-full bg-current" />
+      )}
       {count}
     </span>
+  );
+}
+
+/** The group's actions again, on a right click or (on a phone) a long press on its heading. */
+function GroupMenu({
+  group,
+  actions,
+  connected,
+  children,
+}: {
+  group: ThreadGroup;
+  actions: readonly GroupAction[];
+  connected: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <ContextMenu>
+      <ContextMenuTrigger render={<h2 className="min-w-0 flex-1 [-webkit-touch-callout:none]" />}>{children}</ContextMenuTrigger>
+      {actions.length > 0 && (
+        <ContextMenuContent className="min-w-52">
+          {actions.map((action) => (
+            <ContextMenuItem key={action.id} disabled={!connected} onClick={() => action.run(group)}>
+              <action.icon />
+              {action.label(group)}
+            </ContextMenuItem>
+          ))}
+        </ContextMenuContent>
+      )}
+    </ContextMenu>
   );
 }

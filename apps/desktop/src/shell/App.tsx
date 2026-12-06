@@ -37,6 +37,7 @@ export function App() {
   const notice = useApp((state) => state.notice);
   const commands = useUi((snapshot) => snapshot.commands);
   const Dialog = useUi((snapshot) => snapshot.dialog);
+  const narrowBar = useUi((snapshot) => snapshot.narrowBar);
   const views = useSlot("views");
   const foot = useSlot("views.foot");
   const blocks = useUi((snapshot) => snapshot.blocks);
@@ -86,6 +87,9 @@ export function App() {
         // smaller than 16px make mobile Safari zoom in on focus.
         <main className="main [&_input]:text-base [&_textarea]:text-base">
           <ConnectionBanner daemon={daemon} />
+          {narrowBar.map((item) => (
+            <item.render key={item.id} />
+          ))}
           {listShown.shown ? (
             <div className="flex min-h-0 flex-1 flex-col *:flex-1 *:border-r-0">
               <Sidebar />

@@ -26,6 +26,7 @@ import { settingsModule } from "./settings";
 import { skillsModule } from "./skills";
 import { tabsModule } from "./tabs";
 import { threadControlsModule } from "./thread-controls";
+import { threadListModule } from "./thread-list";
 import { threadMenuModule } from "./thread-menu";
 import { timelineModule } from "./timeline";
 import { todosModule } from "./todos";
@@ -44,6 +45,7 @@ export const builtinModules: UiModule[] = [
   forkModule,
   threadControlsModule,
   threadMenuModule,
+  threadListModule,
   openInEditorModule,
   newThreadModule,
   navigationModule,
