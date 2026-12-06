@@ -11,6 +11,7 @@
 
   outputs =
     {
+      self,
       nixpkgs,
       rust-overlay,
       ...
@@ -21,8 +22,75 @@
         "aarch64-linux"
       ];
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
+      inherit (nixpkgs) lib;
+
+      # What the packages are built from: the Rust workspace and the desktop app,
+      # without docs, site and scripts, so that editing those rebuilds nothing.
+      src = lib.fileset.toSource {
+        root = ./.;
+        fileset = lib.fileset.unions [
+          ./Cargo.toml
+          ./Cargo.lock
+          ./crates
+          ./plugins
+          ./wit
+          ./apps/desktop
+        ];
+      };
+      version = (lib.importTOML ./Cargo.toml).workspace.package.version;
     in
     {
+      packages = forAllSystems (
+        system:
+        let
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ rust-overlay.overlays.default ];
+          };
+          # The toolchain of rust-toolchain.toml: the daemon embeds the bundled
+          # plugins, compiled to wasm32-wasip2, which the nixpkgs Rust lacks.
+          rust = pkgs.rust-bin.fromRustupToolchainFile ./rust-toolchain.toml;
+          rustPlatform = pkgs.makeRustPlatform {
+            cargo = rust;
+            rustc = rust;
+          };
+          qcc = pkgs.callPackage ./nix/qcc.nix { inherit rustPlatform src version; };
+          desktop = pkgs.callPackage ./nix/desktop.nix {
+            inherit
+              rustPlatform
+              src
+              version
+              qcc
+              ;
+            cargo-tauri-hook = pkgs.cargo-tauri.hook.override { cargo = rust; };
+          };
+        in
+        {
+          inherit qcc desktop;
+          # The desktop app links qcc and qccd into its bin/, so it is everything.
+          default = desktop;
+        }
+      );
+
+      apps = forAllSystems (system: {
+        default = {
+          type = "app";
+          program = lib.getExe self.packages.${system}.desktop;
+          meta.description = "The qcc desktop app";
+        };
+        desktop = self.apps.${system}.default;
+        qcc = {
+          type = "app";
+          program = lib.getExe self.packages.${system}.qcc;
+          meta.description = "The qcc CLI";
+        };
+      });
+
+      overlays.default = final: _prev: {
+        qcc = self.packages.${final.stdenv.hostPlatform.system}.qcc;
+        qcc-desktop = self.packages.${final.stdenv.hostPlatform.system}.desktop;
+      };
+
       devShells = forAllSystems (
         system:
         let
