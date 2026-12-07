@@ -121,11 +121,7 @@ export function ThreadRow({
           />
         }
       >
-        <StatusDot
-          tone={threadTone(thread, seen)}
-          title={threadToneLabel(thread, seen)}
-          className="size-[7px] border-[1.25px]"
-        />
+        <StatusDot tone={threadTone(thread, seen)} title={threadToneLabel(thread, seen)} />
         <RowTitle thread={thread} status={status} mark={mark} now={now}>
           <span
             className={cn(
