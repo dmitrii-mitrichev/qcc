@@ -190,7 +190,8 @@ pub struct Bridge {
     /// The main agent's latest request of the running turn. Its input is what the
     /// context holds; the turn's `result` sums every request and says nothing of that.
     last_request: Option<TokenUsage>,
-    /// Only a `result` tells the context window.
+    /// Told by a `result` or by the context breakdown, whichever comes first: a
+    /// resumed session's first turn may run long before its `result`.
     context_window: Option<u64>,
     /// So that the several messages Claude sends for one request report it once.
     reported_context: Option<u64>,
@@ -817,6 +818,9 @@ impl Bridge {
             if str_field(response, "subtype") == "success"
                 && let Some(context) = context_usage(&response["response"])
             {
+                if context.window.is_some() {
+                    self.context_window = context.window;
+                }
                 output.deltas.push(Delta::ContextUsage(context));
             }
             return;
@@ -913,7 +917,7 @@ impl Bridge {
         deltas.push(Delta::Usage(UsageSnapshot {
             total: self.total,
             last,
-            model_context_window,
+            model_context_window: self.context_window,
             context_used,
         }));
 
@@ -1514,6 +1518,35 @@ mod tests {
         assert_eq!(next[0].total, end[0].total);
         assert_eq!(next[0].model_context_window, Some(1000));
         assert_eq!(next[0].context_used, Some(304));
+    }
+
+    #[test]
+    fn a_resumed_session_knows_its_window_from_the_breakdown_before_any_result() {
+        let mut bridge = Bridge::new(Some("s".to_owned()));
+        let query = bridge.query_context();
+        let request: Value = serde_json::from_str(&query.writes[0]).unwrap();
+        let answer = json!({"type": "control_response", "response": {"subtype": "success",
+            "request_id": request["request_id"], "response": {
+            "categories": [{"id": "system_prompt", "name": "System prompt", "tokens": 3000,
+                            "kind": "used"}],
+            "maxTokens": 1_000_000}}});
+        bridge.on_line(&answer.to_string());
+
+        bridge.prompt("go on");
+        let request = json!({"type": "assistant", "parent_tool_use_id": null,
+            "message": {"content": [], "usage": {"input_tokens": 2, "output_tokens": 1,
+                "cache_read_input_tokens": 305_000, "cache_creation_input_tokens": 0}}});
+        let [Delta::Usage(usage)] = &bridge.on_line(&request.to_string()).deltas[..] else {
+            panic!("expected usage");
+        };
+        assert_eq!(usage.model_context_window, Some(1_000_000));
+
+        let mut silent: Value = serde_json::from_str(&result(json!({}))).unwrap();
+        silent.as_object_mut().unwrap().remove("modelUsage");
+        let Delta::Usage(usage) = &bridge.on_line(&silent.to_string()).deltas[0] else {
+            panic!("expected usage");
+        };
+        assert_eq!(usage.model_context_window, Some(1_000_000), "a result that does not say");
     }
 
     #[test]

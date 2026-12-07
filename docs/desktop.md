@@ -128,7 +128,8 @@ like (Block layout below), for example among the screens.
 A timeline with streaming output, commands, diffs of edits and permission requests; a composer
 with the queue, steer and attachments (files and images: the paperclip, `Ctrl+V`, drag and drop),
 and a ring with how full the context is (hover it for the tokens against the limit and the last
-request's input, cache and output; when the limit is unknown it shows only the tokens);
+request's input, cache and output; when the limit is unknown it shows only the tokens). The ring
+shows the same numbers as the "Context" tab;
 switching agent, model, effort and permission mode from chips beside the composer; archiving with a confirmation if the worktree
 has uncommitted work. Archiving a thread with threads under it asks first: the dialog lists every
 descendant that will be archived with it, marks the working ones (they are stopped) and the ones
@@ -475,7 +476,9 @@ scrolled where it was left (until the app restarts). Tabs:
   still available, and a bar of used, reserved (kept for compacting, hatched) and free room. Then
   "Context breakdown": the tokens in use, a bar of their parts, and a row per part (system prompt,
   tools, memory files, skills, MCP, conversation…) with its tokens and its share of the context in
-  use; a part with contents (memory files, skills, MCP tools) unfolds into them. Parts loaded only
+  use; a part with contents (memory files, skills, MCP tools) unfolds into them. An agent breaks
+  its context down between turns; what its requests added since is the part "Since the
+  breakdown". Parts loaded only
   when needed ("deferred tools") have a row of their own, outside the window. "Request history":
   the context of the latest request (a hover shows another), and a bar per request of the
   conversation, the latest in the brand color; a dashed line marks where the agent compacts when

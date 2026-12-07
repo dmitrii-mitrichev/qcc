@@ -443,6 +443,9 @@ impl Thread {
                 self.usage.report(usage);
             }
             EventPayload::ContextUsageUpdated { context } => {
+                if context.window.is_some() {
+                    self.usage.context_window = context.window;
+                }
                 self.context = Some(context.summary());
             }
             EventPayload::ConversationReset => {
@@ -539,6 +542,31 @@ mod tests {
             let seq = thread.last_seq + 1;
             thread.apply(&ThreadEvent { thread_id: thread.id.clone(), seq, ts: seq * 10, payload });
         }
+    }
+
+    #[test]
+    fn the_window_the_breakdown_tells_stays_for_reports_that_do_not() {
+        let mut thread = thread();
+        let breakdown = crate::context::ContextUsage {
+            used: 23_000,
+            window: Some(1_000_000),
+            estimated: false,
+            categories: Vec::new(),
+            entries: Vec::new(),
+        };
+        let report =
+            crate::usage::UsageSnapshot { context_used: Some(305_000), ..Default::default() };
+        apply(
+            &mut thread,
+            vec![
+                EventPayload::ContextUsageUpdated { context: breakdown },
+                EventPayload::UsageUpdated { usage: report },
+            ],
+        );
+        assert_eq!(
+            (thread.usage.context_used, thread.usage.context_window),
+            (Some(305_000), Some(1_000_000))
+        );
     }
 
     #[test]

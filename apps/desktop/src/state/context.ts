@@ -13,6 +13,7 @@ export const GROUPS: readonly { group: Exclude<Group, "other">; label: string }[
 
 const GROUP_OF: Record<string, Group> = {
   messages: "messages",
+  messages_since: "messages",
   system_prompt: "system",
   system_tools: "system",
   mcp_tools: "mcp",
@@ -88,19 +89,59 @@ export function estimate(points: readonly UsagePoint[], window: number | null): 
 }
 
 /**
+ * The window from whichever source knows it: the breakdown, the latest report, any
+ * earlier report, the projection. An agent may tell it in one and not the others.
+ */
+export function windowOf(thread: Thread, stats: ThreadStats | undefined): number | null {
+  const said = stats?.context ?? thread.context;
+  const reported = stats?.usage.findLast((point) => point.usage.model_context_window != null);
+  return said?.window ?? reported?.usage.model_context_window ?? thread.usage?.context_window ?? null;
+}
+
+/**
+ * The breakdown brought up to a report that came after it. An agent breaks its context
+ * down between turns, while each request of a turn reports how full it is; what was added
+ * since is a part of its own. A context that shrank since (a compaction) leaves the
+ * breakdown nothing to say.
+ */
+function catchUp(said: ContextUsage, used: number): ContextUsage | null {
+  const added = used - said.used;
+  if (added === 0) return said;
+  if (added < 0) return null;
+  let left = added;
+  const categories = said.categories.map((category) => {
+    if (category.kind !== "free" || left === 0) return category;
+    const taken = Math.min(left, category.tokens);
+    left -= taken;
+    return { ...category, tokens: category.tokens - taken };
+  });
+  const free = categories.findIndex((category) => category.kind === "free");
+  const since: ContextCategory = { id: "messages_since", name: "Since the breakdown", tokens: added, kind: "used" };
+  categories.splice(free < 0 ? categories.length : free, 0, since);
+  return { ...said, used, categories };
+}
+
+/**
  * Prefers the timeline's breakdown (it has the entries), then the projection's while the
- * timeline loads, then a reckoning from usage.
+ * timeline loads, then a reckoning from usage. A report newer than the breakdown has the
+ * last word on how full the context is, so the composer and the panel agree.
  */
 export function contextOf(thread: Thread, stats: ThreadStats | undefined): ContextView | null {
+  const window = windowOf(thread, stats);
   const said = stats?.context ?? thread.context;
-  if (said) return view(said);
-  const reckoned = estimate(stats?.usage ?? [], thread.usage?.context_window ?? null);
+  const latest = stats?.usage.at(-1);
+  const newer = latest && stats?.context && latest.ts > (stats.contextAt ?? -Infinity) ? latest : undefined;
+  if (said) {
+    const current = newer ? catchUp(said, contextUsed(newer.usage)) : said;
+    if (current) return view({ ...current, window });
+  }
+  const reckoned = estimate(stats?.usage ?? [], window);
   if (reckoned) return view(reckoned);
   const used = thread.usage?.context_used;
   if (used == null) return null;
   return view({
     used,
-    window: thread.usage?.context_window ?? null,
+    window,
     estimated: true,
     categories: [{ id: "unknown", name: "Context", tokens: used, kind: "used" }],
   });

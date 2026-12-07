@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ContextUsage, Thread, UsageSnapshot } from "../api/protocol.gen";
-import { contextOf, estimate, groupOf, percentText, requestChart } from "./context";
+import { contextOf, estimate, groupOf, percentText, requestChart, windowOf } from "./context";
 import { emptyStats } from "./stats";
 
 const thread = (extra: Partial<Thread> = {}): Thread =>
@@ -67,6 +67,35 @@ describe("context", () => {
     const view = contextOf(thread({ usage: { context_used: 40, context_window: 100 } as Thread["usage"] }), undefined)!;
     expect([view.used, view.window, view.free, view.estimated]).toEqual([40, 100, 60, true]);
     expect(contextOf(thread(), undefined)).toBeNull();
+  });
+
+  it("knows the window from the breakdown when the reports do not tell it", () => {
+    // Claude Code after a resume: a breakdown before the turn, then a long turn whose
+    // reports carry no window until its result.
+    const unsaid = { ...snapshot(2, 305), model_context_window: null };
+    const stats = { ...emptyStats, context: said, contextAt: 1, usage: [{ ts: 2, usage: unsaid }] };
+    expect(windowOf(thread(), stats)).toBe(1000);
+    expect(contextOf(thread(), stats)!.window).toBe(1000);
+    const projected = thread({ usage: { context_window: 2000 } as Thread["usage"] });
+    expect(windowOf(projected, { ...emptyStats, usage: [{ ts: 2, usage: unsaid }] })).toBe(2000);
+  });
+
+  it("brings a breakdown up to the reports that came after it", () => {
+    const later = (input: number) => ({ ts: 5, usage: { ...snapshot(input), context_used: input } });
+    const view = contextOf(thread(), { ...emptyStats, context: said, contextAt: 1, usage: [later(450)] })!;
+    expect([view.used, view.free, view.estimated]).toEqual([450, 450, false]);
+    expect(view.usedParts.map((part) => [part.id, part.tokens, part.group])).toEqual([
+      ["system_prompt", 100, "system"],
+      ["skills", 50, "memory"],
+      ["messages", 150, "messages"],
+      ["messages_since", 150, "messages"],
+    ]);
+
+    const current = contextOf(thread(), { ...emptyStats, context: said, contextAt: 9, usage: [later(450)] })!;
+    expect(current.used).toBe(300);
+
+    const compacted = contextOf(thread(), { ...emptyStats, context: said, contextAt: 1, usage: [later(120)] })!;
+    expect([compacted.used, compacted.estimated]).toEqual([120, true]);
   });
 
   it("keeps a part's color whatever else is there", () => {

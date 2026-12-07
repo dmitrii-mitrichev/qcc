@@ -1,9 +1,9 @@
 import { ArrowUpIcon, ChevronDownIcon, CornerDownRightIcon, PaperclipIcon, PencilIcon, SquareIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
-import type { ProviderInfo, SendMode, Thread, UsageSnapshot } from "../../api/protocol.gen";
+import type { ProviderInfo, SendMode, Thread, TokenUsage } from "../../api/protocol.gen";
 import { store, useApp } from "../../state/store";
-import { contextUsed } from "../../state/stats";
+import { type ContextView, contextOf } from "../../state/context";
 import { type QueuedMessage, type Timeline, queuedMessages } from "../../state/timeline";
 import { BlockChips, BlockStack } from "../../ui/blocks";
 import { CompletionList, useCompletion } from "../../ui/kit/Completion";
@@ -153,8 +153,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     );
   }
 
-  const usage = timeline.usage;
-  const used = usage ? contextUsed(usage) : null;
+  const context = contextOf(thread, timeline.stats);
   const status = composerStatus(thread);
   return (
     <div className="border-t px-6 pt-2.5 pb-3.5">
@@ -261,7 +260,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
               </div>
               <div className="flex flex-none items-center gap-2">
                 <ComposerStatus status={status} />
-                {usage && used !== null && <ContextUsage used={used} usage={usage} />}
+                {context && <ContextUsage context={context} last={timeline.usage?.last} />}
                 <div className="flex flex-none items-center gap-2">
                   {busy && (
                     <InputGroupButton
@@ -336,11 +335,11 @@ function QueuedList(props: {
   );
 }
 
-function ContextUsage({ used, usage }: { used: number; usage: UsageSnapshot }) {
-  const last = usage.last;
-  const breakdown = last.input_tokens + (last.cached_input_tokens ?? 0) + last.output_tokens > 0;
+/** The same numbers as the context panel's headline, so the two never disagree. */
+function ContextUsage({ context, last }: { context: ContextView; last?: TokenUsage }) {
+  const breakdown = last !== undefined && last.input_tokens + (last.cached_input_tokens ?? 0) + last.output_tokens > 0;
   return (
-    <Context usedTokens={used} maxTokens={usage.model_context_window ?? null} usage={last}>
+    <Context usedTokens={context.used} maxTokens={context.window} usage={last}>
       <ContextTrigger
         className={cn(
           "flex-none @max-[400px]/composer:hidden",

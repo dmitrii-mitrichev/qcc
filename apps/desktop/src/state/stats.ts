@@ -24,6 +24,8 @@ export type ThreadStats = {
   banked: TokenUsage;
   current: TokenUsage;
   context?: ContextUsage;
+  /** When the breakdown came, to tell whether usage reported since has moved past it. */
+  contextAt?: number;
 };
 
 const zero: TokenUsage = { input_tokens: 0, output_tokens: 0, cached_input_tokens: null };
@@ -78,7 +80,7 @@ export function applyStats(stats: ThreadStats, event: ThreadEvent): ThreadStats 
       return { ...stats, banked, current: total, usage: [...stats.usage, { ts: event.ts, usage: event.usage }] };
     }
     case "context/usage":
-      return { ...stats, context: event.context };
+      return { ...stats, context: event.context, contextAt: event.ts };
     case "session/compacted":
       return { ...stats, compactions: [...stats.compactions, { ts: event.ts, compaction: event.compaction }] };
     case "thread/reset":
@@ -87,6 +89,7 @@ export function applyStats(stats: ThreadStats, event: ThreadEvent): ThreadStats 
         usage: [],
         compactions: [],
         context: undefined,
+        contextAt: undefined,
         banked: addUsage(stats.banked, stats.current),
         current: zero,
       };
