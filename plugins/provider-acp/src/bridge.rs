@@ -1,14 +1,19 @@
 //! The ACP dialect: JSON-RPC lines in, deltas and JSON-RPC lines out.
 //!
-//! Verified against opencode 1.19.4 (the recordings in `fixtures/`). The bridge relies on:
-//! `initialize`, then `session/new` (or `session/resume`, `session/load`, `session/fork`), then one
-//! `session/prompt` per turn, answered when the turn ends; everything in between arrives as
-//! `session/update`; permission is asked with `session/request_permission` (whether at all is the
-//! agent's own configuration); `session/cancel` is a notification and the cancelled prompt still
-//! gets its response. The model and the effort are the session's config options, set with
-//! `session/set_config_option`; the effort one (category `thought_level`) appears only once the
-//! model is set. A sub-agent (opencode's `task` tool, whose input names a `subagent_type`) works in
-//! a session of its own that ACP does not report: only its call and its result are seen.
+//! Verified against opencode 1.19.4 and 2.0.32 (the recordings in `fixtures/`, the 2.0 ones named
+//! `v2-*`). The bridge relies on: `initialize`, then `session/new` (or `session/resume`,
+//! `session/load`, `session/fork`), then one `session/prompt` per turn, answered when the turn
+//! ends; everything in between arrives as `session/update`; permission is asked with
+//! `session/request_permission` (whether at all is the agent's own configuration);
+//! `session/cancel` is a notification and the cancelled prompt still gets its response. The model
+//! and the effort are the session's config options, set with `session/set_config_option`; the
+//! effort one (category `thought_level`) appears only once the model is set.
+//!
+//! Sub-agents: opencode 1.x runs one (its `task` tool, whose input names a `subagent_type`) in a
+//! session ACP does not report, so only its call and its result are seen. 2.0 calls the tool
+//! `subagent` (its input names an `agent`) and sends the sub-agent's steps, text and permission
+//! requests in the main session, marked with `_meta["opencode/child-session"]`; they go under the
+//! call, as Claude's ACP agent's do under `_meta.claudeCode.parentToolUseId`.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -20,7 +25,7 @@ use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{add_usage, base64, boundary_at, slash_command};
 use serde_json::{Value, json};
 
-use crate::models::{ModelTable, ModelTraits};
+use crate::models::{ModelTable, ModelTraits, major_version};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Call {
@@ -66,8 +71,45 @@ struct Tool {
     input: Value,
     path: Option<String>,
     output: Option<String>,
+    /// From the `diff` entries of its content, for a tool whose input carries none.
+    diff: Option<String>,
     exit_code: Option<i32>,
     opened: bool,
+    /// The sub-agent's call it runs under.
+    parent: Option<String>,
+    /// The sub-agent's session it runs in; `None` for the main one.
+    session: Option<String>,
+    /// For a sub-agent's call: the calls its sub-agent made.
+    tool_uses: u64,
+    /// When the turn first saw it, to tell calls apart by age.
+    order: u64,
+}
+
+/// What opencode (2.0) says of the sub-agent session an update comes from, in its
+/// `_meta["opencode/child-session"]`.
+struct ChildSession {
+    id: String,
+    /// The session of the call that started it.
+    parent: String,
+    /// The description it was given.
+    title: String,
+}
+
+impl ChildSession {
+    fn of(update: &Value) -> Option<Self> {
+        let meta = update["_meta"].get("opencode/child-session")?;
+        Some(Self {
+            id: meta.get("id")?.as_str()?.to_owned(),
+            parent: str_field(meta, "parentID").to_owned(),
+            title: str_field(meta, "title").to_owned(),
+        })
+    }
+
+    /// opencode titles a sub-agent's steps `<description>: <step>`.
+    fn strip(&self, title: &str) -> String {
+        let prefix = format!("{}: ", self.title);
+        title.strip_prefix(&prefix).unwrap_or(title).to_owned()
+    }
 }
 
 struct Approval {
@@ -151,8 +193,15 @@ pub struct Bridge {
     turn_open: bool,
     /// The in-flight prompt was cancelled and settled; its response is to be ignored.
     cancelled: bool,
-    stream: Option<Stream>,
+    /// The text each agent is streaming: the main one under `None`, a sub-agent under its call.
+    streams: HashMap<Option<String>, Stream>,
     tools: HashMap<String, Tool>,
+    /// Sub-agent sessions and the calls that run them.
+    children: HashMap<String, String>,
+    /// Tool calls the turn has seen so far.
+    seen: u64,
+    /// As the agent named it in its handshake.
+    agent_version: Option<String>,
     closed: HashSet<String>,
     approvals: HashMap<String, Approval>,
     /// Tool calls the user refused: they settle as declined, not failed.
@@ -223,12 +272,20 @@ impl Tool {
         if let Some(path) = location.and_then(Value::as_str) {
             self.path = Some(path.to_owned());
         }
-        let text: Vec<&str> = update["content"]
-            .as_array()
-            .into_iter()
-            .flatten()
+        let content = update["content"].as_array().into_iter().flatten();
+        // opencode adds the exit code as a text of its own; the item has it apart.
+        let text: Vec<&str> = content
+            .clone()
             .filter_map(|entry| entry["content"].get("text").and_then(Value::as_str))
+            .filter(|text| !is_exit_note(text))
             .collect();
+        let diffs: Vec<String> = content
+            .filter(|entry| str_field(entry, "type") == "diff")
+            .filter_map(diff_of)
+            .collect();
+        if !diffs.is_empty() {
+            self.diff = Some(diffs.join("\n"));
+        }
         let raw = &update["rawOutput"];
         if !text.is_empty() {
             self.output = Some(text.join("\n"));
@@ -238,6 +295,17 @@ impl Tool {
         if let Some(code) = [raw, &raw["metadata"]].into_iter().find_map(exit_code) {
             self.exit_code = Some(code);
         }
+    }
+
+    /// The sub-agent kind, for a call that runs one: opencode 1.x's `task` names a
+    /// `subagent_type`, 2.0's `subagent` an `agent` with a `prompt`.
+    fn subagent_kind(&self) -> Option<&str> {
+        first_str(&self.input, &["subagent_type"])
+            .or_else(|| self.input.get("prompt").and_then(|_| first_str(&self.input, &["agent"])))
+    }
+
+    fn description(&self) -> &str {
+        first_str(&self.input, &["description"]).unwrap_or(&self.title)
     }
 
     fn has_details(&self) -> bool {
@@ -259,7 +327,10 @@ impl Tool {
         match self.kind.as_str() {
             "edit" | "delete" | "move" => ItemShape::FileChange(FileChangeItem {
                 path: path(),
-                diff: first_str(&self.input, &["diff"]).map(str::to_owned),
+                diff: first_str(&self.input, &["diff"])
+                    .map(str::to_owned)
+                    .or_else(|| self.diff.clone())
+                    .or_else(|| proposed_diff(&self.input)),
             }),
             // opencode's read tool counts `offset` from 1.
             "read" => ItemShape::FileRead(FileReadItem {
@@ -276,26 +347,99 @@ impl Tool {
             "search" => ItemShape::Search(
                 first_str(&self.input, &["pattern", "query"]).unwrap_or(&self.title).to_owned(),
             ),
-            _ => ItemShape::Tool(ToolItem {
-                subagent: first_str(&self.input, &["subagent_type"]).map(|kind| Subagent {
+            _ => {
+                let subagent = self.subagent_kind().map(|kind| Subagent {
                     duration_ms: None,
                     tokens: None,
-                    tool_uses: None,
-                    description: first_str(&self.input, &["description"])
-                        .unwrap_or(&self.title)
-                        .to_owned(),
+                    tool_uses: Some(self.tool_uses).filter(|uses| *uses > 0),
+                    description: self.description().to_owned(),
                     kind: Some(kind.to_owned()),
                     prompt: first_str(&self.input, &["prompt"]).map(str::to_owned),
                     wait: None,
-                }),
-                name: self.title.clone(),
-                input: self.input.to_string(),
-                output: self.output.clone(),
-                mcp_server: None,
-                skill: None,
-            }),
+                });
+                let output = match &subagent {
+                    Some(_) => {
+                        self.output.as_deref().map(|output| subagent_report(output).to_owned())
+                    }
+                    None => self.output.clone(),
+                };
+                ItemShape::Tool(ToolItem {
+                    subagent,
+                    name: self.title.clone(),
+                    input: self.input.to_string(),
+                    output,
+                    mcp_server: None,
+                    skill: None,
+                })
+            }
         }
     }
+}
+
+/// opencode's note after a command's output: `Exited with code 2`.
+fn is_exit_note(text: &str) -> bool {
+    text.trim().strip_prefix("Exited with code ").is_some_and(|code| code.parse::<i32>().is_ok())
+}
+
+/// An ACP `diff` entry as lines taken out and put in; the lines both sides share at the ends are
+/// left out.
+fn diff_of(entry: &Value) -> Option<String> {
+    let old: Vec<&str> = str_field(entry, "oldText").lines().collect();
+    let new: Vec<&str> = entry.get("newText")?.as_str()?.lines().collect();
+    let same_start = old.iter().zip(&new).take_while(|(old, new)| old == new).count();
+    let same_end = old[same_start..]
+        .iter()
+        .rev()
+        .zip(new[same_start..].iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
+    let mut lines: Vec<String> =
+        old[same_start..old.len() - same_end].iter().map(|line| format!("-{line}")).collect();
+    lines.extend(new[same_start..new.len() - same_end].iter().map(|line| format!("+{line}")));
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// What a file tool is about to do, from its input alone (opencode's write has its `content`, its
+/// edit an `oldString` and a `newString`): all there is to show when the agent sends no diff.
+fn proposed_diff(input: &Value) -> Option<String> {
+    let prefixed = |prefix: char, text: &str| -> Vec<String> {
+        text.lines().map(|line| format!("{prefix}{line}")).collect()
+    };
+    let mut lines = prefixed('-', first_str(input, &["oldString", "old_string"]).unwrap_or(""));
+    let added = first_str(input, &["newString", "new_string", "content"]).unwrap_or("");
+    lines.extend(prefixed('+', added));
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// What a sub-agent handed back, without the tags opencode wraps it in: 2.0's
+/// `<subagent sessionID=… state="completed">…</subagent>`, 1.x's
+/// `<task id=… state="completed"><task_result>…</task_result></task>`.
+fn subagent_report(output: &str) -> &str {
+    let mut report = output.trim();
+    for tag in ["subagent", "task", "task_result"] {
+        let Some(rest) = report.strip_prefix('<').and_then(|rest| rest.strip_prefix(tag)) else {
+            continue;
+        };
+        if !rest.starts_with(['>', ' ']) {
+            continue;
+        }
+        let Some((_, inner)) = rest.split_once('>') else { continue };
+        report = inner.strip_suffix(&format!("</{tag}>")).unwrap_or(inner).trim();
+    }
+    report
+}
+
+/// The key of an agent's text stream: a sub-agent's under its call, so that it never continues
+/// the main agent's.
+fn stream_key(stream: Stream, parent: Option<&str>) -> ItemKey {
+    match (stream.key(), parent) {
+        (ItemKey::Anonymous(name), Some(parent)) => ItemKey::Anonymous(format!("{name}:{parent}")),
+        (key, _) => key,
+    }
+}
+
+fn parent_key(parent: Option<&str>) -> Option<ItemKey> {
+    parent.map(|parent| ItemKey::Provider(parent.to_owned()))
 }
 
 /// A command's exit code under the names agents give it.
@@ -350,8 +494,11 @@ impl Bridge {
             in_flight: false,
             turn_open: false,
             cancelled: false,
-            stream: None,
+            streams: HashMap::new(),
             tools: HashMap::new(),
+            children: HashMap::new(),
+            seen: 0,
+            agent_version: None,
             closed: HashSet::new(),
             approvals: HashMap::new(),
             refused: HashSet::new(),
@@ -557,6 +704,11 @@ impl Bridge {
         deltas
     }
 
+    /// The agent's major version, once its handshake told it.
+    pub fn agent_major(&self) -> Option<u64> {
+        major_version(self.agent_version.as_deref()?)
+    }
+
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -571,10 +723,9 @@ impl Bridge {
                 let http = capabilities["mcpCapabilities"]["http"].as_bool().unwrap_or(false);
                 self.images =
                     capabilities["promptCapabilities"]["image"].as_bool().unwrap_or(false);
-                let major = str_field(&result["agentInfo"], "version")
-                    .split('.')
-                    .next()
-                    .and_then(|major| major.parse::<u64>().ok());
+                let version = str_field(&result["agentInfo"], "version");
+                self.agent_version = Some(version.to_owned()).filter(|version| !version.is_empty());
+                let major = major_version(version);
                 self.last_request_usage = matches!(
                     (major, self.last_request_usage_before),
                     (Some(major), Some(before)) if major < before
@@ -782,14 +933,11 @@ impl Bridge {
             Ok(result) => result,
             Err(error) => return self.settle(TurnStatus::Failed, Some(error.message), deltas),
         };
-        // The answer is complete; close it before the turn's bookkeeping.
-        if let Some(stream) = self.stream.take() {
-            deltas.push(Delta::ItemTextClose(TextClose {
-                parent: None,
-                key: stream.key(),
-                channel: stream.channel(),
-                text: None,
-            }));
+        // The answer is complete; close it before the turn's bookkeeping. Sub-agents' first.
+        let mut streams: Vec<_> = self.streams.drain().collect();
+        streams.sort_by_key(|(parent, _)| parent.is_none());
+        for (parent, stream) in streams {
+            close_stream(stream, parent.as_deref(), deltas);
         }
         if let Some(usage) = result.get("usage") {
             let last = prompt_usage(usage);
@@ -824,9 +972,10 @@ impl Bridge {
     }
 
     fn settle(&mut self, status: TurnStatus, error: Option<String>, deltas: &mut Vec<Delta>) {
-        self.stream = None;
+        self.streams.clear();
         self.compaction = None;
         self.tools.clear();
+        self.children.clear();
         self.closed.clear();
         self.approvals.clear();
         self.refused.clear();
@@ -854,7 +1003,7 @@ impl Bridge {
             "plan" => {
                 // Each update is the whole plan: a new snapshot item every time. The
                 // core ends the text stream above it; so do we.
-                self.stream = None;
+                self.streams.remove(&None);
                 deltas.push(Delta::ItemClose(ItemClose {
                     parent: None,
                     key: ItemKey::Anonymous("plan".into()),
@@ -873,13 +1022,54 @@ impl Bridge {
                     }
                 }
             }
+            "session_info_update" => self.compacted(update, deltas),
             // Catalogues and echoes the timeline has no use for.
-            "available_commands_update"
-            | "current_mode_update"
-            | "session_info_update"
-            | "user_message_chunk" => {}
+            "available_commands_update" | "current_mode_update" | "user_message_chunk" => {}
             _ => deltas.push(Delta::Unhandled(update.to_string())),
         }
+    }
+
+    /// opencode 2.0 says when it compacted the context, in `_meta["opencode/compaction"]`. One
+    /// that qcc's own compact turn did not ask for is the agent's own doing.
+    fn compacted(&mut self, update: &Value, deltas: &mut Vec<Delta>) {
+        let Some(compaction) = update["_meta"].get("opencode/compaction") else { return };
+        if self.compaction.is_some() || str_field(compaction, "status") != "completed" {
+            return;
+        }
+        deltas.push(Delta::ContextCompacted(Compaction {
+            automatic: str_field(compaction, "reason") != "manual",
+            tokens_before: self.context_used,
+            tokens_after: None,
+        }));
+    }
+
+    /// The sub-agent's call an update belongs to, when a sub-agent sent it: named outright by
+    /// Claude's ACP agent (`_meta.claudeCode.parentToolUseId`); for opencode's child session, the
+    /// open sub-agent call of the session that started it, given the same description, or the
+    /// oldest one with no session yet.
+    fn parent_of(&mut self, update: &Value) -> Option<String> {
+        if let Some(call) = update["_meta"]["claudeCode"]["parentToolUseId"].as_str() {
+            return Some(call.to_owned());
+        }
+        let child = ChildSession::of(update)?;
+        if let Some(call) = self.children.get(&child.id) {
+            return Some(call.clone());
+        }
+        let started_in = Some(child.parent.as_str())
+            .filter(|parent| !parent.is_empty() && Some(*parent) != self.session.as_deref());
+        let taken: HashSet<&String> = self.children.values().collect();
+        let call = self
+            .tools
+            .iter()
+            .filter(|(id, tool)| {
+                tool.subagent_kind().is_some()
+                    && !taken.contains(id)
+                    && tool.session.as_deref() == started_in
+            })
+            .min_by_key(|(_, tool)| (tool.description() != child.title, tool.order))
+            .map(|(id, _)| id.clone())?;
+        self.children.insert(child.id, call.clone());
+        Some(call)
     }
 
     fn chunk(&mut self, stream: Stream, update: &Value, deltas: &mut Vec<Delta>) {
@@ -887,22 +1077,49 @@ impl Bridge {
         if text.is_empty() {
             return;
         }
-        // The agent switches between thinking and answering without saying so.
-        if let Some(previous) = self.stream.filter(|previous| *previous != stream) {
-            deltas.push(Delta::ItemTextClose(TextClose {
-                parent: None,
-                key: previous.key(),
-                channel: previous.channel(),
-                text: None,
-            }));
+        let parent = self.parent_of(update);
+        // A sub-agent's text with no call to put it under must not join the main agent's.
+        if parent.is_none() && (ChildSession::of(update).is_some()) {
+            return;
         }
-        self.stream = Some(stream);
+        // The agent switches between thinking and answering without saying so.
+        if let Some(previous) =
+            self.streams.get(&parent).copied().filter(|previous| *previous != stream)
+        {
+            close_stream(previous, parent.as_deref(), deltas);
+        }
+        self.streams.insert(parent.clone(), stream);
         deltas.push(Delta::ItemTextDelta(TextDelta {
-            parent: None,
-            key: stream.key(),
+            parent: parent_key(parent.as_deref()),
+            key: stream_key(stream, parent.as_deref()),
             channel: stream.channel(),
             text: text.to_owned(),
         }));
+    }
+
+    /// The tool a call or a permission request is about, made when it is new.
+    fn tool(&mut self, id: &str, update: &Value) -> &mut Tool {
+        let parent = self.parent_of(update);
+        let child = ChildSession::of(update);
+        if !self.tools.contains_key(id) {
+            if let Some(call) = parent.as_ref().and_then(|parent| self.tools.get_mut(parent)) {
+                call.tool_uses += 1;
+            }
+            self.seen += 1;
+            let tool = Tool {
+                parent,
+                session: child.as_ref().map(|child| child.id.clone()),
+                order: self.seen,
+                ..Tool::default()
+            };
+            self.tools.insert(id.to_owned(), tool);
+        }
+        let tool = self.tools.get_mut(id).expect("inserted above");
+        tool.merge(update);
+        if let Some(child) = &child {
+            tool.title = child.strip(&tool.title);
+        }
+        tool
     }
 
     fn tool_update(&mut self, update: &Value, deltas: &mut Vec<Delta>) {
@@ -910,21 +1127,27 @@ impl Bridge {
         if id.is_empty() || self.closed.contains(&id) {
             return;
         }
-        let tool = self.tools.entry(id.clone()).or_default();
-        tool.merge(update);
+        let refused = self.refused.contains(&id);
+        let tool = self.tool(&id, update);
         let key = ItemKey::Provider(id.clone());
+        let parent = tool.parent.clone();
         let status = match tool.status.as_str() {
             "completed" => Some(ItemStatus::Completed),
-            "failed" if self.refused.contains(&id) => Some(ItemStatus::Declined),
+            "failed" if refused => Some(ItemStatus::Declined),
             "failed" => Some(ItemStatus::Failed),
             _ => None,
         };
         match status {
             Some(status) => {
+                let shape = tool.shape();
+                // What its sub-agent was saying ends with it.
+                if let Some(stream) = self.streams.remove(&Some(id.clone())) {
+                    close_stream(stream, Some(&id), deltas);
+                }
                 deltas.push(Delta::ItemClose(ItemClose {
-                    parent: None,
+                    parent: parent_key(parent.as_deref()),
                     key,
-                    shape: tool.shape(),
+                    shape,
                     status,
                 }));
                 self.tools.remove(&id);
@@ -932,9 +1155,14 @@ impl Bridge {
             }
             None if !tool.opened && tool.has_details() => {
                 tool.opened = true;
+                let shape = tool.shape();
                 // The core ends the text stream above a tool call; so do we.
-                self.stream = None;
-                deltas.push(Delta::ItemOpen(ItemOpen { parent: None, key, shape: tool.shape() }));
+                self.streams.remove(&parent);
+                deltas.push(Delta::ItemOpen(ItemOpen {
+                    parent: parent_key(parent.as_deref()),
+                    key,
+                    shape,
+                }));
             }
             None => {}
         }
@@ -948,18 +1176,22 @@ impl Bridge {
         }
         let call = &params["toolCall"];
         let tool_id = str_field(call, "toolCallId").to_owned();
-        // The request often knows more about the call than the updates so far did.
-        let tool = self.tools.entry(tool_id.clone()).or_default();
-        tool.merge(call);
+        // The request often knows more about the call than the updates so far did. A
+        // sub-agent's request (opencode 2.0) comes in the main session, about its own call.
+        let tool = self.tool(&tool_id, call);
+        let parent = tool.parent.clone();
         if !tool.opened {
             tool.opened = true;
-            self.stream = None;
+            let shape = tool.shape();
+            self.streams.remove(&parent);
             output.deltas.push(Delta::ItemOpen(ItemOpen {
-                parent: None,
+                parent: parent_key(parent.as_deref()),
                 key: ItemKey::Provider(tool_id.clone()),
-                shape: tool.shape(),
+                shape,
             }));
         }
+        let tool = &self.tools[&tool_id];
+        let child = ChildSession::of(call);
 
         // Full answers for the user: whatever the agent's rules still ask about is allowed.
         let approved = self.mode == Some(PermissionMode::Full);
@@ -1001,13 +1233,24 @@ impl Bridge {
             item: Some(ItemKey::Provider(tool_id.clone())),
             request: InteractionRequest::Approval(ApprovalRequest {
                 title: format!("Allow {}?", if tool.kind.is_empty() { "this" } else { &tool.kind }),
-                detail: Some(str_field(call, "title").to_owned()).filter(|title| !title.is_empty()),
+                detail: Some(str_field(call, "title")).filter(|title| !title.is_empty()).map(
+                    |title| child.as_ref().map_or(title.to_owned(), |child| child.strip(title)),
+                ),
                 options: options.clone(),
             }),
         }));
         let offered = options.into_iter().map(|option| option.id).collect();
         self.approvals.insert(request_id, Approval { id, tool: tool_id, rejecting, offered });
     }
+}
+
+fn close_stream(stream: Stream, parent: Option<&str>, deltas: &mut Vec<Delta>) {
+    deltas.push(Delta::ItemTextClose(TextClose {
+        parent: parent_key(parent),
+        key: stream_key(stream, parent),
+        channel: stream.channel(),
+        text: None,
+    }));
 }
 
 impl LineBridge for Bridge {
@@ -1117,6 +1360,55 @@ mod tests {
     }
 
     #[test]
+    fn diffs_from_the_content_or_else_the_input() {
+        let entry =
+            json!({"type": "diff", "oldText": "one\ntwo\nthree\n", "newText": "one\n2\nthree\n"});
+        assert_eq!(diff_of(&entry).as_deref(), Some("-two\n+2"));
+        let created = json!({"type": "diff", "oldText": null, "newText": "ok"});
+        assert_eq!(diff_of(&created).as_deref(), Some("+ok"));
+        assert_eq!(diff_of(&json!({"type": "diff", "oldText": "same", "newText": "same"})), None);
+
+        let mut write = Tool::default();
+        write.merge(
+            &json!({"kind": "edit", "status": "in_progress", "locations": [{"path": "/w/a"}],
+            "rawInput": {"path": "a", "content": "hi\nthere"}}),
+        );
+        let ItemShape::FileChange(change) = write.shape() else { panic!("a file change") };
+        assert_eq!((change.path.as_str(), change.diff.as_deref()), ("/w/a", Some("+hi\n+there")));
+        // The agent's own diff wins once it comes.
+        write.merge(&json!({"content": [{"type": "diff", "oldText": "", "newText": "hi"}]}));
+        let ItemShape::FileChange(change) = write.shape() else { panic!("a file change") };
+        assert_eq!(change.diff.as_deref(), Some("+hi"));
+    }
+
+    #[test]
+    fn opencode_s_exit_note_and_sub_agent_tags_are_left_out() {
+        let mut shell = Tool::default();
+        shell.merge(&json!({"kind": "execute", "status": "completed",
+            "rawInput": {"command": "ls x"},
+            "content": [{"type": "content", "content": {"type": "text", "text": "no x\n"}},
+                        {"type": "content", "content": {"type": "text", "text": "Exited with code 2"}}],
+            "rawOutput": {"metadata": {"exit": 2}}}));
+        let ItemShape::Command(command) = shell.shape() else { panic!("a command") };
+        assert_eq!((command.output.as_deref(), command.exit_code), (Some("no x\n"), Some(2)));
+
+        assert_eq!(
+            subagent_report(
+                "<subagent sessionID=\"ses_1\" state=\"completed\">\nDone.\n</subagent>"
+            ),
+            "Done."
+        );
+        assert_eq!(
+            subagent_report(
+                "<task id=\"ses_1\" state=\"completed\">\n<task_result>\nEmpty.\n</task_result>\n</task>"
+            ),
+            "Empty."
+        );
+        assert_eq!(subagent_report("plain"), "plain");
+        assert_eq!(subagent_report("<tasks>x</tasks>"), "<tasks>x</tasks>");
+    }
+
+    #[test]
     fn a_task_for_a_sub_agent_is_a_sub_agent_s_call() {
         let mut tool = Tool::default();
         tool.merge(&json!({"kind": "think", "title": "Explore the repo", "status": "pending",
@@ -1161,6 +1453,67 @@ mod tests {
         bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#);
         assert_eq!(bridge.prompt("go").deltas, [Delta::TurnOpen]);
         bridge
+    }
+
+    fn subagent_call(id: &str, description: &str, child: Option<Value>) -> String {
+        let mut call = json!({"sessionUpdate": "tool_call_update", "toolCallId": id,
+            "kind": "think", "title": "subagent", "status": "in_progress",
+            "rawInput": {"agent": "general", "description": description, "prompt": "p"}});
+        if let Some(child) = child {
+            call["_meta"] = json!({"opencode/child-session": child});
+        }
+        update(call)
+    }
+
+    fn opened_parent(output: &Output) -> Option<ItemKey> {
+        output.deltas.iter().find_map(|delta| match delta {
+            Delta::ItemOpen(open) => open.parent.clone(),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn sub_agents_steps_find_their_calls() {
+        let mut bridge = running();
+        bridge.on_line(&subagent_call("a1", "Look at A", None));
+        bridge.on_line(&subagent_call("a2", "Look at B", None));
+        let step = |id: &str, child: Value| {
+            update(json!({"sessionUpdate": "tool_call", "toolCallId": id, "kind": "read",
+                "title": format!("{}: read", child["title"].as_str().unwrap()), "status": "pending",
+                "rawInput": {"path": "x"}, "_meta": {"opencode/child-session": child}}))
+        };
+        let child_b = json!({"id": "chB", "parentID": "s", "depth": 1, "title": "Look at B"});
+        let child_a = json!({"id": "chA", "parentID": "s", "depth": 1, "title": "Look at A"});
+        // By description, whichever starts first.
+        let b = bridge.on_line(&step("chB:c1", child_b.clone()));
+        assert_eq!(opened_parent(&b), Some(ItemKey::Provider("a2".into())));
+        let a = bridge.on_line(&step("chA:c1", child_a.clone()));
+        assert_eq!(opened_parent(&a), Some(ItemKey::Provider("a1".into())));
+        assert_eq!(bridge.tools["chA:c1"].title, "read", "the description prefix goes");
+
+        // A sub-agent's own sub-agent goes under the call its session made.
+        bridge.on_line(&subagent_call("chA:c2", "Deeper", Some(child_a.clone())));
+        let grandchild = json!({"id": "chG", "parentID": "chA", "depth": 2, "title": "Deeper"});
+        let deep = bridge.on_line(&step("chG:c1", grandchild));
+        assert_eq!(opened_parent(&deep), Some(ItemKey::Provider("chA:c2".into())));
+
+        // A child nobody started is shown flat, and its text is left out.
+        let stray = json!({"id": "chX", "parentID": "s", "depth": 1, "title": "?"});
+        assert_eq!(opened_parent(&bridge.on_line(&step("chX:c1", stray.clone()))), None);
+        let text = update(json!({"sessionUpdate": "agent_message_chunk",
+            "content": {"type": "text", "text": "hi"}, "_meta": {"opencode/child-session": stray}}));
+        assert!(bridge.on_line(&text).deltas.is_empty());
+
+        // Claude's ACP agent names the call outright.
+        let named =
+            update(json!({"sessionUpdate": "tool_call", "toolCallId": "t9", "kind": "read",
+            "title": "read", "status": "pending", "rawInput": {"path": "y"},
+            "_meta": {"claudeCode": {"parentToolUseId": "a1"}}}));
+        assert_eq!(opened_parent(&bridge.on_line(&named)), Some(ItemKey::Provider("a1".into())));
+
+        // The calls count their sub-agent's steps.
+        assert_eq!(bridge.tools["a1"].tool_uses, 3);
+        assert_eq!(bridge.tools["a2"].tool_uses, 1);
     }
 
     #[test]

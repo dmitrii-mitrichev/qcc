@@ -20,9 +20,12 @@ the settings. In the CLI it is always available.
 
 qcc asks the agent itself for the list of models instead of keeping its own: Claude Code answers
 `initialize` in stream-json (the same list as in `/model`), Codex answers `model/list` in
-`codex app-server`, opencode answers `opencode models --verbose`. The request costs nothing: no message is
-sent to the agent, and the process exits right after the answer (or after 20 s). The daemon
-remembers the answer until `--refresh`.
+`codex app-server`, opencode answers `opencode models --verbose` (1.x) or
+`opencode api --standalone GET /api/model` (2.x, which has no `--verbose`; `--standalone` keeps it
+from starting opencode's background service and leaving it running). Which one, qcc learns from
+`opencode --version`, run before each listing. The request costs nothing: no message is sent to the
+agent, and the process exits right after the answer (or after 20 s). The daemon remembers the
+answer until `--refresh`.
 
 ```sh
 qcc provider models claude-code [--refresh]   # ids for `thread spawn --model` and effort levels
@@ -36,9 +39,8 @@ as is.
 Effort is how deeply the model thinks. Each model has its own levels, and the agent names them
 itself: Claude Code reports `supportedEffortLevels` in the same `initialize` answer (passed with
 the `--effort` flag); Codex reports `supportedReasoningEfforts` and `defaultReasoningEffort` in
-`model/list` (passed as `model_reasoning_effort`); opencode lists a model's `variants` in
-`opencode models --verbose` (set through the session's `thought_level` option over ACP, after the
-model). opencode does not say which level is its default. Without an effort the agent works at its
+`model/list` (passed as `model_reasoning_effort`); opencode lists a model's `variants` in its
+model listing (set through the session's `thought_level` option over ACP, after the model). opencode does not say which level is its default. Without an effort the agent works at its
 default level; a level the agent does not offer for the model is reported as a warning in the
 thread and the turn goes on at the agent's own level.
 
@@ -210,10 +212,14 @@ configuration stays. If you set `OPENCODE_CONFIG_CONTENT` for opencode in qcc's 
 
 - **`ask`**: file edits, commands, web fetches, files outside the project and any other tool are
   asked about (`session/request_permission`); reading, searching, the task list and the looking
-  commands listed below go through, `.env` files are asked about. Sub-agents (`task`) may only
-  look: before 2.0, opencode never passed a sub-agent's permission request on and the turn hung,
-  and qcc sets the rules before it knows the version. Only opencode's own `general` and `explore`
-  sub-agents run; others are refused. A refusal reaches the agent, which usually stops there.
+  commands listed below go through, `.env` files are asked about. Only opencode's own `general`
+  and `explore` sub-agents run (`task`, `subagent` in 2.0); others are refused. On opencode 2.0
+  sub-agents work under the same rules and their questions come to you under their call. Before
+  2.0 opencode never passed a sub-agent's permission request on and the turn hung, so there they
+  may only look. The rules are set before the agent starts and tells its version, so qcc uses the
+  version it last learned (from `opencode --version` before a model listing, or from an earlier
+  session's handshake); until it knows one, sub-agents may only look. A refusal reaches the agent,
+  which usually stops there; opencode 2.0 ends the turn, which shows as interrupted.
 - **`full`**: everything is allowed, outside the project too, so nothing is asked; should a
   request come anyway, the bridge allows it once.
 
@@ -226,10 +232,11 @@ A thread keeps a mode an agent no longer offers (opencode once had `read-only` a
 (`read-only` for opencode) stops the start with an error until you pick another one. A default
 mode in the agent's settings or an automation's mode is carried over the same way.
 
-`opencode acp` also runs opencode's HTTP server on `127.0.0.1` (port 4096, or a random one when
-that is taken), which can run anything the agent can. qcc starts every opencode session with a
-random `OPENCODE_SERVER_PASSWORD`, so other programs on the machine get `401`. opencode 2.0
-protects the server with a random password of its own.
+`opencode acp` 1.x also runs opencode's HTTP server on `127.0.0.1` (port 4096, or a random one
+when that is taken), which can run anything the agent can. qcc starts every opencode session with a
+random `OPENCODE_SERVER_PASSWORD`, so other programs on the machine get `401`. opencode 2.0 runs a
+server of its own for each `opencode acp` (`serve --stdio`, a random port, a random password), which
+exits with it.
 
 `read-only` is the strictest mode, so any thread may start a child in it. A provider declares it
 only when it can enforce it, not just tell the agent:
@@ -310,7 +317,7 @@ list of each thread:
 | ----------- | -------------------------------------------------- |
 | Claude Code | its task tools (`TaskCreate`, `TaskUpdate`, `TaskList`), or `TodoWrite` |
 | Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
-| opencode    | its `todowrite` tool (any ACP agent's `plan` updates too) |
+| opencode    | its `todowrite` tool, before 2.0 (2.0 has none; any ACP agent's `plan` updates too) |
 | echo        | `/todo [x] done; [~] in progress; to do` sets one  |
 
 Each entry is to do, in progress or done. An entry in progress may also say what it is doing
@@ -387,7 +394,7 @@ What ends a wait:
 ## Sub-agents
 
 An agent can hand part of its work to a sub-agent of its own: Claude Code's `Agent` tool, Codex's
-multi-agent `spawn_agent`, opencode's `task` tool. The sub-agent's steps — what it thought, read,
+multi-agent `spawn_agent`, opencode's `task` tool (`subagent` in 2.0). The sub-agent's steps — what it thought, read,
 ran and said — are not the thread's: in the timeline they go under the call that runs it instead
 of between the thread's own items. Each step is an item of the timeline like any other, with a
 `parent`: the id of that call. The call itself is a tool item with `subagent` (its short task, its
@@ -398,7 +405,7 @@ output is what the sub-agent reported back.
 | ----------- | ------------------------------------------------------------------------------ |
 | Claude Code | every step, as it finishes (its messages come whole, not streamed), also of one in the background after its turn ended |
 | Codex       | every step, streamed: a sub-agent is a thread of its own on the same connection |
-| opencode    | only the call and its result: ACP does not report the session a task runs in   |
+| opencode    | 2.0: every step, streamed, with its calls counted: opencode sends them in the thread's session. 1.x: only the call and its result, as ACP does not report the session a task runs in |
 | echo        | `/subagent <task>` runs one; `/subagent-bg <ms> <task>` one in the background, a step every `<ms>` |
 
 How a sub-agent reports back depends on the agent. A Claude Code sub-agent either ends with its
@@ -481,7 +488,7 @@ every turn and when the session starts, the bridge sends it the `get_context_usa
 as a `context/usage` event, together with the contents of the large parts (which memory files, MCP
 tools and skills take how much). The thread projection keeps only the parts (`context`). opencode
 tells the window size with its usage reports; a new session takes it from `limit.context` in
-`opencode models --verbose` already when it starts (once the models were listed, see
+its model listing already when it starts (once the models were listed, see
 [Attachments](#attachments)), so the window is known before the first turn. Parts
 marked "deferred" are known to the agent but not loaded into the window. Codex and opencode do not
 give a breakdown. For them the app shows an estimate from the usage reports (the smallest request
@@ -565,8 +572,8 @@ The bridge decides how an attachment reaches the agent. A provider that declared
 capability (visible in `qcc plugin list`) gets the bytes of images (PNG, JPEG, GIF, WebP) and passes
 them to the agent as images: Claude Code as stream-json image blocks, Codex as `localImage` with the
 path of the copy, opencode as an ACP image block if the agent said during the handshake that it
-accepts images and its model does not say otherwise (`capabilities.input.image` in
-`opencode models --verbose`; `opencode/big-pickle`, for one, takes no images). The model's details
+accepts images and its model does not say otherwise (`capabilities.input` in its model listing;
+`opencode/big-pickle`, for one, takes no images). The model's details
 are known once its models were listed (the model picker in the app, `qcc provider models`) since the
 daemon started; until then the agent's word holds. Other files (and images for an agent without this capability) reach the agent as a
 note listing the paths of the copies, and the agent reads them itself.
@@ -597,9 +604,11 @@ project's own skills (`.claude/skills`, `.agents/skills` there) are among them; 
 asks this way for the skills it offers after `/`. The list is requested from the agent itself, without a model request: Claude Code
 answers `reload_skills` in stream-json, Codex answers `skills/list` in app-server. opencode tells
 its skills only inside a session, so qcc reads its folders the way its documentation says it does:
-`.opencode/skills`, `.agents/skills`, `.claude/skills` in the working directory (not in the folders
-above it, which opencode also reads) and `~/.config/opencode/skills`, `~/.agents/skills`,
-`~/.claude/skills`. Turning these skills on and off is up to the agent's own configuration.
+`.opencode/skills` (and `skill/`), `.agents/skills`, `.claude/skills` in the working directory (not
+in the folders above it, which opencode also reads) and `~/.config/opencode/skills` (and `skill/`),
+`~/.agents/skills`, `~/.claude/skills`. opencode's own skills (`customize-opencode` in 1.x,
+`opencode` and `report` in 2.0) are not listed. Turning these skills on and off is up to the
+agent's own configuration.
 
 Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or
 `built-in`; `qcc provider skills` marks the latter `built-in`). The provider decides from what the
@@ -626,7 +635,7 @@ the skills:
   (`/color`, `/focus`, `/design`, `/ultrareview`, …). Claude Code runs a command only from a
   message that is a plain string starting with it, so such a message goes exactly as written; what
   qcc would add to it (notes, the paths of attached files) comes with the next message.
-- **opencode**: its built-in `/init` and `/review`, and the commands in `.opencode/commands` (and
+- **opencode**: its built-in `/init`, `/review` and `/compact`, and the commands in `.opencode/commands` (and
   `command/`), `~/.config/opencode/commands` and the `commands` table of `opencode.json`, read from
   disk like its skills. In ACP it runs a prompt that starts with a command or a skill's name as
   that command or with that skill, so the message goes first in the prompt.

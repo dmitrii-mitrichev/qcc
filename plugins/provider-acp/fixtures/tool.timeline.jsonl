@@ -4,8 +4,8 @@
 {"type":"session/identified","provider_session":"ses_e218de0d2ffe7roMOzVTEw3o5g"}
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"fileChange","path":"/work/made.txt"}}
-{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"fileChange","path":"/work/made.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_2","text":"done"}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"done"}}

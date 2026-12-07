@@ -1,0 +1,22 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Remember the word APPLE. Reply with exactly: ok"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_dae5de308ffevgi2bkWwBdJ1HX"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The user asked"}
+{"type":"item/text/delta","item_id":"item_1","text":" me to remember the word APPLE and reply with exactly \""}
+{"type":"item/text/delta","item_id":"item_1","text":"ok\"."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user asked me to remember the word APPLE and reply with exactly \"ok\"."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_2","text":"ok"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"agentMessage","text":"ok"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":9073,"output_tokens":19},"last":{"input_tokens":9073,"output_tokens":19},"model_context_window":1000000,"context_used":9092}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ses_dae5de308ffevgi2bkWwBdJ1HX"}
+{"type":"thread/status","status":"idle"}
+{"type":"turn/started","turn_id":"turn_2"}
+{"type":"thread/status","status":"active"}
+{"type":"session/compacted","compaction":{"tokens_before":9092}}
+{"type":"turn/completed","turn_id":"turn_2","status":"completed","point":"ses_dae5de308ffevgi2bkWwBdJ1HX"}
+{"type":"thread/status","status":"idle"}

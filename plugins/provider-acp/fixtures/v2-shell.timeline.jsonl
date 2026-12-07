@@ -1,0 +1,21 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Run the shell command: ls nonexistent-dir. Then say done."}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_dae5e89f9ffenD5smGgawvqTCw"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The user wants me to run `"}
+{"type":"item/text/delta","item_id":"item_1","text":"ls nonexistent-dir` and then say done. Simple task - the"}
+{"type":"item/text/delta","item_id":"item_1","text":" command will fail, which is expected, and I just"}
+{"type":"item/text/delta","item_id":"item_1","text":" report \"done\"."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to run `ls nonexistent-dir` and then say done. Simple task - the command will fail, which is expected, and I just report \"done\"."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"command","command":"shell","cwd":"/work"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"command","command":"ls nonexistent-dir","cwd":"/work","output":"ls: cannot access 'nonexistent-dir': No such file or directory\n","exit_code":2}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"Done.\n\n(The command failed as expected — `nonexistent-dir` doesn't exist"}
+{"type":"item/text/delta","item_id":"item_3","text":", exit code 2.)"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"Done.\n\n(The command failed as expected — `nonexistent-dir` doesn't exist, exit code 2.)"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":17072,"output_tokens":72,"cached_input_tokens":1152},"last":{"input_tokens":17072,"output_tokens":72,"cached_input_tokens":1152},"model_context_window":1000000,"context_used":9172}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ses_dae5e89f9ffenD5smGgawvqTCw"}
+{"type":"thread/status","status":"idle"}

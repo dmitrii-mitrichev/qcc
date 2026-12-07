@@ -10,7 +10,7 @@ pub mod opencode;
 use std::collections::HashMap;
 
 use qcc_plugin_sdk::prelude::*;
-use qcc_plugin_sdk::stdio::{Probes, Sessions, exit_reason};
+use qcc_plugin_sdk::stdio::{ProbeParser, Probes, Sessions, exit_reason};
 
 use bridge::{Bridge, Config, Prompt};
 use catalog::{Catalog, Fs, Location, Place};
@@ -20,13 +20,16 @@ struct Agent {
     name: &'static str,
     program: &'static str,
     args: &'static [&'static str],
-    /// The arguments that make it print its models: `provider/model` lines, each followed by
-    /// the model's details as JSON or by nothing.
-    models_args: Option<&'static [&'static str]>,
+    /// The arguments that make it print its version, for what has to be decided before a session
+    /// can tell it: how to list the models, the rules of `permission_env`.
+    version_args: Option<&'static [&'static str]>,
+    /// How to list its models without a session, by its major version (`None`: not known).
+    models: Option<fn(Option<u64>) -> models::ModelsListing>,
     /// The modes qcc offers. The bridge answers the agent's permission requests by the mode;
     /// `permission_env` makes the agent ask about what the mode wants asked.
     permission_modes: &'static [PermissionMode],
-    /// Sets the agent's own rules for a mode in its environment; returns a warning for the user.
+    /// Sets the agent's own rules for a mode in its environment, for its major version as last
+    /// learned; returns a warning for the user.
     permission_env: Option<PermissionEnv>,
     /// The variable that sets the password of the agent's local server, given a fresh random one
     /// per process: other programs on the machine must not drive the agent through it.
@@ -51,7 +54,9 @@ struct Agent {
 const OPENCODE_CATALOG: Catalog = Catalog {
     skills: &[
         Location { place: Place::Project, path: ".opencode/skills" },
+        Location { place: Place::Project, path: ".opencode/skill" },
         Location { place: Place::Home, path: ".config/opencode/skills" },
+        Location { place: Place::Home, path: ".config/opencode/skill" },
         Location { place: Place::Project, path: ".agents/skills" },
         Location { place: Place::Home, path: ".agents/skills" },
         Location { place: Place::Project, path: ".claude/skills" },
@@ -69,7 +74,8 @@ const OPENCODE_CATALOG: Catalog = Catalog {
         Location { place: Place::Home, path: ".config/opencode/opencode.json" },
         Location { place: Place::Home, path: ".config/opencode/opencode.jsonc" },
     ],
-    // What `available_commands_update` lists besides the files (opencode 1.19).
+    // What `available_commands_update` lists besides the files (opencode 1.19 and 2.0; 1.19 runs
+    // `compact` too without listing it).
     builtin: &[
         ("init", "guided AGENTS.md setup", None),
         (
@@ -77,6 +83,7 @@ const OPENCODE_CATALOG: Catalog = Catalog {
             "review changes [commit|branch|pr], defaults to uncommitted",
             Some("[commit|branch|pr]"),
         ),
+        ("compact", "Compact the session", None),
     ],
 };
 
@@ -108,7 +115,7 @@ impl Fs for HostFs {
     }
 }
 
-type PermissionEnv = fn(PermissionMode, &mut Vec<(String, String)>) -> Option<String>;
+type PermissionEnv = fn(PermissionMode, Option<u64>, &mut Vec<(String, String)>) -> Option<String>;
 
 struct SessionUsage {
     before: u64,
@@ -123,7 +130,8 @@ const AGENTS: &[Agent] = &[Agent {
     name: "opencode",
     program: "opencode",
     args: &["acp"],
-    models_args: Some(&["models", "--verbose"]),
+    version_args: Some(&["--version"]),
+    models: Some(opencode::models_listing),
     // Ask and Full only: Auto needs a reviewer opencode does not have, and read-only and
     // accept-edits are not worth their rules.
     permission_modes: &[PermissionMode::Ask, PermissionMode::Full],
@@ -156,6 +164,12 @@ struct AcpProvider {
     envs: HashMap<String, Vec<(String, String)>>,
     /// Running `session_usage` reads by process: the thread and the output so far.
     usage_reads: HashMap<u64, (String, Vec<u8>)>,
+    /// The agent's major version, once a version read or a session told it.
+    version: Option<u64>,
+    /// Running version reads by process: the output so far. Each is a model listing's first step
+    /// (a fraction of a second); the listing answers the request deferred with the read's process
+    /// id.
+    version_reads: HashMap<u64, Vec<u8>>,
 }
 
 impl Provider for AcpProvider {
@@ -190,7 +204,7 @@ impl Provider for AcpProvider {
         let mut env = start.env;
         let mut warnings = Vec::new();
         if let (Some(mode), Some(apply)) = (start.permission_mode, self.agent.permission_env) {
-            warnings.extend(apply(mode, &mut env));
+            warnings.extend(apply(mode, self.version, &mut env));
         }
         if let Some(name) = self.agent.server_password_env {
             env.retain(|(set, _)| set != name);
@@ -279,19 +293,79 @@ impl Provider for AcpProvider {
     }
 
     fn models(&mut self) -> Result<Reply<Vec<ModelInfo>>, String> {
-        let Some(args) = self.agent.models_args else { return Ok(Reply::Now(Vec::new())) };
-        let options = process::SpawnOptions {
-            program: self.agent.program.into(),
-            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
-            env: Vec::new(),
-            cwd: None,
-        };
-        let probe = Box::new(models::ModelsProbe::new(self.agent.name, self.models.clone()));
+        if self.agent.models.is_none() {
+            return Ok(Reply::Now(Vec::new()));
+        }
+        // Read every time: the agent may have been upgraded since it was last listed.
+        if let Some(args) = self.agent.version_args {
+            let process = process::spawn(&self.options(args))?;
+            if let Err(error) = process::close_stdin(process) {
+                let _ = process::kill(process);
+                return Err(error);
+            }
+            self.version_reads.insert(process, Vec::new());
+            return Ok(Reply::Later(process));
+        }
+        let (options, probe) = self.models_probe();
         Ok(Reply::Later(self.probes.start(&options, &[], probe)?))
     }
 }
 
 impl AcpProvider {
+    fn options(&self, args: &[&str]) -> process::SpawnOptions {
+        process::SpawnOptions {
+            program: self.agent.program.into(),
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+            env: Vec::new(),
+            cwd: None,
+        }
+    }
+
+    /// The model listing for the version known now.
+    fn models_probe(&self) -> (process::SpawnOptions, Box<dyn ProbeParser>) {
+        let listing = self.agent.models.map(|listing| listing(self.version));
+        let (args, format) = listing
+            .map_or((&[][..], models::Format::Lines), |listing| (listing.args, listing.format));
+        (self.options(args), models::probe(format, self.agent.name, self.models.clone()))
+    }
+
+    /// A process event of a version read; returns it back when it is not one. When the read ends,
+    /// the model listing it was for starts.
+    fn on_version_read(&mut self, event: ProcessEvent) -> Option<ProcessEvent> {
+        let Some(output) = self.version_reads.get_mut(&event.process()) else {
+            return Some(event);
+        };
+        match event {
+            ProcessEvent::Stdout { data, .. } => output.extend_from_slice(&data),
+            ProcessEvent::Stderr { .. } => {}
+            ProcessEvent::Exit { process, code } => {
+                let output = self.version_reads.remove(&process)?;
+                let major = models::major_version(&String::from_utf8_lossy(&output));
+                match (code, major) {
+                    (Some(0), Some(major)) => self.version = Some(major),
+                    // The listing for older versions is tried; its own error says more.
+                    _ => log::warn(format!(
+                        "cannot tell the version of {} (exit {code:?})",
+                        self.agent.name
+                    )),
+                }
+                let (options, probe) = self.models_probe();
+                if let Err(error) = self.probes.start_answering(process, &options, &[], probe) {
+                    let _ = completions::complete(process, Err(&error));
+                }
+            }
+        }
+        None
+    }
+
+    /// Sessions tell the agent's version in their handshake; the next session's rules use it.
+    fn learn_version(&mut self) {
+        let told = self.sessions.bridges_mut().find_map(|(_, bridge)| bridge.agent_major());
+        if told.is_some() {
+            self.version = told;
+        }
+    }
+
     /// Start reading what the sessions that asked for it spent.
     fn read_usage(&mut self) {
         let Some(usage) = &self.agent.session_usage else { return };
@@ -375,6 +449,8 @@ impl Plugin for Acp {
                     models: models::ModelTable::default(),
                     envs: HashMap::new(),
                     usage_reads: HashMap::new(),
+                    version: None,
+                    version_reads: HashMap::new(),
                 })
                 .collect();
         }
@@ -383,8 +459,11 @@ impl Plugin for Acp {
 
     fn on_process(&mut self, mut event: ProcessEvent) {
         for provider in &mut self.providers {
-            let unclaimed =
-                provider.probes.on_process(event).and_then(|event| provider.on_usage_read(event));
+            let unclaimed = provider
+                .probes
+                .on_process(event)
+                .and_then(|event| provider.on_usage_read(event))
+                .and_then(|event| provider.on_version_read(event));
             match unclaimed {
                 Some(unclaimed) => event = unclaimed,
                 None => return,
@@ -393,6 +472,7 @@ impl Plugin for Acp {
         let process = event.process();
         if let Some(provider) = self.providers.iter_mut().find(|p| p.sessions.owns(process)) {
             provider.sessions.on_process(event);
+            provider.learn_version();
             provider.read_usage();
         }
     }
