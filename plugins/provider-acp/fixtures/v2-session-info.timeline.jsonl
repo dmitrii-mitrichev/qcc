@@ -1,0 +1,25 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"What does calc.py define? Answer in one short sentence, do not edit anything."}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_dae350b65ffeyDlnCa5jTMY181"}
+{"type":"session/model","model":"zai-coding-plan/glm-5.3-flash"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The"}
+{"type":"item/text/delta","item_id":"item_1","text":" user wants to know what calc.py"}
+{"type":"item/text/delta","item_id":"item_1","text":" defines. Let me find and read the file."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants to know what calc.py defines. Let me find and read the file."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"search","query":"**/calc.py"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"search","query":"**/calc.py"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"fileRead","path":"/work/calc.py"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"fileRead","path":"/work/calc.py"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_4","text":"`calc.py` defines a single function `add(a, b)` that"}
+{"type":"item/text/delta","item_id":"item_4","text":" returns the"}
+{"type":"item/text/delta","item_id":"item_4","text":" sum of its two arguments."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","type":"agentMessage","text":"`calc.py` defines a single function `add(a, b)` that returns the sum of its two arguments."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":5136,"output_tokens":79,"cached_input_tokens":10048},"last":{"input_tokens":5136,"output_tokens":79,"cached_input_tokens":10048},"model_context_window":1000000,"context_used":5141}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ses_dae350b65ffeyDlnCa5jTMY181"}
+{"type":"thread/status","status":"idle"}
+{"type":"session/title","title":"What calc.py defines"}

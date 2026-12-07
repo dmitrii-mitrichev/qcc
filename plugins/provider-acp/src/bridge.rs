@@ -37,6 +37,8 @@ enum Call {
     SetModel,
     SetEffort,
     Prompt,
+    /// `session/list`, for the session's title.
+    List,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -138,6 +140,9 @@ pub struct Config {
     pub mcp_servers: Vec<McpServer>,
     /// The prompt that makes the agent compact its context; `None`: it cannot.
     pub compact_command: Option<&'static str>,
+    /// How the titles of sessions the agent has not named yet start (`New session - <date>`):
+    /// they are no names for a thread.
+    pub untitled_prefix: Option<&'static str>,
     /// What the agent's model listing said of each model.
     pub models: ModelTable,
     /// The agent's versions whose major is below this count only the turn's last model request in
@@ -181,6 +186,13 @@ pub struct Bridge {
     fork: bool,
     /// The agent forks sessions: each turn ends at a point to fork from.
     can_fork: bool,
+    /// The agent lists its sessions with their titles (`session/list`).
+    can_list: bool,
+    untitled_prefix: Option<&'static str>,
+    /// The session's title as last reported.
+    title: Option<String>,
+    /// The model and effort the session runs as last reported.
+    running: Option<(Option<String>, Option<String>)>,
     /// The agent's session, once it is ready for prompts.
     session: Option<String>,
     /// `session/load` replays the old conversation as updates; they are not news.
@@ -472,6 +484,7 @@ impl Bridge {
             context,
             mcp_servers,
             compact_command,
+            untitled_prefix,
             models,
             last_request_usage_before,
         } = config;
@@ -487,6 +500,10 @@ impl Bridge {
             resume,
             fork,
             can_fork: false,
+            can_list: false,
+            untitled_prefix,
+            title: None,
+            running: None,
             session: None,
             replaying: false,
             waiting: VecDeque::new(),
@@ -720,6 +737,7 @@ impl Bridge {
                 let can_resume = capabilities["sessionCapabilities"].get("resume").is_some();
                 let can_load = capabilities["loadSession"].as_bool().unwrap_or(false);
                 self.can_fork = capabilities["sessionCapabilities"].get("fork").is_some();
+                self.can_list = capabilities["sessionCapabilities"].get("list").is_some();
                 let http = capabilities["mcpCapabilities"]["http"].as_bool().unwrap_or(false);
                 self.images =
                     capabilities["promptCapabilities"]["image"].as_bool().unwrap_or(false);
@@ -812,6 +830,7 @@ impl Bridge {
                 self.learn_context_window(&mut output.deltas);
                 // Even on the old model the effort is worth setting if the agent offers it.
                 self.configuring = self.set_effort(output);
+                self.report_running(&mut output.deltas);
                 self.send_next_prompt(output);
             }
             (Call::SetEffort, result) => {
@@ -823,6 +842,7 @@ impl Bridge {
                     ))),
                 }
                 self.configuring = false;
+                self.report_running(&mut output.deltas);
                 self.send_next_prompt(output);
             }
             (Call::Prompt, result) => {
@@ -832,8 +852,12 @@ impl Bridge {
                 } else {
                     self.prompt_finished(result, &mut output.deltas);
                 }
+                self.ask_title(output);
                 self.send_next_prompt(output);
             }
+            (Call::List, Ok(result)) => self.listed(&result, &mut output.deltas),
+            // Only the title is lost; the next turn asks again.
+            (Call::List, Err(_)) => {}
         }
     }
 
@@ -891,8 +915,72 @@ impl Bridge {
         if !self.configuring {
             self.learn_context_window(&mut output.deltas);
             self.configuring = self.set_effort(output);
+            self.report_running(&mut output.deltas);
         }
         self.send_next_prompt(output);
+    }
+
+    /// The model and effort the session runs, once qcc is done choosing them and whenever they
+    /// change. An effort level called `default` is the agent's choice, which it does not name.
+    fn report_running(&mut self, deltas: &mut Vec<Delta>) {
+        if self.configuring || self.session.is_none() {
+            return;
+        }
+        let current = |category: &str| {
+            let option = self
+                .config_options
+                .as_array()
+                .into_iter()
+                .flatten()
+                .find(|option| str_field(option, "category") == category)?;
+            let value = option.get("currentValue")?.as_str()?;
+            Some(value.to_owned()).filter(|value| !value.is_empty())
+        };
+        let model = current("model");
+        let effort = current("thought_level").filter(|effort| effort != "default");
+        if model.is_none() && effort.is_none() {
+            return;
+        }
+        let running = (model, effort);
+        if self.running.as_ref() == Some(&running) {
+            return;
+        }
+        self.running = Some(running.clone());
+        let (model, effort) = running;
+        deltas.push(Delta::SessionModel(SessionModel { model, effort }));
+    }
+
+    /// After each turn, an agent that lists its sessions is asked for this one's title: agents
+    /// name a session after its first messages, and may not say so (opencode does not).
+    fn ask_title(&mut self, output: &mut Output) {
+        let (true, Some(_)) = (self.can_list, &self.session) else { return };
+        output.writes.push(self.peer.request("session/list", json!({"cwd": self.cwd}), Call::List));
+    }
+
+    /// The listing is newest first, and the session has just been worked on: it is on the first
+    /// page if it is anywhere.
+    fn listed(&mut self, result: &Value, deltas: &mut Vec<Delta>) {
+        let Some(session) = &self.session else { return };
+        let title = result["sessions"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|listed| str_field(listed, "sessionId") == session)
+            .and_then(|listed| listed.get("title"))
+            .and_then(Value::as_str);
+        if let Some(title) = title {
+            self.titled(title, deltas);
+        }
+    }
+
+    fn titled(&mut self, title: &str, deltas: &mut Vec<Delta>) {
+        let title = title.trim();
+        let untitled = self.untitled_prefix.is_some_and(|prefix| title.starts_with(prefix));
+        if title.is_empty() || untitled || self.title.as_deref() == Some(title) {
+            return;
+        }
+        self.title = Some(title.to_owned());
+        deltas.push(Delta::SessionTitle(title.to_owned()));
     }
 
     /// Asks for the chosen effort through the session's `thought_level` option. Whether a request
@@ -986,10 +1074,28 @@ impl Bridge {
         }
     }
 
-    fn update(&mut self, update: &Value, deltas: &mut Vec<Delta>) {
-        if str_field(update, "sessionUpdate") == "config_option_update" {
-            self.remember_options(update);
-            return;
+    /// `own`: about this session, not one of the agent's others (a sub-agent's).
+    fn update(&mut self, update: &Value, own: bool, deltas: &mut Vec<Delta>) {
+        // What the session is rather than what a turn does: it counts whenever it comes.
+        match str_field(update, "sessionUpdate") {
+            "config_option_update" | "available_commands_update" | "session_info_update"
+                if !own => {}
+            "config_option_update" => {
+                self.remember_options(update);
+                self.report_running(deltas);
+                return;
+            }
+            "available_commands_update" => {
+                deltas.push(Delta::SessionCommands(commands(&update["availableCommands"])));
+                return;
+            }
+            "session_info_update" => {
+                let child = update["_meta"].get("opencode/child-session").is_some();
+                if let (false, Some(title)) = (child, update.get("title").and_then(Value::as_str)) {
+                    self.titled(title, deltas);
+                }
+            }
+            _ => {}
         }
         // Outside a turn there is only replayed history and the tail of a cancelled
         // prompt.
@@ -1023,8 +1129,8 @@ impl Bridge {
                 }
             }
             "session_info_update" => self.compacted(update, deltas),
-            // Catalogues and echoes the timeline has no use for.
-            "available_commands_update" | "current_mode_update" | "user_message_chunk" => {}
+            // Echoes the timeline has no use for.
+            "current_mode_update" | "user_message_chunk" => {}
             _ => deltas.push(Delta::Unhandled(update.to_string())),
         }
     }
@@ -1260,7 +1366,11 @@ impl LineBridge for Bridge {
             Incoming::Response { tag, result } => self.response(tag, result, &mut output),
             Incoming::Notification { method, params } => {
                 if method == "session/update" {
-                    self.update(&params["update"], &mut output.deltas);
+                    let own = match (str_field(&params, "sessionId"), &self.session) {
+                        ("", _) | (_, None) => true,
+                        (id, Some(session)) => id == session,
+                    };
+                    self.update(&params["update"], own, &mut output.deltas);
                 }
             }
             Incoming::Request { id, method, params } => {
@@ -1281,6 +1391,29 @@ impl LineBridge for Bridge {
         let error_if_idle = code != Some(0) || !self.waiting.is_empty();
         stdio::exited(self.agent, turn_open, error_if_idle, code, stderr)
     }
+}
+
+/// ACP's `availableCommands`: a name, a description and, for a command that takes input, a hint
+/// of what it takes.
+fn commands(listed: &Value) -> Vec<AgentCommand> {
+    listed
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|command| {
+            let name = command.get("name")?.as_str()?.trim_start_matches('/');
+            Some(AgentCommand {
+                name: name.to_owned(),
+                description: str_field(command, "description").to_owned(),
+                argument_hint: command["input"]
+                    .get("hint")
+                    .and_then(Value::as_str)
+                    .map(str::to_owned),
+                source: None,
+            })
+        })
+        .filter(|command| !command.name.is_empty())
+        .collect()
 }
 
 /// The values of a select option, whose choices may come in groups.
@@ -1630,7 +1763,10 @@ mod tests {
             "result": {"configOptions": options_with_effort("high")}});
         let effort_set = bridge.on_line(&effort_set.to_string());
         assert_eq!(methods(&effort_set), ["session/prompt"]);
-        assert_eq!(effort_set.deltas, [Delta::TurnOpen]);
+        // What it runs is told once qcc is done choosing.
+        let running =
+            SessionModel { model: Some("openai/gpt-5.4".into()), effort: Some("high".into()) };
+        assert_eq!(effort_set.deltas, [Delta::SessionModel(running), Delta::TurnOpen]);
     }
 
     #[test]
@@ -1665,7 +1801,8 @@ mod tests {
         assert!(
             matches!(
                 &ready.deltas[..],
-                [Delta::SessionIdentity(_), Delta::ProviderWarning(w), Delta::TurnOpen] if w.contains("max")
+                [Delta::SessionIdentity(_), Delta::ProviderWarning(w), Delta::SessionModel(_), Delta::TurnOpen]
+                    if w.contains("max")
             ),
             "{:?}",
             ready.deltas
@@ -1679,9 +1816,16 @@ mod tests {
         let refused =
             bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"no"}}"#);
         assert_eq!(methods(&refused), ["session/prompt"]);
+        // The session then runs the level it had.
+        let running =
+            SessionModel { model: Some("openai/gpt-5.4".into()), effort: Some("none".into()) };
         assert_eq!(
             refused.deltas,
-            [Delta::ProviderWarning("could not set the effort: no".into()), Delta::TurnOpen]
+            [
+                Delta::ProviderWarning("could not set the effort: no".into()),
+                Delta::SessionModel(running),
+                Delta::TurnOpen
+            ]
         );
     }
 
@@ -2071,6 +2215,101 @@ mod tests {
         let mut failed = session("1.19.4");
         failed.on_line(DONE);
         assert_eq!(usage(&failed.session_usage(None)), Some((step, step)));
+    }
+
+    #[test]
+    fn after_each_turn_the_agent_is_asked_the_session_s_title() {
+        const INIT_LIST: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"list":{}}}}}"#;
+        let (mut bridge, _) =
+            Bridge::new(Config { untitled_prefix: Some("New session - "), ..config() });
+        bridge.on_line(INIT_LIST);
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#);
+        bridge.prompt("go");
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#);
+        assert_eq!(methods(&done), ["session/list"]);
+        assert_eq!(params(&done.writes[0]), json!({"cwd": "/work"}));
+        let listed = |id: u64, title: &str| {
+            json!({"jsonrpc": "2.0", "id": id, "result": {"sessions": [
+                {"sessionId": "other", "title": "Not this one"},
+                {"sessionId": "s", "title": title}]}})
+            .to_string()
+        };
+        // Not named yet: nothing to tell.
+        assert_eq!(bridge.on_line(&listed(4, "New session - 2026-12-07T18:20:53.126Z")).deltas, []);
+
+        bridge.prompt("more");
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"}}"#);
+        let named = bridge.on_line(&listed(6, " What calc.py defines "));
+        assert_eq!(named.deltas, [Delta::SessionTitle("What calc.py defines".into())]);
+        // Told once; a title the agent sends itself counts the same.
+        bridge.prompt("again");
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":7,"result":{"stopReason":"end_turn"}}"#);
+        assert_eq!(bridge.on_line(&listed(8, "What calc.py defines")).deltas, []);
+        let info = update(json!({"sessionUpdate": "session_info_update", "title": "Renamed"}));
+        assert_eq!(bridge.on_line(&info).deltas, [Delta::SessionTitle("Renamed".into())]);
+
+        // An agent that cannot list is not asked.
+        let mut bridge = running();
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#);
+        assert!(methods(&done).is_empty());
+    }
+
+    #[test]
+    fn the_session_s_commands_are_told_whenever_they_come() {
+        let (mut bridge, _) = Bridge::new(config());
+        bridge.on_line(INIT);
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#);
+        // Outside a turn, as opencode 2 sends them right after `session/new`.
+        let listed = update(
+            json!({"sessionUpdate": "available_commands_update", "availableCommands": [
+            {"name": "init", "description": "guided AGENTS.md setup"},
+            {"name": "review", "description": "review changes", "input": {"hint": "[commit|branch|pr]"}}]}),
+        );
+        let deltas = bridge.on_line(&listed).deltas;
+        let command = |name: &str, description: &str, hint: Option<&str>| AgentCommand {
+            name: name.into(),
+            description: description.into(),
+            argument_hint: hint.map(Into::into),
+            source: None,
+        };
+        assert_eq!(
+            deltas,
+            [Delta::SessionCommands(vec![
+                command("init", "guided AGENTS.md setup", None),
+                command("review", "review changes", Some("[commit|branch|pr]")),
+            ])]
+        );
+        // Another session's (a sub-agent's) are not this one's.
+        let theirs = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "child",
+            "update": {"sessionUpdate": "available_commands_update", "availableCommands": []}}});
+        assert_eq!(bridge.on_line(&theirs.to_string()).deltas, []);
+    }
+
+    #[test]
+    fn the_model_the_session_runs_is_told_and_followed() {
+        let (mut bridge, _) = Bridge::new(config());
+        bridge.on_line(INIT);
+        // No model chosen: the agent's default, and its `default` effort, which it does not name.
+        let new = json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s",
+            "configOptions": options_with_effort("default")}});
+        let ready = bridge.on_line(&new.to_string());
+        let running = |model: &str, effort: Option<&str>| {
+            Delta::SessionModel(SessionModel {
+                model: Some(model.into()),
+                effort: effort.map(Into::into),
+            })
+        };
+        assert_eq!(
+            ready.deltas,
+            [Delta::SessionIdentity("s".into()), running("openai/gpt-5.4", None)]
+        );
+        // The same again is no news; a change the agent made is.
+        let same = update(json!({"sessionUpdate": "config_option_update",
+            "configOptions": options_with_effort("default")}));
+        assert_eq!(bridge.on_line(&same).deltas, []);
+        let changed = update(json!({"sessionUpdate": "config_option_update",
+            "configOptions": options_with_effort("high")}));
+        assert_eq!(bridge.on_line(&changed).deltas, [running("openai/gpt-5.4", Some("high"))]);
     }
 
     #[test]

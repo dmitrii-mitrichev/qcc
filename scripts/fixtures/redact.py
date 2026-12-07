@@ -112,16 +112,36 @@ def claude(msg):
     return msg
 
 
+def slim_options(options):
+    """Config options without the catalogue of models, which names every model of every provider
+    the user signed in to: of it only the current choice is kept."""
+    slim = []
+    for option in options if isinstance(options, list) else []:
+        option = dict(option)
+        if option.get("category") == "model" and isinstance(option.get("options"), list):
+            option["options"] = [choice for choice in option["options"]
+                                 if isinstance(choice, dict)
+                                 and choice.get("value") == option.get("currentValue")]
+        option.pop("description", None)
+        slim.append(option)
+    return slim
+
+
 def acp(msg):
     result = msg.get("result")
     if isinstance(result, dict):
-        for bulky in ("configOptions", "models", "modes"):
+        for bulky in ("models", "modes"):
             result.pop(bulky, None)
+        if "configOptions" in result:
+            result["configOptions"] = slim_options(result["configOptions"])
+        # The other sessions of the working directory are not this recording's.
+        if isinstance(result.get("sessions"), list):
+            result.pop("nextCursor", None)
     update = msg.get("params", {}).get("update") if isinstance(msg.get("params"), dict) else None
-    if isinstance(update, dict) and update.get("sessionUpdate") == "available_commands_update":
-        update["availableCommands"] = []
+    # The commands are kept: record with a temporary HOME, or the user's own skills and
+    # commands are listed too.
     if isinstance(update, dict) and update.get("sessionUpdate") == "config_option_update":
-        update["configOptions"] = []
+        update["configOptions"] = slim_options(update.get("configOptions"))
     return msg
 
 

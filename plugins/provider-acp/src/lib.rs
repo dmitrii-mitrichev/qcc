@@ -43,6 +43,8 @@ struct Agent {
     /// The prompt that makes the agent compact its context (ACP has no request for it). `None`:
     /// it cannot.
     compact_command: Option<&'static str>,
+    /// How the titles of the sessions it has not named yet start.
+    untitled_prefix: Option<&'static str>,
     icon: Option<&'static str>,
     /// For listing skills and commands without a session.
     catalog: Option<&'static Catalog>,
@@ -145,6 +147,7 @@ const AGENTS: &[Agent] = &[Agent {
     }),
     fork: true,
     compact_command: Some("/compact"),
+    untitled_prefix: Some("New session - "),
     icon: Some(include_str!("../icons/opencode.svg")),
     catalog: Some(&OPENCODE_CATALOG),
 }];
@@ -229,6 +232,7 @@ impl Provider for AcpProvider {
             context,
             mcp_servers: start.mcp_servers,
             compact_command: self.agent.compact_command,
+            untitled_prefix: self.agent.untitled_prefix,
             models: self.models.clone(),
             last_request_usage_before: self.agent.session_usage.as_ref().map(|usage| usage.before),
         });

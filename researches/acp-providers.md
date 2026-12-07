@@ -1,8 +1,9 @@
 # ACP-провайдер: как приблизить opencode и других ACP-агентов к Codex и Claude
 
 Статус: исследование закончено (2026-12-07). Сделано по нему: задачи 1–3, 5, 6 (ветка
-`task/20261207-acp-permissions`) и 4 — диалект opencode 2.x (ветка `task/20261207-opencode-2x`, см.
-«Сделано: opencode 2.x» в конце).
+`task/20261207-acp-permissions`), 4 — диалект opencode 2.x (ветка `task/20261207-opencode-2x`, см.
+«Сделано: opencode 2.x» в конце), 9 и 10 — название, фактическая модель и живые команды (ветка
+`task/20261207-acp-session-info`, см. «Сделано: название, модель, команды»).
 Внутренняя заметка: лежит в `researches/`, на сайт не попадает.
 
 Цель — чтобы opencode, а потом и другие ACP-агенты, умели в qcc то же, что `provider-codex` и
@@ -443,9 +444,42 @@ reached») — прямым JSON-RPC и через отдельный демон
 
 Осталось:
 - `additionalDirectories` в `session/new` (2.x объявляет) — каталоги по-прежнему текстом.
-- Название треда от агента (`session_info_update.title`) — п. 9 плана.
+- ~~Название треда от агента (`session_info_update.title`) — п. 9 плана.~~ Сделано, см. ниже.
 - Fork с любой точки через HTTP — на 2.x сервер `acp` теперь stdio-шный со своим паролем, бокового
   канала через него не сделать; нужен другой путь.
 - Список моделей не получает env, заданный агенту в настройках qcc (`provider … env`): модели
   провайдеров, ключ которых передан только так, в списке не видны (было и на 1.x).
 - Встроенные skills opencode в каталоге qcc.
+
+## Сделано: название, модель, команды (2026-12-07)
+
+Проверено вживую на 1.19.4 и 2.0.32 прямым JSON-RPC (`zai-coding-plan/glm-5.3-flash`; ключ 2.x
+берёт из env `ZHIPU_API_KEY`: `auth.json` 1.x он не читает, у него свои учётные данные в базе) и
+через отдельный демон qcc.
+
+- **Название.** Ни 1.19.4, ни 2.0.32 не шлют `session_info_update` с `title`: в бандле 2.0.32 он
+  встречается только с `_meta` компакции и повторов запроса (`retry`). Название есть в
+  `session/list` уже к концу первого хода (обе версии, «What calc.py defines»); до этого —
+  `New session - <ISO-дата>`. Мост после каждого хода агента с `sessionCapabilities.list` спрашивает
+  `session/list` по `cwd` и берёт `title` своей сессии; заглушку отсекает `Agent::untitled_prefix`.
+  `session_info_update.title` (по спецификации ACP) тоже принимается — для других агентов.
+- **Ядро.** Дельты `session-title`, `session-model`, `session-commands` (API плагинов 0.12), события
+  `session/title` и `session/model`, в проекции `Thread` — `named` (название дано в qcc:
+  `thread/title`, оно же `--title` и имя форка), `session_model`, `session_effort` (протокол 27).
+  Название от агента применяется, только пока `named` не стоит. Команды сессии держит движок треда
+  в памяти, пока сессия жива; `provider.commands` с `thread` отвечает ими.
+- **Модель.** `configOptions` с `category: "model"` и `"thought_level"` из ответов
+  `session/new|resume|load|fork`, `set_config_option` и `config_option_update`; сообщается, когда qcc
+  закончил выбирать модель и effort, и при каждом изменении. У 2.x без выбранного effort
+  `currentValue` — `"default"`: это не уровень, qcc его не показывает. 1.19 после выбора модели
+  сообщает конкретный уровень (`low`). Codex: `model`/`reasoningEffort` из ответа `thread/start` и
+  `model/rerouted`; Claude Code: `model` из `init`.
+- **Команды.** 2.x шлёт `available_commands_update` сразу после `session/new`, 1.19 — с первым
+  промптом (и в нём skills, включая встроенный `customize-opencode`). `input.hint` → `argument_hint`.
+- **Фикстуры.** `redact.py` теперь оставляет `configOptions` (из моделей — только текущую) и
+  команды; записывать с временным `HOME`. Реплей testkit подставляет в ответы id, с которыми мост
+  отправил запросы: лишний запрос (`session/list`) больше не сбивает старые записи.
+
+Не вошло: источник (`source`) у команд из живого списка (ACP его не сообщает); название от Claude
+Code (его заголовки в stream-json не приходят).
+

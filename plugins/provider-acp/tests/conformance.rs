@@ -115,7 +115,8 @@ fn basic_turn() {
         .iter()
         .map(|message| message["method"].as_str().unwrap().to_owned())
         .collect();
-    assert_eq!(sent, ["initialize", "session/new", "session/prompt"]);
+    // After the turn it asks for the title the agent gave the session.
+    assert_eq!(sent, ["initialize", "session/new", "session/prompt", "session/list"]);
     assert_eq!(processes.stdin_messages()[1]["params"]["cwd"], "/work");
 }
 
@@ -480,4 +481,60 @@ fn v2_compact_is_reported_once() {
     let mut prompt =
         processes.stdin_messages().into_iter().filter(|m| m["method"] == "session/prompt");
     assert_eq!(prompt.next_back().unwrap()["params"]["prompt"][0]["text"], "/compact");
+}
+
+/// After the turn the bridge lists the sessions: opencode names one from its first message and
+/// tells the name only there. The model and the commands the session reports become the thread's.
+fn session_info(fixture: &str, export: bool, title: &str, effort: Option<&str>, commands: &[&str]) {
+    let names: &[&str] = if export { &[fixture, "export"] } else { &[fixture] };
+    let (mut harness, processes) = replay(names);
+    harness.set_model(Some(V2_MODEL));
+    harness
+        .start(Some(
+            "What does calc.py define? Answer in one short sentence, do not edit anything.",
+        ))
+        .unwrap();
+    harness.wait_until("the title", |h| {
+        h.count(|payload| matches!(payload, EventPayload::SessionTitled { .. })) > 0
+    });
+    golden(&harness, fixture);
+    let thread = harness.thread();
+    assert_eq!(thread.title.as_deref(), Some(title));
+    assert_eq!(
+        (thread.session_model.as_deref(), thread.session_effort.as_deref()),
+        (Some(V2_MODEL), effort)
+    );
+    let listed: Vec<&str> = harness
+        .session_commands()
+        .unwrap_or_default()
+        .iter()
+        .map(|command| command.name.as_str())
+        .collect();
+    assert_eq!(listed, commands);
+    let sent: Vec<String> = processes
+        .stdin_messages()
+        .iter()
+        .filter_map(|message| message["method"].as_str().map(str::to_owned))
+        .collect();
+    assert_eq!(sent.last().map(String::as_str), Some("session/list"));
+}
+
+#[test]
+fn the_session_names_the_thread_and_says_its_model_and_commands() {
+    // 1.19 sends its commands with the first prompt, the user's and the agent's skills among them.
+    session_info(
+        "session-info",
+        true,
+        "calc.py contents question",
+        Some("low"),
+        &["customize-opencode", "hello", "init", "review"],
+    );
+    // 2.0 sends them as soon as the session exists; its effort is its own `default`.
+    session_info(
+        "v2-session-info",
+        false,
+        "What calc.py defines",
+        None,
+        &["init", "review", "hello", "compact"],
+    );
 }
