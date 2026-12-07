@@ -388,7 +388,7 @@ impl Core {
                         effort: spec.effort.clone(),
                         parent: None,
                         project: None,
-                        permission_mode: spec.permission_mode,
+                        permission_mode: self.saved_mode(&spec.provider, spec.permission_mode),
                         skills_enabled: Vec::new(),
                         skills_disabled: Vec::new(),
                         started_by: None,
