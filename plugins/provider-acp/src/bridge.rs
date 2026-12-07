@@ -173,7 +173,12 @@ pub struct Bridge {
     models: ModelTable,
     /// The session was created for this process, so its context starts empty.
     fresh: bool,
+    /// The context window and how much of it was taken, as last reported.
+    reported_context: (Option<u64>, Option<u64>),
 }
+
+const NOTHING: TokenUsage =
+    TokenUsage { input_tokens: 0, output_tokens: 0, cached_input_tokens: None };
 
 fn first_str<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
     names.iter().find_map(|name| value.get(*name).and_then(Value::as_str))
@@ -345,6 +350,7 @@ impl Bridge {
             compaction: None,
             models,
             fresh: false,
+            reported_context: (None, None),
         };
         let initialize = bridge.peer.request(
             "initialize",
@@ -440,6 +446,16 @@ impl Bridge {
             .or(self.model.as_deref())
     }
 
+    fn report_usage(&mut self, last: TokenUsage, deltas: &mut Vec<Delta>) {
+        self.reported_context = (self.context_window, self.context_used);
+        deltas.push(Delta::Usage(UsageSnapshot {
+            total: self.total,
+            last,
+            model_context_window: self.context_window,
+            context_used: self.context_used,
+        }));
+    }
+
     fn model_traits(&self) -> ModelTraits {
         let Some(model) = self.current_model() else { return ModelTraits::default() };
         self.models.borrow().get(model).copied().unwrap_or_default()
@@ -454,12 +470,7 @@ impl Bridge {
         let Some(window) = self.model_traits().context_window else { return };
         self.context_window = Some(window);
         if self.fresh {
-            deltas.push(Delta::Usage(UsageSnapshot {
-                total: self.total,
-                last: TokenUsage { input_tokens: 0, output_tokens: 0, cached_input_tokens: None },
-                model_context_window: Some(window),
-                context_used: None,
-            }));
+            self.report_usage(NOTHING, deltas);
         }
     }
 
@@ -750,12 +761,11 @@ impl Bridge {
             };
             // ACP reports per prompt; the session total is ours to keep.
             add_usage(&mut self.total, &last);
-            deltas.push(Delta::Usage(UsageSnapshot {
-                total: self.total,
-                last,
-                model_context_window: self.context_window,
-                context_used: self.context_used,
-            }));
+            self.report_usage(last, deltas);
+        } else if self.reported_context != (self.context_window, self.context_used) {
+            // A prompt that spent nothing worth telling (opencode's `/compact`) may still have
+            // changed the context.
+            self.report_usage(NOTHING, deltas);
         }
         match str_field(&result, "stopReason") {
             "end_turn" | "" => {
@@ -1662,9 +1672,15 @@ mod tests {
         assert!(
             matches!(
                 &done.deltas[..],
-                [Delta::ItemTextClose(_), Delta::ContextCompacted(c), Delta::TurnBoundary(b)]
-                    if *c == Compaction { automatic: false, tokens_before: None, tokens_after: Some(563) }
-                        && b.status == TurnStatus::Completed
+                [
+                    Delta::ItemTextClose(_),
+                    Delta::Usage(usage),
+                    Delta::ContextCompacted(c),
+                    Delta::TurnBoundary(b)
+                ] if *c == Compaction { automatic: false, tokens_before: None, tokens_after: Some(563) }
+                    && usage.context_used == Some(563)
+                    && usage.total == NOTHING
+                    && b.status == TurnStatus::Completed
             ),
             "{:?}",
             done.deltas
@@ -1673,6 +1689,7 @@ mod tests {
         // The context was known this time; the user typed the command, with instructions.
         bridge.prompt("/compact keep the plan");
         let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}"#);
+        assert!(!done.deltas.iter().any(|d| matches!(d, Delta::Usage(_))), "nothing changed");
         assert_eq!(
             done.deltas[0],
             Delta::ContextCompacted(Compaction {
