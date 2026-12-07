@@ -283,6 +283,8 @@ pub trait ProbeParser {
 }
 
 struct Probe {
+    /// The deferred request it answers.
+    token: u64,
     stdout: LineBuffer,
     stderr: Tail,
     timer: Option<u64>,
@@ -314,6 +316,32 @@ impl Probes {
         stdin: &[String],
         parser: Box<dyn ProbeParser>,
     ) -> Result<u64, String> {
+        self.spawn(None, options, stdin, parser)
+    }
+
+    /// Run a probe that answers a request deferred earlier with `token`, for an answer
+    /// that took more than one process (the first one told what to run next).
+    ///
+    /// # Errors
+    ///
+    /// When the program cannot be started or written to.
+    pub fn start_answering(
+        &mut self,
+        token: u64,
+        options: &process::SpawnOptions,
+        stdin: &[String],
+        parser: Box<dyn ProbeParser>,
+    ) -> Result<(), String> {
+        self.spawn(Some(token), options, stdin, parser).map(|_| ())
+    }
+
+    fn spawn(
+        &mut self,
+        token: Option<u64>,
+        options: &process::SpawnOptions,
+        stdin: &[String],
+        parser: Box<dyn ProbeParser>,
+    ) -> Result<u64, String> {
         let process = process::spawn(options)?;
         let written = if stdin.is_empty() {
             process::close_stdin(process)
@@ -328,6 +356,7 @@ impl Probes {
         }
         let timer = timers::start(PROBE_TIMEOUT_MS).ok();
         let probe = Probe {
+            token: token.unwrap_or(process),
             stdout: LineBuffer::default(),
             stderr: Tail::new(STDERR_TAIL_BYTES),
             timer,
@@ -385,9 +414,9 @@ impl Probes {
         }
         // Killing a process that already exited is harmless.
         let _ = process::kill(process);
-        if let Err(error) = completions::complete(process, answer.as_ref().map_err(String::as_str))
-        {
-            log::warn(format!("could not answer probe {process}: {error}"));
+        let token = probe.token;
+        if let Err(error) = completions::complete(token, answer.as_ref().map_err(String::as_str)) {
+            log::warn(format!("could not answer probe {process} (request {token}): {error}"));
         }
     }
 }

@@ -1,6 +1,8 @@
 # ACP-провайдер: как приблизить opencode и других ACP-агентов к Codex и Claude
 
-Статус: исследование закончено, код не менялся (2026-12-07).
+Статус: исследование закончено (2026-12-07). Сделано по нему: задачи 1–3, 5, 6 (ветка
+`task/20261207-acp-permissions`) и 4 — диалект opencode 2.x (ветка `task/20261207-opencode-2x`, см.
+«Сделано: opencode 2.x» в конце).
 Внутренняя заметка: лежит в `researches/`, на сайт не попадает.
 
 Цель — чтобы opencode, а потом и другие ACP-агенты, умели в qcc то же, что `provider-codex` и
@@ -386,3 +388,64 @@ codex-acp и claude-agent-acp добавлять не нужно: у qcc ест�
     общий режим ядра для всех провайдеров.
 
 Не делать: steer для ACP (п. 2), Auto для opencode (п. 5), plan как замену ReadOnly (п. 4).
+
+## Сделано: opencode 2.x (2026-12-07)
+
+Проверено вживую на 2.0.32 (`nix build nixpkgs#opencode`, отдельные `XDG_*_HOME`, модель
+`zai-coding-plan/glm-5.3-flash`: бесплатные модели opencode на 2.x отвечали «Free usage limit
+reached») — прямым JSON-RPC и через отдельный демон qcc. На 1.19.4 после изменений проверены
+модели, Ask с подагентом и usage.
+
+Что работает на 2.x без изменений: рукопожатие, resume/load/fork, effort через `thought_level`,
+картинки, exit code (`rawOutput.metadata.exit`), cancel, MCP-серверы qcc, Ask/Full через
+`OPENCODE_CONFIG_CONTENT`, `/compact`, usage (в ответе на `session/prompt` — весь ход).
+
+Что пришлось менять или оказалось не так, как в исследовании:
+- **Модели.** У 2.x нет `opencode models --verbose`; детали моделей отдаёт
+  `opencode api --standalone GET /api/model` (JSON: `providerID`, `id`, `variants[].id`,
+  `limit.context`, `capabilities.input` — массив). Без `--standalone` команды 2.x (`models`, `api`,
+  `auth list`, `debug …`) запускают фоновый `opencode serve --service` и оставляют его жить.
+  `opencode acp` сам его не трогает: у него свой `serve --stdio --port 0` со случайным паролем,
+  который умирает вместе с ним (проверено `kill -9`).
+- **Версия до запуска.** Правила задаются в env до рукопожатия, поэтому провайдер помнит major
+  версии: `opencode --version` (`1.19.4` / `opencode v2.0.32`, 0,1–0,3 с) перед каждым списком
+  моделей (по нему же выбирается команда списка) и `agentInfo.version` каждой сессии. Пока версия
+  неизвестна, правила — безопасные для 1.x. Для цепочки «версия → список» в SDK появился
+  `Probes::start_answering` (отвечает на чужой токен).
+- **Подагенты в Ask на 2.x** работают под теми же правилами, что и главный агент: запрос
+  разрешения приходит в родительской сессии и вкладывается под вызов. На 1.x — по-прежнему только
+  чтение. Ключи `task` и `bash` в правилах 2.x действуют на `subagent` и `shell` (при
+  `task: {"*": "deny"}` инструмент `subagent` пропадает); на 2.x qcc пишет и новые имена.
+- **Шаги подагента на 2.x приходят целиком**, а не только вызовы инструментов, как записано в п. 1:
+  `agent_thought_chunk` и `agent_message_chunk` тоже с `_meta["opencode/child-session"]`. Мост
+  ведёт для подагента свои текстовые потоки под его вызовом, снимает префикс `<описание>: ` с
+  заголовков, считает его вызовы (`tool_uses`) и разворачивает отчёт из `<subagent …>` (и
+  `<task …><task_result>` 1.x). Родитель ищется по `parentID` и `description`, вложенные подагенты
+  тоже; `_meta.claudeCode.parentToolUseId` поддержан заодно.
+- **`todowrite` в 2.x нет** (инструменты 2.0.32: `edit`, `glob`, `grep`, `question`, `read`,
+  `shell`, `skill`, `subagent`, `webfetch`, `websearch`, `write`, `execute`). `execute` — «code
+  mode»: через него идут и MCP-вызовы (`tools.qtest.secret_word()`), в `rawOutput.metadata.toolCalls`
+  видно, какие инструменты он вызвал.
+- **Правки.** У `write` в 2.x `rawInput` — `path`/`content`, у `edit` — `oldString`/`newString`;
+  диф приходит как ACP-элемент `content` типа `diff` (`oldText`/`newText`). Мост строит диф из него,
+  а без него — из входа (это заодно добавило диф правкам 1.x без запроса разрешения).
+- **Отказ в разрешении** на 2.x завершает ход с `stopReason: "cancelled"` (1.x давал модели
+  продолжить); в qcc такой ход — interrupted.
+- **Компакция** приходит как `session_info_update._meta["opencode/compaction"]`; своя `/compact`
+  по-прежнему отмечается по ответу на промпт, а компакция без запроса qcc — как
+  `ContextCompacted { automatic: reason != "manual" }`. После компакции `usage_update` не приходит.
+- **Команды и skills.** `available_commands_update` 2.x: `init`, `review`, `compact` и команды из
+  файлов (те же каталоги); skills в нём больше нет. Skills 2.x ищет там же, где 1.x, плюс оба
+  читают `.opencode/skill` и `~/.config/opencode/skill` — каталог qcc их добавил. Встроенные skills
+  (`customize-opencode` в 1.x, `opencode` и `report` в 2.0) qcc не показывает.
+- `OPENCODE_SERVER_PASSWORD` 2.x для `acp` не нужен (stdio-сервер его удаляет и берёт свой), qcc
+  передаёт его ради 1.x.
+
+Осталось:
+- `additionalDirectories` в `session/new` (2.x объявляет) — каталоги по-прежнему текстом.
+- Название треда от агента (`session_info_update.title`) — п. 9 плана.
+- Fork с любой точки через HTTP — на 2.x сервер `acp` теперь stdio-шный со своим паролем, бокового
+  канала через него не сделать; нужен другой путь.
+- Список моделей не получает env, заданный агенту в настройках qcc (`provider … env`): модели
+  провайдеров, ключ которых передан только так, в списке не видны (было и на 1.x).
+- Встроенные skills opencode в каталоге qcc.

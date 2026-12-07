@@ -1,0 +1,39 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Use a general subagent to create sub.txt and run ls"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_dae5e2445ffewZNwlFmGE4pGdG"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The user wants me to use the subagent tool exactly once,"}
+{"type":"item/text/delta","item_id":"item_1","text":" asking a general subagent to: 1) create a file named sub.txt containing \"hi\", and"}
+{"type":"item/text/delta","item_id":"item_1","text":" 2) run the shell command 'ls'. Then after it returns, I should say \""}
+{"type":"item/text/delta","item_id":"item_1","text":"done\".\n\nLet me call the subagent"}
+{"type":"item/text/delta","item_id":"item_1","text":" tool with agent type \"general\" and a prompt describing those two tasks."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to use the subagent tool exactly once, asking a general subagent to: 1) create a file named sub.txt containing \"hi\", and 2) run the shell command 'ls'. Then after it returns, I should say \"done\".\n\nLet me call the subagent tool with agent type \"general\" and a prompt describing those two tasks."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"tool","name":"subagent","input":{"agent":"general","description":"Create sub.txt and run ls","prompt":"Do exactly two things:\n\n1. Create a file named sub.txt (in the current working directory, /work) whose contents are exactly: hi\n2. Run the shell command: ls\n\nReport back the result of the ls command and confirm the file was created."},"subagent":{"description":"Create sub.txt and run ls","kind":"general","prompt":"Do exactly two things:\n\n1. Create a file named sub.txt (in the current working directory, /work) whose contents are exactly: hi\n2. Run the shell command: ls\n\nReport back the result of the ls command and confirm the file was created."}}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","parent":"item_2","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"The user wants me to create a file named"}
+{"type":"item/text/delta","item_id":"item_3","text":" sub.txt with exactly \"hi\" as content, then run ls"}
+{"type":"item/text/delta","item_id":"item_3","text":". Let me do these two things."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","parent":"item_2","type":"reasoning","text":"The user wants me to create a file named sub.txt with exactly \"hi\" as content, then run ls. Let me do these two things."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_4","status":"pending","parent":"item_2","type":"fileChange","path":"/work/sub.txt","diff":"+hi"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_4","status":"completed","parent":"item_2","type":"fileChange","path":"/work/sub.txt","diff":"+hi"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_5","status":"pending","parent":"item_2","type":"command","command":"shell","cwd":"/work"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_5","status":"completed","parent":"item_2","type":"command","command":"ls","cwd":"/work","output":"sub.txt\n","exit_code":0}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_6","status":"pending","parent":"item_2","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_6","text":"Both tasks done. File created with content \"hi\", ls shows sub.txt."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_6","status":"completed","parent":"item_2","type":"reasoning","text":"Both tasks done. File created with content \"hi\", ls shows sub.txt."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_7","status":"pending","parent":"item_2","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_7","text":"Both tasks complete:\n\n1. **File created**: `/work/sub.txt"}
+{"type":"item/text/delta","item_id":"item_7","text":"` with contents exactly `hi` (no trailing newline).\n2. **`ls` output**:\n"}
+{"type":"item/text/delta","item_id":"item_7","text":"```\nsub.txt\n```\n\nThe directory contains only `sub.txt`,"}
+{"type":"item/text/delta","item_id":"item_7","text":" confirming the file was created successfully."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_7","status":"completed","parent":"item_2","type":"agentMessage","text":"Both tasks complete:\n\n1. **File created**: `/work/sub.txt` with contents exactly `hi` (no trailing newline).\n2. **`ls` output**:\n```\nsub.txt\n```\n\nThe directory contains only `sub.txt`, confirming the file was created successfully."}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"tool","name":"subagent","input":{"agent":"general","description":"Create sub.txt and run ls","prompt":"Do exactly two things:\n\n1. Create a file named sub.txt (in the current working directory, /work) whose contents are exactly: hi\n2. Run the shell command: ls\n\nReport back the result of the ls command and confirm the file was created."},"output":"Both tasks complete:\n\n1. **File created**: `/work/sub.txt` with contents exactly `hi` (no trailing newline).\n2. **`ls` output**:\n```\nsub.txt\n```\n\nThe directory contains only `sub.txt`, confirming the file was created successfully.","subagent":{"description":"Create sub.txt and run ls","kind":"general","prompt":"Do exactly two things:\n\n1. Create a file named sub.txt (in the current working directory, /work) whose contents are exactly: hi\n2. Run the shell command: ls\n\nReport back the result of the ls command and confirm the file was created.","tool_uses":2}}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_8","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_8","text":"done"}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_8","status":"completed","type":"agentMessage","text":"done"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":17312,"output_tokens":166,"cached_input_tokens":1152},"last":{"input_tokens":17312,"output_tokens":166,"cached_input_tokens":1152},"model_context_window":1000000,"context_used":9366}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ses_dae5e2445ffewZNwlFmGE4pGdG"}
+{"type":"thread/status","status":"idle"}

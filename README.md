@@ -232,7 +232,7 @@ temporary daemon.
 | ----------- | ------------- | ------------------------ | ------------------- |
 | Claude Code | `claude-code` | `claude -p`, stream-json | Claude Code 2.1.325, 2.1.332 |
 | Codex       | `codex`       | `codex app-server`       | codex-cli 0.166.0   |
-| opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4     |
+| opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4, 2.0.32 |
 
 ## Documentation
 

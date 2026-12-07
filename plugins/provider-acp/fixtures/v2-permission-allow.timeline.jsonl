@@ -1,0 +1,21 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Create a file named made.txt"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_dae5e7a55ffeBPNRRGfPKZOidx"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The user wants me"}
+{"type":"item/text/delta","item_id":"item_1","text":" to create a file named made.txt with the content"}
+{"type":"item/text/delta","item_id":"item_1","text":" \"ok\", then say done."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to create a file named made.txt with the content \"ok\", then say done."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_2","request":{"type":"approval","title":"Allow edit?","detail":"/work/made.txt","options":[{"id":"once","label":"Allow once","kind":"allow"},{"id":"always","label":"Always allow","kind":"allow"},{"id":"reject","label":"Reject","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"once"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"completed","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_3","status":"pending","type":"agentMessage","text":""}}
+{"type":"item/text/delta","item_id":"item_3","text":"Done."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_3","status":"completed","type":"agentMessage","text":"Done."}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":9200,"output_tokens":50,"cached_input_tokens":9024},"last":{"input_tokens":9200,"output_tokens":50,"cached_input_tokens":9024},"model_context_window":1000000,"context_used":9144}}
+{"type":"turn/completed","turn_id":"turn_1","status":"completed","point":"ses_dae5e7a55ffeBPNRRGfPKZOidx"}
+{"type":"thread/status","status":"idle"}

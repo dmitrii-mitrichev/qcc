@@ -1,0 +1,18 @@
+{"type":"thread/created","thread":{"id":"thread-1","provider":"opencode","cwd":"/work","status":"idle","created_at":0,"updated_at":0,"last_seq":0}}
+{"type":"input/submitted","text":"Create a file named made.txt"}
+{"type":"session/started","resumed":false}
+{"type":"session/identified","provider_session":"ses_dae5e5df8ffeE41cdVDo8r8sRZ"}
+{"type":"turn/started","turn_id":"turn_1"}
+{"type":"thread/status","status":"active"}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"reasoning","text":""}}
+{"type":"item/text/delta","item_id":"item_1","text":"The user wants me to create a"}
+{"type":"item/text/delta","item_id":"item_1","text":" file named made.txt with the single word \""}
+{"type":"item/text/delta","item_id":"item_1","text":"ok\" using the write tool. This is a straightforward request, so I'll go ahead and do that in the working directory."}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"reasoning","text":"The user wants me to create a file named made.txt with the single word \"ok\" using the write tool. This is a straightforward request, so I'll go ahead and do that in the working directory."}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_2","status":"pending","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_2","request":{"type":"approval","title":"Allow edit?","detail":"/work/made.txt","options":[{"id":"once","label":"Allow once","kind":"allow"},{"id":"always","label":"Always allow","kind":"allow"},{"id":"reject","label":"Reject","kind":"deny"}]}}
+{"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"reject"}}
+{"type":"item/completed","turn_id":"turn_1","item":{"id":"item_2","status":"declined","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
+{"type":"usage/updated","usage":{"total":{"input_tokens":8832,"output_tokens":67,"cached_input_tokens":256},"last":{"input_tokens":8832,"output_tokens":67,"cached_input_tokens":256},"model_context_window":1000000,"context_used":9155}}
+{"type":"turn/completed","turn_id":"turn_1","status":"interrupted","point":"ses_dae5e5df8ffeE41cdVDo8r8sRZ"}
+{"type":"thread/status","status":"idle"}

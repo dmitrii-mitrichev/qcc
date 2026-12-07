@@ -4,7 +4,7 @@
 {"type":"session/identified","provider_session":"ses_e218aebb4ffeqXzxDkss8SyvpE"}
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
-{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"fileChange","path":"/work/made.txt"}}
+{"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"fileChange","path":"/work/made.txt","diff":"+ok"}}
 {"type":"interaction/requested","interaction_id":"int_1","turn_id":"turn_1","item_id":"item_1","request":{"type":"approval","title":"Allow edit?","detail":"/work/made.txt","options":[{"id":"once","label":"Allow once","kind":"allow"},{"id":"always","label":"Always allow","kind":"allow"},{"id":"reject","label":"Reject","kind":"deny"}]}}
 {"type":"interaction/resolved","interaction_id":"int_1","resolution":{"type":"selected","option_id":"once"}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"fileChange","path":"/work/made.txt","diff":"Index: /work/made.txt\n===================================================================\n--- /work/made.txt\n+++ /work/made.txt\n@@ -0,0 +1,1 @@\n+ok\n"}}

@@ -1,5 +1,10 @@
 //! What qcc knows of opencode beyond ACP: its permission rules, which qcc sets for a mode through
-//! `OPENCODE_CONFIG_CONTENT`, and its session export, which counts what a session spent.
+//! `OPENCODE_CONFIG_CONTENT`; its session export, which counts what a session spent; and how its
+//! version says to list its models.
+//!
+//! The rules go into the environment of `opencode acp` before the agent tells its version, so they
+//! are made for the version qcc last learned: from `opencode --version`, run before each model
+//! listing, or from the `agentInfo` of an earlier session. Until then they are the ones safe on 1.x.
 //!
 //! opencode merges `OPENCODE_CONFIG_CONTENT` into its configuration last, key by key (verified on
 //! 1.19.4 and 2.0.32): the user's other settings stay, and of `permission` the keys qcc names take
@@ -7,10 +12,24 @@
 //! the user wrote for a tool qcc does not name, under a `"*"` of the user's, may still hold.
 
 use qcc_plugin_sdk::types::{PermissionMode, TokenUsage};
+
+use crate::models::{Format, ModelsListing};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
 pub const CONFIG_ENV: &str = "OPENCODE_CONFIG_CONTENT";
+
+/// 2.0 dropped `models --verbose`. Its own `models` and `api` talk to a background service they
+/// start and leave running, unless told `--standalone`.
+pub fn models_listing(major: Option<u64>) -> ModelsListing {
+    match major {
+        Some(major) if major >= 2 => ModelsListing {
+            args: &["api", "--standalone", "GET", "/api/model"],
+            format: Format::Api,
+        },
+        _ => ModelsListing { args: &["models", "--verbose"], format: Format::Lines },
+    }
+}
 
 /// Tools that only look; `read` asks for `.env` files, as opencode's own defaults do.
 fn looking() -> Map<String, Value> {
@@ -43,15 +62,33 @@ fn bash(otherwise: &str) -> Value {
 /// client and its turn hangs, so in Ask they may only look; others are not started at all.
 const SUBAGENTS: [&str; 2] = ["general", "explore"];
 
-/// The configuration that makes opencode enforce `mode`. `None` for a mode qcc gives it no rules
-/// for.
+/// 2.0 renamed tools; its rules still take the old names, and the new ones are named too so that a
+/// user's rule under a new name cannot loosen qcc's.
+const RENAMED: [(&str, &str); 2] = [("bash", "shell"), ("task", "subagent")];
+
+/// From 2.0 a sub-agent's permission requests reach the client, in its parent's session.
+fn subagents_ask(major: Option<u64>) -> bool {
+    major.is_some_and(|major| major >= 2)
+}
+
+fn with_new_names(permission: &mut Map<String, Value>) {
+    for (old, new) in RENAMED {
+        if let Some(rule) = permission.get(old).cloned() {
+            permission.insert(new.into(), rule);
+        }
+    }
+}
+
+/// The configuration that makes opencode enforce `mode`, for opencode of major version `major`
+/// (`None`: not known). `None` for a mode qcc gives it no rules for.
 ///
-/// Ask: whatever has side effects is asked about (`"*"` first, then what only looks). The
-/// sub-agents may only look, whatever opencode's version: the rules are set before the agent says
-/// it.
+/// Ask: whatever has side effects is asked about (`"*"` first, then what only looks). Only the
+/// sub-agents opencode ships may run, under rules of qcc's: from 2.0 the same as the main agent's;
+/// before 2.0, or when the version is not known, they may only look.
 /// Full: everything is allowed, so nothing is asked; tools are named too, so that a rule of the
 /// user's for one of them cannot ask or refuse.
-pub fn rules(mode: PermissionMode) -> Option<Value> {
+pub fn rules(mode: PermissionMode, major: Option<u64>) -> Option<Value> {
+    let renamed = subagents_ask(major);
     match mode {
         PermissionMode::Ask => {
             let mut permission = Map::new();
@@ -62,20 +99,30 @@ pub fn rules(mode: PermissionMode) -> Option<Value> {
             permission.insert("bash".into(), bash("ask"));
             let mut task = Map::new();
             task.insert("*".into(), "deny".into());
-            let mut subagent = Map::new();
-            subagent.insert("*".into(), "deny".into());
-            subagent.extend(looking());
-            subagent.insert(
-                "read".into(),
-                json!({"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}),
-            );
-            subagent.insert("bash".into(), bash("deny"));
-            let mut agents = Map::new();
             for name in SUBAGENTS {
                 task.insert(name.into(), "allow".into());
-                agents.insert(name.into(), json!({"permission": subagent}));
             }
             permission.insert("task".into(), Value::Object(task));
+            if renamed {
+                with_new_names(&mut permission);
+            }
+            let subagent = if subagents_ask(major) {
+                permission.clone()
+            } else {
+                let mut looking_only = Map::new();
+                looking_only.insert("*".into(), "deny".into());
+                looking_only.extend(looking());
+                looking_only.insert(
+                    "read".into(),
+                    json!({"*": "allow", "*.env": "deny", "*.env.*": "deny", "*.env.example": "allow"}),
+                );
+                looking_only.insert("bash".into(), bash("deny"));
+                looking_only
+            };
+            let agents: Map<String, Value> = SUBAGENTS
+                .iter()
+                .map(|name| ((*name).to_owned(), json!({"permission": subagent})))
+                .collect();
             Some(json!({"permission": permission, "agent": agents}))
         }
         PermissionMode::Full => {
@@ -85,6 +132,9 @@ pub fn rules(mode: PermissionMode) -> Option<Value> {
             {
                 permission.insert(tool.into(), "allow".into());
             }
+            if renamed {
+                with_new_names(&mut permission);
+            }
             Some(json!({"permission": permission}))
         }
         PermissionMode::ReadOnly | PermissionMode::AcceptEdits | PermissionMode::Auto => None,
@@ -93,8 +143,12 @@ pub fn rules(mode: PermissionMode) -> Option<Value> {
 
 /// Put the rules for `mode` into `env`, keeping the user's own `OPENCODE_CONFIG_CONTENT` (set for
 /// the agent in qcc's settings) but for what the rules name. Returns a warning for the user.
-pub fn apply_rules(mode: PermissionMode, env: &mut Vec<(String, String)>) -> Option<String> {
-    let rules = rules(mode)?;
+pub fn apply_rules(
+    mode: PermissionMode,
+    major: Option<u64>,
+    env: &mut Vec<(String, String)>,
+) -> Option<String> {
+    let rules = rules(mode, major)?;
     let mut warning = None;
     let mut config = match env.iter().rposition(|(name, _)| name == CONFIG_ENV) {
         Some(at) => match serde_json::from_str::<Value>(&env.remove(at).1) {
@@ -208,7 +262,7 @@ mod tests {
 
     #[test]
     fn ask_asks_about_side_effects_and_lets_looking_go() {
-        let rules = rules(PermissionMode::Ask).unwrap();
+        let rules = rules(PermissionMode::Ask, Some(1)).unwrap();
         let permission = &rules["permission"];
         // `"*"` comes first: opencode lets the last matching rule win.
         assert_eq!(permission.as_object().unwrap().keys().next().map(String::as_str), Some("*"));
@@ -227,7 +281,10 @@ mod tests {
             permission["task"],
             json!({"*": "deny", "general": "allow", "explore": "allow"})
         );
-        // Sub-agents only look: a request of theirs would hang opencode 1.x.
+        assert!(permission.get("shell").is_none(), "1.x has no shell tool");
+        // Sub-agents only look: a request of theirs would hang opencode 1.x. So they do when the
+        // version is not known.
+        assert_eq!(rules, super::rules(PermissionMode::Ask, None).unwrap());
         for agent in SUBAGENTS {
             let rules = &rules["agent"][agent]["permission"];
             assert_eq!(rules["*"], "deny");
@@ -240,15 +297,15 @@ mod tests {
 
     #[test]
     fn full_allows_everything_and_the_agent_s_default_gets_no_rules() {
-        let full = rules(PermissionMode::Full).unwrap();
+        let full = rules(PermissionMode::Full, None).unwrap();
         assert!(full["permission"].as_object().unwrap().values().all(|rule| rule == "allow"));
         assert_eq!(full["permission"]["*"], "allow");
         assert_eq!(full["permission"]["external_directory"], "allow");
         assert!(full.get("agent").is_none());
         let mut env = vec![("QCC_THREAD_ID".to_owned(), "t".to_owned())];
         for mode in [PermissionMode::ReadOnly, PermissionMode::AcceptEdits, PermissionMode::Auto] {
-            assert_eq!(rules(mode), None);
-            assert_eq!(apply_rules(mode, &mut env), None);
+            assert_eq!(rules(mode, Some(2)), None);
+            assert_eq!(apply_rules(mode, Some(2), &mut env), None);
         }
         assert_eq!(env.len(), 1, "nothing is set for modes without rules");
     }
@@ -265,9 +322,9 @@ mod tests {
             (CONFIG_ENV.to_owned(), user.to_string()),
             ("QCC_THREAD_ID".to_owned(), "t".to_owned()),
         ];
-        assert_eq!(apply_rules(PermissionMode::Ask, &mut env), None);
+        assert_eq!(apply_rules(PermissionMode::Ask, Some(1), &mut env), None);
         let merged = config(&env);
-        let rules = rules(PermissionMode::Ask).unwrap();
+        let rules = rules(PermissionMode::Ask, Some(1)).unwrap();
         assert_eq!(merged["model"], "zai/glm");
         assert_eq!(merged["instructions"], json!(["RULES.md"]));
         assert_eq!(merged["permission"], rules["permission"]);
@@ -280,12 +337,38 @@ mod tests {
         assert_eq!(merged["agent"]["mine"], json!({"prompt": "p"}));
 
         let mut broken = vec![(CONFIG_ENV.to_owned(), "{ // jsonc\n}".to_owned())];
-        assert!(apply_rules(PermissionMode::Full, &mut broken).is_some());
+        assert!(apply_rules(PermissionMode::Full, None, &mut broken).is_some());
         assert_eq!(config(&broken), rules_of(PermissionMode::Full));
     }
 
     fn rules_of(mode: PermissionMode) -> Value {
-        rules(mode).unwrap()
+        rules(mode, None).unwrap()
+    }
+
+    #[test]
+    fn from_2_0_sub_agents_ask_as_the_main_agent_does() {
+        let rules = rules(PermissionMode::Ask, Some(2)).unwrap();
+        let permission = &rules["permission"];
+        assert_eq!(permission["*"], "ask");
+        assert_eq!(permission["shell"], permission["bash"]);
+        assert_eq!(permission["subagent"], permission["task"]);
+        assert_eq!(permission["task"]["*"], "deny");
+        for agent in SUBAGENTS {
+            assert_eq!(&rules["agent"][agent]["permission"], permission, "{agent}");
+        }
+        let full = super::rules(PermissionMode::Full, Some(2)).unwrap();
+        assert_eq!(full["permission"]["shell"], "allow");
+        assert_eq!(full["permission"]["subagent"], "allow");
+    }
+
+    #[test]
+    fn the_version_decides_how_models_are_listed() {
+        assert_eq!(models_listing(Some(1)).format, Format::Lines);
+        assert_eq!(models_listing(None).args, ["models", "--verbose"]);
+        let two = models_listing(Some(2));
+        assert_eq!(two.format, Format::Api);
+        // Without `--standalone` it would start opencode's background service and leave it.
+        assert!(two.args.contains(&"--standalone"), "{:?}", two.args);
     }
 
     #[test]

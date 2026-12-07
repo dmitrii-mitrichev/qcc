@@ -1,6 +1,8 @@
 //! The protocol tells an agent's models only once a session exists, so an agent that can say them
-//! on the command line is asked there: `opencode models --verbose` prints one `provider/model` line
-//! per model, each followed by its details as a JSON object spread over many lines.
+//! on the command line is asked there, in one of two [`Format`]s: opencode 1.x's
+//! `opencode models --verbose` prints one `provider/model` line per model, each followed by its
+//! details as a JSON object spread over many lines; 2.x has no `--verbose` and answers
+//! `opencode api --standalone GET /api/model` with one JSON document.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -38,6 +40,36 @@ struct Capabilities {
 #[derive(Default, Deserialize)]
 struct Inputs {
     image: Option<bool>,
+}
+
+/// How a model listing prints.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Format {
+    /// `provider/model` lines, each followed by the model's details as JSON or by nothing.
+    Lines,
+    /// One JSON object whose `data` has a [`ApiModel`] per model.
+    Api,
+}
+
+/// A command that lists the models, and how it prints them.
+pub struct ModelsListing {
+    pub args: &'static [&'static str],
+    pub format: Format,
+}
+
+/// The major of a version as an agent prints it (`1.19.4`, `opencode v2.0.32`) or as ACP's
+/// `agentInfo.version` has it.
+pub fn major_version(text: &str) -> Option<u64> {
+    let version = text.split_whitespace().last()?;
+    version.trim_start_matches('v').split('.').next()?.parse().ok()
+}
+
+/// A parser for a listing in `format`.
+pub fn probe(format: Format, agent: &'static str, table: ModelTable) -> Box<dyn ProbeParser> {
+    match format {
+        Format::Lines => Box::new(ModelsProbe::new(agent, table)),
+        Format::Api => Box::new(ApiModelsProbe { agent, table, output: String::new() }),
+    }
 }
 
 /// What a session needs to know of its model and [`ModelInfo`] does not carry.
@@ -112,6 +144,90 @@ impl ModelsProbe {
     }
 }
 
+fn model(id: String, efforts: Vec<String>) -> ModelInfo {
+    ModelInfo {
+        name: id.clone(),
+        id,
+        description: None,
+        is_default: false,
+        efforts,
+        // opencode does not say which level a model has unless told.
+        default_effort: None,
+    }
+}
+
+#[derive(Deserialize)]
+struct ApiModels {
+    data: Vec<ApiModel>,
+}
+
+/// A model as opencode 2.x's `/api/model` describes it.
+#[derive(Deserialize)]
+struct ApiModel {
+    id: String,
+    #[serde(rename = "providerID")]
+    provider: String,
+    /// Effort levels, from the least to the most thinking.
+    #[serde(default)]
+    variants: Vec<ApiVariant>,
+    #[serde(default)]
+    limit: Limit,
+    #[serde(default)]
+    capabilities: ApiCapabilities,
+    enabled: Option<bool>,
+}
+
+#[derive(Deserialize)]
+struct ApiVariant {
+    id: String,
+}
+
+#[derive(Default, Deserialize)]
+struct ApiCapabilities {
+    /// Kinds of input: `text`, `image`, `pdf`, …
+    input: Option<Vec<String>>,
+}
+
+pub struct ApiModelsProbe {
+    agent: &'static str,
+    table: ModelTable,
+    output: String,
+}
+
+impl ProbeParser for ApiModelsProbe {
+    fn on_line(&mut self, line: &str) -> Option<Result<Outcome, String>> {
+        self.output.push_str(line);
+        self.output.push('\n');
+        None
+    }
+
+    fn exited(&mut self, code: Option<i32>, stderr: Option<&str>) -> Result<Outcome, String> {
+        if code != Some(0) {
+            return Err(exit_reason(self.agent, code, stderr));
+        }
+        let listing: ApiModels = serde_json::from_str(&self.output)
+            .map_err(|error| format!("cannot read {}'s models: {error}", self.agent))?;
+        let mut models = Vec::new();
+        let mut traits = HashMap::new();
+        for listed in listing.data.into_iter().filter(|model| model.enabled != Some(false)) {
+            let id = format!("{}/{}", listed.provider, listed.id);
+            let found = ModelTraits {
+                context_window: listed.limit.context,
+                images: listed
+                    .capabilities
+                    .input
+                    .map(|input| input.iter().any(|kind| kind == "image")),
+            };
+            if found != ModelTraits::default() {
+                traits.insert(id.clone(), found);
+            }
+            models.push(model(id, listed.variants.into_iter().map(|variant| variant.id).collect()));
+        }
+        *self.table.borrow_mut() = traits;
+        Ok(Outcome::Models(models))
+    }
+}
+
 impl ProbeParser for ModelsProbe {
     fn on_line(&mut self, line: &str) -> Option<Result<Outcome, String>> {
         if let Some(details) = &mut self.details {
@@ -130,15 +246,7 @@ impl ProbeParser for ModelsProbe {
         let id = line.trim();
         // Anything with spaces is a message, not a model id.
         if !id.is_empty() && !id.contains(char::is_whitespace) {
-            self.models.push(ModelInfo {
-                id: id.to_owned(),
-                name: id.to_owned(),
-                description: None,
-                is_default: false,
-                efforts: Vec::new(),
-                // opencode does not say which level a model has unless told.
-                default_effort: None,
-            });
+            self.models.push(model(id.to_owned(), Vec::new()));
         }
         None
     }
@@ -250,6 +358,60 @@ zai-coding-plan/glm-5.4
         let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
         assert_eq!(ids, ["a/b", "c/d"]);
         assert!(models.iter().all(|m| m.efforts.is_empty()));
+    }
+
+    #[test]
+    fn a_version_s_major() {
+        assert_eq!(major_version("1.19.4\n"), Some(1));
+        assert_eq!(major_version("opencode v2.0.32\n"), Some(2));
+        assert_eq!(major_version("2.0.32"), Some(2));
+        assert_eq!(major_version("garbage"), None);
+        assert_eq!(major_version(""), None);
+    }
+
+    #[test]
+    fn opencode_2_lists_its_models_as_one_document() {
+        // Abridged from `opencode api --standalone GET /api/model` of opencode 2.0.32.
+        let output = r#"{"location":{"directory":"/work"},"data":[
+            {"id":"big-pickle","providerID":"opencode","name":"Big Pickle",
+             "capabilities":{"tools":true,"input":["text"],"output":["text"]},"variants":[],
+             "status":"active","enabled":true,"limit":{"context":200000,"output":32000}},
+            {"id":"glm-5.3-flash","providerID":"zai-coding-plan",
+             "capabilities":{"input":["text","image","video","pdf"]},
+             "variants":[{"id":"low","settings":{"reasoningEffort":"low"}},{"id":"high"},{"id":"max"}],
+             "enabled":true,"limit":{"context":1000000}},
+            {"id":"off","providerID":"x","enabled":false}]}"#;
+        let table = ModelTable::default();
+        let mut parser = probe(Format::Api, "opencode", table.clone());
+        for line in output.lines() {
+            assert!(parser.on_line(line).is_none());
+        }
+        let Ok(Outcome::Models(models)) = parser.exited(Some(0), None) else { panic!("no models") };
+        let ids: Vec<_> = models.iter().map(|m| m.id.as_str()).collect();
+        assert_eq!(ids, ["opencode/big-pickle", "zai-coding-plan/glm-5.3-flash"]);
+        assert!(models[0].efforts.is_empty());
+        assert_eq!(models[1].efforts, ["low", "high", "max"]);
+        assert_eq!(
+            table.take(),
+            HashMap::from([
+                (
+                    "opencode/big-pickle".to_owned(),
+                    ModelTraits { context_window: Some(200_000), images: Some(false) }
+                ),
+                (
+                    "zai-coding-plan/glm-5.3-flash".to_owned(),
+                    ModelTraits { context_window: Some(1_000_000), images: Some(true) }
+                ),
+            ])
+        );
+
+        let mut parser = probe(Format::Api, "opencode", ModelTable::default());
+        parser.on_line("HTTP 404 Not Found");
+        assert!(parser.exited(Some(0), None).is_err());
+        assert_eq!(
+            parser.exited(Some(1), Some("boom")),
+            Err("opencode exited with code 1: boom".into())
+        );
     }
 
     #[test]
