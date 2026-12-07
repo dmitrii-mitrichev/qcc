@@ -67,7 +67,15 @@ import { SIDEBAR, SIDE_PANEL_WIDTH, clampWidth } from "./layout";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
-import { type ArchivedShown, findProvider, toggleGroupArchived, projectGroupKey, visiblePlugins, withPlugin } from "./selectors";
+import {
+  type ArchivedShown,
+  findProvider,
+  toggleGroupArchived,
+  projectGroupKey,
+  unfoldedTo,
+  visiblePlugins,
+  withPlugin,
+} from "./selectors";
 import { errorMessage } from "../util/format";
 import { readJson, saveJson } from "../util/storage";
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
@@ -345,6 +353,8 @@ export class AppStore {
       ]);
       if (this.watch !== watch) return;
       this.mergeThreads(list.threads);
+      // A thread restored as selected was opened before its parents were known.
+      if (this.state.selected !== null) this.unfoldTo(this.state.selected);
       // The listing is complete: tabs of threads missing from it or archived go.
       const listed = new Map(list.threads.map((thread) => [thread.id, thread]));
       this.setThreadTabs(tabs.prune(this.state.threadTabs, (id) => {
@@ -895,6 +905,13 @@ export class AppStore {
     this.set({ collapsed });
   };
 
+  private unfoldTo(threadId: ThreadId) {
+    const collapsed = unfoldedTo(this.state.collapsed, this.state.threads, threadId);
+    if (collapsed === this.state.collapsed) return;
+    saveJson(COLLAPSED, [...collapsed]);
+    this.set({ collapsed });
+  }
+
   foldGroups = (keys: readonly string[], fold: boolean) => {
     let folded = withFolded(this.state.foldedGroups, keys, fold);
     // Until the daemon has said which groups exist, every one is kept.
@@ -952,6 +969,7 @@ export class AppStore {
     const threadId = place.thread;
     if (threadId === this.state.selected) return;
     this.set({ selected: threadId, loading: false });
+    if (threadId !== null) this.unfoldTo(threadId);
     // A thread lists leave out (a plugin's service thread) is read on its own.
     if (threadId !== null && !this.state.threads[threadId]) void this.readThread(threadId);
     this.selectedHold?.();
@@ -961,7 +979,9 @@ export class AppStore {
 
   private async readThread(threadId: ThreadId) {
     const result = await this.attempt(() => this.api.call("thread.get", { thread_id: threadId }));
-    if (result) this.mergeThreads([result.thread]);
+    if (!result) return;
+    this.mergeThreads([result.thread]);
+    if (this.state.selected === threadId) this.unfoldTo(threadId);
   }
 
   async spawn(params: ThreadSpawnParams): Promise<Thread | null> {

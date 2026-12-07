@@ -290,49 +290,8 @@ textarea {
   padding: 0 8px 8px;
 }
 
-.thread-row {
-  display: grid;
-  grid-template-columns: 14px minmax(0, 1fr) auto;
-  column-gap: 6px;
-  align-items: center;
-  width: 100%;
-  text-align: left;
-  background: none;
-  border: 1px solid transparent;
-  padding: 6px 8px;
-}
-
-.thread-row:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--raised) 60%, transparent);
-  border-color: transparent;
-}
-
-.thread-row.selected {
-  background: var(--raised);
-  border-color: var(--border);
-}
-
 .thread-row.archived {
   opacity: 0.6;
-}
-
-.thread-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.thread-time,
-.thread-meta {
-  color: var(--text-muted);
-  font-size: 12px;
-}
-
-.thread-meta {
-  grid-column: 2 / 4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .dot {
@@ -754,10 +713,6 @@ kbd {
 
 /* ----- sidebar screens ----- */
 
-.thread-row .thread-meta {
-  font-size: 12px;
-}
-
 .keys {
   font-size: 12.5px;
 }
@@ -897,11 +852,6 @@ kbd {
 }
 
 /* ----- lineage ----- */
-
-.thread-row.child .dot {
-  width: 7px;
-  height: 7px;
-}
 
 .children {
   flex: 1;

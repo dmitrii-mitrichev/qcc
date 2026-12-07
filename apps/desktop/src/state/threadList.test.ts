@@ -72,7 +72,7 @@ describe("pins", () => {
       thread("kid1", { parent: "new", created_at: 3 }),
       thread("kid2", { parent: "new", created_at: 4 }),
     ];
-    expect(threadTree(threads, new Set(), null, new Set(["old", "kid2"])).map((row) => row.thread.id)).toEqual([
+    expect(threadTree(threads, new Set(), new Set(["old", "kid2"])).map((row) => row.thread.id)).toEqual([
       "old",
       "new",
       "kid2",

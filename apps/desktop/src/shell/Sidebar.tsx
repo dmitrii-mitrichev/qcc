@@ -13,7 +13,7 @@ import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
 
 import type { Thread } from "../api/protocol.gen";
 
-import { threadGroups, threadTree, type ThreadGroup } from "../state/selectors";
+import { startsBranch, threadGroups, threadTree, type ThreadGroup } from "../state/selectors";
 import { groupSummary, visibleRows } from "../state/groups";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW, SIDEBAR, THREAD_MIN } from "../state/layout";
@@ -84,10 +84,11 @@ export function Sidebar() {
   const foldedGroups = useApp((state) => state.foldedGroups);
   const allFolded = groups.length > 0 && groups.every((group) => foldedGroups.has(group.key));
 
-  const renderRow = (row: Parameters<typeof ThreadRow>[0]["row"], group: ThreadGroup) => (
+  const renderRow = (row: Parameters<typeof ThreadRow>[0]["row"], group: ThreadGroup, branch = false) => (
     <ThreadRow
       key={row.thread.id}
       row={row}
+      branch={branch}
       place={groupPlace(group)}
       groupKey={group.key}
       pinned={pins.threads.has(row.thread.id)}
@@ -198,9 +199,9 @@ export function Sidebar() {
               )}
               {groups.map((group) => {
                 const folded = foldedGroups.has(group.key);
-                const rows = threadTree(group.threads, collapsed, selected, pins.threads);
-                // Folded, the selected thread stays in sight under the heading.
-                const peek = visibleRows(rows, folded, selected);
+                const rows = threadTree(group.threads, collapsed, pins.threads);
+                // Folded, the selected thread stays in sight under the heading, even from a folded family.
+                const peek = folded ? visibleRows(threadTree(group.threads, new Set(), pins.threads), true, selected) : [];
                 return (
                   <GroupSection
                     key={group.key}
@@ -219,7 +220,9 @@ export function Sidebar() {
                     peek={folded && peek.map((row) => renderRow(row, group))}
                   >
                     {group.kind === "project" && group.threads.length === 0 && <p className="hint">No threads yet.</p>}
-                    {rows.filter((row) => !folded || row.thread.id !== selected).map((row) => renderRow(row, group))}
+                    {rows.map((row, index) =>
+                      folded && row.thread.id === selected ? null : renderRow(row, group, startsBranch(rows, index)),
+                    )}
                   </GroupSection>
                 );
               })}

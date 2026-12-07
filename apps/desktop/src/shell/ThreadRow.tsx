@@ -1,5 +1,5 @@
-import { ChevronDownIcon, ChevronRightIcon, GitBranchIcon, GitForkIcon, PinIcon } from "lucide-react";
-import type { PointerEvent } from "react";
+import { ChevronRightIcon, GitBranchIcon, GitForkIcon, PinIcon } from "lucide-react";
+import type { PointerEvent, ReactElement } from "react";
 
 import type { Thread } from "../api/protocol.gen";
 import { isUnread } from "../state/reads";
@@ -27,10 +27,13 @@ import { cn } from "@/lib/utils";
 
 const INDENT = 14;
 const MAX_INDENT = 4;
-/** Where the middle of a root's dot is: its padding, its border, half the dot. */
-const GUIDE_X = 8 + 1 + 4 - 0.5;
-/** How far down a row the middle of its dot is: border, padding, half a line. */
-const DOT_Y = 1 + 6 + 10;
+/** A root row's left padding; its chevron or, without children, its dot starts there. */
+const PAD = 8;
+const CHEVRON_ICON = 14;
+/** The room a parent's chevron takes before its dot. */
+const CHEVRON = CHEVRON_ICON + 4;
+/** A family's line runs down from the middle of its parent's chevron. */
+const GUIDE_X = PAD + CHEVRON_ICON / 2 - 0.5;
 
 export function ThreadRow({
   row,
@@ -39,6 +42,7 @@ export function ThreadRow({
   pinned,
   now,
   drag,
+  branch = false,
   onPointerDown,
   wasDragged,
 }: {
@@ -49,6 +53,8 @@ export function ThreadRow({
   pinned: boolean;
   now: number;
   drag: DragState | null;
+  /** Set apart from the row above: a family starts or has just ended. */
+  branch?: boolean;
   onPointerDown?: (event: PointerEvent) => void;
   wasDragged: () => boolean;
 }) {
@@ -62,13 +68,18 @@ export function ThreadRow({
   const over = drag?.over?.target === thread.id ? drag.over : null;
   const landing = over && drag?.drop && "parent" in drag.drop ? over.zone : null;
   const status = rowStatus(thread, unread);
-  const labelled = showsProjectLabel(thread, place);
+  const parent = children > 0;
+  const child = depth > 0;
+  // A child always names where it works: its agent is often in another repository than its parent's.
+  const chip = child || showsProjectLabel(thread, place);
+  const left = PAD + indent * INDENT;
   return (
     <div
       data-thread-id={thread.id}
       data-group={groupKey ?? undefined}
       className={cn(
         "relative select-none [-webkit-touch-callout:none] pointer-fine:touch-none",
+        branch ? "pt-2" : "pt-0.5",
         drag?.id === thread.id && "opacity-40",
         landing === "into" && "rounded-md bg-primary/15 outline outline-1 outline-primary",
       )}
@@ -78,36 +89,31 @@ export function ThreadRow({
         <span
           aria-hidden
           className="pointer-events-none absolute right-1 bottom-0 z-10 h-0.5 rounded bg-primary"
-          style={{ left: `${8 + indent * INDENT}px` }}
+          style={{ left: `${left}px` }}
         />
       )}
       {Array.from({ length: indent }, (_, level) => (
         <span
           key={level}
           aria-hidden
-          className="pointer-events-none absolute inset-y-0 border-l border-muted-foreground/30"
+          className="pointer-events-none absolute inset-y-0 border-l border-foreground/20"
           style={{ left: `${GUIDE_X + level * INDENT}px` }}
         />
       ))}
-      {indent > 0 && (
-        <span
-          aria-hidden
-          className="pointer-events-none absolute border-t border-muted-foreground/30"
-          style={{ left: `${GUIDE_X + (indent - 1) * INDENT}px`, top: `${DOT_Y}px`, width: `${INDENT - 6}px` }}
-        />
-      )}
       {/* A long press on a phone opens the same menu as a right click. */}
       <ThreadMenu
         thread={thread}
         render={
           <button
             className={cn(
-              "thread-row items-start narrow:min-h-touch",
-              selected && "selected",
+              "thread-row flex h-8 w-full min-w-0 items-center gap-1.5 rounded-md pr-1.5 text-left narrow:h-touch",
+              "outline-none hover:bg-foreground/6 focus-visible:ring-2 focus-visible:ring-ring/50",
+              parent && "bg-foreground/4",
+              selected && "selected bg-foreground/10 hover:bg-foreground/10",
               thread.archived && "archived",
-              depth > 0 && "child",
+              child && "child",
             )}
-            style={depth > 0 ? { paddingLeft: `${8 + indent * INDENT}px` } : undefined}
+            style={{ paddingLeft: `${left + (parent ? CHEVRON : 0)}px` }}
             aria-current={selected ? "true" : undefined}
             onClick={() => {
               if (!wasDragged()) store().select(thread.id);
@@ -118,35 +124,66 @@ export function ThreadRow({
         <StatusDot
           tone={threadTone(thread, seen)}
           title={threadToneLabel(thread, seen)}
-          className={cn("mt-1.5", depth > 0 && "size-[7px]")}
+          className="size-[7px] border-[1.25px]"
         />
-        <span
-          className={cn(
-            "line-clamp-2 min-w-0 break-words",
-            unread && "font-semibold",
-            depth > 0 && "text-[13px]",
-            depth > 0 && !unread && !selected && "text-foreground/80",
-          )}
-        >
-          {threadTitle(thread)}
-        </span>
-        <span className="flex items-center gap-1 pt-px text-meta text-muted-foreground tabular-nums">
-          {pinned && <PinIcon aria-label="Pinned" className="size-3 text-faint" />}
-          {relativeTime(thread.updated_at, now)}
-        </span>
-        <span className={cn("thread-meta flex min-w-0 items-center gap-1.5", children > 0 && "mr-12")}>
-          <AgentMark mark={mark} />
-          {/* The project always stays; ProjectLabel decides which of the two gives way first. */}
-          {labelled && (
-            <ProjectLabel thread={thread} beside={status === null ? "nothing" : status.tone === "quiet" ? "quiet" : "loud"} />
-          )}
-          {!labelled && thread.environment && <GitBranchIcon aria-label="In a worktree" className="size-3 flex-none" />}
-          {status && <StatusText status={status} separated={labelled} />}
-          <ThreadBadges thread={thread} className="ml-auto inline-flex shrink-0 items-center gap-1.5" />
-        </span>
+        <RowTitle thread={thread} status={status} mark={mark} now={now}>
+          <span
+            className={cn(
+              "min-w-0 flex-1 truncate text-[13px]",
+              parent && "font-medium",
+              unread && "font-semibold",
+              child && !unread && !selected && "text-foreground/80",
+            )}
+          >
+            {threadTitle(thread)}
+          </span>
+        </RowTitle>
+        <ThreadBadges thread={thread} className="inline-flex shrink-0 items-center gap-1.5" />
+        {pinned && <PinIcon aria-label="Pinned" className="size-3 flex-none text-faint" />}
+        {chip && <RepoChip thread={thread} />}
+        {(child || !parent) && <AgentMark mark={mark} />}
+        {parent ? (
+          <FamilyCount row={row} />
+        ) : (
+          !child && (
+            <span className="min-w-[3ch] flex-none text-right text-[11px] text-muted-foreground tabular-nums">
+              {relativeTime(thread.updated_at, now)}
+            </span>
+          )
+        )}
       </ThreadMenu>
-      {children > 0 && <FamilyToggle row={row} />}
+      {parent && <FamilyToggle row={row} left={left} />}
     </div>
+  );
+}
+
+/** What a single line has no room for: the whole title, what the agent is doing, when it last did. */
+function RowTitle({
+  thread,
+  status,
+  mark,
+  now,
+  children,
+}: {
+  thread: Thread;
+  status: RowStatus | null;
+  mark: Mark;
+  now: number;
+  children: ReactElement;
+}) {
+  const ago = relativeTime(thread.updated_at, now);
+  const tone = status && { waiting: "text-info", failed: "text-destructive", quiet: "opacity-80" }[status.tone];
+  return (
+    <Tooltip>
+      <TooltipTrigger render={children} />
+      <TooltipContent side="right" className="max-w-80 flex-col items-start gap-0.5">
+        <span className="break-words">{threadTitle(thread)}</span>
+        {status && <span className={cn("break-words", tone)}>{status.text}</span>}
+        <span className="opacity-70">
+          {mark.name} · active {ago === "now" ? "now" : `${ago} ago`}
+        </span>
+      </TooltipContent>
+    </Tooltip>
   );
 }
 
@@ -161,18 +198,25 @@ function AgentMark({ mark }: { mark: Mark }) {
   );
 }
 
-function ProjectLabel({ thread, beside }: { thread: Thread; beside: "nothing" | "quiet" | "loud" }) {
-  // Beside what the agent is doing the project keeps up to its share of the row and the
-  // status is cut first; beside a question or a failure it takes what the status leaves.
-  const width = beside === "quiet" ? "max-w-[55%] flex-none" : "";
+/** Neutral for every repository: a color per repository would compete with the status dots. */
+function RepoChip({ thread }: { thread: Thread }) {
   const project = threadProject(thread);
   // Until it is ready, a worktree thread still works in the checkout itself.
   const worktree = thread.environment?.state === "ready" && thread.cwd !== project.path;
   return (
     <Tooltip>
-      <TooltipTrigger render={<span className={`flex min-w-0 items-center gap-1 ${width}`} />}>
-        <span className="min-w-0 truncate">{project.name}</span>
+      <TooltipTrigger
+        render={
+          <span
+            className={cn(
+              "inline-flex h-5 max-w-[45%] min-w-0 flex-none items-center gap-1 rounded-[4px] border border-foreground/15",
+              "bg-foreground/5 px-1.5 text-[11px] leading-none text-muted-foreground",
+            )}
+          />
+        }
+      >
         {thread.environment && <GitBranchIcon aria-label="In a worktree" className="size-3 flex-none" />}
+        <span className="min-w-0 truncate">{project.name}</span>
       </TooltipTrigger>
       <TooltipContent side="right" className="flex-col items-start gap-0.5 break-all">
         <span>{project.path}</span>
@@ -184,47 +228,50 @@ function ProjectLabel({ thread, beside }: { thread: Thread; beside: "nothing" | 
   );
 }
 
-function StatusText({ status, separated }: { status: RowStatus; separated: boolean }) {
-  const tone = { waiting: "font-medium text-info", failed: "font-medium text-destructive", quiet: "" }[status.tone];
-  // A quiet status takes what is left and is cut first. A loud one is short and keeps its
-  // width up to most of the row, so the project gives way to it but never wholly.
-  const room = status.tone === "quiet" ? "min-w-0 flex-1" : "max-w-[60%] min-w-0 flex-none";
+/** Folded, it counts every hidden descendant and shows their most pressing state, so a
+ *  child asking for an answer is not lost under a collapsed parent. */
+function FamilyCount({ row }: { row: TreeRow }) {
+  const { children, collapsed, hidden, hiddenAttention } = row;
+  const pressing = collapsed ? pressingOf(hiddenAttention) : null;
+  const count = collapsed ? hidden : children;
   return (
-    <span className={`flex items-center gap-1.5 ${room}`} title={status.text}>
-      {separated && (
-        <span aria-hidden className="flex-none">
-          ·
-        </span>
-      )}
-      <span className={cn("min-w-0 truncate", tone)}>{status.text}</span>
+    <span
+      className="inline-flex flex-none items-center gap-1 text-xs text-muted-foreground tabular-nums"
+      title={`${plural(count, "thread")} it started${pressing ? `\nAmong them: ${attentionLabel[pressing].toLowerCase()}` : ""}`}
+    >
+      {pressing && <StatusDot tone={attentionTone[pressing]} className="size-1.5" />}
+      <GitForkIcon aria-hidden className="size-3" />
+      {count}
     </span>
   );
 }
 
-/** Folded, it counts every hidden descendant and shows their most pressing state, so a
- *  child asking for an answer is not lost under a collapsed parent. */
-function FamilyToggle({ row }: { row: TreeRow }) {
-  const { thread, children, collapsed, hidden, hiddenAttention } = row;
-  const Chevron = collapsed ? ChevronRightIcon : ChevronDownIcon;
-  const count = collapsed ? hidden : children;
-  const label = `${collapsed ? "Show" : "Hide"} ${plural(count, "thread")} it started`;
-  const pressing = hiddenAttention && hiddenAttention !== "idle" && hiddenAttention !== "archived" ? hiddenAttention : null;
+function pressingOf(attention: TreeRow["hiddenAttention"]) {
+  return attention && attention !== "idle" && attention !== "archived" ? attention : null;
+}
+
+/** Outside the row's button, so a click folds the family rather than opening the thread. */
+function FamilyToggle({ row, left }: { row: TreeRow; left: number }) {
+  const { thread, children, collapsed, hidden } = row;
+  const label = `${collapsed ? "Show" : "Hide"} ${plural(collapsed ? hidden : children, "thread")} it started`;
   return (
-    <Button
-      variant="ghost"
-      size="xs"
-      className="absolute right-1 bottom-1 h-5 gap-1 px-1 text-muted-foreground tabular-nums"
-      aria-label={label}
-      aria-expanded={!collapsed}
-      title={pressing ? `${label}\nAmong them: ${attentionLabel[pressing].toLowerCase()}` : label}
-      // A press on the toggle is not the start of dragging its row.
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={() => store().toggleCollapsed(thread.id)}
-    >
-      {collapsed && pressing && <StatusDot tone={attentionTone[pressing]} className="size-1.5" />}
-      <GitForkIcon aria-hidden className="size-3" />
-      {count}
-      <Chevron aria-hidden className="size-3" />
-    </Button>
+    <span className="pointer-events-none absolute bottom-0 flex h-8 items-center narrow:h-touch" style={{ left: `${left - 3}px` }}>
+      <Button
+        variant="ghost"
+        size="icon-xs"
+        className="pointer-events-auto size-5 touch-hit text-muted-foreground hover:bg-transparent hover:text-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground dark:hover:bg-transparent"
+        aria-label={label}
+        aria-expanded={!collapsed}
+        title={label}
+        // A press on the toggle is not the start of dragging its row.
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => store().toggleCollapsed(thread.id)}
+      >
+        <ChevronRightIcon
+          aria-hidden
+          className={cn("size-3.5 transition-transform duration-150 motion-reduce:transition-none", !collapsed && "rotate-90")}
+        />
+      </Button>
+    </span>
   );
 }

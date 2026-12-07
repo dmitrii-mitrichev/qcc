@@ -43,18 +43,19 @@ thread open the app shows the first screen in the list, Metrics unless you rearr
 The sidebar lists every thread. Its dot is the thread's state in the same colors as everywhere
 in the app (the sidebar, the list of agents at work, the Agents tab): working (amber, pulsing),
 waiting for your answer (blue), failed (red), a finished turn you have not opened yet (green), and
-grey for the rest — done and seen, idle, archived. The title takes up to two lines. Under
-it a row shows the agent as a short mark, its logo or else the initials of its name (the full name
-on hover), and the project the thread works on: the last folder of its directory, or of the
-checkout a worktree is made from, with a branch icon for a worktree; hover it for the full path.
-The project is left out where it would only repeat the group's heading (a thread of `home-repo`
-under `home-repo`, or under a project made of that one folder). While the thread waits for you, has a new reply, failed or
-is working, the status follows the project after a dot (`· Needs your answer`, `· Run cargo test`);
-hover it for the whole text. Where the row is narrow, what the agent is doing is cut first and the
-project keeps its part of the row, while a question or a failure, shown in color, takes most of the
-row before it is cut. A thread with an unread answer is highlighted; it becomes read when you open
-it. Threads started by other agents never count as unread: their answers are collected by the
-parent agent.
+grey for the rest — done and seen, idle, archived. The background of a row only says which thread
+is selected (or under the pointer); the dot alone says what its agent is doing. Each thread takes
+one line: the dot, the title (cut where it does not fit), and at the end the agent as a short mark,
+its logo or else the initials of its name (the full name on hover), and when the thread was last
+active. Hover the title for the whole of it, what the agent is doing now (`Needs your answer`,
+`Run cargo test`), the agent and how long ago it was active. A chip with the repository the thread
+works on comes before the agent's mark: the last folder of its directory, or of the checkout a
+worktree is made from, with a branch icon for a worktree; hover it for the full path. Every
+repository's chip looks the same. A root thread leaves the chip out where it would only repeat the
+group's heading (a thread of `home-repo` under `home-repo`, or under a project made of that one
+folder); a thread started by another agent always shows it. A thread with an unread answer has a
+bold title; it becomes read when you open it. Threads started by other agents never count as
+unread: their answers are collected by the parent agent.
 A thread whose agent keeps a [task list](agents.md#task-list) shows how far it got (a checklist
 icon and `3/7`) at the end of its row; hover it for what the agent works on. A list the agent has
 finished is no longer shown once its turn is over.
@@ -804,9 +805,14 @@ Skills live on this screen only, not in the settings. One thread's own choice is
 
 ### Agents started by agents
 
-In the sidebar children stand under their parent, connected to it by a line. A family can be
-collapsed with the counter button in the parent's row; a collapsed family shows how many threads
-are hidden and whether any of them is waiting for an answer. The selected thread is never hidden.
+In the sidebar children stand under their parent, indented and joined by a line down from the
+parent's chevron, and a family is set apart from the threads around it. A parent's row has a light
+background of its own and ends with a branch icon and how many threads it started; a child's row
+leaves out the time, which is in the title's tooltip. The chevron
+folds and unfolds the family, and which families are folded is remembered. A folded family counts
+every thread hidden in it and shows a dot when one of them waits for an answer or failed. Opening
+a thread (from a notification, the activity list or the command palette) unfolds the families it is
+in; they can be folded again while it is open.
 A thread can be dragged with the mouse: onto the middle of another thread — it becomes its child;
 onto the edge between threads — it goes next to them; onto a group header — it becomes standalone.
 Moves are allowed within a group. If the daemon would not accept a move (the thread is freer than

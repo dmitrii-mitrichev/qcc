@@ -14,12 +14,14 @@ import {
   providerName,
   rootOf,
   rowStatus,
+  startsBranch,
   showsArchived,
   threadGroups,
   toggleGroupArchived,
   threadProject,
   threadTitle,
   threadTree,
+  unfoldedTo,
   visiblePlugins,
   withPlugin,
 } from "./selectors";
@@ -63,9 +65,23 @@ describe("thread families", () => {
     expect(threadTree(family, new Set(["b"]))[1]?.collapsed).toBe(false);
   });
 
-  it("never hides the selected thread", () => {
-    const rows = threadTree(threads, new Set(["a", "a1"]), "a1x").map((row) => row.thread.id);
+  it("unfolds the families a thread is in when it is opened", () => {
+    const byId: Record<string, Thread> = Object.fromEntries(threads.map((t) => [t.id, t]));
+    const collapsed = new Set(["a", "a1", "b"]);
+    expect([...unfoldedTo(collapsed, byId, "a1x")]).toEqual(["b"]);
+    expect(unfoldedTo(collapsed, byId, "b")).toBe(collapsed);
+    expect(unfoldedTo(collapsed, byId, "unknown")).toBe(collapsed);
+    const rows = threadTree(threads, unfoldedTo(collapsed, byId, "a1x")).map((row) => row.thread.id);
     expect(rows).toEqual(["orphan", "b", "a", "a1", "a1x", "a2"]);
+  });
+
+  it("sets each family apart from the rows around it", () => {
+    const rows = threadTree([...threads, thread("c", 7)]);
+    // c, orphan, b, a, -a1, --a1x, -a2
+    expect(rows.map((_, index) => startsBranch(rows, index))).toEqual([false, false, false, true, false, false, false]);
+    const folded = threadTree([...threads, thread("z", 0)], new Set(["a"]));
+    // orphan, b, a (folded), z
+    expect(folded.map((_, index) => startsBranch(folded, index))).toEqual([false, false, true, true]);
   });
 
   it("finds the root of a family and the children of a thread", () => {

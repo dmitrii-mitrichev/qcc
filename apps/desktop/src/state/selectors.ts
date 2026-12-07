@@ -301,20 +301,13 @@ export type TreeRow = {
 
 const URGENCY: readonly Attention[] = ["waiting", "failed", "active", "idle", "archived"];
 
-/** `reveal` (the selected thread) is never folded away; `pinned` threads come first among their siblings. */
+/** `pinned` threads come first among their siblings. */
 export function threadTree(
   threads: readonly Thread[],
   collapsed: ReadonlySet<string> = new Set(),
-  reveal?: string | null,
   pinned: ReadonlySet<string> = new Set(),
 ): TreeRow[] {
   const known = new Set(threads.map((thread) => thread.id));
-  const byId = new Map(threads.map((thread) => [thread.id, thread]));
-  const open = new Set<string>();
-  for (let id = reveal ? byId.get(reveal)?.parent : undefined, step = 0; id && step < MAX_ANCESTORS; step++) {
-    open.add(id);
-    id = byId.get(id)?.parent ?? undefined;
-  }
   const descendants = (thread: Thread, depth: number): Thread[] =>
     depth >= MAX_ANCESTORS
       ? []
@@ -326,7 +319,7 @@ export function threadTree(
   const rows: TreeRow[] = [];
   const visit = (thread: Thread, depth: number) => {
     const children = pinnedFirst(childrenOf(threads, thread.id));
-    const folded = children.length > 0 && collapsed.has(thread.id) && !open.has(thread.id);
+    const folded = children.length > 0 && collapsed.has(thread.id);
     const hidden = folded ? descendants(thread, depth) : [];
     const states = new Set(hidden.map(attentionOf));
     rows.push({
@@ -344,6 +337,35 @@ export function threadTree(
   );
   for (const root of roots) visit(root, 0);
   return rows;
+}
+
+/**
+ * `collapsed` without the ancestors of `id`, so opening a thread unfolds the families it is
+ * in; the same set when none of them was folded. Unfolded for good rather than only while
+ * selected: the user can fold the family again with the thread still open.
+ */
+export function unfoldedTo(
+  collapsed: ReadonlySet<string>,
+  threads: Readonly<Record<string, Thread>>,
+  id: string,
+): ReadonlySet<string> {
+  let next: Set<string> | null = null;
+  for (let parent = threads[id]?.parent, step = 0; parent && step < MAX_ANCESTORS; step++) {
+    if (collapsed.has(parent)) {
+      next ??= new Set(collapsed);
+      next.delete(parent);
+    }
+    parent = threads[parent]?.parent;
+  }
+  return next ?? collapsed;
+}
+
+/** A family is set apart from the rows around it: before its root and after its last row. */
+export function startsBranch(rows: readonly TreeRow[], index: number): boolean {
+  const row = rows[index];
+  const before = rows[index - 1];
+  if (!row || !before || row.depth > 0) return false;
+  return row.children > 0 || before.depth > 0 || before.children > 0;
 }
 
 export type DropZone = "into" | "beside";
