@@ -16,6 +16,14 @@ pub enum ScriptStep {
     /// are recorded and do not resume the script, so a bridge may say more than the
     /// recorded client did.
     AwaitMessage(String),
+    /// As [`ScriptStep::AwaitMessage`], for a JSON-RPC request the recorded client
+    /// sent with `id`. The responses replayed after it carry the id the plugin sent
+    /// instead: a bridge that asks something more than the recorded client did numbers
+    /// its later requests differently.
+    AwaitRequest {
+        key: String,
+        id: Value,
+    },
     Exit(Option<i32>),
 }
 
@@ -58,14 +66,22 @@ pub fn script_from_recording(recording: &str) -> Vec<ScriptStep> {
             match entry["dir"].as_str().expect("recording entry has a dir") {
                 "out" => ScriptStep::line(line),
                 "err" => ScriptStep::Stderr(format!("{line}\n").into_bytes()),
-                "in" => match message_key(line) {
-                    Some(key) => ScriptStep::AwaitMessage(key),
-                    None => ScriptStep::AwaitStdin,
+                "in" => match (message_key(line), request_id(line)) {
+                    (Some(key), Some(id)) => ScriptStep::AwaitRequest { key, id },
+                    (Some(key), None) => ScriptStep::AwaitMessage(key),
+                    (None, _) => ScriptStep::AwaitStdin,
                 },
                 other => panic!("unknown direction {other:?} in recording"),
             }
         })
         .collect()
+}
+
+/// The id of a JSON-RPC request (not a notification, not a response).
+fn request_id(line: &str) -> Option<Value> {
+    let value: Value = serde_json::from_str(line).ok()?;
+    value.get("method")?;
+    value.get("id").filter(|id| !id.is_null()).cloned()
 }
 
 #[derive(Default)]
@@ -138,6 +154,7 @@ impl ProcessBackend for ScriptedProcesses {
             sink,
             recording: self.recording.clone(),
             written: Vec::new(),
+            ids: Vec::new(),
             exited: false,
         };
         process.play();
@@ -149,8 +166,10 @@ struct ScriptedProcess {
     steps: VecDeque<ScriptStep>,
     sink: ProcessSink,
     recording: Arc<Mutex<Recording>>,
-    /// Keys of written messages no pause has consumed yet.
-    written: Vec<String>,
+    /// Keys of written messages no pause has consumed yet, with the ids of requests.
+    written: Vec<(String, Option<Value>)>,
+    /// Recorded request ids and the ids the plugin sent in their place.
+    ids: Vec<(Value, Value)>,
     exited: bool,
 }
 
@@ -160,16 +179,25 @@ impl ScriptedProcess {
         while let Some(step) = self.steps.front() {
             match step {
                 ScriptStep::AwaitStdin => return,
-                ScriptStep::AwaitMessage(key) => {
-                    let Some(index) = self.written.iter().position(|written| written == key) else {
+                ScriptStep::AwaitMessage(key) | ScriptStep::AwaitRequest { key, .. } => {
+                    let Some(index) = self.written.iter().position(|(written, _)| written == key)
+                    else {
                         return;
                     };
-                    self.written.remove(index);
-                    self.steps.pop_front();
+                    let (_, sent) = self.written.remove(index);
+                    if let (Some(ScriptStep::AwaitRequest { id, .. }), Some(sent)) =
+                        (self.steps.pop_front(), sent)
+                    {
+                        self.ids.retain(|(recorded, _)| *recorded != id);
+                        self.ids.push((id, sent));
+                    }
                 }
                 ScriptStep::Stdout(_) | ScriptStep::Stderr(_) | ScriptStep::Exit(_) => {
                     match self.steps.pop_front() {
-                        Some(ScriptStep::Stdout(data)) => (self.sink)(ProcessOutput::Stdout(data)),
+                        Some(ScriptStep::Stdout(data)) => {
+                            let data = self.renumbered(data);
+                            (self.sink)(ProcessOutput::Stdout(data));
+                        }
                         Some(ScriptStep::Stderr(data)) => (self.sink)(ProcessOutput::Stderr(data)),
                         Some(ScriptStep::Exit(code)) => {
                             self.exited = true;
@@ -184,6 +212,28 @@ impl ScriptedProcess {
     }
 }
 
+impl ScriptedProcess {
+    /// A recorded response, with the id the plugin sent its request with.
+    fn renumbered(&self, data: Vec<u8>) -> Vec<u8> {
+        let Ok(Value::Object(mut message)) = serde_json::from_slice::<Value>(&data) else {
+            return data;
+        };
+        if message.contains_key("method") {
+            return data;
+        }
+        let sent = message.get("id").and_then(|id| {
+            self.ids.iter().find(|(recorded, _)| recorded == id).map(|(_, sent)| sent.clone())
+        });
+        match sent {
+            Some(sent) if message.get("id") != Some(&sent) => {
+                message.insert("id".into(), sent);
+                format!("{}\n", Value::Object(message)).into_bytes()
+            }
+            _ => data,
+        }
+    }
+}
+
 impl ProcessHandle for ScriptedProcess {
     fn write_stdin(&mut self, data: &[u8]) -> Result<(), String> {
         if self.exited {
@@ -194,7 +244,9 @@ impl ProcessHandle for ScriptedProcess {
             self.steps.pop_front();
         }
         for line in String::from_utf8_lossy(data).lines() {
-            self.written.extend(message_key(line));
+            if let Some(key) = message_key(line) {
+                self.written.push((key, request_id(line)));
+            }
         }
         self.play();
         Ok(())
@@ -268,5 +320,43 @@ mod tests {
         process.kill().unwrap();
         assert_eq!(rx.try_iter().collect::<Vec<_>>(), [ProcessOutput::Exit(None)]);
         assert_eq!(processes.kills(), 1);
+    }
+
+    #[test]
+    fn responses_follow_the_ids_the_plugin_sent() {
+        let recording = r#"
+            {"dir":"in","line":"{\"id\":1,\"method\":\"session/prompt\"}"}
+            {"dir":"out","line":"{\"id\":1,\"result\":{}}"}
+            {"dir":"in","line":"{\"id\":2,\"method\":\"session/prompt\"}"}
+            {"dir":"out","line":"{\"method\":\"note\",\"id\":2}"}
+            {"dir":"out","line":"{\"id\":2,\"result\":{}}"}
+        "#;
+        let processes = ScriptedProcesses::from_recordings([recording]);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let sink: ProcessSink = Arc::new(move |output| tx.send(output).unwrap());
+        let options =
+            SpawnOptions { program: "agent".into(), args: vec![], env: vec![], cwd: None };
+        let mut process = processes.spawn(options, sink).unwrap();
+        let lines = || {
+            rx.try_iter()
+                .filter_map(|output| match output {
+                    ProcessOutput::Stdout(data) => serde_json::from_slice::<Value>(&data).ok(),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        process.write_stdin(b"{\"id\":1,\"method\":\"session/prompt\"}\n").unwrap();
+        assert_eq!(lines(), [serde_json::json!({"id": 1, "result": {}})]);
+        // A request the recorded client did not make takes id 2.
+        process.write_stdin(b"{\"id\":2,\"method\":\"session/list\"}\n").unwrap();
+        process.write_stdin(b"{\"id\":3,\"method\":\"session/prompt\"}\n").unwrap();
+        assert_eq!(
+            lines(),
+            [
+                serde_json::json!({"method": "note", "id": 2}),
+                serde_json::json!({"id": 3, "result": {}})
+            ]
+        );
     }
 }
