@@ -24,6 +24,9 @@ struct Agent {
     read_only_env: Option<ReadOnlyEnv>,
     /// ACP's `session/fork` takes no point: it copies the whole session as it is now.
     fork: bool,
+    /// The prompt that makes the agent compact its context (ACP has no request for it). `None`:
+    /// it cannot.
+    compact_command: Option<&'static str>,
     icon: Option<&'static str>,
     /// For listing skills and commands without a session.
     catalog: Option<&'static Catalog>,
@@ -122,6 +125,7 @@ const AGENTS: &[Agent] = &[Agent {
     models_args: Some(&["models", "--verbose"]),
     read_only_env: Some(("OPENCODE_PERMISSION", opencode_read_only)),
     fork: true,
+    compact_command: Some("/compact"),
     icon: Some(include_str!("../icons/opencode.svg")),
     catalog: Some(&OPENCODE_CATALOG),
 }];
@@ -135,6 +139,8 @@ struct AcpProvider {
     agent: &'static Agent,
     sessions: Sessions<Bridge>,
     probes: Probes,
+    /// Filled by the model listing, read by the sessions.
+    models: models::ModelTable,
 }
 
 impl Provider for AcpProvider {
@@ -158,13 +164,12 @@ impl Provider for AcpProvider {
                     .collect(),
                 // ACP has no way to turn a server off; qcc's are left out instead.
                 mcp_live: false,
-                // ACP has no way to ask for it.
-                compact: false,
+                compact: self.agent.compact_command.is_some(),
                 // Read from the agent's folders: ACP tells them only in a session.
                 list_skills: self.agent.catalog.is_some(),
                 list_commands: self.agent.catalog.is_some(),
                 context_usage: false,
-                // As images when the agent says it takes them, by path otherwise.
+                // As images when the agent and the model say they take them, by path otherwise.
                 images: true,
                 rate_limits: false,
                 // `session/fork` copies the whole session: only from its latest turn.
@@ -198,6 +203,8 @@ impl Provider for AcpProvider {
             // ACP has no extra directories: the agent is told of them instead.
             context,
             mcp_servers: start.mcp_servers,
+            compact_command: self.agent.compact_command,
+            models: self.models.clone(),
         });
         self.sessions.insert(&start.thread, process, bridge);
 
@@ -221,6 +228,10 @@ impl Provider for AcpProvider {
         let prompt =
             Prompt { text: input.text, notes: input.notes, attachments: input.attachments };
         self.sessions.run(&input.thread, |bridge| bridge.prompt_with(prompt))
+    }
+
+    fn compact(&mut self, thread: String) -> Result<(), String> {
+        self.sessions.run(&thread, Bridge::compact)
     }
 
     fn interrupt(&mut self, thread: String) -> Result<(), String> {
@@ -260,7 +271,7 @@ impl Provider for AcpProvider {
             env: Vec::new(),
             cwd: None,
         };
-        let probe = Box::new(models::ModelsProbe::new(self.agent.name));
+        let probe = Box::new(models::ModelsProbe::new(self.agent.name, self.models.clone()));
         Ok(Reply::Later(self.probes.start(&options, &[], probe)?))
     }
 }
@@ -274,6 +285,7 @@ impl Plugin for Acp {
                     agent,
                     sessions: Sessions::default(),
                     probes: Probes::default(),
+                    models: models::ModelTable::default(),
                 })
                 .collect();
         }

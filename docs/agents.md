@@ -266,7 +266,8 @@ conversation. A reset is rejected while a turn is running.
 
 **Context compaction** (`thread compact`): the agent summarizes the conversation itself and
 continues from the summary. This is a provider capability (`compact` in `qcc plugin list`): Claude
-Code receives `/compact`, Codex receives `thread/compact/start`; opencode does not have it.
+Code and opencode receive `/compact` (opencode as an ACP prompt; ACP has no request for it), Codex
+receives `thread/compact/start`.
 Compaction runs as a separate turn without a user message and ends with a note in the timeline
 saying how many tokens there were before and after (if the agent says). Compaction the agent does
 by itself when the context is full is marked the same way. A thread without a live session first
@@ -451,7 +452,10 @@ skills, agents, messages, autocompact buffer, free space — comes from a provid
 every turn and when the session starts, the bridge sends it the `get_context_usage` control request
 (the same thing `/context` shows; the model is not called). The breakdown arrives in the timeline
 as a `context/usage` event, together with the contents of the large parts (which memory files, MCP
-tools and skills take how much). The thread projection keeps only the parts (`context`). Parts
+tools and skills take how much). The thread projection keeps only the parts (`context`). opencode
+tells the window size with its usage reports; a new session takes it from `limit.context` in
+`opencode models --verbose` already when it starts (once the models were listed, see
+[Attachments](#attachments)), so the window is known before the first turn. Parts
 marked "deferred" are known to the agent but not loaded into the window. Codex and opencode do not
 give a breakdown. For them the app shows an estimate from the usage reports (the smallest request
 in a conversation is its beginning: the system prompt, tools and the first message; the rest is
@@ -528,7 +532,10 @@ The bridge decides how an attachment reaches the agent. A provider that declared
 capability (visible in `qcc plugin list`) gets the bytes of images (PNG, JPEG, GIF, WebP) and passes
 them to the agent as images: Claude Code as stream-json image blocks, Codex as `localImage` with the
 path of the copy, opencode as an ACP image block if the agent said during the handshake that it
-accepts images. Other files (and images for an agent without this capability) reach the agent as a
+accepts images and its model does not say otherwise (`capabilities.input.image` in
+`opencode models --verbose`; `opencode/big-pickle`, for one, takes no images). The model's details
+are known once its models were listed (the model picker in the app, `qcc provider models`) since the
+daemon started; until then the agent's word holds. Other files (and images for an agent without this capability) reach the agent as a
 note listing the paths of the copies, and the agent reads them itself.
 
 ```sh

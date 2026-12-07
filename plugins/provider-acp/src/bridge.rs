@@ -20,6 +20,8 @@ use qcc_plugin_sdk::types::*;
 use qcc_plugin_sdk::{add_usage, base64, boundary_at, slash_command};
 use serde_json::{Value, json};
 
+use crate::models::{ModelTable, ModelTraits};
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Call {
     Initialize,
@@ -64,6 +66,7 @@ struct Tool {
     input: Value,
     path: Option<String>,
     output: Option<String>,
+    exit_code: Option<i32>,
     opened: bool,
 }
 
@@ -91,6 +94,10 @@ pub struct Config {
     pub context: Option<String>,
     /// Added to those of the agent's own configuration.
     pub mcp_servers: Vec<McpServer>,
+    /// The prompt that makes the agent compact its context; `None`: it cannot.
+    pub compact_command: Option<&'static str>,
+    /// What the agent's model listing said of each model.
+    pub models: ModelTable,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -99,6 +106,16 @@ pub struct Prompt {
     /// What qcc tells the agent along with it.
     pub notes: Vec<String>,
     pub attachments: Vec<Attachment>,
+}
+
+impl Prompt {
+    /// Whether it is the agent's compact command, sent by qcc or typed by the user.
+    fn compacts(&self, command: Option<&str>) -> bool {
+        let (Some(command), Some((name, _))) = (command, slash_command(&self.text)) else {
+            return false;
+        };
+        slash_command(command).is_some_and(|(compact, _)| compact == name)
+    }
 }
 
 pub struct Bridge {
@@ -149,6 +166,13 @@ pub struct Bridge {
     mcp_servers: Vec<McpServer>,
     /// `mcpServers` as the agent takes them, once it said what it supports.
     mcp_param: Value,
+    compact_command: Option<&'static str>,
+    /// The running turn compacts the context: how full it was before, and is after once the agent
+    /// says.
+    compaction: Option<Compaction>,
+    models: ModelTable,
+    /// The session was created for this process, so its context starts empty.
+    fresh: bool,
 }
 
 fn first_str<'a>(value: &'a Value, names: &[&str]) -> Option<&'a str> {
@@ -189,8 +213,14 @@ impl Tool {
             .flatten()
             .filter_map(|entry| entry["content"].get("text").and_then(Value::as_str))
             .collect();
+        let raw = &update["rawOutput"];
         if !text.is_empty() {
             self.output = Some(text.join("\n"));
+        } else if let Some(output) = raw.get("output").and_then(Value::as_str) {
+            self.output = Some(output.to_owned());
+        }
+        if let Some(code) = [raw, &raw["metadata"]].into_iter().find_map(exit_code) {
+            self.exit_code = Some(code);
         }
     }
 
@@ -222,7 +252,7 @@ impl Tool {
                 command: first_str(&self.input, &["command"]).unwrap_or(&self.title).to_owned(),
                 cwd: first_str(&self.input, &["cwd", "workdir"]).map(str::to_owned),
                 output: self.output.clone(),
-                exit_code: None,
+                exit_code: self.exit_code,
             }),
             "search" => ItemShape::Search(
                 first_str(&self.input, &["pattern", "query"]).unwrap_or(&self.title).to_owned(),
@@ -249,6 +279,14 @@ impl Tool {
     }
 }
 
+/// A command's exit code under the names agents give it.
+fn exit_code(output: &Value) -> Option<i32> {
+    ["exit", "exitCode", "exit_code"]
+        .iter()
+        .find_map(|name| output.get(*name)?.as_i64())
+        .and_then(|code| i32::try_from(code).ok())
+}
+
 fn is_empty(value: &Value) -> bool {
     match value {
         Value::Null => true,
@@ -260,7 +298,19 @@ fn is_empty(value: &Value) -> bool {
 impl Bridge {
     /// A bridge for a new agent process, and the handshake to send it.
     pub fn new(config: Config) -> (Self, Output) {
-        let Config { agent, cwd, model, effort, resume, fork, mode, context, mcp_servers } = config;
+        let Config {
+            agent,
+            cwd,
+            model,
+            effort,
+            resume,
+            fork,
+            mode,
+            context,
+            mcp_servers,
+            compact_command,
+            models,
+        } = config;
         let mut bridge = Self {
             agent,
             peer: Peer::default(),
@@ -291,6 +341,10 @@ impl Bridge {
             context,
             mcp_servers,
             mcp_param: json!([]),
+            compact_command,
+            compaction: None,
+            models,
+            fresh: false,
         };
         let initialize = bridge.peer.request(
             "initialize",
@@ -313,8 +367,15 @@ impl Bridge {
         self.prompt_with(Prompt { text: text.to_owned(), ..Prompt::default() })
     }
 
-    /// Queued until the agent can take it. How images go depends on the agent, which says so only
-    /// during the handshake.
+    /// Compacting is a prompt of the agent's own command, queued like any other; the turn it runs
+    /// reports `context-compacted` when it ends well.
+    pub fn compact(&mut self) -> Output {
+        let text = self.compact_command.unwrap_or_default().to_owned();
+        self.prompt_with(Prompt { text, ..Prompt::default() })
+    }
+
+    /// Queued until the agent can take it. How images go depends on the agent and its model,
+    /// which the agent says only during the handshake.
     pub fn prompt_with(&mut self, prompt: Prompt) -> Output {
         self.waiting.push_back(prompt);
         let mut output = Output::default();
@@ -329,10 +390,13 @@ impl Bridge {
         let (Some(next), Some(session)) = (self.waiting.pop_front(), &self.session) else {
             return;
         };
-        let message =
-            qcc_plugin_sdk::message(&next.text, &next.notes, &next.attachments, self.images);
+        // A model that cannot look at images is told where they are, as an agent that cannot is.
+        let pictures = self.images && self.model_traits().images != Some(false);
+        let message = qcc_plugin_sdk::message(&next.text, &next.notes, &next.attachments, pictures);
+        let compacts = next.compacts(self.compact_command);
         let mut prompt = Vec::new();
-        if let Some(context) = self.context.take() {
+        // The session context is for the conversation; it waits for the prompt after.
+        if !compacts && let Some(context) = self.context.take() {
             prompt.push(json!({"type": "text", "text": context}));
         }
         for image in &message.images {
@@ -354,7 +418,49 @@ impl Bridge {
         ));
         self.in_flight = true;
         self.turn_open = true;
+        self.compaction = compacts.then_some(Compaction {
+            automatic: false,
+            tokens_before: self.context_used,
+            tokens_after: None,
+        });
         output.deltas.push(Delta::TurnOpen);
+    }
+
+    /// The model the session runs: as the agent last listed its options, or as asked for.
+    fn current_model(&self) -> Option<&str> {
+        let option = self
+            .config_options
+            .as_array()
+            .into_iter()
+            .flatten()
+            .find(|option| str_field(option, "category") == "model");
+        option
+            .and_then(|option| option.get("currentValue"))
+            .and_then(Value::as_str)
+            .or(self.model.as_deref())
+    }
+
+    fn model_traits(&self) -> ModelTraits {
+        let Some(model) = self.current_model() else { return ModelTraits::default() };
+        self.models.borrow().get(model).copied().unwrap_or_default()
+    }
+
+    /// Once the model is settled: its context window, until the agent tells it itself. A fresh
+    /// session reports it at once, so the context can be shown before the first turn ends.
+    fn learn_context_window(&mut self, deltas: &mut Vec<Delta>) {
+        if self.context_window.is_some() {
+            return;
+        }
+        let Some(window) = self.model_traits().context_window else { return };
+        self.context_window = Some(window);
+        if self.fresh {
+            deltas.push(Delta::Usage(UsageSnapshot {
+                total: self.total,
+                last: TokenUsage { input_tokens: 0, output_tokens: 0, cached_input_tokens: None },
+                model_context_window: Some(window),
+                context_used: None,
+            }));
+        }
     }
 
     /// Interrupt the running turn. The turn is settled right here; what the agent
@@ -445,6 +551,7 @@ impl Bridge {
             }
             (Call::NewSession, Ok(result)) => {
                 self.remember_options(&result);
+                self.fresh = true;
                 let session = str_field(&result, "sessionId").to_owned();
                 output.deltas.push(Delta::SessionIdentity(session.clone()));
                 self.session_ready(session, output);
@@ -492,6 +599,7 @@ impl Bridge {
                         error.message
                     ))),
                 }
+                self.learn_context_window(&mut output.deltas);
                 // Even on the old model the effort is worth setting if the agent offers it.
                 self.configuring = self.set_effort(output);
                 self.send_next_prompt(output);
@@ -571,6 +679,7 @@ impl Bridge {
         };
         self.session = Some(session);
         if !self.configuring {
+            self.learn_context_window(&mut output.deltas);
             self.configuring = self.set_effort(output);
         }
         self.send_next_prompt(output);
@@ -649,7 +758,12 @@ impl Bridge {
             }));
         }
         match str_field(&result, "stopReason") {
-            "end_turn" | "" => self.settle(TurnStatus::Completed, None, deltas),
+            "end_turn" | "" => {
+                if let Some(compaction) = self.compaction.take() {
+                    deltas.push(Delta::ContextCompacted(compaction));
+                }
+                self.settle(TurnStatus::Completed, None, deltas);
+            }
             "cancelled" => self.settle(TurnStatus::Interrupted, None, deltas),
             reason => self.settle(
                 TurnStatus::Failed,
@@ -661,6 +775,7 @@ impl Bridge {
 
     fn settle(&mut self, status: TurnStatus, error: Option<String>, deltas: &mut Vec<Delta>) {
         self.stream = None;
+        self.compaction = None;
         self.tools.clear();
         self.closed.clear();
         self.approvals.clear();
@@ -703,6 +818,9 @@ impl Bridge {
                 }
                 if let Some(used) = update.get("used").and_then(Value::as_u64) {
                     self.context_used = Some(used);
+                    if let Some(compaction) = &mut self.compaction {
+                        compaction.tokens_after = Some(used);
+                    }
                 }
             }
             // Catalogues and echoes the timeline has no use for.
@@ -1510,5 +1628,188 @@ mod tests {
         let first = sent[0]["text"].as_str().unwrap();
         assert!(first.starts_with("/review src\n\n<qcc-notes>"), "{first}");
         assert_eq!(sent[1]["text"], "qcc context");
+    }
+
+    fn update(update: Value) -> String {
+        json!({"jsonrpc": "2.0", "method": "session/update",
+            "params": {"sessionId": "s", "update": update}})
+        .to_string()
+    }
+
+    fn context_usage(used: u64) -> String {
+        update(json!({"sessionUpdate": "usage_update", "used": used, "size": 200_000,
+            "cost": {"amount": 0, "currency": "USD"}}))
+    }
+
+    #[test]
+    fn compacting_is_a_prompt_of_the_agent_s_command_that_reports_the_compaction() {
+        let (mut bridge, _) = Bridge::new(Config {
+            resume: Some("s".into()),
+            compact_command: Some("/compact"),
+            context: Some("qcc context".into()),
+            ..config()
+        });
+        assert_eq!(bridge.compact(), Output::default(), "held until the session is up");
+        bridge.on_line(INIT);
+        let resumed = bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{}}"#);
+        assert_eq!(prompt_of(&resumed), json!([{"type": "text", "text": "/compact"}]));
+        assert_eq!(resumed.deltas, [Delta::TurnOpen]);
+
+        bridge.on_line(&context_usage(14_547));
+        bridge.on_line(&chunk("agent_message_chunk", "summary"));
+        bridge.on_line(&context_usage(563));
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#);
+        assert!(
+            matches!(
+                &done.deltas[..],
+                [Delta::ItemTextClose(_), Delta::ContextCompacted(c), Delta::TurnBoundary(b)]
+                    if *c == Compaction { automatic: false, tokens_before: None, tokens_after: Some(563) }
+                        && b.status == TurnStatus::Completed
+            ),
+            "{:?}",
+            done.deltas
+        );
+
+        // The context was known this time; the user typed the command, with instructions.
+        bridge.prompt("/compact keep the plan");
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}"#);
+        assert_eq!(
+            done.deltas[0],
+            Delta::ContextCompacted(Compaction {
+                automatic: false,
+                tokens_before: Some(563),
+                tokens_after: None
+            })
+        );
+
+        // A plain prompt, a failed or an interrupted compaction compacted nothing.
+        bridge.prompt("hi");
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn"}}"#);
+        assert!(!done.deltas.iter().any(|d| matches!(d, Delta::ContextCompacted(_))));
+        bridge.compact();
+        let failed = bridge
+            .on_line(r#"{"jsonrpc":"2.0","id":6,"error":{"code":-32603,"message":"no model"}}"#);
+        assert!(
+            matches!(&failed.deltas[..], [Delta::TurnBoundary(b)] if b.status == TurnStatus::Failed)
+        );
+        bridge.compact();
+        let interrupted = bridge.interrupt();
+        assert!(!interrupted.deltas.iter().any(|d| matches!(d, Delta::ContextCompacted(_))));
+    }
+
+    #[test]
+    fn without_a_compact_command_compact_lookalikes_are_plain_prompts() {
+        let mut bridge = running();
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn"}}"#);
+        bridge.prompt("/compact");
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn"}}"#);
+        assert!(matches!(&done.deltas[..], [Delta::TurnBoundary(_)]), "{:?}", done.deltas);
+    }
+
+    #[test]
+    fn a_command_s_exit_code_and_output_come_from_its_raw_output() {
+        let command = |raw_output: Value, content: Value| {
+            let mut tool = Tool::default();
+            tool.merge(&json!({"kind": "execute", "title": "false", "status": "pending",
+                "rawInput": {"command": "false"}}));
+            tool.merge(&json!({"status": "failed", "rawOutput": raw_output, "content": content}));
+            let ItemShape::Command(command) = tool.shape() else { panic!("expected a command") };
+            (command.output, command.exit_code)
+        };
+        // opencode's bash: the code in `metadata.exit`, and no content.
+        assert_eq!(
+            command(
+                json!({"output": "hi\n", "metadata": {"output": "hi\n", "exit": 0, "truncated": false}}),
+                Value::Null
+            ),
+            (Some("hi\n".into()), Some(0))
+        );
+        // Other names; content, when there is any, is the output.
+        let content = json!([{"type": "content", "content": {"type": "text", "text": "boom"}}]);
+        assert_eq!(
+            command(json!({"output": "raw", "exitCode": 2}), content),
+            (Some("boom".into()), Some(2))
+        );
+        assert_eq!(command(json!({"exit_code": 127}), json!([])), (None, Some(127)));
+        assert_eq!(command(Value::Null, json!([])), (None, None));
+    }
+
+    fn table(models: &[(&str, ModelTraits)]) -> ModelTable {
+        let table = ModelTable::default();
+        table.borrow_mut().extend(models.iter().map(|(id, traits)| ((*id).to_owned(), *traits)));
+        table
+    }
+
+    const INIT_IMAGES: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"agentCapabilities":{"promptCapabilities":{"image":true}}}}"#;
+
+    #[test]
+    fn a_model_that_cannot_look_at_images_is_told_where_they_are() {
+        let models = table(&[
+            ("opencode/big-pickle", ModelTraits { context_window: None, images: Some(false) }),
+            ("openai/gpt-5.4", ModelTraits { context_window: None, images: Some(true) }),
+        ]);
+        let send = |model: &str| {
+            let (mut bridge, _) = Bridge::new(Config { models: models.clone(), ..config() });
+            bridge.prompt_with(Prompt {
+                text: "look".into(),
+                notes: Vec::new(),
+                attachments: vec![attachment("shot.png", "image/png", Some(b"abc"))],
+            });
+            bridge.on_line(INIT_IMAGES);
+            // The agent's default model, as its options name it.
+            let new = json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s", "configOptions": [
+                {"id": "model", "category": "model", "type": "select", "currentValue": model, "options": []}]}});
+            prompt_of(&bridge.on_line(&new.to_string()))
+        };
+        let blind = send("opencode/big-pickle");
+        assert_eq!(blind.as_array().unwrap().len(), 1, "{blind}");
+        assert!(blind[0]["text"].as_str().unwrap().contains("/data/attachments/shot.png"));
+        assert_eq!(send("openai/gpt-5.4")[0]["type"], "image");
+        // A model the listing did not name goes by what the agent says.
+        assert_eq!(send("other/model")[0]["type"], "image");
+    }
+
+    #[test]
+    fn a_fresh_session_tells_its_model_s_context_window_before_any_turn() {
+        let models = table(&[(
+            "openai/gpt-5.4",
+            ModelTraits { context_window: Some(400_000), images: None },
+        )]);
+        let window = |deltas: &[Delta]| {
+            deltas.iter().find_map(|delta| match delta {
+                Delta::Usage(usage) => Some((usage.model_context_window, usage.context_used)),
+                _ => None,
+            })
+        };
+        // The chosen model: known once the agent switched to it.
+        let (mut bridge, _) = Bridge::new(Config {
+            model: Some("openai/gpt-5.4".into()),
+            models: models.clone(),
+            ..config()
+        });
+        bridge.on_line(INIT);
+        let new = bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#);
+        assert_eq!(window(&new.deltas), None);
+        let set = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#);
+        assert_eq!(window(&set.deltas), Some((Some(400_000), None)));
+        // It goes with the turn's usage too, until the agent says otherwise.
+        bridge.prompt("hi");
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":4,"result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":1}}}"#);
+        assert_eq!(window(&done.deltas), Some((Some(400_000), None)));
+        bridge.prompt("again");
+        bridge.on_line(&context_usage(900));
+        let done = bridge.on_line(r#"{"jsonrpc":"2.0","id":5,"result":{"stopReason":"end_turn","usage":{"inputTokens":5,"outputTokens":1}}}"#);
+        assert_eq!(window(&done.deltas), Some((Some(200_000), Some(900))));
+
+        // A continued session has its context in the thread already: nothing to report.
+        let (mut bridge, _) = Bridge::new(Config {
+            model: Some("openai/gpt-5.4".into()),
+            resume: Some("old".into()),
+            models,
+            ..config()
+        });
+        bridge.on_line(INIT);
+        bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{}}"#);
+        assert_eq!(window(&bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#).deltas), None);
     }
 }
