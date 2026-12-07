@@ -4,6 +4,15 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [Unreleased]
+
+### Removed
+
+- The `reviewers` plugin, with its `qcc reviewers` commands, the `qcc-reviewers` skill and the
+  Reviewers panel. The daemon deletes the copy an older one installed into `<data>/plugins/reviewers`;
+  comments reviewers left stay on their lines, and their threads stay in the journal. Line comments
+  from plugins, turn events and the other imports it used remain for any plugin.
+
 ## [0.6.0] - 2026-12-07
 
 Protocol version 26, plugin API 0.11: a daemon, the CLI and the app of 0.5.0 do not talk to those of

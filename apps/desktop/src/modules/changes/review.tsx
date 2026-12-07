@@ -385,7 +385,7 @@ function CommentCard(props: { thread: Thread; comment: LineComment; label?: stri
 export function CommentAuthorMark({ comment }: { comment: LineComment }) {
   const author = comment.author;
   if (!author) return null;
-  const by = `${author.name}, a reviewer of the ${author.plugin} plugin`;
+  const by = `${author.name}, from the ${author.plugin} plugin`;
   const open = author.thread ? () => store().select(author.thread!) : undefined;
   return (
     <>
@@ -400,7 +400,7 @@ export function CommentAuthorMark({ comment }: { comment: LineComment }) {
       </Badge>
       {author.severity && <Badge variant="outline">{author.severity}</Badge>}
       {author.stale && (
-        <Badge variant="outline" title="The changes moved on while the reviewer looked: the line may be off">
+        <Badge variant="outline" title="The changes moved on since this comment was made: the line may be off">
           Outdated
         </Badge>
       )}

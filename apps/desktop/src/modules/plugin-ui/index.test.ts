@@ -16,7 +16,7 @@ const contributions: UiContributionsResult = {
     { plugin: "provider-echo", id: "playground", title: "Echo", placement: "threadTab", scope: "ownThreads", providers: ["echo"] },
     { plugin: "notes", id: "thread", title: "Thread notes", placement: "threadTab", scope: "allThreads", icon: "no-such-icon", providers: [] },
     { plugin: "notes", id: "board", title: "Board", placement: "app", scope: "allThreads", web: "index.html", providers: [] },
-    { plugin: "reviewers", id: "reviewers", title: "Reviewers", placement: "threadPanel", scope: "allThreads", icon: "message-square-code", providers: [] },
+    { plugin: "notes", id: "notes", title: "Notes", placement: "threadPanel", scope: "allThreads", icon: "message-square-code", providers: [] },
   ],
   items: [{ plugin: "provider-echo", kind: "provider-echo/card" }],
 };
@@ -44,7 +44,7 @@ describe("plugin contributions", () => {
     const tabs = blocksIn(blocks, {}, "thread.tabs");
     expect(views.map((view) => view.id)).toEqual(["notes/all", "notes/board"]);
     expect(tabs.map((tab) => tab.id)).toEqual(["provider-echo/playground", "notes/thread"]);
-    expect(blocksIn(blocks, {}, "thread.panel").map((panel) => panel.id)).toEqual(["reviewers/reviewers"]);
+    expect(blocksIn(blocks, {}, "thread.panel").map((panel) => panel.id)).toEqual(["notes/notes"]);
     expect([...items.keys()]).toEqual(["extension:provider-echo/card"]);
 
     const shown = (provider: string) =>
@@ -59,7 +59,7 @@ describe("plugin contributions", () => {
     const ui = new UiRegistry();
     ui.activate(contributionsModule(contributions));
     const icons = new Map(ui.getSnapshot().blocks.map((block) => [block.id, block.icon]));
-    expect(icons.get("reviewers/reviewers")).toBe(VIEW_ICONS["message-square-code"]);
+    expect(icons.get("notes/notes")).toBe(VIEW_ICONS["message-square-code"]);
     expect(icons.get("notes/thread")).toBe(DEFAULT_VIEW_ICON);
     expect(icons.get("notes/all")).toBe(DEFAULT_VIEW_ICON);
   });

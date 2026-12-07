@@ -456,10 +456,10 @@ folded file, scroll to the comment and mark it for a moment, and **Send to agent
 passes the open comments to the agent (see
 [Comments on changes](projects-and-worktrees.md#comments-on-changes)). Comments resolved by the
 agent are shown struck through, with its note. You can also resolve, reopen or delete a comment
-yourself. A comment a reviewer left (see [Reviewers](reviewers.md)) carries the reviewer's name and
-the severity it gave; **Outdated** means the changes moved on while it looked, so the line may be
-off. A click on the name opens the reviewer's thread. **Sent** marks an open comment already handed
-to the agent.
+yourself. A comment a plugin left carries the name and the severity the plugin gave it;
+**Outdated** means the changes moved on since it was made, so the line may be off. When the comment
+comes from the work of another thread, a click on the name opens that thread. **Sent** marks an open
+comment already handed to the agent.
 
 ### Right panel
 
@@ -497,13 +497,6 @@ scrolled where it was left (until the app restarts). Tabs:
   from (and the one that started it on the user's behalf), a click opens it. Below, the thread's
   MCP servers (see [MCP servers](#mcp-servers)). The agent, model, effort and permissions are
   beside the composer.
-- "Reviewers" (the `reviewers` plugin): **Run a review**, how each reviewer of the running round
-  gets on, and the findings of every round with their status (open, sent, fixed, dismissed),
-  grouped by reviewer or severity; `file:line` opens that line in Changes; findings are sent,
-  dismissed and restored here. Below, how the thread is reviewed: profiles, agent, model and
-  effort, delivery, trigger, delay, rounds at most, and the rounds' history (see
-  [Reviewers](reviewers.md)). Reviewers themselves are service threads, kept out of the sidebar;
-  "reasoning" opens one.
 - "Pull requests" (the `github` plugin): the pull requests of the thread's branch on GitHub, with
   their state, checks, mergeability, reviews and unresolved review threads; like "Merge requests"
   below, it says why when it cannot show them (see [GitHub](github.md)).

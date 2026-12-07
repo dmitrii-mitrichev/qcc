@@ -622,6 +622,19 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_plugin_command_takes_named_values_and_leaves_the_other_words_apart() {
+        let args =
+            ["notes", "add", "one", "--title=Plan", "--thread", "thr_1", "two", "--tag", "x"];
+        let (params, words) = plugin_command(args.map(str::to_owned).to_vec()).unwrap();
+        assert_eq!((params.plugin.as_str(), params.command.as_str()), ("notes", "add"));
+        assert_eq!(params.thread_id, Some(ThreadId::new("thr_1")));
+        let named: Vec<_> = params.args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(named, [("tag", "x"), ("title", "Plan")]);
+        assert_eq!(words, ["one", "two"]);
+        assert!(plugin_command(vec!["notes".into(), "add".into(), "--tag".into()]).is_err());
+    }
+
+    #[test]
     fn an_answer_names_options_and_text() {
         let answer = |selected: &[&str], text: Option<&str>| QuestionAnswer {
             selected: selected.iter().map(|id| (*id).to_owned()).collect(),

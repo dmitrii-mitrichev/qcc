@@ -1,4 +1,4 @@
-//! A bench for plugins that are not agent bridges: orchestration, reviewers and the
+//! A bench for plugins that are not agent bridges: orchestration and the
 //! like. The plugin runs in the real wasm host; the test plays the daemon, answering
 //! what the plugin asks of threads and comments and posting it events.
 

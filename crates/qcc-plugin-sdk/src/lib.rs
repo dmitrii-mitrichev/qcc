@@ -338,7 +338,7 @@ pub trait Commands {
 
 /// Shell commands a read-only session may run: they only look. Every bridge that
 /// enforces the read-only mode through the agent's own rules allows these, so a
-/// reviewer can do the same whatever agent it runs on. Each is a prefix: its
+/// read-only thread can do the same whatever agent it runs on. Each is a prefix: its
 /// arguments may follow.
 pub const READ_ONLY_COMMANDS: [&str; 11] = [
     "git diff",

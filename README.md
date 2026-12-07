@@ -145,7 +145,6 @@ flowchart LR
     acp["provider-acp"]
     wt["env-git-worktree"]
     orch["orchestration"]
-    rev["reviewers"]
     notify["notify"]
     gh["github"]
     gl["gitlab"]
@@ -155,7 +154,6 @@ flowchart LR
   qccd --> acp --> c3["opencode acp"]
   qccd --> wt --> git["git"]
   qccd --> orch
-  qccd --> rev
   qccd --> notify -. "notification.show" .-> app
   qccd --> gh -. "https" .-> github["GitHub API"]
   qccd --> gl -. "https" .-> gitlab["GitLab API"]
@@ -247,7 +245,6 @@ every command is in the [CLI reference](docs/cli.md).
 | 🤖 [Agents and sessions](docs/agents.md) | models, effort, switching agents, settings, MCP servers, permission modes, steering, compaction, forks, context, usage limits, attachments, skills |
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | projects, isolated worktrees, delivering work back, comments on changes |
 | 🪆 [Orchestration](docs/orchestration.md) | agents starting agents, permission inheritance, `handoff` and `review` |
-| 🔍 [Reviewers](docs/reviewers.md) | reviewers that look at a thread's changes when its agent is done: profiles, triggers, findings as line comments |
 | 🐙 [GitHub](docs/github.md) | pull requests of a thread's branch beside the thread: checks, mergeability, reviews, unresolved review threads; github.com and GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; gitlab.com and self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |

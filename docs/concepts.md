@@ -92,7 +92,7 @@ Archiving a parent archives its children. See [Orchestration](orchestration.md).
 ## Plugins
 
 Almost everything beyond the core is a **plugin**: a `wasm32-wasip2` component with a
-`plugin.toml`. Providers, environments, orchestration, reviewers, notifications, GitHub and GitLab are all
+`plugin.toml`. Providers, environments, orchestration, notifications, GitHub and GitLab are all
 plugins, built from the same SDK as third-party ones and given no privileges. Every capability of
 the host — storage, processes, threads, skills, secrets, HTTP — is a permission the plugin's
 manifest asks for. A plugin can add:

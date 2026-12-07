@@ -41,7 +41,7 @@ pub struct LineComment {
     /// When it was last handed to the agent with a message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent_at: Option<u64>,
-    /// Who left it when it was not the user: a plugin, such as a reviewer.
+    /// Who left it when it was not the user: a plugin.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author: Option<CommentAuthor>,
 }
@@ -51,9 +51,10 @@ pub struct LineComment {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct CommentAuthor {
     pub plugin: String,
-    /// Who in the plugin: a reviewer's name.
+    /// Who in the plugin: the name of what made it, such as a check.
     pub name: String,
-    /// The thread whose work the comment is, such as a reviewer's.
+    /// The thread whose work the comment is, such as an agent's that looked at
+    /// the changes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread: Option<ThreadId>,
     /// How much it matters, in the plugin's own words.

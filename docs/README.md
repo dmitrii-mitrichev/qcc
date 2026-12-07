@@ -20,9 +20,6 @@ Guides and reference:
   worktrees, delivering their work back, comments on changes.
 - [orchestration.md](orchestration.md) — agents starting agents through the CLI, mode
   inheritance, `thread wait`, and the `orchestration` plugin (`handoff`, `review`).
-- [reviewers.md](reviewers.md) — the `reviewers` plugin: reviewer profiles, triggers (when the
-  agent is done, every turn, by hand), reviewers as child threads, findings as line comments or one
-  message to the agent.
 - [github.md](github.md) — the `github` plugin: pull requests of a thread's branch beside the
   thread (checks, mergeability, reviews, unresolved review threads), github.com and GitHub
   Enterprise, the token as a secret, how often it asks the API.

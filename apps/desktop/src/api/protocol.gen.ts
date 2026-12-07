@@ -359,9 +359,12 @@ export type CommentAddParams = {
  */
 export type CommentAuthor = {
 	plugin: string,
-	/**  Who in the plugin: a reviewer's name. */
+	/**  Who in the plugin: the name of what made it, such as a check. */
 	name: string,
-	/**  The thread whose work the comment is, such as a reviewer's. */
+	/**
+	 *  The thread whose work the comment is, such as an agent's that looked at
+	 *  the changes.
+	 */
 	thread?: ThreadId | null,
 	/**  How much it matters, in the plugin's own words. */
 	severity?: string | null,
@@ -892,7 +895,7 @@ export type LineComment = {
 	resolution?: string | null,
 	/**  When it was last handed to the agent with a message. */
 	sent_at?: number | null,
-	/**  Who left it when it was not the user: a plugin, such as a reviewer. */
+	/**  Who left it when it was not the user: a plugin. */
 	author?: CommentAuthor | null,
 };
 

@@ -191,7 +191,7 @@ impl Core {
         }
         let reviewed = comments.iter().any(|comment| comment.author.is_some());
         let mut note = String::from(if reviewed {
-            "Comments were left on lines of the changes, by the user or by reviewers working \
+            "Comments were left on lines of the changes, by the user or by plugins working \
              for the user (each says whose it is). "
         } else {
             "The user left comments on lines of the changes. "

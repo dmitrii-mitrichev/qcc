@@ -467,12 +467,12 @@ mod tests {
     fn a_path_stays_inside_its_root() {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("root");
-        std::fs::create_dir_all(root.join(".qcc/reviewers")).unwrap();
-        std::fs::write(root.join(".qcc/reviewers/a.md"), "a").unwrap();
+        std::fs::create_dir_all(root.join(".qcc/notes")).unwrap();
+        std::fs::write(root.join(".qcc/notes/a.md"), "a").unwrap();
         std::fs::write(dir.path().join("secret"), "s").unwrap();
 
-        let found = inside(&root, ".qcc/reviewers/a.md").unwrap().unwrap();
-        assert!(found.ends_with(".qcc/reviewers/a.md"));
+        let found = inside(&root, ".qcc/notes/a.md").unwrap().unwrap();
+        assert!(found.ends_with(".qcc/notes/a.md"));
         assert_eq!(inside(&root, "missing.md").unwrap(), None);
         assert!(inside(&root, "../secret").is_err());
         assert!(inside(&root, "/etc/passwd").is_err());

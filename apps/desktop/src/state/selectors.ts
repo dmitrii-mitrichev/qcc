@@ -281,7 +281,7 @@ export function rootOf(thread: Thread, threads: Readonly<Record<string, Thread>>
   return current;
 }
 
-/** A plugin's `hidden` service threads (reviewers) are left out: the plugin shows them itself. */
+/** A plugin's `hidden` service threads are left out: the plugin shows them itself. */
 export function childrenOf(threads: readonly Thread[], id: string): Thread[] {
   return threads
     .filter((thread) => thread.parent === id && !thread.hidden)

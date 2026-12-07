@@ -84,15 +84,14 @@ icon. The app bundles only a set of them, so the name has to be one of: `activit
 `message-square`, `message-square-code`, `notebook-pen`, `package`, `palette`, `puzzle`, `rocket`,
 `search`, `server`, `settings`, `shield`, `sparkles`, `terminal`, `users`, `workflow`, `wrench`. A
 name outside the set, or no icon, gives the puzzle icon; a name that is not kebab-case is dropped by
-the daemon. The built-in plugins use `git-pull-request` (GitHub, GitLab) and `message-square-code`
-(Reviewers).
+the daemon. The built-in plugins use `git-pull-request` (GitHub, GitLab).
 
 ## Commands, skills and threads
 
 `Commands` adds commands for the CLI (`qcc <plugin-id> <command>`) and the app's palette. A command
 has a title, a description, an "acts on a thread" flag and text parameters. One parameter may be
-`positional`: the CLI's words without a `--name` go to it, separated by spaces (`qcc reviewers
-dismiss f1 f2`). A result may carry `data`, JSON for programs, which `qcc … --json` prints instead
+`positional`: the CLI's words without a `--name` go to it, separated by spaces (`qcc notes
+add buy milk`). A result may carry `data`, JSON for programs, which `qcc … --json` prints instead
 of the message. The daemon itself checks
 that the thread exists and that required parameters are given. `Plugin::skills` offers instructions
 to agents (the `skills` permission: their text can reach every session); a skill with `on_request`
@@ -111,8 +110,8 @@ write, build, install, reload and check a third-party plugin, with the SDK taken
 repository at the tag of the running release. It is there so that an agent asked for "a plugin for
 qcc" writes one, rather than a plugin of its own agent.
 
-A few more imports serve plugins that work alongside the user's threads (an example of all of them
-is `plugins/reviewers`, see [Reviewers](reviewers.md)):
+A few more imports serve plugins that work alongside the user's threads, such as one that looks
+at a thread's changes when its agent is done and comments on them:
 
 - **Turn events** (permission `turn-events`): `Plugin::on_turn_ended` hears of every turn that ends,
   in every thread, with the thread as it is then and how the turn ended. Unlike `threads::watch`,
@@ -138,7 +137,7 @@ is `plugins/reviewers`, see [Reviewers](reviewers.md)):
   the agent with a message, the way the user's "Send to agent" does. A comment's `sent-at` says
   when it last went to the agent, whoever sent it. `Plugin::on_comments_changed` hears of every
   change to a thread's comments. The daemon records the plugin as the comment's author
-  (with the name, severity, reviewer thread and stale mark the plugin gives); the app shows it, and
+  (with the name, severity, thread and stale mark the plugin gives); the app shows it, and
   the note that hands comments to an agent says whose each one is.
 - **Files** (permission `files`): `files::read` and `files::list` read text files in a thread's
   working directory (`Root::Thread`, or `Root::WorkingDir(path)` for a request about a working
@@ -270,7 +269,7 @@ two things: nothing that changes a file runs, and the user is never asked. Decla
 agent itself can be held to that (its sandbox, its tool list, its permission rules), and refuse in
 the bridge whatever permission request still comes. How the bundled providers do it is in
 [Permission mode](agents.md#permission-mode). A plugin that starts threads can check the list
-(`threads::providers`) and fall back when an agent does not offer the mode, as `reviewers` does.
+(`threads::providers`) and fall back when an agent does not offer the mode.
 
 ## The agent's mark
 
@@ -331,7 +330,9 @@ An installed plugin lives in `<data>/plugins/<id>/`. A third-party plugin is gra
 the file `<data>/grants/<id>.toml`, in the format of the manifest's `[permissions]` section; without
 it the plugin is loaded without permissions. Bundled plugins get what they request, so their ids
 are reserved: the daemon puts each into `<data>/plugins/<id>/` on every start and refuses any other
-directory whose manifest claims a bundled id. The manifest may carry a one-line `description`, shown
+directory whose manifest claims a bundled id. A plugin an older daemon bundled and this one no
+longer ships (`reviewers`) is deleted from `<data>/plugins/` on start, if the copy there is the one
+that daemon installed. The manifest may carry a one-line `description`, shown
 in `qcc plugin list` and in the app's settings.
 
 ## Turning plugins on and off

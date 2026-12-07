@@ -40,7 +40,6 @@ export default defineConfig({
             'agents',
             'projects-and-worktrees',
             'orchestration',
-            'reviewers',
             'secrets',
             'automations',
             'remote-access',

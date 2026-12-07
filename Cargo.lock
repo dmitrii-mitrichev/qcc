@@ -4054,6 +4054,9 @@ dependencies = [
 [[package]]
 name = "qcc-plugins-bundle"
 version = "0.6.0"
+dependencies = [
+ "tempfile",
+]
 
 [[package]]
 name = "qcc-protocol"
@@ -4355,15 +4358,6 @@ dependencies = [
  "wasm-bindgen-futures",
  "wasm-streams",
  "web-sys",
-]
-
-[[package]]
-name = "reviewers"
-version = "0.6.0"
-dependencies = [
- "qcc-plugin-sdk",
- "serde",
- "serde_json",
 ]
 
 [[package]]

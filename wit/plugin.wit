@@ -562,7 +562,7 @@ interface types {
     /// A hint shown in an empty field.
     placeholder: option<string>,
     /// The CLI's words without a `--name` go to this parameter, separated by
-    /// spaces: `qcc reviewers send f1 f2`. At most one parameter of a command.
+    /// spaces: `qcc notes add buy milk`. At most one parameter of a command.
     positional: bool,
   }
 
@@ -1375,9 +1375,9 @@ interface comments {
 
   /// Who left a comment, beyond the plugin itself.
   record comment-author {
-    /// Who in the plugin: a reviewer's name.
+    /// Who in the plugin: the name of what made it, such as a check.
     name: string,
-    /// The thread whose work the comment is, if any (a reviewer's).
+    /// The thread whose work the comment is, if any.
     thread: option<thread-id>,
     /// How much it matters, in the plugin's own words (`high`, `low`).
     severity: option<string>,

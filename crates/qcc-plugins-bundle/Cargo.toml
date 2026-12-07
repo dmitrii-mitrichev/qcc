@@ -9,3 +9,6 @@ build = "build.rs"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

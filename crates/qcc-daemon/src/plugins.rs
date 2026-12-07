@@ -59,15 +59,24 @@ pub(crate) struct Installed {
     pub bundled: bool,
 }
 
-/// Put the bundled plugins in place and list every plugin in the plugin directory,
-/// in the order they load. The directory name is only a location; the manifest
-/// names the plugin, and of two directories naming the same one the first wins.
+/// Put the bundled plugins in place, remove those the daemon no longer ships, and
+/// list every plugin in the plugin directory, in the order they load. The directory
+/// name is only a location; the manifest names the plugin, and of two directories
+/// naming the same one the first wins.
 /// The id of a bundled plugin is the exception: only `<plugins>/<id>/`, which
 /// [`qcc_plugins_bundle::install`] rewrites on every start, may hold it. Trust
 /// goes with the id, so any other directory claiming it is refused.
 pub(crate) fn install(config: &Config) -> anyhow::Result<Vec<Installed>> {
     let plugins_dir = config.plugins_dir();
     qcc_plugins_bundle::install(&plugins_dir)?;
+    for (plugin, removed) in qcc_plugins_bundle::remove_retired(&plugins_dir) {
+        match removed {
+            Ok(()) => tracing::info!(plugin, "removed a plugin the daemon no longer ships"),
+            Err(error) => {
+                tracing::warn!(plugin, %error, "cannot remove a plugin the daemon no longer ships")
+            }
+        }
+    }
     installed(config)
 }
 
