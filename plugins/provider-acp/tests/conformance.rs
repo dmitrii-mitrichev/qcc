@@ -4,19 +4,33 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use qcc_domain::{EventPayload, InteractionResolution, ItemShape, ItemStatus, TurnStatus};
-use qcc_plugin_testkit::{Harness, ScriptStep, ScriptedProcesses};
+use qcc_domain::{
+    EventPayload, InteractionResolution, ItemShape, ItemStatus, PermissionMode, TurnStatus,
+};
+use qcc_plugin_testkit::{Harness, ScriptStep, ScriptedProcesses, script_from_recording};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("fixtures").join(name)
 }
 
+/// What opencode 1.x's `export` of a session prints, abridged: it is run after each turn that
+/// ended, because 1.x reports only a turn's last request.
+const EXPORT: &str = r#"{"info": {"id": "ses"}, "messages": [
+    {"info": {"role": "user"}, "parts": []},
+    {"info": {"role": "assistant", "tokens": {"input": 16000, "output": 30, "reasoning": 70,
+        "cache": {"read": 1800, "write": 0}}}, "parts": []},
+    {"info": {"role": "assistant", "tokens": {"input": 145, "output": 3, "reasoning": 0,
+        "cache": {"read": 17792, "write": 0}}}, "parts": []}]}"#;
+
+/// Processes in spawn order: a recording's name, or `export` for a session export.
 fn replay(names: &[&str]) -> (Harness, Arc<ScriptedProcesses>) {
-    let recordings: Vec<String> = names
-        .iter()
-        .map(|name| std::fs::read_to_string(fixture(&format!("{name}.ndjson"))).unwrap())
-        .collect();
-    let processes = ScriptedProcesses::from_recordings(recordings.iter().map(String::as_str));
+    let scripts = names.iter().map(|name| match *name {
+        "export" => vec![ScriptStep::Stdout(EXPORT.as_bytes().to_vec()), ScriptStep::Exit(Some(0))],
+        name => script_from_recording(
+            &std::fs::read_to_string(fixture(&format!("{name}.ndjson"))).unwrap(),
+        ),
+    });
+    let processes = ScriptedProcesses::new(scripts);
     let harness = Harness::bundled("provider-acp").processes(processes.clone()).build();
     (harness, processes)
 }
@@ -39,7 +53,7 @@ fn file_change(harness: &Harness) -> (String, Option<String>, ItemStatus) {
 
 #[test]
 fn basic_turn() {
-    let (mut harness, processes) = replay(&["basic"]);
+    let (mut harness, processes) = replay(&["basic", "export"]);
     harness.start(Some("Reply with exactly: pong")).unwrap();
     harness.wait_turns(1);
     golden(&harness, "basic");
@@ -50,9 +64,31 @@ fn basic_turn() {
         Some("ses_e218e1cb4ffe8VcDFv3Peb287P")
     );
 
-    let spawn = &processes.spawns()[0];
-    assert_eq!((spawn.program.as_str(), &spawn.args[..]), ("opencode", &["acp".to_owned()][..]));
-    assert_eq!(spawn.cwd.as_deref(), Some("/work"));
+    let spawns = processes.spawns();
+    assert_eq!(
+        (spawns[0].program.as_str(), &spawns[0].args[..]),
+        ("opencode", &["acp".to_owned()][..])
+    );
+    assert_eq!(spawns[0].cwd.as_deref(), Some("/work"));
+    // Its local server gets a password of its own; the agent's default needs no rules.
+    let password = spawns[0]
+        .env
+        .iter()
+        .find(|(name, _)| name == "OPENCODE_SERVER_PASSWORD")
+        .map(|(_, value)| value);
+    assert!(password.is_some_and(|password| password.len() >= 32), "{:?}", spawns[0].env);
+    assert!(!spawns[0].env.iter().any(|(name, _)| name == "OPENCODE_CONFIG_CONTENT"));
+    // 1.19 counts only the turn's last request: the session's own record says what it spent.
+    assert_eq!(spawns[1].args, ["export", "ses_e218e1cb4ffe8VcDFv3Peb287P"]);
+    let usage = harness.events().iter().rev().find_map(|event| match &event.payload {
+        EventPayload::UsageUpdated { usage } => Some(*usage),
+        _ => None,
+    });
+    let total = usage.unwrap().total;
+    assert_eq!(
+        (total.input_tokens, total.output_tokens, total.cached_input_tokens),
+        (16145, 103, Some(19592))
+    );
     let sent: Vec<String> = processes
         .stdin_messages()
         .iter()
@@ -64,7 +100,7 @@ fn basic_turn() {
 
 #[test]
 fn tool_call_that_needs_no_permission() {
-    let (mut harness, _) = replay(&["tool"]);
+    let (mut harness, _) = replay(&["tool", "export"]);
     harness.start(Some("Create a file named made.txt")).unwrap();
     harness.wait_turns(1);
     golden(&harness, "tool");
@@ -75,8 +111,15 @@ fn tool_call_that_needs_no_permission() {
 
 #[test]
 fn permission_allowed() {
-    let (mut harness, processes) = replay(&["permission-allow"]);
+    let (mut harness, processes) = replay(&["permission-allow", "export"]);
+    harness.set_permission_mode(Some(PermissionMode::Ask));
     harness.start(Some("Create a file named made.txt")).unwrap();
+    // Ask makes opencode ask through its own rules, which come in its environment.
+    let env = &processes.spawns()[0].env;
+    let config = env.iter().find(|(name, _)| name == "OPENCODE_CONFIG_CONTENT").expect("rules");
+    let config: serde_json::Value = serde_json::from_str(&config.1).unwrap();
+    assert_eq!(config["permission"]["*"], "ask");
+    assert_eq!(config["permission"]["edit"], "ask");
     harness.wait_until("the permission request", |h| h.pending_interaction().is_some());
     assert_eq!(harness.turn_statuses(), [], "the turn waits for the answer");
     let options: Vec<String> = harness
@@ -113,7 +156,7 @@ fn permission_allowed() {
 
 #[test]
 fn permission_rejected() {
-    let (mut harness, _) = replay(&["permission-deny"]);
+    let (mut harness, _) = replay(&["permission-deny", "export"]);
     harness.start(Some("Create a file named made.txt")).unwrap();
     harness.wait_until("the permission request", |h| h.pending_interaction().is_some());
     harness.resolve(InteractionResolution::Selected { option_id: "reject".into() }).unwrap();
@@ -125,7 +168,7 @@ fn permission_rejected() {
 
 #[test]
 fn cancel_then_continue_then_resume() {
-    let (mut harness, processes) = replay(&["cancel", "resume"]);
+    let (mut harness, processes) = replay(&["cancel", "export", "resume", "export"]);
     harness.start(Some("Write the numbers from 1 to 400")).unwrap();
     harness.wait_until("streamed text", |h| {
         h.count(|payload| matches!(payload, EventPayload::ItemTextDelta { .. })) > 0

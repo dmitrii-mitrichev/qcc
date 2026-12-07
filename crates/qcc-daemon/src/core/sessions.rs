@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use qcc_domain::{
-    Delta, EnvironmentState, EventPayload, McpServer, ProviderId, Role, ThreadId, UserInput,
+    Delta, EnvironmentState, EventPayload, McpServer, PermissionMode, ProviderCapabilities,
+    ProviderId, Role, ThreadId, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginRequest, ProviderRequest, SessionStart};
 use qcc_protocol::methods::{Empty, McpServerSettings};
@@ -53,9 +54,23 @@ impl Core {
             self.session_failed(id, message);
             return;
         };
+        let (plugin, capabilities) = (plugin.clone(), info.capabilities.clone());
+        let permission_mode = match mode_for_start(thread.permission_mode, &capabilities) {
+            Ok(mode) => mode,
+            Err(message) => {
+                self.session_failed(id, format!("{} {message}", thread.provider));
+                return;
+            }
+        };
+        if permission_mode != thread.permission_mode
+            && let Ok(engine) = self.supervisor.engine(id)
+        {
+            let events = engine.set_permission_mode(permission_mode, now_ms());
+            self.commit(events);
+        }
         let extra_dirs = self.extra_dirs(&thread);
         let mcp_servers = mcp_servers_for(&self.settings.mcp_servers, &thread.mcp_disabled);
-        let resume = thread.provider_session.filter(|_| info.capabilities.resume);
+        let resume = thread.provider_session.filter(|_| capabilities.resume);
         let resumed = resume.is_some();
         // A fork's first session is made from the session it was forked from.
         let fork_at = thread.fork_at.filter(|_| resumed);
@@ -77,7 +92,7 @@ impl Core {
                 resume,
                 fork_at,
                 prompt,
-                permission_mode: thread.permission_mode,
+                permission_mode,
                 env: self.session_env(id),
                 skills: self.session_skills(&thread.skills_enabled, &thread.skills_disabled),
                 extra_dirs,
@@ -88,7 +103,7 @@ impl Core {
         session.starting = true;
         // The new session is told everything from the start.
         session.notes.clear();
-        let (plugin, commands, thread) = (plugin.clone(), self.commands.clone(), id.clone());
+        let (plugin, commands, thread) = (plugin, self.commands.clone(), id.clone());
         tokio::spawn(async move {
             let result = plugin.call(request).await;
             let _ = commands.send(Command::SessionStartFinished { thread, resumed, result });
@@ -492,4 +507,45 @@ fn mcp_servers_for(
         .filter(|(name, server)| !server.disabled && !disabled.contains(name))
         .map(|(name, server)| McpServer { name: name.clone(), transport: server.transport.clone() })
         .collect()
+}
+
+/// The mode a session starts in. A thread may keep a mode its provider no longer
+/// enforces (the provider dropped it since the mode was chosen): it is carried over
+/// as `thread.set_agent` carries a mode to another agent, to the nearest stricter
+/// one. A mode with nothing stricter is an error rather than a looser mode the user
+/// never chose.
+fn mode_for_start(
+    mode: Option<PermissionMode>,
+    capabilities: &ProviderCapabilities,
+) -> Result<Option<PermissionMode>, String> {
+    let supported = &capabilities.permission_modes;
+    match mode {
+        Some(mode) if !supported.contains(&mode) => mode.fit(supported).map(Some).ok_or_else(|| {
+            format!(
+                "cannot enforce permission mode {:?} any more; choose another one for the thread",
+                mode.as_str()
+            )
+        }),
+        mode => Ok(mode),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_mode_the_provider_dropped_is_tightened_or_refused() {
+        let capabilities = ProviderCapabilities {
+            permission_modes: vec![PermissionMode::Ask, PermissionMode::Full],
+            ..ProviderCapabilities::default()
+        };
+        let start = |mode| mode_for_start(mode, &capabilities);
+        assert_eq!(start(None), Ok(None));
+        assert_eq!(start(Some(PermissionMode::Full)), Ok(Some(PermissionMode::Full)));
+        assert_eq!(start(Some(PermissionMode::AcceptEdits)), Ok(Some(PermissionMode::Ask)));
+        assert_eq!(start(Some(PermissionMode::Auto)), Ok(Some(PermissionMode::Ask)));
+        let refused = start(Some(PermissionMode::ReadOnly)).unwrap_err();
+        assert!(refused.contains("\"read-only\""), "{refused}");
+    }
 }

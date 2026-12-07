@@ -5,9 +5,12 @@
 pub mod bridge;
 pub mod catalog;
 pub mod models;
+pub mod opencode;
+
+use std::collections::HashMap;
 
 use qcc_plugin_sdk::prelude::*;
-use qcc_plugin_sdk::stdio::{Probes, Sessions};
+use qcc_plugin_sdk::stdio::{Probes, Sessions, exit_reason};
 
 use bridge::{Bridge, Config, Prompt};
 use catalog::{Catalog, Fs, Location, Place};
@@ -20,8 +23,18 @@ struct Agent {
     /// The arguments that make it print its models: `provider/model` lines, each followed by
     /// the model's details as JSON or by nothing.
     models_args: Option<&'static [&'static str]>,
-    /// Makes the agent refuse writes by its own rules, asking nobody. `None`: no read-only mode.
-    read_only_env: Option<ReadOnlyEnv>,
+    /// The modes qcc offers. The bridge answers the agent's permission requests by the mode;
+    /// `permission_env` makes the agent ask about what the mode wants asked.
+    permission_modes: &'static [PermissionMode],
+    /// Sets the agent's own rules for a mode in its environment; returns a warning for the user.
+    permission_env: Option<PermissionEnv>,
+    /// The variable that sets the password of the agent's local server, given a fresh random one
+    /// per process: other programs on the machine must not drive the agent through it.
+    server_password_env: Option<&'static str>,
+    /// For an agent whose prompt `usage` counts only the turn's last model request, in versions
+    /// whose major (of `agentInfo.version`) is below `before`: how to read what the whole session
+    /// spent.
+    session_usage: Option<SessionUsage>,
     /// ACP's `session/fork` takes no point: it copies the whole session as it is now.
     fork: bool,
     /// The prompt that makes the agent compact its context (ACP has no request for it). `None`:
@@ -95,25 +108,13 @@ impl Fs for HostFs {
     }
 }
 
-type ReadOnlyEnv = (&'static str, fn() -> String);
+type PermissionEnv = fn(PermissionMode, &mut Vec<(String, String)>) -> Option<String>;
 
-/// Rules for `OPENCODE_PERMISSION`: everything denied but reading tools and look-only commands.
-/// opencode enforces them itself and asks nobody.
-fn opencode_read_only() -> String {
-    let mut bash = serde_json::Map::new();
-    bash.insert("*".into(), "deny".into());
-    for command in qcc_plugin_sdk::READ_ONLY_COMMANDS {
-        bash.insert(format!("{command}*"), "allow".into());
-    }
-    serde_json::json!({
-        "*": "deny",
-        "read": "allow",
-        "grep": "allow",
-        "glob": "allow",
-        "list": "allow",
-        "bash": bash,
-    })
-    .to_string()
+struct SessionUsage {
+    before: u64,
+    /// Followed by the session id; prints what `parse` reads.
+    args: &'static [&'static str],
+    parse: fn(&[u8]) -> Result<TokenUsage, String>,
 }
 
 /// Adding an ACP agent is one line here plus its executable in `plugin.toml`.
@@ -123,7 +124,17 @@ const AGENTS: &[Agent] = &[Agent {
     program: "opencode",
     args: &["acp"],
     models_args: Some(&["models", "--verbose"]),
-    read_only_env: Some(("OPENCODE_PERMISSION", opencode_read_only)),
+    // Ask and Full only: Auto needs a reviewer opencode does not have, and read-only and
+    // accept-edits are not worth their rules.
+    permission_modes: &[PermissionMode::Ask, PermissionMode::Full],
+    permission_env: Some(opencode::apply_rules),
+    server_password_env: Some("OPENCODE_SERVER_PASSWORD"),
+    // 2.0 counts the whole turn.
+    session_usage: Some(SessionUsage {
+        before: 2,
+        args: &["export"],
+        parse: opencode::exported_usage,
+    }),
     fork: true,
     compact_command: Some("/compact"),
     icon: Some(include_str!("../icons/opencode.svg")),
@@ -141,6 +152,10 @@ struct AcpProvider {
     probes: Probes,
     /// Filled by the model listing, read by the sessions.
     models: models::ModelTable,
+    /// Each session's environment, for the programs run about it.
+    envs: HashMap<String, Vec<(String, String)>>,
+    /// Running `session_usage` reads by process: the thread and the output so far.
+    usage_reads: HashMap<u64, (String, Vec<u8>)>,
 }
 
 impl Provider for AcpProvider {
@@ -153,15 +168,7 @@ impl Provider for AcpProvider {
                 resume: true,
                 // The protocol has no way to add input to a running prompt.
                 steer: false,
-                // ACP has no automatic reviewer for `auto` to hand approvals to; the
-                // other modes are enforced by the bridge answering permission requests.
-                permission_modes: self
-                    .agent
-                    .read_only_env
-                    .map(|_| PermissionMode::ReadOnly)
-                    .into_iter()
-                    .chain([PermissionMode::Ask, PermissionMode::AcceptEdits, PermissionMode::Full])
-                    .collect(),
+                permission_modes: self.agent.permission_modes.to_vec(),
                 // ACP has no way to turn a server off; qcc's are left out instead.
                 mcp_live: false,
                 compact: self.agent.compact_command.is_some(),
@@ -181,17 +188,21 @@ impl Provider for AcpProvider {
     fn start(&mut self, start: SessionStart) -> Result<SessionStarted, String> {
         let context = session_context(&start);
         let mut env = start.env;
-        if start.permission_mode == Some(PermissionMode::ReadOnly)
-            && let Some((name, value)) = self.agent.read_only_env
-        {
-            env.push((name.to_owned(), value()));
+        let mut warnings = Vec::new();
+        if let (Some(mode), Some(apply)) = (start.permission_mode, self.agent.permission_env) {
+            warnings.extend(apply(mode, &mut env));
+        }
+        if let Some(name) = self.agent.server_password_env {
+            env.retain(|(set, _)| set != name);
+            env.push((name.to_owned(), password()?));
         }
         let process = process::spawn(&process::SpawnOptions {
             program: self.agent.program.into(),
             args: self.agent.args.iter().map(|arg| (*arg).to_owned()).collect(),
-            env,
+            env: env.clone(),
             cwd: Some(start.cwd.clone()),
         })?;
+        self.envs.insert(start.thread.clone(), env);
         let (bridge, handshake) = Bridge::new(Config {
             agent: self.agent.name,
             cwd: start.cwd,
@@ -205,10 +216,13 @@ impl Provider for AcpProvider {
             mcp_servers: start.mcp_servers,
             compact_command: self.agent.compact_command,
             models: self.models.clone(),
+            last_request_usage_before: self.agent.session_usage.as_ref().map(|usage| usage.before),
         });
         self.sessions.insert(&start.thread, process, bridge);
 
         deltas::emit(&start.thread, &[Delta::SessionReset])?;
+        let warnings: Vec<Delta> = warnings.into_iter().map(Delta::ProviderWarning).collect();
+        deltas::emit(&start.thread, &warnings)?;
         self.sessions.apply(&start.thread, handshake)?;
         if let Some(prompt) = &start.prompt {
             // Held by the bridge until the agent finished its handshake.
@@ -241,6 +255,7 @@ impl Provider for AcpProvider {
     }
 
     fn stop(&mut self, thread: String) -> Result<(), String> {
+        self.envs.remove(&thread);
         let Some(mut bridge) = self.sessions.kill(&thread) else { return Ok(()) };
         deltas::emit(&thread, &bridge.stopped())
     }
@@ -276,6 +291,78 @@ impl Provider for AcpProvider {
     }
 }
 
+impl AcpProvider {
+    /// Start reading what the sessions that asked for it spent.
+    fn read_usage(&mut self) {
+        let Some(usage) = &self.agent.session_usage else { return };
+        let asked: Vec<(String, String)> = self
+            .sessions
+            .bridges_mut()
+            .filter_map(|(thread, bridge)| Some((thread.to_owned(), bridge.take_usage_read()?)))
+            .collect();
+        for (thread, session) in asked {
+            let mut args: Vec<String> = usage.args.iter().map(|arg| (*arg).to_owned()).collect();
+            args.push(session);
+            let options = process::SpawnOptions {
+                program: self.agent.program.into(),
+                args,
+                env: self.envs.get(&thread).cloned().unwrap_or_default(),
+                cwd: None,
+            };
+            let started = process::spawn(&options).and_then(|process| {
+                process::close_stdin(process)?;
+                Ok(process)
+            });
+            match started {
+                Ok(process) => {
+                    self.usage_reads.insert(process, (thread, Vec::new()));
+                }
+                Err(error) => self.usage_read(&thread, Err(error)),
+            }
+        }
+    }
+
+    /// A process event of a usage read; returns it back when it is not one.
+    fn on_usage_read(&mut self, event: ProcessEvent) -> Option<ProcessEvent> {
+        let Some((_, output)) = self.usage_reads.get_mut(&event.process()) else {
+            return Some(event);
+        };
+        match event {
+            ProcessEvent::Stdout { data, .. } => output.extend_from_slice(&data),
+            ProcessEvent::Stderr { .. } => {}
+            ProcessEvent::Exit { process, code } => {
+                let (thread, output) = self.usage_reads.remove(&process)?;
+                let parse = self.agent.session_usage.as_ref().map(|usage| usage.parse);
+                let read = match (code, parse) {
+                    (Some(0), Some(parse)) => parse(&output),
+                    _ => Err(exit_reason(self.agent.name, code, None)),
+                };
+                self.usage_read(&thread, read);
+            }
+        }
+        None
+    }
+
+    fn usage_read(&mut self, thread: &str, read: Result<TokenUsage, String>) {
+        if let Err(error) = &read {
+            log::warn(format!("cannot read what the session of {thread} spent: {error}"));
+        }
+        let Ok(bridge) = self.sessions.bridge(thread) else { return };
+        let deltas = bridge.session_usage(read.ok());
+        if let Err(error) = deltas::emit(thread, &deltas) {
+            log::warn(format!("cannot report usage of {thread}: {error}"));
+        }
+    }
+}
+
+/// A fresh random password, as hex.
+fn password() -> Result<String, String> {
+    let mut bytes = [0u8; 24];
+    getrandom::fill(&mut bytes)
+        .map_err(|error| format!("no randomness for a password: {error}"))?;
+    Ok(bytes.iter().map(|byte| format!("{byte:02x}")).collect())
+}
+
 impl Plugin for Acp {
     fn providers(&mut self) -> Vec<&mut dyn Provider> {
         if self.providers.is_empty() {
@@ -286,6 +373,8 @@ impl Plugin for Acp {
                     sessions: Sessions::default(),
                     probes: Probes::default(),
                     models: models::ModelTable::default(),
+                    envs: HashMap::new(),
+                    usage_reads: HashMap::new(),
                 })
                 .collect();
         }
@@ -294,7 +383,9 @@ impl Plugin for Acp {
 
     fn on_process(&mut self, mut event: ProcessEvent) {
         for provider in &mut self.providers {
-            match provider.probes.on_process(event) {
+            let unclaimed =
+                provider.probes.on_process(event).and_then(|event| provider.on_usage_read(event));
+            match unclaimed {
                 Some(unclaimed) => event = unclaimed,
                 None => return,
             }
@@ -302,6 +393,7 @@ impl Plugin for Acp {
         let process = event.process();
         if let Some(provider) = self.providers.iter_mut().find(|p| p.sessions.owns(process)) {
             provider.sessions.on_process(event);
+            provider.read_usage();
         }
     }
 
@@ -315,18 +407,3 @@ impl Plugin for Acp {
 }
 
 qcc_plugin_sdk::export_plugin!(Acp);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn opencode_read_only_rules_refuse_all_but_what_looks() {
-        let rules: serde_json::Value = serde_json::from_str(&opencode_read_only()).unwrap();
-        let expected: serde_json::Value = serde_json::from_str(
-            r#"{"*":"deny","read":"allow","grep":"allow","glob":"allow","list":"allow","bash":{"*":"deny","git diff*":"allow","git log*":"allow","git show*":"allow","git status*":"allow","git blame*":"allow","git ls-files*":"allow","qcc thread diff*":"allow","qcc thread changes*":"allow","qcc thread show*":"allow","qcc comment list*":"allow","ls*":"allow"}}"#,
-        )
-        .unwrap();
-        assert_eq!(rules, expected);
-    }
-}

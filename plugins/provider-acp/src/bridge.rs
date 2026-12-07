@@ -98,6 +98,10 @@ pub struct Config {
     pub compact_command: Option<&'static str>,
     /// What the agent's model listing said of each model.
     pub models: ModelTable,
+    /// The agent's versions whose major is below this count only the turn's last model request in
+    /// a prompt's `usage`: the session's total is then read some other way, which the bridge asks
+    /// for with [`Bridge::take_usage_read`].
+    pub last_request_usage_before: Option<u64>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -175,6 +179,13 @@ pub struct Bridge {
     fresh: bool,
     /// The context window and how much of it was taken, as last reported.
     reported_context: (Option<u64>, Option<u64>),
+    last_request_usage_before: Option<u64>,
+    /// This agent's prompt `usage` is its last request's, not the turn's.
+    last_request_usage: bool,
+    /// The last usage a prompt reported.
+    last: TokenUsage,
+    /// A turn ended; what the session spent should be read.
+    usage_read_wanted: bool,
 }
 
 const NOTHING: TokenUsage =
@@ -234,6 +245,9 @@ impl Tool {
     }
 
     fn shape(&self) -> ItemShape {
+        if let Some(todos) = todos(&self.input) {
+            return ItemShape::Todos(todos);
+        }
         let path = || {
             self.path
                 .clone()
@@ -315,6 +329,7 @@ impl Bridge {
             mcp_servers,
             compact_command,
             models,
+            last_request_usage_before,
         } = config;
         let mut bridge = Self {
             agent,
@@ -351,6 +366,10 @@ impl Bridge {
             models,
             fresh: false,
             reported_context: (None, None),
+            last_request_usage_before,
+            last_request_usage: false,
+            last: NOTHING,
+            usage_read_wanted: false,
         };
         let initialize = bridge.peer.request(
             "initialize",
@@ -517,6 +536,27 @@ impl Bridge {
         Ok(Output { writes: vec![response], ..Output::default() })
     }
 
+    /// The session to read the spending of, once per ended turn of an agent whose prompts report
+    /// only their last request.
+    pub fn take_usage_read(&mut self) -> Option<String> {
+        if !std::mem::take(&mut self.usage_read_wanted) {
+            return None;
+        }
+        self.session.clone()
+    }
+
+    /// What the whole session spent, as read; `None` when it could not be, and the last request's
+    /// usage counts instead, which is less than the turn spent but better than nothing.
+    pub fn session_usage(&mut self, total: Option<TokenUsage>) -> Vec<Delta> {
+        match total {
+            Some(total) => self.total = total,
+            None => add_usage(&mut self.total, &self.last),
+        }
+        let mut deltas = Vec::new();
+        self.report_usage(self.last, &mut deltas);
+        deltas
+    }
+
     pub fn stopped(&mut self) -> Vec<Delta> {
         stdio::stopped(std::mem::take(&mut self.turn_open))
     }
@@ -531,6 +571,14 @@ impl Bridge {
                 let http = capabilities["mcpCapabilities"]["http"].as_bool().unwrap_or(false);
                 self.images =
                     capabilities["promptCapabilities"]["image"].as_bool().unwrap_or(false);
+                let major = str_field(&result["agentInfo"], "version")
+                    .split('.')
+                    .next()
+                    .and_then(|major| major.parse::<u64>().ok());
+                self.last_request_usage = matches!(
+                    (major, self.last_request_usage_before),
+                    (Some(major), Some(before)) if major < before
+                );
                 self.mcp_param = self.session_mcp_servers(http, &mut output.deltas);
                 let request = match &self.resume {
                     Some(session) if self.fork => {
@@ -744,23 +792,15 @@ impl Bridge {
             }));
         }
         if let Some(usage) = result.get("usage") {
-            let tokens = |name: &str| usage.get(name).and_then(Value::as_u64).unwrap_or(0);
-            // ACP counts the cache apart from the input, as qcc does; writes to it
-            // count as cached input, as they do for Claude.
-            let cached = match (
-                usage.get("cachedReadTokens").and_then(Value::as_u64),
-                usage.get("cachedWriteTokens").and_then(Value::as_u64),
-            ) {
-                (None, None) => None,
-                (read, write) => Some(read.unwrap_or(0) + write.unwrap_or(0)),
-            };
-            let last = TokenUsage {
-                input_tokens: tokens("inputTokens"),
-                output_tokens: tokens("outputTokens"),
-                cached_input_tokens: cached,
-            };
-            // ACP reports per prompt; the session total is ours to keep.
-            add_usage(&mut self.total, &last);
+            let last = prompt_usage(usage);
+            self.last = last;
+            if self.last_request_usage {
+                // The total waits for the read of the whole session.
+                self.usage_read_wanted = true;
+            } else {
+                // ACP reports per prompt; the session total is ours to keep.
+                add_usage(&mut self.total, &last);
+            }
             self.report_usage(last, deltas);
         } else if self.reported_context != (self.context_window, self.context_used) {
             // A prompt that spent nothing worth telling (opencode's `/compact`) may still have
@@ -921,32 +961,8 @@ impl Bridge {
             }));
         }
 
-        // Read-only: the agent's own rules refuse what writes; whatever it asks
-        // about anyway is refused here, and nobody is asked.
-        if self.mode == Some(PermissionMode::ReadOnly) {
-            let reject = ["reject_once", "reject_always"].iter().find_map(|kind| {
-                params["options"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|offered| str_field(offered, "kind") == *kind)
-                    .map(|offered| str_field(offered, "optionId").to_owned())
-            });
-            let outcome = match reject {
-                Some(option) => json!({"outcome": {"outcome": "selected", "optionId": option}}),
-                None => json!({"outcome": {"outcome": "cancelled"}}),
-            };
-            output.writes.push(self.peer.respond(&id, outcome));
-            return;
-        }
-        // The permission mode may answer for the user.
-        let approved = match self.mode {
-            Some(PermissionMode::Full | PermissionMode::Auto) => true,
-            Some(PermissionMode::AcceptEdits) => {
-                matches!(tool.kind.as_str(), "edit" | "delete" | "move")
-            }
-            Some(PermissionMode::Ask | PermissionMode::ReadOnly) | None => false,
-        };
+        // Full answers for the user: whatever the agent's rules still ask about is allowed.
+        let approved = self.mode == Some(PermissionMode::Full);
         let allow = ["allow_once", "allow_always"].iter().find_map(|kind| {
             params["options"]
                 .as_array()
@@ -1034,6 +1050,36 @@ fn select_values(options: &Value) -> Vec<&str> {
         }
     }
     values
+}
+
+/// A task list written by a tool rather than sent as a `plan` (opencode's `todowrite`): its
+/// input's `todos`, entries like the plan's.
+fn todos(input: &Value) -> Option<Vec<Todo>> {
+    let todos = input.get("todos")?.as_array()?;
+    todos
+        .iter()
+        .all(|todo| todo.get("content").is_some_and(Value::is_string))
+        .then(|| plan_entries(&input["todos"]))
+}
+
+/// ACP's usage of a prompt. ACP counts the cache apart from the input, as qcc does; writes to it
+/// count as cached input, as they do for Claude. Thought tokens are output: when the total says
+/// they are not in `outputTokens` (opencode counts them apart), they are added to it.
+fn prompt_usage(usage: &Value) -> TokenUsage {
+    let tokens = |name: &str| usage.get(name).and_then(Value::as_u64);
+    let cached = match (tokens("cachedReadTokens"), tokens("cachedWriteTokens")) {
+        (None, None) => None,
+        (read, write) => Some(read.unwrap_or(0) + write.unwrap_or(0)),
+    };
+    let input = tokens("inputTokens").unwrap_or(0);
+    let output = tokens("outputTokens").unwrap_or(0);
+    let counted = input + output + cached.unwrap_or(0);
+    let thought = tokens("thoughtTokens").unwrap_or(0);
+    let output = match tokens("totalTokens") {
+        Some(total) if total >= counted + thought && thought > 0 => output + thought,
+        _ => output,
+    };
+    TokenUsage { input_tokens: input, output_tokens: output, cached_input_tokens: cached }
 }
 
 /// The plan entries' priority is left out.
@@ -1548,16 +1594,130 @@ mod tests {
         };
 
         assert!(answered(&with_mode(Some(PermissionMode::Full)).on_line(&ask("execute"))));
-        let mut edits = with_mode(Some(PermissionMode::AcceptEdits));
-        assert!(answered(&edits.on_line(&ask("edit"))));
-        assert!(asked(&edits.on_line(&ask("execute"))));
-        assert!(asked(&with_mode(Some(PermissionMode::Ask)).on_line(&ask("edit"))));
-        assert!(asked(&with_mode(None).on_line(&ask("edit"))));
-        // Read-only refuses, asking nobody.
-        let refused = with_mode(Some(PermissionMode::ReadOnly)).on_line(&ask("edit"));
-        assert_eq!(refused.writes.len(), 1);
+        assert!(answered(&with_mode(Some(PermissionMode::Full)).on_line(&ask("edit"))));
+        for kind in ["edit", "execute"] {
+            assert!(asked(&with_mode(Some(PermissionMode::Ask)).on_line(&ask(kind))));
+            assert!(asked(&with_mode(None).on_line(&ask(kind))));
+        }
+
+        // The user's refusal goes back to the agent, and the call settles as declined.
+        let mut bridge = with_mode(Some(PermissionMode::Ask));
+        let request = bridge.on_line(&ask("edit"));
+        let Some(Delta::InteractionRequest(interaction)) = request.deltas.last() else {
+            panic!("{request:?}")
+        };
+        let refused = bridge
+            .resolve(&interaction.request_id, &InteractionResolution::Selected("no".into()))
+            .unwrap();
         assert!(refused.writes[0].contains("\"optionId\":\"no\""), "{refused:?}");
-        assert!(!refused.deltas.iter().any(|d| matches!(d, Delta::InteractionRequest(_))));
+        let failed = bridge.on_line(&update(json!({"sessionUpdate": "tool_call_update",
+            "toolCallId": "t", "status": "failed"})));
+        assert!(
+            matches!(
+                &failed.deltas[..],
+                [Delta::ItemClose(ItemClose { status: ItemStatus::Declined, .. })]
+            ),
+            "{failed:?}"
+        );
+    }
+
+    #[test]
+    fn a_todo_list_written_by_a_tool_is_a_task_list() {
+        // opencode 1.19.4's `todowrite`, as recorded.
+        let mut bridge = running();
+        let pending = bridge.on_line(&update(json!({"sessionUpdate": "tool_call",
+            "toolCallId": "c", "title": "todowrite", "kind": "other", "status": "pending",
+            "locations": [], "rawInput": {}})));
+        assert_eq!(pending.deltas, []);
+        let todos = json!([
+            {"content": "First task", "status": "in_progress", "priority": "medium"},
+            {"content": "Second task", "status": "pending", "priority": "medium"}]);
+        let expected = ItemShape::Todos(vec![
+            Todo { text: "First task".into(), status: TodoStatus::InProgress, active_form: None },
+            Todo { text: "Second task".into(), status: TodoStatus::Pending, active_form: None },
+        ]);
+        let running_ = bridge.on_line(&update(json!({"sessionUpdate": "tool_call_update",
+            "toolCallId": "c", "status": "in_progress", "kind": "other", "title": "todowrite",
+            "rawInput": {"todos": todos}})));
+        assert!(matches!(&running_.deltas[..], [Delta::ItemOpen(open)] if open.shape == expected));
+        let done = bridge.on_line(&update(json!({"sessionUpdate": "tool_call_update",
+            "toolCallId": "c", "status": "completed", "title": "2 todos",
+            "rawOutput": {"output": "[...]", "metadata": {"todos": todos}}})));
+        assert_eq!(
+            done.deltas,
+            [Delta::ItemClose(ItemClose {
+                parent: None,
+                key: ItemKey::Provider("c".into()),
+                shape: expected,
+                status: ItemStatus::Completed,
+            })]
+        );
+        // Other tools with a `todos` field of another shape stay tools.
+        let mut tool = Tool::default();
+        tool.merge(&json!({"kind": "other", "title": "x", "rawInput": {"todos": 3}}));
+        assert!(matches!(tool.shape(), ItemShape::Tool(_)));
+    }
+
+    #[test]
+    fn thought_tokens_counted_apart_from_the_output_are_output() {
+        // opencode: the total has input, output, thoughts and the cache.
+        let usage = json!({"inputTokens": 316, "outputTokens": 24, "thoughtTokens": 140,
+            "totalTokens": 14816, "cachedReadTokens": 14336});
+        assert_eq!(
+            prompt_usage(&usage),
+            TokenUsage { input_tokens: 316, output_tokens: 164, cached_input_tokens: Some(14336) }
+        );
+        // An agent whose output already holds its thoughts.
+        let usage = json!({"inputTokens": 10, "outputTokens": 5, "thoughtTokens": 3,
+            "totalTokens": 15});
+        assert_eq!(prompt_usage(&usage).output_tokens, 5);
+    }
+
+    #[test]
+    fn an_agent_that_reports_only_the_last_request_has_its_session_read() {
+        let init = |version: &str| {
+            json!({"jsonrpc": "2.0", "id": 1, "result": {"agentCapabilities": {},
+                "agentInfo": {"name": "OpenCode", "version": version}}})
+            .to_string()
+        };
+        let session = |version: &str| {
+            let (mut bridge, _) =
+                Bridge::new(Config { last_request_usage_before: Some(2), ..config() });
+            bridge.on_line(&init(version));
+            bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s"}}"#);
+            bridge.prompt("go");
+            bridge
+        };
+        const DONE: &str = r#"{"jsonrpc":"2.0","id":3,"result":{"stopReason":"end_turn","usage":{"inputTokens":400,"outputTokens":8,"totalTokens":13208,"cachedReadTokens":12800}}}"#;
+        let step =
+            TokenUsage { input_tokens: 400, output_tokens: 8, cached_input_tokens: Some(12800) };
+        let usage = |deltas: &[Delta]| {
+            deltas.iter().find_map(|delta| match delta {
+                Delta::Usage(usage) => Some((usage.total, usage.last)),
+                _ => None,
+            })
+        };
+
+        // 2.x counts the turn: nothing to read.
+        let mut new = session("2.0.32");
+        assert_eq!(usage(&new.on_line(DONE).deltas), Some((step, step)));
+        assert_eq!(new.take_usage_read(), None);
+
+        // 1.x: the total waits for the session's own count.
+        let mut old = session("1.19.4");
+        assert_eq!(usage(&old.on_line(DONE).deltas), Some((NOTHING, step)));
+        assert_eq!(old.take_usage_read().as_deref(), Some("s"));
+        assert_eq!(old.take_usage_read(), None, "once per turn");
+        let whole = TokenUsage {
+            input_tokens: 13825,
+            output_tokens: 151,
+            cached_input_tokens: Some(25600),
+        };
+        assert_eq!(usage(&old.session_usage(Some(whole))), Some((whole, step)));
+        // A read that failed counts the last request rather than nothing.
+        let mut failed = session("1.19.4");
+        failed.on_line(DONE);
+        assert_eq!(usage(&failed.session_usage(None)), Some((step, step)));
     }
 
     #[test]

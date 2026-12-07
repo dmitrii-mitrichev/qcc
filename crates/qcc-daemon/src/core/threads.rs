@@ -75,7 +75,7 @@ impl Core {
         }
         p.permission_mode = match (&parent, p.permission_mode) {
             (_, Some(mode)) => Some(mode),
-            (None, None) => defaults.permission_mode,
+            (None, None) => self.saved_mode(&p.provider, defaults.permission_mode),
             (Some(parent), None) => {
                 let wanted = parent.permission_mode.or(defaults.permission_mode);
                 match wanted {
@@ -258,6 +258,19 @@ impl Core {
             }
             _ => Ok(()),
         }
+    }
+
+    /// A mode saved when the agent still offered it (a default in the settings, an
+    /// automation's), tightened as a thread's own mode is at its next start. One with
+    /// nothing stricter stays, for `check_mode` to refuse.
+    pub(super) fn saved_mode(
+        &self,
+        provider: &ProviderId,
+        mode: Option<PermissionMode>,
+    ) -> Option<PermissionMode> {
+        let mode = mode?;
+        let supported = self.permission_modes(provider).unwrap_or_default();
+        Some(if supported.contains(&mode) { mode } else { mode.fit(&supported).unwrap_or(mode) })
     }
 
     fn permission_modes(&self, provider: &ProviderId) -> Result<Vec<PermissionMode>, RpcError> {

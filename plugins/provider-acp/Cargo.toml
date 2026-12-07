@@ -14,6 +14,7 @@ crate-type = ["cdylib", "rlib"]
 qcc-plugin-sdk = { workspace = true, features = ["jsonrpc"] }
 serde.workspace = true
 serde_json.workspace = true
+getrandom.workspace = true
 
 [dev-dependencies]
 qcc-domain.workspace = true

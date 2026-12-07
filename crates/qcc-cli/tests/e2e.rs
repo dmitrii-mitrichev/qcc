@@ -1162,9 +1162,9 @@ fn permission_mode_is_set_at_spawn_and_can_be_changed() {
         daemon.qcc(&["thread", "spawn", "--provider", "opencode", "--permission-mode", "auto"]);
     assert!(!unsupported.ok);
     assert!(
-        unsupported.stderr.contains(
-            "cannot enforce permission mode \"auto\"; it supports: read-only, ask, accept-edits, full"
-        ),
+        unsupported
+            .stderr
+            .contains("cannot enforce permission mode \"auto\"; it supports: ask, full"),
         "{}",
         unsupported.stderr
     );

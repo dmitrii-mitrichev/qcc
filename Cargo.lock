@@ -3850,6 +3850,7 @@ dependencies = [
 name = "provider-acp"
 version = "0.6.0"
 dependencies = [
+ "getrandom 0.3.4",
  "qcc-domain",
  "qcc-plugin-sdk",
  "qcc-plugin-testkit",

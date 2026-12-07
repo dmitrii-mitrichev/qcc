@@ -6,7 +6,7 @@ qcc has no agent loop of its own. Real agent CLIs do the work, each through a pr
 | Provider      | Agent                             | Tested with                  |
 | ------------- | --------------------------------- | ---------------------------- |
 | `claude-code` | `claude -p`, stream-json          | Claude Code 2.1.325, 2.1.332 |
-| `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4             |
+| `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4, 2.0.32      |
 | `codex`       | `codex app-server`                | codex-cli 0.166.0            |
 | `echo`        | test agent, example plugin        | —                            |
 
@@ -198,9 +198,38 @@ while a turn runs.
 
 How the mode reaches the agent: Claude Code gets the `--permission-mode` flag; Codex gets the
 sandbox, the approval policy and the reviewer (`user` or `auto_review`) in `thread/start`; for ACP
-agents the bridge itself answers permission requests (so `auto` is not available for opencode:
-ACP has no reviewer of its own). A provider declares the modes it supports, see
-`qcc plugin list`.
+agents the bridge answers permission requests, and the agent's own rules decide what it asks
+about. A provider declares the modes it supports, see `qcc plugin list`.
+
+opencode offers only `ask` and `full` (and its own configuration, with no mode set). It allows
+almost everything by default and would have nothing to ask, so qcc gives it permission rules in
+`OPENCODE_CONFIG_CONTENT`, which opencode merges over its configuration files; the rest of your
+configuration stays. If you set `OPENCODE_CONFIG_CONTENT` for opencode in qcc's settings
+(`env`), qcc keeps it and puts its rules in: `permission`, and `permission` of the `general` and
+`explore` agents.
+
+- **`ask`**: file edits, commands, web fetches, files outside the project and any other tool are
+  asked about (`session/request_permission`); reading, searching, the task list and the looking
+  commands listed below go through, `.env` files are asked about. Sub-agents (`task`) may only
+  look: before 2.0, opencode never passed a sub-agent's permission request on and the turn hung,
+  and qcc sets the rules before it knows the version. Only opencode's own `general` and `explore`
+  sub-agents run; others are refused. A refusal reaches the agent, which usually stops there.
+- **`full`**: everything is allowed, outside the project too, so nothing is asked; should a
+  request come anyway, the bridge allows it once.
+
+Rules are matched in their order and the last match wins. qcc's rules name the tools, so a rule
+of yours for one of them gives way; a rule of yours for a tool qcc does not name may still hold.
+
+A thread keeps a mode an agent no longer offers (opencode once had `read-only` and
+`accept-edits`). When its session starts it moves to the nearest stricter mode the agent has
+(`accept-edits` becomes `ask`, which shows in the thread); a mode with nothing stricter
+(`read-only` for opencode) stops the start with an error until you pick another one. A default
+mode in the agent's settings or an automation's mode is carried over the same way.
+
+`opencode acp` also runs opencode's HTTP server on `127.0.0.1` (port 4096, or a random one when
+that is taken), which can run anything the agent can. qcc starts every opencode session with a
+random `OPENCODE_SERVER_PASSWORD`, so other programs on the machine get `401`. opencode 2.0
+protects the server with a random password of its own.
 
 `read-only` is the strictest mode, so any thread may start a child in it. A provider declares it
 only when it can enforce it, not just tell the agent:
@@ -214,9 +243,7 @@ only when it can enforce it, not just tell the agent:
 - **Codex**: the `read-only` sandbox with the approval policy `never`. A command that writes fails
   in the sandbox. The sandbox also keeps `qcc` from reaching the daemon's socket, so a Codex
   session in this mode reads changes with git.
-- **opencode**: permission rules in `OPENCODE_PERMISSION` that deny everything but reading,
-  searching and the same looking commands; opencode refuses the rest itself, and the bridge
-  refuses any request that reaches it.
+- **opencode** does not offer `read-only`.
 
 Known limits: a command that looks may still take an option that writes (`git diff
 --output=<file>`); Claude Code's allow rules match by prefix and cannot tell. Requests addressed to the user arrive in the timeline and are closed with
@@ -283,7 +310,7 @@ list of each thread:
 | ----------- | -------------------------------------------------- |
 | Claude Code | its task tools (`TaskCreate`, `TaskUpdate`, `TaskList`), or `TodoWrite` |
 | Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
-| opencode    | the ACP `plan` updates                             |
+| opencode    | its `todowrite` tool (any ACP agent's `plan` updates too) |
 | echo        | `/todo [x] done; [~] in progress; to do` sets one  |
 
 Each entry is to do, in progress or done. An entry in progress may also say what it is doing
@@ -460,6 +487,12 @@ marked "deferred" are known to the agent but not loaded into the window. Codex a
 give a breakdown. For them the app shows an estimate from the usage reports (the smallest request
 in a conversation is its beginning: the system prompt, tools and the first message; the rest is
 the conversation), clearly marked "estimate".
+
+ACP agents report the tokens of a turn with its prompt's response; thought tokens count as output.
+opencode before 2.0 reports only the turn's last model request there, so after each of its turns
+qcc reads what the whole session spent with `opencode export <session>` (in the background, about
+half a second) and counts that; if the export fails, the last request counts. A thread forked
+from an opencode 1.x session counts the conversation it was forked from too.
 
 ## Subscription usage limits
 
