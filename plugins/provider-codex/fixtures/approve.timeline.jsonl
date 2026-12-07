@@ -2,6 +2,7 @@
 {"type":"input/submitted","text":"Run the shell command `touch made.txt`"}
 {"type":"session/started","resumed":false}
 {"type":"session/identified","provider_session":"01a1de76-bc82-7e80-8c73-b514cc6646af"}
+{"type":"session/model","model":"gpt-6.1-terra","effort":"xhigh"}
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}

@@ -4,6 +4,7 @@
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"session/identified","provider_session":"926c16e5-0f68-473b-9422-70715d4a04c4"}
+{"type":"session/model","model":"claude-haiku-5-5"}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":4,"cached_input_tokens":24946},"context_used":24948}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"Agent","input":{"description":"Run sleep 10 and reply","prompt":"Use the Bash tool to run `sleep 10`. When it finishes, reply with exactly one word: DONE.","run_in_background":true},"subagent":{"description":"Run sleep 10 and reply","prompt":"Use the Bash tool to run `sleep 10`. When it finishes, reply with exactly one word: DONE."}}}
 {"type":"thread/waits","waits":[{"id":"a8f0502018cd88fa8","kind":"agent","label":"Run sleep 10 and reply"}]}

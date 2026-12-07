@@ -165,6 +165,8 @@ fn asked(question: &Value) -> Question {
 pub struct Bridge {
     /// The session id already reported to the core.
     session: Option<String>,
+    /// The model the session runs, as `init` last said.
+    model: Option<String>,
     turn_open: bool,
     /// Turns we settled ourselves on interrupt whose `result` is still to come;
     /// everything the agent says until then belongs to a turn that is over.
@@ -392,6 +394,7 @@ impl Bridge {
     pub fn new(session: Option<String>) -> Self {
         Self {
             session,
+            model: None,
             turn_open: false,
             draining: 0,
             tools: HashMap::new(),
@@ -1081,6 +1084,14 @@ impl LineBridge for Bridge {
                 if !id.is_empty() && self.session.as_deref() != Some(id) {
                     self.session = Some(id.to_owned());
                     output.deltas.push(Delta::SessionIdentity(id.to_owned()));
+                }
+                // The full name of what it runs, also when the thread named an alias or
+                // nothing. `init` does not tell the effort.
+                let model = str_field(&message, "model");
+                if !model.is_empty() && self.model.as_deref() != Some(model) {
+                    self.model = Some(model.to_owned());
+                    let running = SessionModel { model: self.model.clone(), effort: None };
+                    output.deltas.push(Delta::SessionModel(running));
                 }
                 // A turn we did not start: a steered message arrived after its turn
                 // had ended, so the agent runs it as a turn of its own.

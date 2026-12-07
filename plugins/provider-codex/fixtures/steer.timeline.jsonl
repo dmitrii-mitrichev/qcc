@@ -2,6 +2,7 @@
 {"type":"input/submitted","text":"First run `cat note.txt`, then run `cat other.txt`, then count"}
 {"type":"session/started","resumed":false}
 {"type":"session/identified","provider_session":"01a1de9e-f65f-7760-9528-ab70b07cfbc2"}
+{"type":"session/model","model":"gpt-6.1-terra","effort":"xhigh"}
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"input/submitted","text":"Also end your answer with the word BANANA.","steered":true}

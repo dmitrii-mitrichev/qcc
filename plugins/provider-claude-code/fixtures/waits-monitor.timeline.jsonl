@@ -4,6 +4,7 @@
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"session/identified","provider_session":"8e6b2095-a54b-40bd-9637-60cac27f52b7"}
+{"type":"session/model","model":"claude-haiku-5-5"}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":24978},"context_used":24980}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:Monitor"}}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:Monitor"},"output":""}}

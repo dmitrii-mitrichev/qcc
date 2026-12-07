@@ -4,6 +4,7 @@
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"session/identified","provider_session":"477ee24b-5b1c-4d62-815b-554900a0cd3a"}
+{"type":"session/model","model":"claude-haiku-5-5"}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":25,"cached_input_tokens":24675},"context_used":24677}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"ToolSearch","input":{"query":"select:TaskCreate,TaskUpdate,TaskList"}}}
 {"type":"item/completed","turn_id":"turn_1","item":{"id":"item_1","status":"completed","type":"tool","name":"ToolSearch","input":{"query":"select:TaskCreate,TaskUpdate,TaskList"},"output":""}}

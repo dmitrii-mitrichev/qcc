@@ -172,6 +172,8 @@ pub struct Config {
 
 pub struct Bridge {
     peer: Peer<Call>,
+    /// The model and effort the thread runs, as Codex last said.
+    running: SessionModel,
     /// The `sleep` item the agent is in, if any: what it waits on.
     sleeping: Option<String>,
     cwd: String,
@@ -395,6 +397,7 @@ impl Bridge {
             resume,
             fork_at,
             thread: None,
+            running: SessionModel { model: None, effort: None },
             waiting: VecDeque::new(),
             compacting: false,
             sleeping: None,
@@ -588,6 +591,19 @@ impl Bridge {
                 if self.resume.take().as_deref() != Some(thread.as_str()) {
                     output.deltas.push(Delta::SessionIdentity(thread.clone()));
                 }
+                // What it runs when the thread left the choice to its configuration.
+                let named = |field: &str| {
+                    Some(str_field(&result, field).to_owned()).filter(|value| !value.is_empty())
+                };
+                self.running =
+                    SessionModel { model: named("model"), effort: named("reasoningEffort") };
+                if self.running.model.is_some() || self.running.effort.is_some() {
+                    output.deltas.push(Delta::SessionModel(self.running.clone()));
+                }
+                // A name given in Codex itself.
+                if let Some(name) = result["thread"].get("name").and_then(Value::as_str) {
+                    output.deltas.push(Delta::SessionTitle(name.to_owned()));
+                }
                 self.thread = Some(thread);
                 self.send_next_prompt(output);
             }
@@ -767,6 +783,24 @@ impl Bridge {
         {
             self.child_notification(thread, method, params, &mut output.deltas);
             return;
+        }
+        match method {
+            "thread/name/updated" => {
+                if let Some(name) = params.get("threadName").and_then(Value::as_str) {
+                    output.deltas.push(Delta::SessionTitle(name.to_owned()));
+                }
+                return;
+            }
+            // Codex moved the turn to another model (`reason` says why); the effort stays.
+            "model/rerouted" => {
+                let model = str_field(params, "toModel");
+                if !model.is_empty() && self.running.model.as_deref() != Some(model) {
+                    self.running.model = Some(model.to_owned());
+                    output.deltas.push(Delta::SessionModel(self.running.clone()));
+                }
+                return;
+            }
+            _ => {}
         }
         let turn = match params.get("turnId").and_then(Value::as_str) {
             Some(turn) => turn,
@@ -1198,6 +1232,42 @@ mod tests {
         bridge.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
         assert_eq!(bridge.prompt("go").deltas, [Delta::TurnOpen]);
         bridge
+    }
+
+    #[test]
+    fn the_thread_s_model_and_name_are_told_as_codex_says_them() {
+        let (mut bridge, _) = Bridge::new(config());
+        bridge.on_line(r#"{"id":1,"result":{}}"#);
+        let thread = bridge.on_line(
+            r#"{"id":2,"result":{"thread":{"id":"th","name":"Old name"},"model":"gpt-6.1-terra","reasoningEffort":"xhigh"}}"#,
+        );
+        let running = |model: &str| {
+            Delta::SessionModel(SessionModel {
+                model: Some(model.into()),
+                effort: Some("xhigh".into()),
+            })
+        };
+        assert_eq!(
+            thread.deltas,
+            [
+                Delta::SessionIdentity("th".into()),
+                running("gpt-6.1-terra"),
+                Delta::SessionTitle("Old name".into())
+            ]
+        );
+        let renamed = notify("thread/name/updated", json!({"threadId": "th", "threadName": "New"}));
+        assert_eq!(bridge.on_line(&renamed).deltas, [Delta::SessionTitle("New".into())]);
+        let rerouted = notify(
+            "model/rerouted",
+            json!({"threadId": "th", "turnId": "tu",
+            "fromModel": "gpt-6.1-terra", "toModel": "gpt-6.1-mini", "reason": "highRiskCyberActivity"}),
+        );
+        assert_eq!(bridge.on_line(&rerouted).deltas, [running("gpt-6.1-mini")]);
+        // Another thread's (a sub-agent's) name is not this one's.
+        let theirs = notify("thread/name/updated", json!({"threadId": "child", "threadName": "X"}));
+        assert!(
+            !bridge.on_line(&theirs).deltas.iter().any(|d| matches!(d, Delta::SessionTitle(_)))
+        );
     }
 
     #[test]

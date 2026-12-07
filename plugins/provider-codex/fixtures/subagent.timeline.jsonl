@@ -2,6 +2,7 @@
 {"type":"input/submitted","text":"Spawn one sub-agent"}
 {"type":"session/started","resumed":false}
 {"type":"session/identified","provider_session":"01a23d2e-84e7-7943-9c1a-40fc282865cf"}
+{"type":"session/model","model":"gpt-6.1-terra","effort":"xhigh"}
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}

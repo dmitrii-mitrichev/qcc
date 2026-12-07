@@ -4,6 +4,7 @@
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"session/identified","provider_session":"340a8c1a-3cb0-4787-8223-ebf9e357e19d"}
+{"type":"session/model","model":"claude-haiku-5-5"}
 {"type":"usage/updated","usage":{"total":{"input_tokens":0,"output_tokens":0},"last":{"input_tokens":2,"output_tokens":17,"cached_input_tokens":24964},"context_used":24966}}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"tool","name":"Agent","input":{"description":"Sleep then read README","prompt":"Step 1: Run `sleep 5` using the Bash tool. Step 2: Read the file README.md in the working directory /work (use the absolute path /work/README.md). Report the answer that the README states. Keep the report short.","run_in_background":true,"subagent_type":"general-purpose"},"subagent":{"description":"Sleep then read README","kind":"general-purpose","prompt":"Step 1: Run `sleep 5` using the Bash tool. Step 2: Read the file README.md in the working directory /work (use the absolute path /work/README.md). Report the answer that the README states. Keep the report short."}}}
 {"type":"thread/waits","waits":[{"id":"a12a70e7dbdf6f91c","kind":"agent","label":"Sleep then read README"}]}

@@ -4,6 +4,7 @@
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"session/identified","provider_session":"e7942166-5bb1-45d0-a9a7-8194f5ac9f1f"}
+{"type":"session/model","model":"claude-haiku-5-5"}
 {"type":"item/started","turn_id":"turn_1","item":{"id":"item_1","status":"pending","type":"agentMessage","text":""}}
 {"type":"item/text/delta","item_id":"item_1","text":"1"}
 {"type":"item/text/delta","item_id":"item_1","text":"\n2\n3\n4\n5"}

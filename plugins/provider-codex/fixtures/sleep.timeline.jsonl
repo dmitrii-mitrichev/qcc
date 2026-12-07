@@ -2,6 +2,7 @@
 {"type":"input/submitted","text":"Sleep for 5 seconds, then say awake"}
 {"type":"session/started","resumed":false}
 {"type":"session/identified","provider_session":"01a23cfe-cfc0-7892-bc9c-c18078beaa48"}
+{"type":"session/model","model":"gpt-6.1-terra","effort":"xhigh"}
 {"type":"turn/started","turn_id":"turn_1"}
 {"type":"thread/status","status":"active"}
 {"type":"thread/waits","waits":[{"id":"call_4c5183b0f29c442c813c502991f4d0a3","kind":"timer","label":"Sleeping","at":1796319672327}]}
