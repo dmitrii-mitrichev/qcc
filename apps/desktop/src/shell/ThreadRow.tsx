@@ -25,15 +25,24 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-const INDENT = 14;
 const MAX_INDENT = 4;
 /** A root row's left padding; its chevron or, without children, its dot starts there. */
 const PAD = 8;
 const CHEVRON_ICON = 14;
 /** The room a parent's chevron takes before its dot. */
 const CHEVRON = CHEVRON_ICON + 4;
-/** A family's line runs down from the middle of its parent's chevron. */
-const GUIDE_X = PAD + CHEVRON_ICON / 2 - 0.5;
+const DOT = 8;
+/** Where the dots of a depth stand: every ancestor has children, so a root ancestor's dot follows its chevron. */
+const ROOT_PARENT_DOT = PAD + CHEVRON;
+/**
+ * How far a child's dot stands right of its parent's: past the parent's dot and the start of its title,
+ * with room left of the dot for the child's own chevron when it has children.
+ */
+const INDENT = 24;
+
+function dotX(depth: number) {
+  return ROOT_PARENT_DOT + depth * INDENT;
+}
 
 export function ThreadRow({
   row,
@@ -72,7 +81,9 @@ export function ThreadRow({
   const child = depth > 0;
   // A child always names where it works: its agent is often in another repository than its parent's.
   const chip = child || showsProjectLabel(thread, place);
-  const left = PAD + indent * INDENT;
+  // A root keeps its chevron before its dot, a child hangs it in the indent so siblings' dots line up.
+  const dot = indent > 0 ? dotX(indent) : PAD + (parent ? CHEVRON : 0);
+  const left = dot - (parent ? CHEVRON : 0);
   return (
     <div
       data-thread-id={thread.id}
@@ -92,12 +103,13 @@ export function ThreadRow({
           style={{ left: `${left}px` }}
         />
       )}
+      {/* A family's line runs down from under its parent's dot. */}
       {Array.from({ length: indent }, (_, level) => (
         <span
           key={level}
           aria-hidden
           className="pointer-events-none absolute inset-y-0 border-l border-foreground/20"
-          style={{ left: `${GUIDE_X + level * INDENT}px` }}
+          style={{ left: `${dotX(level) + DOT / 2 - 0.5}px` }}
         />
       ))}
       {/* A long press on a phone opens the same menu as a right click. */}
@@ -113,7 +125,7 @@ export function ThreadRow({
               thread.archived && "archived",
               child && "child",
             )}
-            style={{ paddingLeft: `${left + (parent ? CHEVRON : 0)}px` }}
+            style={{ paddingLeft: `${dot}px` }}
             aria-current={selected ? "true" : undefined}
             onClick={() => {
               if (!wasDragged()) store().select(thread.id);
