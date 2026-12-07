@@ -184,6 +184,11 @@ impl Harness {
         self.engine.thread()
     }
 
+    /// The slash commands the live session last said it offers.
+    pub fn session_commands(&self) -> Option<&[qcc_domain::AgentCommand]> {
+        self.engine.session_commands()
+    }
+
     pub fn thread_id(&self) -> &ThreadId {
         &self.thread_id
     }

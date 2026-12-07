@@ -1,8 +1,9 @@
 use std::sync::Arc;
 
 use qcc_domain::{
-    Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution, PermissionMode,
-    ProjectId, ProviderId, Redactor, Thread, ThreadEvent, ThreadStatus, TurnStatus, UserInput,
+    AgentCommand, Delta, EventPayload, InteractionId, InteractionRequest, InteractionResolution,
+    PermissionMode, ProjectId, ProviderId, Redactor, Thread, ThreadEvent, ThreadStatus, TurnStatus,
+    UserInput,
 };
 
 use crate::assembler::{DeltaAssembler, GrammarViolation};
@@ -42,7 +43,12 @@ pub struct ThreadEngine {
     /// Input was handed to the provider and its turn has not opened yet.
     awaiting_turn: bool,
     redaction: Redaction,
+    /// The slash commands the live session offers, once it said.
+    session_commands: Option<Vec<AgentCommand>>,
 }
+
+/// As long as a title from the first message may be: a title, not a paragraph.
+const AGENT_TITLE_MAX_CHARS: usize = 200;
 
 impl ThreadEngine {
     /// `thread` is the initial projection (`last_seq` 0).
@@ -60,6 +66,7 @@ impl ThreadEngine {
             failed: false,
             awaiting_turn: false,
             redaction: Redaction::default(),
+            session_commands: None,
         };
         let events = engine.emit(vec![created], now);
         (engine, events)
@@ -90,6 +97,7 @@ impl ThreadEngine {
             failed,
             awaiting_turn: false,
             redaction: Redaction::default(),
+            session_commands: None,
         };
         let settlement = engine.timeline.settlement(TurnStatus::Interrupted, None);
         let events = engine.emit(settlement, now);
@@ -110,6 +118,12 @@ impl ThreadEngine {
     /// start (or resume) a session first.
     pub fn session_live(&self) -> bool {
         self.session_live
+    }
+
+    /// The slash commands the live session offers, as it last said; `None` without a
+    /// live session or before it said.
+    pub fn session_commands(&self) -> Option<&[AgentCommand]> {
+        self.session_commands.as_deref().filter(|_| self.session_live)
     }
 
     pub fn take_violations(&mut self) -> Vec<GrammarViolation> {
@@ -336,7 +350,26 @@ impl ThreadEngine {
                         payloads.push(EventPayload::WaitsChanged { waits: reported });
                     }
                 }
+                Delta::SessionTitle { title } => {
+                    let title: String = title.trim().chars().take(AGENT_TITLE_MAX_CHARS).collect();
+                    let title = title.trim_end().to_owned();
+                    if !title.is_empty()
+                        && !self.thread.named
+                        && self.thread.title.as_deref() != Some(title.as_str())
+                    {
+                        payloads.push(EventPayload::SessionTitled { title });
+                    }
+                }
+                Delta::SessionModel { model, effort } => {
+                    if (&self.thread.session_model, &self.thread.session_effort)
+                        != (&model, &effort)
+                    {
+                        payloads.push(EventPayload::SessionModelChanged { model, effort });
+                    }
+                }
+                Delta::SessionCommands { commands } => self.session_commands = Some(commands),
                 Delta::SessionReset => {
+                    self.session_commands = None;
                     // The servers of the old session say nothing about the new one.
                     if !mcp.is_empty() {
                         mcp.clear();

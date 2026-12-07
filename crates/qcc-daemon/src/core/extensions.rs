@@ -72,6 +72,10 @@ impl Core {
 
     pub(super) fn provider_commands(&mut self, p: ProviderCommandsParams, responder: Responder) {
         let ProviderCommandsParams { provider, refresh, thread } = p;
+        if let Some(commands) = thread.as_ref().and_then(|id| self.session_commands(id, &provider))
+        {
+            return responder.reply(Ok(ProviderCommandsResult { commands }));
+        }
         let cwd = match self.cwd_of(thread) {
             Ok(cwd) => cwd,
             Err(error) => return responder.reply::<Empty>(Err(error)),
@@ -103,6 +107,17 @@ impl Core {
             done,
             responder,
         );
+    }
+
+    /// What the thread's live session said it offers, if it is the provider's and said.
+    fn session_commands(&self, id: &ThreadId, provider: &ProviderId) -> Option<Vec<AgentCommand>> {
+        let engine = self.supervisor.engine_ref(id)?;
+        if &engine.thread().provider != provider {
+            return None;
+        }
+        let mut commands = engine.session_commands()?.to_vec();
+        commands.sort_by(|a, b| a.name.cmp(&b.name));
+        Some(commands)
     }
 
     fn cwd_of(&self, thread: Option<ThreadId>) -> Result<Option<String>, RpcError> {

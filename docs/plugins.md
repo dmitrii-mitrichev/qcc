@@ -156,7 +156,13 @@ at a thread's changes when its agent is done and comments on them:
   through qcc starts with `/name`; leave out those that only work in the agent's own terminal UI or
   that qcc does itself (choosing the model, starting over). A message that starts with a command
   must reach the agent the way it runs one: `qcc_plugin_sdk::slash_command` recognises it, and
-  `with_notes` puts qcc's notes after such a message instead of before it.
+  `with_notes` puts qcc's notes after such a message instead of before it. A session that tells
+  its commands itself reports them with the delta `session-commands` (the whole list each time);
+  while it runs, qcc answers with them for its thread instead of calling `commands`.
+- **What a session is** (deltas, no capability): `session-title` is the agent's name for its
+  conversation, which names the thread unless the thread was named in qcc; `session-model` is the
+  model and effort the session actually runs (the agent's defaults when the thread chose none, or
+  what it switched to), each report replacing the one before.
 
 ## Secrets and HTTP
 

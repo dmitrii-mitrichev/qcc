@@ -650,7 +650,19 @@ export type EventPayload =
  *  The thread goes on with another agent, model or effort. A different provider
  *  cannot resume the previous one's session: the next session starts afresh.
  */
-{ type: "thread/agent"; provider: ProviderId; model?: string | null; effort?: string | null } | { type: "thread/title"; title: string } | { type: "thread/project"; project?: ProjectId | null } | { type: "thread/parent"; parent?: ThreadId | null } | 
+{ type: "thread/agent"; provider: ProviderId; model?: string | null; effort?: string | null } | 
+/**  The thread was named in qcc: by the user, or by whoever started it. */
+{ type: "thread/title"; title: string } | 
+/**
+ *  The agent named its conversation. It names the thread unless the thread
+ *  was named in qcc ([`EventPayload::TitleChanged`]).
+ */
+{ type: "session/title"; title: string } | 
+/**
+ *  The model and effort the session actually runs, as its agent says; both
+ *  replace the ones before. `None`: the agent did not say.
+ */
+{ type: "session/model"; model?: string | null; effort?: string | null } | { type: "thread/project"; project?: ProjectId | null } | { type: "thread/parent"; parent?: ThreadId | null } | 
 /**  Always the thread's last state change. */
 { type: "thread/archived" } | 
 /**  A thread that worked without an environment gets one. Preparing it follows. */
@@ -1758,12 +1770,22 @@ export type Thread = {
 	cwd: string,
 	/**  Absent: the thread works directly in `cwd`. */
 	environment?: ThreadEnvironment | null,
+	/**  As chosen in qcc. Absent: the agent's own default. */
 	model?: string | null,
 	/**
 	 *  How hard the model thinks, as its provider names the level. Absent: the
 	 *  agent's own default.
 	 */
 	effort?: string | null,
+	/**
+	 *  The model the agent's session actually runs, as the agent last said: its
+	 *  own default when `model` is absent, or one it switched to on its own.
+	 *  Absent until a session says, for agents that do not, and once the thread
+	 *  goes on with another agent, model or effort.
+	 */
+	session_model?: string | null,
+	/**  The effort the session actually runs, as `session_model`. */
+	session_effort?: string | null,
 	parent?: ThreadId | null,
 	/**
 	 *  The thread whose agent started this one on the user's behalf, as a thread
@@ -1785,6 +1807,11 @@ export type Thread = {
 	/**  Absent: the agent's own configuration decides what it may do unasked. */
 	permission_mode?: PermissionMode | null,
 	title?: string | null,
+	/**
+	 *  The title was given in qcc (`thread/title`), by the user or whoever started
+	 *  the thread: the agent's own name for its conversation no longer replaces it.
+	 */
+	named?: boolean,
 	status: ThreadStatus,
 	/**  The provider's durable session handle, used to resume after a restart. */
 	provider_session?: string | null,

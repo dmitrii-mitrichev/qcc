@@ -206,6 +206,8 @@ impl Timeline {
             | EventPayload::ProjectChanged { .. }
             | EventPayload::ParentChanged { .. }
             | EventPayload::TitleChanged { .. }
+            | EventPayload::SessionTitled { .. }
+            | EventPayload::SessionModelChanged { .. }
             | EventPayload::ThreadStatusChanged { .. }
             | EventPayload::SessionStarted { .. }
             | EventPayload::SessionIdentified { .. }

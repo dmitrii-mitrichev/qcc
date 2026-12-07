@@ -130,6 +130,28 @@ pub enum Delta {
     #[serde(rename = "session.identity")]
     SessionIdentity { provider_session: String },
 
+    /// The agent's name for its conversation, new or changed. It names the thread
+    /// unless the thread was named in qcc.
+    #[serde(rename = "session.title")]
+    SessionTitle { title: String },
+
+    /// The model and effort the session actually runs: what the agent took when
+    /// the thread left them to it, or switched to on its own. Each report replaces
+    /// the one before whole; `None`: the agent does not say.
+    #[serde(rename = "session.model")]
+    SessionModel {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
+
+    /// The slash commands the session offers now, whole: each report replaces the
+    /// one before. The core answers with them for the thread while the session
+    /// lives; they never reach the timeline.
+    #[serde(rename = "session.commands")]
+    SessionCommands { commands: Vec<crate::provider::AgentCommand> },
+
     /// A fresh provider session was constructed: provider-native ids start over.
     #[serde(rename = "session.reset")]
     SessionReset,

@@ -179,11 +179,21 @@ pub fn thread_details(thread: &Thread, now: u64) -> String {
         format!("provider  {}", thread.provider),
         format!("cwd       {}", thread.cwd),
     ];
-    if let Some(model) = &thread.model {
-        lines.push(format!("model     {model}"));
+    match (&thread.model, &thread.session_model) {
+        (Some(model), Some(running)) if running != model => {
+            lines.push(format!("model     {model} (the agent runs {running})"));
+        }
+        (Some(model), _) => lines.push(format!("model     {model}")),
+        (None, Some(running)) => lines.push(format!("model     {running} (the agent's default)")),
+        (None, None) => {}
     }
-    if let Some(effort) = &thread.effort {
-        lines.push(format!("effort    {effort}"));
+    match (&thread.effort, &thread.session_effort) {
+        (Some(effort), Some(running)) if running != effort => {
+            lines.push(format!("effort    {effort} (the agent runs {running})"));
+        }
+        (Some(effort), _) => lines.push(format!("effort    {effort}")),
+        (None, Some(running)) => lines.push(format!("effort    {running} (the agent's default)")),
+        (None, None) => {}
     }
     if thread.archived {
         lines[2] = "status    archived".into();
@@ -652,6 +662,13 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         EventPayload::EnvironmentRemoved => "(the working directory was removed)".to_owned(),
         EventPayload::ThreadArchived => "(archived)".to_owned(),
         EventPayload::TitleChanged { title } => format!("(renamed: {title})"),
+        EventPayload::SessionTitled { title } => format!("(the agent named it: {title})"),
+        EventPayload::SessionModelChanged { model, effort } => match (model, effort) {
+            (Some(model), Some(effort)) => format!("(the agent runs {model}, effort {effort})"),
+            (Some(model), None) => format!("(the agent runs {model})"),
+            (None, Some(effort)) => format!("(the agent runs effort {effort})"),
+            (None, None) => return None,
+        },
         EventPayload::EnvironmentDetached { message } => {
             format!("could not move into the environment: {message}")
         }

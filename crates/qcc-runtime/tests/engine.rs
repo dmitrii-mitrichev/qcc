@@ -147,6 +147,87 @@ fn mcp_servers_are_kept_whole_and_forgotten_with_the_session() {
     assert_projection(&journal, &engine.thread().clone());
 }
 
+#[test]
+fn the_agent_names_the_thread_until_it_is_named_in_qcc() {
+    let mut supervisor = supervisor();
+    let mut journal = supervisor.create(new_thread("t1"), 1).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    journal.extend(engine.submit_input("fix the bug please".into(), 2));
+    journal.extend(engine.session_started(None, false, 3));
+    assert_eq!(engine.thread().title.as_deref(), Some("fix the bug please"));
+    let titled = |title: &str| Delta::SessionTitle { title: title.into() };
+
+    let events = engine.apply_deltas([titled("  Fixing the parser bug \n")], 4);
+    assert_eq!(types(&events), ["session/title"]);
+    journal.extend(events);
+    assert_eq!(engine.thread().title.as_deref(), Some("Fixing the parser bug"));
+    // Naming is not something the thread did.
+    assert_eq!(engine.thread().updated_at, 3);
+    // The same name again, or none, changes nothing.
+    assert!(engine.apply_deltas([titled("Fixing the parser bug"), titled("  ")], 5).is_empty());
+
+    journal.extend(engine.set_title("parser".into(), 6));
+    assert!(engine.thread().named);
+    assert!(engine.apply_deltas([titled("Something else")], 7).is_empty());
+    assert_eq!(engine.thread().title.as_deref(), Some("parser"));
+    assert_projection(&journal, &engine.thread().clone());
+}
+
+#[test]
+fn the_session_says_what_model_it_runs_until_another_is_chosen() {
+    let mut supervisor = supervisor();
+    let mut journal = supervisor.create(new_thread("t1"), 1).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    journal.extend(engine.session_started(None, false, 2));
+    let running = |model: &str, effort: Option<&str>| Delta::SessionModel {
+        model: Some(model.into()),
+        effort: effort.map(Into::into),
+    };
+
+    let events = engine.apply_deltas([running("big-pickle", None)], 3);
+    assert_eq!(types(&events), ["session/model"]);
+    journal.extend(events);
+    assert!(engine.apply_deltas([running("big-pickle", None)], 4).is_empty());
+    journal.extend(engine.apply_deltas([running("big-pickle", Some("high"))], 5));
+    let thread = engine.thread();
+    assert_eq!(
+        (
+            thread.model.as_deref(),
+            thread.session_model.as_deref(),
+            thread.session_effort.as_deref()
+        ),
+        (None, Some("big-pickle"), Some("high"))
+    );
+
+    journal.extend(engine.set_agent("echo".into(), Some("other".into()), None, 6));
+    assert_eq!(engine.thread().session_model, None);
+    assert_projection(&journal, &engine.thread().clone());
+}
+
+#[test]
+fn the_session_s_commands_last_as_long_as_it() {
+    let mut supervisor = supervisor();
+    supervisor.create(new_thread("t1"), 1).unwrap();
+    let engine = supervisor.engine(&"t1".into()).unwrap();
+    let command = |name: &str| qcc_domain::AgentCommand {
+        name: name.into(),
+        description: String::new(),
+        argument_hint: None,
+        source: None,
+    };
+    assert_eq!(engine.session_commands(), None);
+    let _ = engine.session_started(None, false, 2);
+    let events =
+        engine.apply_deltas([Delta::SessionCommands { commands: vec![command("init")] }], 3);
+    assert!(events.is_empty(), "commands never reach the timeline");
+    assert_eq!(engine.session_commands().map(<[_]>::len), Some(1));
+    let _ = engine.apply_deltas([Delta::SessionReset], 4);
+    assert_eq!(engine.session_commands(), None);
+    let _ = engine.apply_deltas([Delta::SessionCommands { commands: vec![command("review")] }], 5);
+    let _ = engine.apply_deltas([Delta::SessionEnded { reason: None }], 6);
+    assert_eq!(engine.session_commands(), None);
+}
+
 fn wait(id: &str, kind: WaitKind, at: Option<u64>, after_ms: Option<u64>) -> WaitReport {
     WaitReport { id: id.into(), kind, label: format!("wait {id}"), at, after_ms, every: None }
 }

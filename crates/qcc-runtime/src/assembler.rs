@@ -298,7 +298,13 @@ impl DeltaAssembler {
             }
             Delta::Unhandled { payload } => out.push(EventPayload::ProviderUnhandled { payload }),
             // The engine keeps the MCP servers: they belong to the thread, not a turn.
-            Delta::McpStatus { .. } | Delta::McpRemoved { .. } | Delta::Waits { .. } => {}
+            // So does the session's naming, model and commands: they are the thread's.
+            Delta::McpStatus { .. }
+            | Delta::McpRemoved { .. }
+            | Delta::Waits { .. }
+            | Delta::SessionTitle { .. }
+            | Delta::SessionModel { .. }
+            | Delta::SessionCommands { .. } => {}
         }
         out
     }

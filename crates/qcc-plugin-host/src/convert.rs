@@ -228,6 +228,13 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
         wit::Delta::SessionIdentity(provider_session) => {
             Delta::SessionIdentity { provider_session }
         }
+        wit::Delta::SessionTitle(title) => Delta::SessionTitle { title },
+        wit::Delta::SessionModel(session) => {
+            Delta::SessionModel { model: session.model, effort: session.effort }
+        }
+        wit::Delta::SessionCommands(commands) => {
+            Delta::SessionCommands { commands: commands.into_iter().map(agent_command).collect() }
+        }
         wit::Delta::SessionReset => Delta::SessionReset,
         wit::Delta::SessionEnded(reason) => Delta::SessionEnded { reason },
         wit::Delta::McpStatus(status) => Delta::McpStatus {
@@ -258,6 +265,15 @@ pub(crate) fn delta(delta: wit::Delta) -> Result<Delta, String> {
         wit::Delta::ProviderWarning(message) => Delta::ProviderWarning { message },
         wit::Delta::Unhandled(payload) => Delta::Unhandled { payload: json(&payload)? },
     })
+}
+
+fn agent_command(command: wit::AgentCommand) -> AgentCommand {
+    AgentCommand {
+        name: command.name,
+        description: command.description,
+        argument_hint: command.argument_hint,
+        source: command.source,
+    }
 }
 
 fn rate_limits(limits: wit::RateLimits) -> RateLimits {
@@ -674,17 +690,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
                 })
                 .collect(),
         ),
-        wit::Outcome::Commands(commands) => Outcome::Commands(
-            commands
-                .into_iter()
-                .map(|c| AgentCommand {
-                    name: c.name,
-                    description: c.description,
-                    argument_hint: c.argument_hint,
-                    source: c.source,
-                })
-                .collect(),
-        ),
+        wit::Outcome::Commands(commands) => {
+            Outcome::Commands(commands.into_iter().map(agent_command).collect())
+        }
         wit::Outcome::RateLimits(limits) => Outcome::RateLimits(rate_limits(limits)),
         wit::Outcome::EnvironmentReady(cwd) => Outcome::EnvironmentReady { cwd },
         wit::Outcome::UiTree(tree) => Outcome::UiTree(tree),

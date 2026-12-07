@@ -92,8 +92,24 @@ pub enum EventPayload {
         effort: Option<String>,
     },
 
+    /// The thread was named in qcc: by the user, or by whoever started it.
     #[serde(rename = "thread/title")]
     TitleChanged { title: String },
+
+    /// The agent named its conversation. It names the thread unless the thread
+    /// was named in qcc ([`EventPayload::TitleChanged`]).
+    #[serde(rename = "session/title")]
+    SessionTitled { title: String },
+
+    /// The model and effort the session actually runs, as its agent says; both
+    /// replace the ones before. `None`: the agent did not say.
+    #[serde(rename = "session/model")]
+    SessionModelChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        effort: Option<String>,
+    },
 
     #[serde(rename = "thread/project")]
     ProjectChanged {

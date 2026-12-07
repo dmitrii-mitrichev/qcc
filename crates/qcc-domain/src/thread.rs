@@ -198,12 +198,22 @@ pub struct Thread {
     /// Absent: the thread works directly in `cwd`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub environment: Option<ThreadEnvironment>,
+    /// As chosen in qcc. Absent: the agent's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     /// How hard the model thinks, as its provider names the level. Absent: the
     /// agent's own default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The model the agent's session actually runs, as the agent last said: its
+    /// own default when `model` is absent, or one it switched to on its own.
+    /// Absent until a session says, for agents that do not, and once the thread
+    /// goes on with another agent, model or effort.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_model: Option<String>,
+    /// The effort the session actually runs, as `session_model`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_effort: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<ThreadId>,
     /// The thread whose agent started this one on the user's behalf, as a thread
@@ -226,6 +236,10 @@ pub struct Thread {
     pub permission_mode: Option<PermissionMode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
+    /// The title was given in qcc (`thread/title`), by the user or whoever started
+    /// the thread: the agent's own name for its conversation no longer replaces it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub named: bool,
     pub status: ThreadStatus,
     /// The provider's durable session handle, used to resume after a restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -318,6 +332,8 @@ impl Thread {
             event.payload,
             EventPayload::ProjectChanged { .. }
                 | EventPayload::TitleChanged { .. }
+                | EventPayload::SessionTitled { .. }
+                | EventPayload::SessionModelChanged { .. }
                 | EventPayload::ParentChanged { .. }
                 | EventPayload::McpServersChanged { .. }
                 | EventPayload::WaitsChanged { .. }
@@ -354,8 +370,23 @@ impl Thread {
             EventPayload::SessionEnded { .. } => self.waits.clear(),
             EventPayload::ProjectChanged { project } => self.project.clone_from(project),
             EventPayload::ParentChanged { parent } => self.parent.clone_from(parent),
-            EventPayload::TitleChanged { title } => self.title = Some(title.clone()),
+            EventPayload::TitleChanged { title } => {
+                self.title = Some(title.clone());
+                self.named = true;
+            }
+            EventPayload::SessionTitled { title } => {
+                if !self.named {
+                    self.title = Some(title.clone());
+                }
+            }
+            EventPayload::SessionModelChanged { model, effort } => {
+                self.session_model.clone_from(model);
+                self.session_effort.clone_from(effort);
+            }
             EventPayload::AgentChanged { provider, model, effort } => {
+                // What the old session ran says nothing of the next one.
+                self.session_model = None;
+                self.session_effort = None;
                 if *provider != self.provider {
                     self.provider = provider.clone();
                     self.provider_session = None;
@@ -503,6 +534,8 @@ mod tests {
             environment: None,
             model: None,
             effort: None,
+            session_model: None,
+            session_effort: None,
             parent: None,
             started_by: None,
             hidden: false,
@@ -510,6 +543,7 @@ mod tests {
             project: None,
             permission_mode: None,
             title: None,
+            named: false,
             status: ThreadStatus::Idle,
             provider_session: None,
             created_at: 0,

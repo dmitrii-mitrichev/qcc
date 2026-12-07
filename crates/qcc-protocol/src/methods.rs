@@ -1730,6 +1730,7 @@ method!(
     /// the project's (with `thread`, those of the thread's working directory).
     /// Empty for an agent whose provider cannot tell. The first call asks the agent;
     /// the answer is kept, for each working directory, until `refresh` asks again.
+    /// For a thread whose live session told its commands, those, as it last told.
     ProviderCommands, "provider.commands", ProviderCommandsParams => ProviderCommandsResult
 );
 

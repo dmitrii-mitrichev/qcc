@@ -10,7 +10,7 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.11.0;
+package qcc:plugin@0.12.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -390,6 +390,15 @@ interface types {
     every: option<string>,
   }
 
+  record session-model {
+    /// As the provider names its models (`model` of `session-start`). `none`: the
+    /// agent does not say.
+    model: option<string>,
+    /// As the provider names its effort levels. `none`: the agent does not say, or
+    /// the model has no levels.
+    effort: option<string>,
+  }
+
   variant delta {
     /// The provider took a prompt. Items never open a turn; only this does.
     turn-open,
@@ -404,6 +413,17 @@ interface types {
     /// The durable handle of this provider session, for a bridge that learns it only
     /// after `start` returned. Equivalent to returning it from `start`.
     session-identity(string),
+    /// The agent's name for its conversation, new or changed. It names the thread
+    /// unless the thread was named in qcc (by the user or whoever started it).
+    session-title(string),
+    /// The model and effort the session actually runs: what the agent took when the
+    /// thread left them to it, or switched to on its own. Each report replaces the
+    /// one before whole.
+    session-model(session-model),
+    /// The slash commands the session offers now, whole: each report replaces the one
+    /// before. While the session lives, they are the thread's commands instead of
+    /// what `commands` lists without a session.
+    session-commands(list<agent-command>),
     /// A fresh provider session was constructed: provider-native ids start over.
     session-reset,
     /// The provider session is gone, with an optional reason.
