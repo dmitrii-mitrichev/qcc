@@ -112,8 +112,11 @@ export function groupOf(dimension: Dimension, known: Known): (threadId: string) 
       }
       case "agent":
         return { key: thread.provider, label: providerName(known.plugins, thread.provider) };
-      case "model":
-        return thread.model ? { key: thread.model, label: thread.model } : { key: "default", label: "agent default" };
+      case "model": {
+        // A thread that left the model to its agent counts under the one the agent said it took.
+        const model = thread.model ?? thread.session_model;
+        return model ? { key: model, label: model } : { key: "default", label: "agent default" };
+      }
     }
   };
 }

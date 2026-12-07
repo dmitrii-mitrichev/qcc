@@ -27,6 +27,11 @@ describe("effort choices", () => {
     expect(fallback).toMatchObject({ value: null, label: "Default effort (medium)", strength: { bars: 3, tone: "neutral" } });
   });
 
+  it("the default is the level the session said it runs, when it said", () => {
+    const [fallback] = effortChoices(models, "m", null, "high");
+    expect(fallback).toMatchObject({ value: null, label: "Default effort (high)", strength: { bars: 4 } });
+  });
+
   it("describes known names and ranks the rest by place", () => {
     const choices = effortChoices(
       [{ id: "m", name: "M", efforts: ["low", "turbo"] }],

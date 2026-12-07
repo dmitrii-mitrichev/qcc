@@ -15,6 +15,19 @@ export function modelLabel(models: readonly ModelInfo[], id: string | null | und
   return models.find((model) => model.id === id)?.name ?? id;
 }
 
+/**
+ * The model a thread runs, by name: its own choice, else the one its session said the agent took
+ * by default, else the default the agent lists.
+ */
+export function runningModelLabel(
+  models: readonly ModelInfo[],
+  thread: { model?: string | null; session_model?: string | null },
+): string {
+  const id = thread.model ?? thread.session_model;
+  if (id) return models.find((model) => model.id === id)?.name ?? id;
+  return models.find((model) => model.is_default)?.name ?? "default model";
+}
+
 export function modelOptions(
   models: readonly ModelInfo[],
   current: string | null,

@@ -34,6 +34,26 @@ qcc provider models claude-code [--refresh]   # ids for `thread spawn --model` a
 In the app the model field is a searchable list. A model that is not in the list can be typed in
 as is.
 
+**The model a session runs.** A thread without a model of its own runs the agent's default. The
+agent says which one once its session starts, and qcc keeps it in the thread (`session_model`,
+`session_effort`): `qcc thread show` prints `model <name> (the agent's default)`, and the chip
+beside the composer and the metrics name it instead of "default model". Claude Code says it in
+`init` (the full name, also when the thread chose an alias such as `haiku`), Codex in its answer to
+`thread/start` (with the effort) and when it moves a turn to another model (`model/rerouted`), an
+ACP agent in its session's config options (`model` and `thought_level`, also when it changes them
+itself). A level an ACP agent calls `default` is no level qcc can name, so the effort stays unsaid.
+Choosing another agent, model or effort forgets what the old session said.
+
+## Thread titles
+
+A thread is named after its first message until a name comes from elsewhere. Agents that name
+their conversations name the thread too: opencode titles a session after its first message (qcc
+asks for it with ACP's `session/list` after each turn; opencode does not send it on its own), any
+ACP agent that sends `session_info_update` with a `title` does, and so does a name given in Codex
+itself (`thread/name/updated`). Claude Code's own titles never leave its terminal UI. A name given
+in qcc — `qcc thread rename`, the app's "Rename", `thread spawn --title`, a fork's name — is the
+user's: the agent's names no longer replace it.
+
 ## Effort
 
 Effort is how deeply the model thinks. Each model has its own levels, and the agent names them
@@ -635,7 +655,10 @@ the skills:
   (`/color`, `/focus`, `/design`, `/ultrareview`, …). Claude Code runs a command only from a
   message that is a plain string starting with it, so such a message goes exactly as written; what
   qcc would add to it (notes, the paths of attached files) comes with the next message.
-- **opencode**: its built-in `/init`, `/review` and `/compact`, and the commands in `.opencode/commands` (and
+- **opencode**: while the thread's session runs, what the session itself lists (ACP's
+  `available_commands_update`, sent when the session starts or with its first message): the
+  built-in ones, the commands of its folders and configuration and, before 2.0, its skills. Without
+  a session, its built-in `/init`, `/review` and `/compact`, and the commands in `.opencode/commands` (and
   `command/`), `~/.config/opencode/commands` and the `commands` table of `opencode.json`, read from
   disk like its skills. In ACP it runs a prompt that starts with a command or a skill's name as
   that command or with that skill, so the message goes first in the prompt.

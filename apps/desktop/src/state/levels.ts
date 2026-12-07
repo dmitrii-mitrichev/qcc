@@ -53,10 +53,12 @@ export function effortChoices(
   models: readonly ModelInfo[],
   model: string | null,
   current: string | null,
+  /** The level the session said it runs when none is chosen: the default, as it is. */
+  running: string | null = null,
 ): LevelChoice<string>[] {
   const info = chosenModel(models, model);
   const levels = info?.efforts ?? [];
-  const fallback = info?.default_effort ?? null;
+  const fallback = running ?? info?.default_effort ?? null;
   return effortOptions(models, model, current).map((option) => {
     if (option.value === null) {
       const resolved = fallback ? effortStrength(levels, fallback) : null;

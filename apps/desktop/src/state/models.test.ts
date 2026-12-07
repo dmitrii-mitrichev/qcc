@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { effortFor, effortOptions, modelLabel, modelOptions } from "./models";
+import { effortFor, effortOptions, modelLabel, modelOptions, runningModelLabel } from "./models";
 
 const models = [
   { id: "opus", name: "Opus", is_default: true },
@@ -29,6 +29,16 @@ describe("model options", () => {
     expect(modelLabel(models, "haiku")).toBe("Haiku");
     expect(modelLabel(models, "x")).toBe("x");
     expect(modelLabel([], null)).toBe("Agent default");
+  });
+});
+
+describe("the model a thread runs", () => {
+  it("is its own choice, else what its session said, else the listed default", () => {
+    expect(runningModelLabel(models, { model: "haiku", session_model: "opus" })).toBe("Haiku");
+    expect(runningModelLabel(models, { model: null, session_model: "haiku" })).toBe("Haiku");
+    expect(runningModelLabel(models, { session_model: "other/model" })).toBe("other/model");
+    expect(runningModelLabel(models, {})).toBe("Opus");
+    expect(runningModelLabel([], {})).toBe("default model");
   });
 });
 

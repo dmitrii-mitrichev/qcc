@@ -162,7 +162,8 @@ draws the thread's own (thinking, commands with their output, reads, edits with 
 what it reported back. The log grows as the sub-agent works, unfolded or not.
 
 The chip beside the composer ("Agent and model", a block you can move like the others) shows the
-thread's agent and model and opens a searchable list of models grouped by agent, the current one
+thread's agent and model (for a thread that left the model to the agent, the one its session said
+it took, see [the model a session runs](agents.md#models)) and opens a searchable list of models grouped by agent, the current one
 checked. Only the thread's own agent is asked for its models when the list opens (asking may start
 an agent); another agent's group is asked once it scrolls into view or you search, and says
 "asking the agent…" meanwhile. The search wants every word you type somewhere in a model's name,
@@ -182,7 +183,8 @@ the model's own list of levels it is, so the names do not matter) on a cool-to-v
 permission mode as an icon of its own (an eye for read only, a hand for ask every time, a pencil
 for accept edits, a checked shield for auto review, a crossed-out shield for full access) on a
 ramp from green to red, the riskier end tinted. "Default" stays grey; for effort it shows the
-level the model defaults to, when the model says. The bar under the message box stays one line;
+level the session said it runs or, before it says, the level the model defaults to, when the model
+says. The bar under the message box stays one line;
 as it narrows, the effort and permission chips keep only their marks, then the model's name is
 shortened and, once only a few letters of it would show, the model chip keeps only the agent's
 mark; then the started-agents chip keeps only its count, the status a dot and the context its

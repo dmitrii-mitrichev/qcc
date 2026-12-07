@@ -3,7 +3,7 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 
 import type { ProviderId, Thread } from "../../api/protocol.gen";
 import { effortChoices } from "../../state/levels";
-import { modelLabel } from "../../state/models";
+import { modelLabel, runningModelLabel } from "../../state/models";
 import {
   type AgentChange,
   type SelectorGroup,
@@ -74,9 +74,7 @@ export function ModelChip({ thread }: ThreadContext) {
   }, [thread.provider]);
 
   const models = list?.items ?? [];
-  const model = thread.model
-    ? (models.find((candidate) => candidate.id === thread.model)?.name ?? thread.model)
-    : (models.find((candidate) => candidate.is_default)?.name ?? "default model");
+  const model = runningModelLabel(models, thread);
   const agent = providerName(allPlugins, thread.provider);
   const mark = useRef<HTMLSpanElement>(null);
   const name = useRef<HTMLSpanElement>(null);
@@ -218,8 +216,8 @@ export function ArchivedAgent({ thread }: ThreadContext) {
   const models = useApp((state) => state.models[thread.provider]?.items) ?? [];
   const label = archivedSummary({
     agent: providerName(allPlugins, thread.provider),
-    model: thread.model ? modelLabel(models, thread.model) : null,
-    effort: thread.effort,
+    model: thread.model || thread.session_model ? runningModelLabel(models, thread) : null,
+    effort: thread.effort ?? thread.session_effort ?? null,
     mode: thread.permission_mode ? modeLabel[thread.permission_mode] : null,
   });
   return (
@@ -409,7 +407,9 @@ function GroupHeading({ group, onSeen }: { group: SelectorGroup; onSeen: (provid
 function EffortChip({ thread, locked }: { thread: Thread; locked: string | null }) {
   const list = useApp((state) => state.models[thread.provider]);
   const current = thread.effort ?? null;
-  const choices = effortChoices(list?.items ?? [], thread.model ?? null, current);
+  // Without a model of its own the thread runs the one its session said, at the level it said.
+  const model = thread.model ?? thread.session_model ?? null;
+  const choices = effortChoices(list?.items ?? [], model, current, thread.session_effort ?? null);
   if (choices.length === 0) return null;
   const chosen = choices.find((choice) => choice.value === current);
   return (
