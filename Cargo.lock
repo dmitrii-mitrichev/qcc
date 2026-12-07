@@ -3853,6 +3853,7 @@ dependencies = [
  "qcc-domain",
  "qcc-plugin-sdk",
  "qcc-plugin-testkit",
+ "serde",
  "serde_json",
 ]
 

@@ -17,7 +17,8 @@ struct Agent {
     name: &'static str,
     program: &'static str,
     args: &'static [&'static str],
-    /// The arguments that make it print its models, one id per line.
+    /// The arguments that make it print its models: `provider/model` lines, each followed by
+    /// the model's details as JSON or by nothing.
     models_args: Option<&'static [&'static str]>,
     /// Makes the agent refuse writes by its own rules, asking nobody. `None`: no read-only mode.
     read_only_env: Option<ReadOnlyEnv>,
@@ -118,7 +119,7 @@ const AGENTS: &[Agent] = &[Agent {
     name: "opencode",
     program: "opencode",
     args: &["acp"],
-    models_args: Some(&["models"]),
+    models_args: Some(&["models", "--verbose"]),
     read_only_env: Some(("OPENCODE_PERMISSION", opencode_read_only)),
     fork: true,
     icon: Some(include_str!("../icons/opencode.svg")),
@@ -190,6 +191,7 @@ impl Provider for AcpProvider {
             agent: self.agent.name,
             cwd: start.cwd,
             model: start.model,
+            effort: start.effort,
             resume: start.resume.clone(),
             fork: start.fork_at.is_some(),
             mode: start.permission_mode,

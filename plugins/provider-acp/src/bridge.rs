@@ -5,8 +5,10 @@
 //! `session/prompt` per turn, answered when the turn ends; everything in between arrives as
 //! `session/update`; permission is asked with `session/request_permission` (whether at all is the
 //! agent's own configuration); `session/cancel` is a notification and the cancelled prompt still
-//! gets its response. A sub-agent (opencode's `task` tool, whose input names a `subagent_type`)
-//! works in a session of its own that ACP does not report: only its call and its result are seen.
+//! gets its response. The model and the effort are the session's config options, set with
+//! `session/set_config_option`; the effort one (category `thought_level`) appears only once the
+//! model is set. A sub-agent (opencode's `task` tool, whose input names a `subagent_type`) works in
+//! a session of its own that ACP does not report: only its call and its result are seen.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
@@ -26,6 +28,7 @@ enum Call {
     Continue,
     Fork,
     SetModel,
+    SetEffort,
     Prompt,
 }
 
@@ -78,6 +81,9 @@ pub struct Config {
     pub agent: &'static str,
     pub cwd: String,
     pub model: Option<String>,
+    /// Set through the session's `thought_level` option, which the agent may offer only once it
+    /// knows the model.
+    pub effort: Option<String>,
     pub resume: Option<String>,
     /// Fork `resume` (a new session with all its conversation) instead of continuing it.
     pub fork: bool,
@@ -100,7 +106,13 @@ pub struct Bridge {
     peer: Peer<Call>,
     cwd: String,
     model: Option<String>,
+    effort: Option<String>,
     mode: Option<PermissionMode>,
+    /// The session's options as the agent last listed them (`configOptions`).
+    config_options: Value,
+    /// The model or the effort is being set: prompts wait, so that none runs on the agent's
+    /// defaults.
+    configuring: bool,
     /// The session being continued, until the agent accepted or refused it.
     resume: Option<String>,
     fork: bool,
@@ -248,13 +260,16 @@ fn is_empty(value: &Value) -> bool {
 impl Bridge {
     /// A bridge for a new agent process, and the handshake to send it.
     pub fn new(config: Config) -> (Self, Output) {
-        let Config { agent, cwd, model, resume, fork, mode, context, mcp_servers } = config;
+        let Config { agent, cwd, model, effort, resume, fork, mode, context, mcp_servers } = config;
         let mut bridge = Self {
             agent,
             peer: Peer::default(),
             cwd,
             model,
+            effort,
             mode,
+            config_options: json!([]),
+            configuring: false,
             resume,
             fork,
             can_fork: false,
@@ -308,7 +323,7 @@ impl Bridge {
     }
 
     fn send_next_prompt(&mut self, output: &mut Output) {
-        if self.session.is_none() || self.in_flight {
+        if self.session.is_none() || self.in_flight || self.configuring {
             return;
         }
         let (Some(next), Some(session)) = (self.waiting.pop_front(), &self.session) else {
@@ -429,17 +444,20 @@ impl Bridge {
                 output.writes.push(request);
             }
             (Call::NewSession, Ok(result)) => {
+                self.remember_options(&result);
                 let session = str_field(&result, "sessionId").to_owned();
                 output.deltas.push(Delta::SessionIdentity(session.clone()));
                 self.session_ready(session, output);
             }
-            (Call::Continue, Ok(_)) => {
+            (Call::Continue, Ok(result)) => {
+                self.remember_options(&result);
                 self.replaying = false;
                 self.context = None;
                 let session = self.resume.take().unwrap_or_default();
                 self.session_ready(session, output);
             }
             (Call::Fork, Ok(result)) => {
+                self.remember_options(&result);
                 // The fork has the conversation already: what qcc tells a fresh
                 // session went with it.
                 self.context = None;
@@ -466,13 +484,29 @@ impl Bridge {
                 output.deltas.push(Delta::SessionEnded(Some(reason)));
                 output.fatal = true;
             }
-            (Call::SetModel, Err(error)) => {
-                output.deltas.push(Delta::ProviderWarning(format!(
-                    "could not select the model: {}",
-                    error.message
-                )));
+            (Call::SetModel, result) => {
+                match result {
+                    Ok(result) => self.remember_options(&result),
+                    Err(error) => output.deltas.push(Delta::ProviderWarning(format!(
+                        "could not select the model: {}",
+                        error.message
+                    ))),
+                }
+                // Even on the old model the effort is worth setting if the agent offers it.
+                self.configuring = self.set_effort(output);
+                self.send_next_prompt(output);
             }
-            (Call::SetModel, Ok(_)) => {}
+            (Call::SetEffort, result) => {
+                match result {
+                    Ok(result) => self.remember_options(&result),
+                    Err(error) => output.deltas.push(Delta::ProviderWarning(format!(
+                        "could not set the effort: {}",
+                        error.message
+                    ))),
+                }
+                self.configuring = false;
+                self.send_next_prompt(output);
+            }
             (Call::Prompt, result) => {
                 self.in_flight = false;
                 if std::mem::take(&mut self.cancelled) {
@@ -523,16 +557,56 @@ impl Bridge {
         )
     }
 
+    /// The model goes first: an agent may offer effort levels only for the model it has.
     fn session_ready(&mut self, session: String, output: &mut Output) {
-        if let Some(model) = &self.model {
+        self.configuring = if let Some(model) = &self.model {
             output.writes.push(self.peer.request(
                 "session/set_config_option",
                 json!({"sessionId": session, "configId": "model", "value": model}),
                 Call::SetModel,
             ));
-        }
+            true
+        } else {
+            false
+        };
         self.session = Some(session);
+        if !self.configuring {
+            self.configuring = self.set_effort(output);
+        }
         self.send_next_prompt(output);
+    }
+
+    /// Asks for the chosen effort through the session's `thought_level` option. Whether a request
+    /// went out.
+    fn set_effort(&mut self, output: &mut Output) -> bool {
+        let (Some(effort), Some(session)) = (&self.effort, &self.session) else { return false };
+        let option = self.config_options.as_array().into_iter().flatten().find(|option| {
+            str_field(option, "category") == "thought_level"
+                && str_field(option, "type") == "select"
+        });
+        let Some(option) = option else {
+            output.deltas.push(Delta::ProviderWarning(format!(
+                "the agent offers no effort levels for this model; effort {effort} is not applied"
+            )));
+            return false;
+        };
+        if !select_values(&option["options"]).contains(&effort.as_str()) {
+            output.deltas.push(Delta::ProviderWarning(format!(
+                "the agent does not offer effort {effort} for this model; it keeps its own"
+            )));
+            return false;
+        }
+        let params =
+            json!({"sessionId": session, "configId": str_field(option, "id"), "value": effort});
+        output.writes.push(self.peer.request("session/set_config_option", params, Call::SetEffort));
+        true
+    }
+
+    /// The agent sends the whole list with every change: the last one is what holds.
+    fn remember_options(&mut self, result: &Value) {
+        if let Some(options) = result.get("configOptions").filter(|options| options.is_array()) {
+            self.config_options = options.clone();
+        }
     }
 
     fn prompt_finished(&mut self, result: Result<Value, RpcError>, deltas: &mut Vec<Delta>) {
@@ -599,6 +673,10 @@ impl Bridge {
     }
 
     fn update(&mut self, update: &Value, deltas: &mut Vec<Delta>) {
+        if str_field(update, "sessionUpdate") == "config_option_update" {
+            self.remember_options(update);
+            return;
+        }
         // Outside a turn there is only replayed history and the tail of a cancelled
         // prompt.
         if self.replaying || !self.turn_open {
@@ -630,7 +708,6 @@ impl Bridge {
             // Catalogues and echoes the timeline has no use for.
             "available_commands_update"
             | "current_mode_update"
-            | "config_option_update"
             | "session_info_update"
             | "user_message_chunk" => {}
             _ => deltas.push(Delta::Unhandled(update.to_string())),
@@ -819,6 +896,18 @@ impl LineBridge for Bridge {
     }
 }
 
+/// The values of a select option, whose choices may come in groups.
+fn select_values(options: &Value) -> Vec<&str> {
+    let mut values = Vec::new();
+    for option in options.as_array().into_iter().flatten() {
+        match option.get("options") {
+            Some(group) => values.extend(select_values(group)),
+            None => values.extend(option.get("value").and_then(Value::as_str)),
+        }
+    }
+    values
+}
+
 /// The plan entries' priority is left out.
 fn plan_entries(entries: &Value) -> Vec<Todo> {
     entries
@@ -943,20 +1032,163 @@ mod tests {
         assert_eq!(bridge.prompt("hello"), Output::default());
         assert_eq!(methods(&bridge.on_line(INIT)), ["session/new"]);
 
+        // The prompt waits for the model too: it must not run on the agent's default.
         let ready = bridge.on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s1"}}"#);
-        assert_eq!(methods(&ready), ["session/set_config_option", "session/prompt"]);
-        assert_eq!(ready.deltas, [Delta::SessionIdentity("s1".into()), Delta::TurnOpen]);
+        assert_eq!(methods(&ready), ["session/set_config_option"]);
+        assert_eq!(ready.deltas, [Delta::SessionIdentity("s1".into())]);
         assert!(ready.writes[0].contains("\"value\":\"m1\""));
-        assert!(ready.writes[1].contains("\"sessionId\":\"s1\""));
 
         // A model the agent does not know is a warning, not a failure.
         let refused = bridge.on_line(
             r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"model not found"}}"#,
         );
+        assert_eq!(methods(&refused), ["session/prompt"]);
         assert_eq!(
             refused.deltas,
-            [Delta::ProviderWarning("could not select the model: model not found".into())]
+            [
+                Delta::ProviderWarning("could not select the model: model not found".into()),
+                Delta::TurnOpen
+            ]
         );
+        assert!(refused.writes[0].contains("\"sessionId\":\"s1\""));
+    }
+
+    fn params(line: &str) -> Value {
+        serde_json::from_str::<Value>(line).unwrap()["params"].clone()
+    }
+
+    /// `configOptions` as opencode lists them once the model has effort levels.
+    fn options_with_effort(current: &str) -> Value {
+        json!([
+            {"id": "model", "category": "model", "type": "select", "currentValue": "openai/gpt-5.4",
+             "options": [{"value": "openai/gpt-5.4", "name": "GPT-5.4"}]},
+            {"id": "effort", "name": "Effort", "category": "thought_level", "type": "select",
+             "currentValue": current,
+             "options": [{"value": "none"}, {"value": "low"}, {"value": "high"}, {"value": "default"}]},
+        ])
+    }
+
+    #[test]
+    fn the_effort_is_set_after_the_model_and_before_the_prompt() {
+        let (mut bridge, _) = Bridge::new(Config {
+            model: Some("openai/gpt-5.4".into()),
+            effort: Some("high".into()),
+            ..config()
+        });
+        bridge.prompt("hello");
+        bridge.on_line(INIT);
+        // Before the model is set there is no effort option yet.
+        let new = json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s", "configOptions": [
+            {"id": "model", "category": "model", "type": "select", "currentValue": "opencode/big-pickle",
+             "options": []}]}});
+        let ready = bridge.on_line(&new.to_string());
+        assert_eq!(methods(&ready), ["session/set_config_option"]);
+        assert_eq!(params(&ready.writes[0])["configId"], "model");
+
+        // The notification may come before the answer; the answer names the effort option.
+        let notice = json!({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "s",
+            "update": {"sessionUpdate": "config_option_update", "configOptions": options_with_effort("none")}}});
+        assert_eq!(bridge.on_line(&notice.to_string()), Output::default());
+        let model_set = json!({"jsonrpc": "2.0", "id": 3,
+            "result": {"configOptions": options_with_effort("none")}});
+        let model_set = bridge.on_line(&model_set.to_string());
+        assert_eq!(methods(&model_set), ["session/set_config_option"]);
+        assert_eq!(
+            params(&model_set.writes[0]),
+            json!({"sessionId": "s", "configId": "effort", "value": "high"})
+        );
+        assert!(model_set.deltas.is_empty(), "{:?}", model_set.deltas);
+
+        let effort_set = json!({"jsonrpc": "2.0", "id": 4,
+            "result": {"configOptions": options_with_effort("high")}});
+        let effort_set = bridge.on_line(&effort_set.to_string());
+        assert_eq!(methods(&effort_set), ["session/prompt"]);
+        assert_eq!(effort_set.deltas, [Delta::TurnOpen]);
+    }
+
+    #[test]
+    fn an_effort_the_agent_does_not_offer_is_a_warning() {
+        let start = |effort: &str| {
+            let (mut bridge, _) = Bridge::new(Config { effort: Some(effort.into()), ..config() });
+            bridge.prompt("hello");
+            bridge.on_line(INIT);
+            bridge
+        };
+        // No `thought_level` option at all: the prompt goes on the agent's own effort.
+        let mut bridge = start("high");
+        let ready = bridge
+            .on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[]}}"#);
+        assert_eq!(methods(&ready), ["session/prompt"]);
+        assert!(
+            matches!(
+                &ready.deltas[..],
+                [Delta::SessionIdentity(_), Delta::ProviderWarning(w), Delta::TurnOpen]
+                    if w.contains("no effort levels") && w.contains("high")
+            ),
+            "{:?}",
+            ready.deltas
+        );
+
+        // An option without that level.
+        let mut bridge = start("max");
+        let new = json!({"jsonrpc": "2.0", "id": 2,
+            "result": {"sessionId": "s", "configOptions": options_with_effort("none")}});
+        let ready = bridge.on_line(&new.to_string());
+        assert_eq!(methods(&ready), ["session/prompt"]);
+        assert!(
+            matches!(
+                &ready.deltas[..],
+                [Delta::SessionIdentity(_), Delta::ProviderWarning(w), Delta::TurnOpen] if w.contains("max")
+            ),
+            "{:?}",
+            ready.deltas
+        );
+
+        // The agent refusing the level is a warning too, and the prompt still goes.
+        let mut bridge = start("low");
+        let new = json!({"jsonrpc": "2.0", "id": 2,
+            "result": {"sessionId": "s", "configOptions": options_with_effort("none")}});
+        assert_eq!(methods(&bridge.on_line(&new.to_string())), ["session/set_config_option"]);
+        let refused =
+            bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"no"}}"#);
+        assert_eq!(methods(&refused), ["session/prompt"]);
+        assert_eq!(
+            refused.deltas,
+            [Delta::ProviderWarning("could not set the effort: no".into()), Delta::TurnOpen]
+        );
+    }
+
+    #[test]
+    fn a_resumed_or_forked_session_gets_its_effort_too() {
+        const INIT_FORK: &str = r#"{"jsonrpc":"2.0","id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"resume":{},"fork":{}}}}}"#;
+        for fork in [false, true] {
+            let (mut bridge, _) = Bridge::new(Config {
+                resume: Some("old".into()),
+                fork,
+                effort: Some("low".into()),
+                ..config()
+            });
+            bridge.on_line(INIT_FORK);
+            let continued = json!({"jsonrpc": "2.0", "id": 2,
+                "result": {"sessionId": "new", "configOptions": options_with_effort("high")}});
+            let continued = bridge.on_line(&continued.to_string());
+            assert_eq!(methods(&continued), ["session/set_config_option"], "fork: {fork}");
+            let session = if fork { "new" } else { "old" };
+            assert_eq!(
+                params(&continued.writes[0]),
+                json!({"sessionId": session, "configId": "effort", "value": "low"})
+            );
+            assert_eq!(bridge.prompt("hi"), Output::default(), "held until the effort is set");
+            let set = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#);
+            assert_eq!(methods(&set), ["session/prompt"]);
+        }
+    }
+
+    #[test]
+    fn grouped_choices_count_as_choices() {
+        let grouped = json!([{"group": "g", "name": "G", "options": [{"value": "a"}, {"value": "b"}]},
+                             {"value": "c"}]);
+        assert_eq!(select_values(&grouped), ["a", "b", "c"]);
     }
 
     #[test]

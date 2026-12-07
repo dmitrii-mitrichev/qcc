@@ -20,7 +20,7 @@ the settings. In the CLI it is always available.
 
 qcc asks the agent itself for the list of models instead of keeping its own: Claude Code answers
 `initialize` in stream-json (the same list as in `/model`), Codex answers `model/list` in
-`codex app-server`, opencode answers `opencode models`. The request costs nothing: no message is
+`codex app-server`, opencode answers `opencode models --verbose`. The request costs nothing: no message is
 sent to the agent, and the process exits right after the answer (or after 20 s). The daemon
 remembers the answer until `--refresh`.
 
@@ -36,8 +36,11 @@ as is.
 Effort is how deeply the model thinks. Each model has its own levels, and the agent names them
 itself: Claude Code reports `supportedEffortLevels` in the same `initialize` answer (passed with
 the `--effort` flag); Codex reports `supportedReasoningEfforts` and `defaultReasoningEffort` in
-`model/list` (passed as `model_reasoning_effort`). opencode has no choice. Without an effort the
-agent works at its default level.
+`model/list` (passed as `model_reasoning_effort`); opencode lists a model's `variants` in
+`opencode models --verbose` (set through the session's `thought_level` option over ACP, after the
+model). opencode does not say which level is its default. Without an effort the agent works at its
+default level; a level the agent does not offer for the model is reported as a warning in the
+thread and the turn goes on at the agent's own level.
 
 ```sh
 qcc thread spawn --provider codex --effort high --prompt "…"
