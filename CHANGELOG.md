@@ -4,6 +4,47 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.7.0] - 2026-12-07
+
+Protocol version 27, plugin API 0.12: a daemon, the CLI and the app of 0.6.0 do not talk to those of
+this release, and plugins built for API 0.11 have to be rebuilt. Sessions can now name their thread,
+report the model and effort they run and list their commands.
+
+### Added
+
+- An agent's session names its thread: Codex from its own thread name, ACP agents from
+  `session/list`. A title from the agent replaces the automatic one, never a title given in qcc.
+- Codex, Claude Code and ACP agents report the model and effort their session runs; a thread with no
+  model of its own shows that model, and the effort as the default.
+- ACP agents list their commands live, compact through the agent's own command, and report command
+  exit codes, the model's context window, image support and the context after a prompt that brought
+  no usage, such as `/compact`.
+- opencode: effort levels from its model variants, todo lists from `todowrite`, and support for
+  opencode 2.x: its model listing, sub-agents with their steps under the call that started them,
+  diffs of file changes and compactions the agent made by itself.
+
+### Changed
+
+- The sidebar's thread tree takes one line per thread: status dot, title, repository chip, agent
+  mark and time. Parents count the threads they started and fold; children stand right of their
+  parent under a family line. Opening a thread unfolds its family.
+- opencode runs in Ask and Full only, through permission rules merged into the user's own
+  `OPENCODE_CONFIG_CONTENT`; every opencode process gets a random server password. Thought tokens
+  count as output, and the spending of a session of opencode before 2.0 is read in whole.
+- A thread, a default or an automation that keeps a permission mode its agent no longer offers
+  starts in the nearest stricter mode; with none stricter, the start stops instead of loosening it.
+
+### Fixed
+
+- The composer keeps its context ring whenever any source knows the window, such as during a resumed
+  Claude Code session's long first turn, and shows the same numbers as the panel.
+- Status dots in the sidebar are round at every zoom.
+
+### Removed
+
+- The reviewers plugin. The daemon deletes the copy an older daemon installed, so it does not load
+  as a third-party plugin.
+
 ## [0.6.0] - 2026-12-07
 
 Protocol version 26, plugin API 0.11: a daemon, the CLI and the app of 0.5.0 do not talk to those of
