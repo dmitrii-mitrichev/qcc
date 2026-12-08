@@ -1142,6 +1142,7 @@ qcc mcp add [OPTIONS] <NAME> [-- <COMMAND>...]
 - `--client-secret-from <SECRET>` — The global qcc secret that holds the client's secret, for a confidential client (`qcc secret set NAME --global`).
 - `--scopes <SCOPES>` — The scopes to ask for, separated by spaces, instead of those the server names. Implies --oauth.
 - `--redirect-uri <URI>` — Where the authorization server sends the browser back, instead of the daemon's own address: for a client whose redirect URI the provider fixed. On this machine over plain http (`http://localhost:3000/callback`) qcc listens there while signing in; anywhere else, sign in with `qcc mcp login --paste`. Implies --oauth.
+- `--token-auth-method <METHOD>` — How the client proves itself at the token endpoint: client_secret_basic (the secret in an Authorization header), client_secret_post (in the form) or none. Without it qcc follows the client's registration, else tries client_secret_basic, then client_secret_post, and remembers which one the server took. Implies --oauth.
 - `--env <NAME=VALUE>` — A variable the server program sees: NAME=VALUE. Repeatable.
 - `<COMMAND>` — The program to start and its arguments, after `--`.
 

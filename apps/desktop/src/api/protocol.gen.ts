@@ -1011,6 +1011,13 @@ export type McpOAuth = {
 	 *  daemon's own address (`McpStatusResult::redirect_uri`).
 	 */
 	redirect_uri?: string | null,
+	/**
+	 *  How the client proves itself at the token endpoint. Absent: the way its
+	 *  registration named, else `client_secret_basic` for a client with a secret
+	 *  (`client_secret_post` if the server only takes that) and `none` without one;
+	 *  a server that refuses one secret way is asked once the other way.
+	 */
+	token_auth_method?: McpTokenAuthMethod | null,
 };
 
 export type McpProbeParams = {
@@ -1059,6 +1066,15 @@ export type McpStatusResult = {
 	 */
 	redirect_uri?: string | null,
 };
+
+/**  A client authentication method at the token endpoint (RFC 7591, section 2). */
+export type McpTokenAuthMethod = 
+/**  The id and secret in an HTTP Basic `Authorization` header. */
+"client_secret_basic" | 
+/**  The id and secret as `client_id` and `client_secret` in the form. */
+"client_secret_post" | 
+/**  Only `client_id` in the form: a public client. */
+"none";
 
 /**  How an agent reaches an MCP server. */
 export type McpTransport = { type: "stdio"; command: string; args?: string[]; env?: { [key in string]: string } } | 

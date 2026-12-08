@@ -6,8 +6,8 @@ use clap::Subcommand;
 use qcc_client::Client;
 use qcc_client::protocol::methods::{
     Empty, McpAuthState, McpLogin, McpLoginFinish, McpLoginFinishParams, McpLoginParams, McpLogout,
-    McpLogoutParams, McpOAuth, McpProbe, McpProbeParams, McpServerSettings, McpStatus, SettingsGet,
-    SettingsResult, SettingsSet, SettingsSetParams,
+    McpLogoutParams, McpOAuth, McpProbe, McpProbeParams, McpServerSettings, McpStatus,
+    McpTokenAuthMethod, SettingsGet, SettingsResult, SettingsSet, SettingsSetParams,
 };
 use qcc_domain::McpTransport;
 
@@ -61,6 +61,13 @@ pub(crate) enum McpCommand {
         /// `qcc mcp login --paste`. Implies --oauth.
         #[arg(long, value_name = "URI", requires = "url", conflicts_with = "no_oauth")]
         redirect_uri: Option<String>,
+        /// How the client proves itself at the token endpoint: client_secret_basic
+        /// (the secret in an Authorization header), client_secret_post (in the form)
+        /// or none. Without it qcc follows the client's registration, else tries
+        /// client_secret_basic, then client_secret_post, and remembers which one the
+        /// server took. Implies --oauth.
+        #[arg(long, value_name = "METHOD", requires = "url", conflicts_with = "no_oauth")]
+        token_auth_method: Option<McpTokenAuthMethod>,
         /// A variable the server program sees: NAME=VALUE. Repeatable.
         #[arg(long = "env", value_name = "NAME=VALUE")]
         env: Vec<String>,
@@ -152,6 +159,7 @@ pub(crate) async fn run(
             client_secret_from,
             scopes,
             redirect_uri,
+            token_auth_method,
             env,
             command,
         } => {
@@ -160,13 +168,17 @@ pub(crate) async fn run(
             {
                 bail!("the redirect URI must start with http:// or https://");
             }
-            let wants_sign_in =
-                oauth || client_id.is_some() || scopes.is_some() || redirect_uri.is_some();
+            let wants_sign_in = oauth
+                || client_id.is_some()
+                || scopes.is_some()
+                || redirect_uri.is_some()
+                || token_auth_method.is_some();
             let mut sign_in = wants_sign_in.then_some(McpOAuth {
                 client_id,
                 client_secret: client_secret_from,
                 scopes,
                 redirect_uri,
+                token_auth_method,
             });
             let transport = match url {
                 Some(url) => {

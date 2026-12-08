@@ -2050,6 +2050,53 @@ pub struct McpOAuth {
     /// daemon's own address (`McpStatusResult::redirect_uri`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub redirect_uri: Option<String>,
+    /// How the client proves itself at the token endpoint. Absent: the way its
+    /// registration named, else `client_secret_basic` for a client with a secret
+    /// (`client_secret_post` if the server only takes that) and `none` without one;
+    /// a server that refuses one secret way is asked once the other way.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token_auth_method: Option<McpTokenAuthMethod>,
+}
+
+/// A client authentication method at the token endpoint (RFC 7591, section 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "snake_case")]
+pub enum McpTokenAuthMethod {
+    /// The id and secret in an HTTP Basic `Authorization` header.
+    ClientSecretBasic,
+    /// The id and secret as `client_id` and `client_secret` in the form.
+    ClientSecretPost,
+    /// Only `client_id` in the form: a public client.
+    None,
+}
+
+impl McpTokenAuthMethod {
+    pub const ALL: [Self; 3] = [Self::ClientSecretBasic, Self::ClientSecretPost, Self::None];
+
+    /// The name RFC 7591 and servers' metadata use.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ClientSecretBasic => "client_secret_basic",
+            Self::ClientSecretPost => "client_secret_post",
+            Self::None => "none",
+        }
+    }
+}
+
+impl std::fmt::Display for McpTokenAuthMethod {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.as_str())
+    }
+}
+
+impl std::str::FromStr for McpTokenAuthMethod {
+    type Err = String;
+
+    fn from_str(name: &str) -> Result<Self, Self::Err> {
+        Self::ALL.into_iter().find(|method| method.as_str() == name).ok_or_else(|| {
+            format!("{name:?} is not client_secret_basic, client_secret_post or none")
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

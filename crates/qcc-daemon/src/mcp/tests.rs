@@ -28,9 +28,43 @@ struct Fake {
     challenge: Option<String>,
     registrations: Vec<Value>,
     token_forms: Vec<BTreeMap<String, String>>,
+    /// The `Authorization` header of each token request, in step with `token_forms`.
+    token_headers: Vec<Option<String>>,
+    /// A confidential client the token endpoint takes only one way, as Hydra does.
+    client: Option<ConfidentialClient>,
+    /// What the metadata lists as `token_endpoint_auth_methods_supported`.
+    auth_methods: Vec<&'static str>,
+    /// The code was traded already: it is good for one trade.
+    code_used: bool,
     authorize_queries: Vec<BTreeMap<String, String>>,
     /// Headers of the requests that reached the MCP endpoint with a good token.
     seen: Vec<BTreeMap<String, String>>,
+}
+
+struct ConfidentialClient {
+    id: &'static str,
+    secret: &'static str,
+    method: McpTokenAuthMethod,
+}
+
+impl ConfidentialClient {
+    /// Whether a token request authenticates this client its one way.
+    fn accepts(&self, authorization: Option<&str>, form: &BTreeMap<String, String>) -> bool {
+        match self.method {
+            McpTokenAuthMethod::ClientSecretBasic => {
+                let credentials = base64::engine::general_purpose::STANDARD
+                    .encode(format!("{}:{}", self.id, self.secret));
+                authorization == Some(format!("Basic {credentials}").as_str())
+                    && !form.contains_key("client_secret")
+            }
+            McpTokenAuthMethod::ClientSecretPost => {
+                authorization.is_none()
+                    && form.get("client_id").map(String::as_str) == Some(self.id)
+                    && form.get("client_secret").map(String::as_str) == Some(self.secret)
+            }
+            McpTokenAuthMethod::None => unreachable!("a confidential client has a secret"),
+        }
+    }
 }
 
 type Shared = Arc<(Mutex<Fake>, Notify)>;
@@ -90,15 +124,19 @@ async fn resource_metadata(State(fake): State<Shared>) -> Response {
 }
 
 async fn auth_metadata(State(fake): State<Shared>) -> Response {
-    let base = fake.0.lock().unwrap().base.clone();
-    axum::Json(json!({
+    let state = fake.0.lock().unwrap();
+    let base = state.base.clone();
+    let mut metadata = json!({
         "issuer": format!("{base}/tenant"),
         "authorization_endpoint": format!("{base}/tenant/authorize"),
         "token_endpoint": format!("{base}/tenant/token"),
         "registration_endpoint": format!("{base}/tenant/register"),
         "code_challenge_methods_supported": ["S256"],
-    }))
-    .into_response()
+    });
+    if !state.auth_methods.is_empty() {
+        metadata["token_endpoint_auth_methods_supported"] = json!(state.auth_methods);
+    }
+    axum::Json(metadata).into_response()
 }
 
 async fn register(State(fake): State<Shared>, axum::Json(body): axum::Json<Value>) -> Response {
@@ -119,20 +157,38 @@ async fn authorize(
 
 async fn token(
     State(fake): State<Shared>,
+    headers: axum::http::HeaderMap,
     axum::Form(form): axum::Form<BTreeMap<String, String>>,
 ) -> Response {
     let mut state = fake.0.lock().unwrap();
+    let authorization =
+        headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).map(str::to_owned);
     state.token_forms.push(form.clone());
+    state.token_headers.push(authorization.clone());
     let refused = |error: &str| {
         (StatusCode::BAD_REQUEST, axum::Json(json!({"error": error}))).into_response()
     };
+    // The client first, then the grant: a refused client spends no code.
+    if let Some(client) = &state.client
+        && !client.accepts(authorization.as_deref(), &form)
+    {
+        let error = json!({
+            "error": "invalid_client",
+            "error_description": format!("Client authentication failed: the client supports {}", client.method),
+        });
+        return (StatusCode::UNAUTHORIZED, axum::Json(error)).into_response();
+    }
     match form["grant_type"].as_str() {
         "authorization_code" => {
             let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
                 .encode(Sha256::digest(form["code_verifier"].as_bytes()));
-            if form["code"] != "the-code" || state.challenge.as_ref() != Some(&challenge) {
+            if form["code"] != "the-code"
+                || state.challenge.as_ref() != Some(&challenge)
+                || state.code_used
+            {
                 return refused("invalid_grant");
             }
+            state.code_used = true;
         }
         "refresh_token" if state.refresh_ok && form["refresh_token"] == "refresh-1" => {}
         _ => return refused("invalid_grant"),
@@ -538,4 +594,122 @@ fn only_plain_http_to_this_machine_is_listened_for() {
     assert!(addrs("https://localhost:3000/cb").is_none());
     assert!(addrs("http://example.com:3000/cb").is_none());
     assert!(addrs("http://127.0.0.2:3000/cb").is_none());
+}
+
+/// A client registered by hand with a secret, as `qcc mcp add … --client-id
+/// --client-secret-from` gives it.
+fn confidential(fixed: Option<McpTokenAuthMethod>) -> OAuthConfig {
+    OAuthConfig {
+        client_id: Some("by-hand".into()),
+        client_secret: Some("s3cret".into()),
+        token_auth_method: fixed,
+        ..OAuthConfig::default()
+    }
+}
+
+fn takes_only(method: McpTokenAuthMethod) -> Option<ConfidentialClient> {
+    Some(ConfidentialClient { id: "by-hand", secret: "s3cret", method })
+}
+
+fn remembered_method(mcp: &Mcp) -> Option<String> {
+    mcp.state().credentials["docs"].client.auth_method.clone()
+}
+
+/// Make the proxy refresh: the server forgets the token it gave, so only a
+/// refreshed one gets in.
+async fn refresh_through_the_proxy(mcp: &Mcp, fake: &Shared) {
+    {
+        let mut state = fake.0.lock().unwrap();
+        state.valid = "access-2".into();
+        state.issued = 1;
+    }
+    let (url, authorization) = mcp.endpoint("docs", "thr_1").unwrap();
+    fake.1.notify_one();
+    let response = reqwest::Client::new()
+        .post(&url)
+        .header(header::AUTHORIZATION, &authorization)
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_client_refused_with_basic_signs_in_with_post_and_refreshes_with_it() {
+    let (base, fake) = fake_server().await;
+    {
+        let mut state = fake.0.lock().unwrap();
+        // Hydra lists both, whatever the one client accepts.
+        state.auth_methods = vec!["client_secret_post", "client_secret_basic", "none"];
+        state.client = takes_only(McpTokenAuthMethod::ClientSecretPost);
+    }
+    let harness = harness_with(&format!("{base}/mcp"), confidential(None));
+    let mcp = &harness.mcp;
+    sign_in(mcp).await;
+    assert!(mcp.signed_in().contains("docs"));
+    assert_eq!(remembered_method(mcp).as_deref(), Some("client_secret_post"));
+    {
+        let state = fake.0.lock().unwrap();
+        assert_eq!(state.token_forms.len(), 2, "one try each way");
+        assert!(state.token_headers[0].as_deref().unwrap().starts_with("Basic "));
+        assert!(!state.token_forms[0].contains_key("client_secret"));
+        assert_eq!(state.token_headers[1], None);
+        assert_eq!(state.token_forms[1]["client_secret"], "s3cret");
+        assert_eq!(state.token_forms[1]["code"], "the-code", "the same code again");
+    }
+
+    refresh_through_the_proxy(mcp, &fake).await;
+    let state = fake.0.lock().unwrap();
+    assert_eq!(state.token_forms.len(), 3, "the refresh goes the remembered way at once");
+    assert_eq!(state.token_forms[2]["grant_type"], "refresh_token");
+    assert_eq!(state.token_forms[2]["client_secret"], "s3cret");
+    assert_eq!(state.token_headers[2], None);
+}
+
+#[tokio::test]
+async fn a_method_the_settings_fix_is_used_without_trying_another() {
+    let (base, fake) = fake_server().await;
+    fake.0.lock().unwrap().client = takes_only(McpTokenAuthMethod::ClientSecretPost);
+    let fixed = Some(McpTokenAuthMethod::ClientSecretPost);
+    let harness = harness_with(&format!("{base}/mcp"), confidential(fixed));
+    let mcp = &harness.mcp;
+    sign_in(mcp).await;
+    refresh_through_the_proxy(mcp, &fake).await;
+    let state = fake.0.lock().unwrap();
+    assert_eq!(state.token_forms.len(), 2, "a sign-in and a refresh, one request each");
+    assert!(state.token_headers.iter().all(Option::is_none));
+    assert!(state.token_forms.iter().all(|form| form["client_secret"] == "s3cret"));
+}
+
+#[tokio::test]
+async fn a_server_that_wants_basic_gets_it_first() {
+    let (base, fake) = fake_server().await;
+    fake.0.lock().unwrap().client = takes_only(McpTokenAuthMethod::ClientSecretBasic);
+    let harness = harness_with(&format!("{base}/mcp"), confidential(None));
+    let mcp = &harness.mcp;
+    sign_in(mcp).await;
+    assert_eq!(remembered_method(mcp).as_deref(), Some("client_secret_basic"));
+    let state = fake.0.lock().unwrap();
+    assert_eq!(state.token_forms.len(), 1);
+    assert!(state.token_headers[0].is_some());
+}
+
+#[tokio::test]
+async fn a_client_refused_both_ways_points_to_the_setting() {
+    let (base, fake) = fake_server().await;
+    fake.0.lock().unwrap().client = Some(ConfidentialClient {
+        id: "by-hand",
+        secret: "another secret",
+        method: McpTokenAuthMethod::ClientSecretPost,
+    });
+    let harness = harness_with(&format!("{base}/mcp"), confidential(None));
+    let mcp = &harness.mcp;
+    let login = mcp.login("docs", true).await.unwrap();
+    let pasted = visit(&login.authorization_url).await;
+    let error = mcp.login_finish(&login.login_id, Some(&pasted)).await.unwrap_err();
+    assert!(error.contains("invalid_client"), "{error}");
+    assert!(error.contains("tried client_secret_basic and client_secret_post"), "{error}");
+    assert!(error.contains("--token-auth-method"), "{error}");
+    assert_eq!(fake.0.lock().unwrap().token_forms.len(), 2);
 }

@@ -1,15 +1,26 @@
 import { useState } from "react";
 
-import type { McpServerSettings } from "../../api/protocol.gen";
+import type { McpServerSettings, McpTokenAuthMethod } from "../../api/protocol.gen";
 import { type McpDraft, draftOf, mcpNameProblem, renamedMcpServer, serverOf, withMcpServer } from "../../state/mcp";
 import { store, useApp } from "../../state/store";
-import { EnvEditor } from "../../ui/kit";
+import { Choice, type ChoiceOption, EnvEditor } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+
+const TOKEN_AUTH_METHODS: readonly ChoiceOption[] = [
+  {
+    value: null,
+    label: "Automatic",
+    detail: "As the client was registered; with a secret, a header first and the form if the server refuses it",
+  },
+  { value: "client_secret_basic", label: "client_secret_basic", detail: "The secret in an Authorization header" },
+  { value: "client_secret_post", label: "client_secret_post", detail: "The secret in the request form" },
+  { value: "none", label: "none", detail: "No secret: a public client" },
+];
 
 /** Adds one when `name` is absent. */
 export function McpServerDialog(props: { close: () => void; name?: string; server?: McpServerSettings }) {
@@ -166,6 +177,23 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
                         Register the client with qcc's own address, or enter the one the provider gave it. On this computer
                         (http://localhost:3000/callback) qcc listens there while signing in; anywhere else you paste the
                         address the browser ends on.
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-token-auth-method">Client authentication</FieldLabel>
+                      <Choice
+                        id="mcp-token-auth-method"
+                        value={draft.oauth.token_auth_method ?? null}
+                        options={TOKEN_AUTH_METHODS}
+                        onChange={(value) =>
+                          update({
+                            oauth: { ...draft.oauth, token_auth_method: (value as McpTokenAuthMethod | null) ?? undefined },
+                          })
+                        }
+                      />
+                      <FieldDescription>
+                        How the client proves itself when qcc gets tokens. Change it only when the provider refuses the
+                        client (invalid_client).
                       </FieldDescription>
                     </Field>
                   </>

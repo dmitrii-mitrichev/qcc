@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use qcc_protocol::methods::McpTokenAuthMethod;
 use reqwest::StatusCode;
 use reqwest::header::{ACCEPT, CONTENT_TYPE, WWW_AUTHENTICATE};
 use serde::{Deserialize, Serialize};
@@ -380,7 +381,8 @@ pub(crate) struct Client {
     pub(crate) id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) secret: Option<String>,
-    /// How the token endpoint wants the secret, as registration said.
+    /// How the token endpoint wants the secret: as registration said, or the way
+    /// the server last took it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) auth_method: Option<String>,
     /// The redirect the client was registered with, for a client qcc registered
@@ -523,11 +525,13 @@ impl std::fmt::Display for TokenError {
     }
 }
 
-/// Trade the code the browser brought back for tokens.
+/// Trade the code the browser brought back for tokens. Without a `fixed` method,
+/// the one the server took is remembered in `client`.
 pub(crate) async fn exchange(
     http: &reqwest::Client,
     server: &AuthServer,
-    client: &Client,
+    client: &mut Client,
+    fixed: Option<McpTokenAuthMethod>,
     grant: CodeGrant<'_>,
     now_ms: u64,
 ) -> Result<Tokens, TokenError> {
@@ -538,7 +542,7 @@ pub(crate) async fn exchange(
         ("code_verifier", grant.verifier.to_owned()),
         ("resource", grant.resource.to_owned()),
     ];
-    token_request(http, server, client, form, None, now_ms).await
+    token_request(http, server, client, fixed, &form, None, now_ms).await
 }
 
 pub(crate) struct CodeGrant<'a> {
@@ -549,11 +553,13 @@ pub(crate) struct CodeGrant<'a> {
 }
 
 /// New tokens for a refresh token. A server that sends no new refresh token lets
-/// the old one be used again.
+/// the old one be used again. Without a `fixed` method, the one the server took is
+/// remembered in `client`.
 pub(crate) async fn refresh(
     http: &reqwest::Client,
     server: &AuthServer,
-    client: &Client,
+    client: &mut Client,
+    fixed: Option<McpTokenAuthMethod>,
     refresh_token: &str,
     resource: &str,
     now_ms: u64,
@@ -563,21 +569,103 @@ pub(crate) async fn refresh(
         ("refresh_token", refresh_token.to_owned()),
         ("resource", resource.to_owned()),
     ];
-    token_request(http, server, client, form, Some(refresh_token), now_ms).await
+    token_request(http, server, client, fixed, &form, Some(refresh_token), now_ms).await
 }
 
+/// One try at the token endpoint.
+enum Attempt {
+    Tokens(Tokens),
+    /// The server did not accept the client's credentials (`invalid_client`).
+    ClientRefused(String),
+    Failed(TokenError),
+}
+
+/// Ask the token endpoint, and when qcc chose how the client authenticates and the
+/// server refused the client, ask once more the other secret way. Asking again is
+/// safe: the server authenticates the client before it looks at the grant (RFC 6749,
+/// 4.1.3 and 6), so a refused attempt spends neither the code nor the refresh token.
 async fn token_request(
     http: &reqwest::Client,
     server: &AuthServer,
-    client: &Client,
-    mut form: Vec<(&'static str, String)>,
+    client: &mut Client,
+    fixed: Option<McpTokenAuthMethod>,
+    form: &[(&'static str, String)],
     old_refresh: Option<&str>,
     now_ms: u64,
 ) -> Result<Tokens, TokenError> {
+    let (first, fallback) = match fixed {
+        Some(method) => (method, None),
+        None => auth_attempts(server, client),
+    };
+    let mut tried = vec![first];
+    let mut attempt = token_attempt(http, server, client, first, form, old_refresh, now_ms).await;
+    if let (Attempt::ClientRefused(_), Some(second)) = (&attempt, fallback) {
+        tried.push(second);
+        attempt = token_attempt(http, server, client, second, form, old_refresh, now_ms).await;
+    }
+    match attempt {
+        Attempt::Tokens(tokens) => {
+            if fixed.is_none() {
+                client.auth_method = Some(tried[tried.len() - 1].as_str().to_owned());
+            }
+            Ok(tokens)
+        }
+        Attempt::ClientRefused(message) => {
+            let tried: Vec<&str> = tried.iter().map(|method| method.as_str()).collect();
+            Err(TokenError::Rejected(format!(
+                "{message} (tried {}); if the client authenticates another way, set it with \
+                 `qcc mcp add … --token-auth-method client_secret_basic|client_secret_post|none`",
+                tried.join(" and ")
+            )))
+        }
+        Attempt::Failed(error) => Err(error),
+    }
+}
+
+/// How qcc authenticates the client when the settings do not say: the method to try
+/// first and the one to try if the server refuses the client.
+fn auth_attempts(
+    server: &AuthServer,
+    client: &Client,
+) -> (McpTokenAuthMethod, Option<McpTokenAuthMethod>) {
+    use McpTokenAuthMethod::{ClientSecretBasic, ClientSecretPost};
+    if client.secret.is_none() {
+        return (McpTokenAuthMethod::None, None);
+    }
+    // What registration named or what the server took last time.
+    let known = client.auth_method.as_deref().and_then(|name| name.parse().ok());
+    let first = known.unwrap_or_else(|| {
+        // RFC 8414: without a list, the token endpoint takes `client_secret_basic`.
+        let methods = &server.token_endpoint_auth_methods_supported;
+        let supported = |method: McpTokenAuthMethod| methods.iter().any(|m| m == method.as_str());
+        if methods.is_empty() || supported(ClientSecretBasic) || !supported(ClientSecretPost) {
+            ClientSecretBasic
+        } else {
+            ClientSecretPost
+        }
+    });
+    let other = match first {
+        ClientSecretBasic => Some(ClientSecretPost),
+        ClientSecretPost => Some(ClientSecretBasic),
+        McpTokenAuthMethod::None => None,
+    };
+    (first, other)
+}
+
+async fn token_attempt(
+    http: &reqwest::Client,
+    server: &AuthServer,
+    client: &Client,
+    method: McpTokenAuthMethod,
+    form: &[(&'static str, String)],
+    old_refresh: Option<&str>,
+    now_ms: u64,
+) -> Attempt {
     let endpoint = &server.token_endpoint;
+    let mut form = form.to_vec();
     let mut request = http.post(endpoint).header(ACCEPT, "application/json");
-    match (&client.secret, secret_in_header(server, client)) {
-        (Some(secret), true) => {
+    match (&client.secret, method) {
+        (Some(secret), McpTokenAuthMethod::ClientSecretBasic) => {
             // RFC 6749 2.3.1: both are form-encoded before they are joined.
             let encode = |text: &str| -> String {
                 url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
@@ -586,17 +674,17 @@ async fn token_request(
             request =
                 request.header("Authorization", format!("Basic {}", STANDARD.encode(credentials)));
         }
-        (Some(secret), false) => {
+        (Some(secret), McpTokenAuthMethod::ClientSecretPost) => {
             form.push(("client_id", client.id.clone()));
             form.push(("client_secret", secret.clone()));
         }
-        (None, _) => form.push(("client_id", client.id.clone())),
+        // A secret method without a secret has nothing more to send than `none`.
+        (_, _) => form.push(("client_id", client.id.clone())),
     }
-    let response = request
-        .form(&form)
-        .send()
-        .await
-        .map_err(|error| TokenError::Unavailable(describe(endpoint, &error)))?;
+    let response = match request.form(&form).send().await {
+        Ok(response) => response,
+        Err(error) => return Attempt::Failed(TokenError::Unavailable(describe(endpoint, &error))),
+    };
     let status = response.status();
     let content_type = response
         .headers()
@@ -604,22 +692,39 @@ async fn token_request(
         .and_then(|value| value.to_str().ok())
         .unwrap_or_default()
         .to_owned();
-    let text = response
-        .text()
-        .await
-        .map_err(|error| TokenError::Unavailable(describe(endpoint, &error)))?;
+    let text = match response.text().await {
+        Ok(text) => text,
+        Err(error) => return Attempt::Failed(TokenError::Unavailable(describe(endpoint, &error))),
+    };
     if status.is_client_error() {
-        return Err(TokenError::Rejected(format!(
-            "the authorization server refused ({status}): {}",
-            oauth_error(&text)
-        )));
+        let message =
+            format!("the authorization server refused ({status}): {}", oauth_error(&text));
+        let client_refused = matches!(status, StatusCode::BAD_REQUEST | StatusCode::UNAUTHORIZED)
+            && oauth_error_code(&text).as_deref() == Some("invalid_client");
+        return if client_refused {
+            Attempt::ClientRefused(message)
+        } else {
+            Attempt::Failed(TokenError::Rejected(message))
+        };
     }
     if !status.is_success() {
-        return Err(TokenError::Unavailable(format!(
+        return Attempt::Failed(TokenError::Unavailable(format!(
             "the authorization server failed ({status}): {}",
             oauth_error(&text)
         )));
     }
+    match parse_tokens(&text, &content_type, old_refresh, now_ms) {
+        Ok(tokens) => Attempt::Tokens(tokens),
+        Err(error) => Attempt::Failed(error),
+    }
+}
+
+fn parse_tokens(
+    text: &str,
+    content_type: &str,
+    old_refresh: Option<&str>,
+    now_ms: u64,
+) -> Result<Tokens, TokenError> {
     #[derive(Deserialize)]
     struct Answer {
         access_token: String,
@@ -635,11 +740,8 @@ async fn token_request(
         serde_json::from_value(serde_json::to_value(pairs).expect("strings serialize"))
             .map_err(|error| TokenError::Rejected(format!("no tokens in the answer: {error}")))?
     } else {
-        serde_json::from_str(&text).map_err(|error| {
-            TokenError::Rejected(format!(
-                "no tokens in the answer: {error}: {}",
-                oauth_error(&text)
-            ))
+        serde_json::from_str(text).map_err(|error| {
+            TokenError::Rejected(format!("no tokens in the answer: {error}: {}", oauth_error(text)))
         })?
     };
     Ok(Tokens {
@@ -649,26 +751,20 @@ async fn token_request(
     })
 }
 
-/// RFC 8414: without a list, the token endpoint takes `client_secret_basic`.
-fn secret_in_header(server: &AuthServer, client: &Client) -> bool {
-    match client.auth_method.as_deref() {
-        Some("client_secret_basic") => true,
-        Some("client_secret_post") => false,
-        _ => {
-            let methods = &server.token_endpoint_auth_methods_supported;
-            methods.is_empty() || methods.iter().any(|method| method == "client_secret_basic")
-        }
-    }
+#[derive(Deserialize)]
+struct OAuthError {
+    error: String,
+    #[serde(default)]
+    error_description: Option<String>,
+}
+
+/// The `error` of an OAuth error answer.
+fn oauth_error_code(body: &str) -> Option<String> {
+    serde_json::from_str::<OAuthError>(body).ok().map(|answer| answer.error)
 }
 
 /// An OAuth error answer in a line: `error: description`, or the start of the body.
 fn oauth_error(body: &str) -> String {
-    #[derive(Deserialize)]
-    struct OAuthError {
-        error: String,
-        #[serde(default)]
-        error_description: Option<String>,
-    }
     match serde_json::from_str::<OAuthError>(body) {
         Ok(OAuthError { error, error_description: Some(description) }) => {
             format!("{error}: {description}")
@@ -769,6 +865,47 @@ mod tests {
         let refused = pasted_code("http://127.0.0.1/cb?error=access_denied&error_description=no");
         assert_eq!(refused.unwrap_err(), "the authorization server said access_denied: no");
         assert!(pasted_code("").is_err());
+    }
+
+    #[test]
+    fn the_default_method_follows_the_secret_registration_and_metadata() {
+        use McpTokenAuthMethod::{ClientSecretBasic, ClientSecretPost};
+        let server = |methods: &[&str]| AuthServer {
+            issuer: None,
+            authorization_endpoint: "https://auth.example.com/authorize".into(),
+            token_endpoint: "https://auth.example.com/token".into(),
+            registration_endpoint: None,
+            token_endpoint_auth_methods_supported: methods.iter().map(|m| m.to_string()).collect(),
+            code_challenge_methods_supported: Vec::new(),
+        };
+        let client = |secret: Option<&str>, method: Option<&str>| Client {
+            id: "c".into(),
+            secret: secret.map(str::to_owned),
+            auth_method: method.map(str::to_owned),
+            registered_for: None,
+        };
+        let by_hand = client(Some("s"), None);
+        assert_eq!(
+            auth_attempts(&server(&[]), &client(None, None)),
+            (McpTokenAuthMethod::None, None)
+        );
+        assert_eq!(
+            auth_attempts(&server(&[]), &by_hand),
+            (ClientSecretBasic, Some(ClientSecretPost))
+        );
+        let both = server(&["client_secret_post", "client_secret_basic"]);
+        assert_eq!(auth_attempts(&both, &by_hand), (ClientSecretBasic, Some(ClientSecretPost)));
+        let post_only = server(&["client_secret_post", "none"]);
+        assert_eq!(
+            auth_attempts(&post_only, &by_hand),
+            (ClientSecretPost, Some(ClientSecretBasic))
+        );
+        let jwt_only = server(&["private_key_jwt"]);
+        assert_eq!(auth_attempts(&jwt_only, &by_hand).0, ClientSecretBasic);
+        let registered = client(Some("s"), Some("client_secret_post"));
+        assert_eq!(auth_attempts(&both, &registered), (ClientSecretPost, Some(ClientSecretBasic)));
+        let public = client(Some("s"), Some("none"));
+        assert_eq!(auth_attempts(&both, &public), (McpTokenAuthMethod::None, None));
     }
 
     #[test]

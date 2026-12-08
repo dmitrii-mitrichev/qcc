@@ -5323,8 +5323,23 @@ mod mcp_oauth {
             "by-hand",
             "--redirect-uri",
             "https://app.example.com/callback",
+            "--token-auth-method",
+            "client_secret_post",
         ]);
         assert!(elsewhere.ok, "{}", elsewhere.stderr);
+        let listed = daemon.qcc(&["mcp", "list", "--json"]).json();
+        assert_eq!(listed["remote"]["oauth"]["token_auth_method"], "client_secret_post");
+        let unknown = daemon.qcc(&[
+            "mcp",
+            "add",
+            "odd",
+            "--url",
+            &url,
+            "--token-auth-method",
+            "private_key_jwt",
+        ]);
+        assert!(!unknown.ok);
+        assert!(unknown.stderr.contains("client_secret_basic"), "{}", unknown.stderr);
         let refused = daemon.qcc(&["mcp", "login", "remote", "--no-browser"]);
         assert!(!refused.ok);
         assert!(refused.stderr.contains("qcc mcp login remote --paste"), "{}", refused.stderr);

@@ -19,7 +19,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use hmac::{Hmac, Mac as _};
-use qcc_protocol::methods::{McpAuthState, McpAuthStatus, McpLoginResult, McpStatusResult};
+use qcc_protocol::methods::{
+    McpAuthState, McpAuthStatus, McpLoginResult, McpStatusResult, McpTokenAuthMethod,
+};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::sync::watch;
@@ -56,6 +58,8 @@ pub(crate) struct OAuthConfig {
     pub(crate) client_secret: Option<String>,
     pub(crate) scopes: Option<String>,
     pub(crate) redirect_uri: Option<String>,
+    /// The method the settings fix; `None` lets qcc choose and fall back.
+    pub(crate) token_auth_method: Option<McpTokenAuthMethod>,
 }
 
 /// What is stored for one server.
@@ -422,6 +426,11 @@ impl Mcp {
         self.state().servers.get(name).cloned()
     }
 
+    /// The method the settings fix for a server's token requests, if they do.
+    fn token_auth_method(&self, name: &str) -> Option<McpTokenAuthMethod> {
+        self.state().servers.get(name)?.oauth.as_ref()?.token_auth_method
+    }
+
     /// Whether an HTTP server wants OAuth.
     pub(crate) async fn probe(
         &self,
@@ -479,12 +488,20 @@ impl Mcp {
             oauth::discover(&self.inner.oauth_http, &server.url, &server.headers).await?;
         let scope = config.scopes.clone().or_else(|| discovery.scope.clone());
         let client = match &config.client_id {
-            Some(id) => Client {
-                id: id.clone(),
-                secret: config.client_secret.clone(),
-                auth_method: None,
-                registered_for: None,
-            },
+            Some(id) => {
+                // The way the server took this client last time, for the same secret.
+                let auth_method = self.state().credentials.get(name).and_then(|known| {
+                    (known.client.id == *id && known.client.secret == config.client_secret)
+                        .then(|| known.client.auth_method.clone())
+                        .flatten()
+                });
+                Client {
+                    id: id.clone(),
+                    secret: config.client_secret.clone(),
+                    auth_method,
+                    registered_for: None,
+                }
+            }
             None => {
                 let known = self
                     .state()
@@ -614,7 +631,7 @@ impl Mcp {
         state: Option<&str>,
         code: &str,
     ) -> Result<(), String> {
-        let (name, server, client, grant_parts) = {
+        let (name, server, mut client, grant_parts) = {
             let mut guard = self.state();
             let login = guard.logins.get_mut(login_id).ok_or("there is no such sign-in")?;
             if state.is_some_and(|state| state != login.state) {
@@ -642,8 +659,10 @@ impl Mcp {
             redirect_uri: &redirect_uri,
             resource: &resource,
         };
+        let fixed = self.token_auth_method(&name);
         let result =
-            oauth::exchange(&self.inner.oauth_http, &server, &client, grant, now_ms()).await;
+            oauth::exchange(&self.inner.oauth_http, &server, &mut client, fixed, grant, now_ms())
+                .await;
         let result = match result {
             Ok(tokens) => {
                 let url = self.server(&name).map(|server| server.url).unwrap_or_default();
@@ -740,7 +759,8 @@ impl Mcp {
         };
         let _refreshing = lock.lock().await;
         // Another request may have refreshed while this one waited.
-        let (server, client, refresh_token, resource) = {
+        let fixed = self.token_auth_method(name);
+        let (server, mut client, refresh_token, resource) = {
             let state = self.state();
             if let Some(token) = usable(&state)? {
                 return Ok(token);
@@ -757,7 +777,8 @@ impl Mcp {
         let result = oauth::refresh(
             &self.inner.oauth_http,
             &server,
-            &client,
+            &mut client,
+            fixed,
             &refresh_token,
             &resource,
             now_ms(),
@@ -771,6 +792,7 @@ impl Mcp {
             Ok(tokens) => {
                 let access = tokens.access.clone();
                 credentials.tokens = Some(tokens);
+                credentials.client.auth_method = client.auth_method;
                 credentials.error = None;
                 let credentials = credentials.clone();
                 drop(state);

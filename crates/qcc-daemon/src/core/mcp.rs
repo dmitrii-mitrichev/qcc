@@ -76,6 +76,7 @@ impl Core {
                         .and_then(|secret| self.secret_values.global(secret)),
                     scopes: oauth.scopes.clone(),
                     redirect_uri: oauth.redirect_uri.clone(),
+                    token_auth_method: oauth.token_auth_method,
                 });
                 Some((
                     name.clone(),

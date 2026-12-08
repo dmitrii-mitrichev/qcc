@@ -77,6 +77,8 @@ describe("server drafts", () => {
       disabled: undefined,
     });
     expect(serverOf({ ...draft, oauth: { redirect_uri: "localhost:3000" } })).toHaveProperty("problem");
+    const post = serverOf({ ...draft, oauth: { client_id: "c-1", token_auth_method: "client_secret_post" } });
+    expect(post).toHaveProperty("oauth", { client_id: "c-1", token_auth_method: "client_secret_post" });
   });
 
   it("say what is missing", () => {

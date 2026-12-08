@@ -190,6 +190,17 @@ qcc mcp logout linear
   the name of a global [secret](secrets.md) holding the client's secret. Register it with the
   redirect URI `qcc mcp login` prints (the daemon's own, below), or, when the provider fixes the
   redirect URI itself, give qcc the one it issued with `--redirect-uri` (below).
+- **How the client proves itself** at the token endpoint, for the code exchange and every refresh:
+  `--token-auth-method client_secret_basic|client_secret_post|none` (the Client authentication field
+  of the desktop app's form). Without it, a client without a secret sends only its `client_id`
+  (`none`); a dynamically registered one goes the way its registration named; a client registered
+  by hand with a secret sends it in a Basic `Authorization` header (`client_secret_basic`, the
+  RFC 6749 default), or in the form (`client_secret_post`) when the server's metadata lists only
+  that. Servers often list both while each client accepts one, so when the server refuses the
+  client (`invalid_client`) qcc asks once more the other way, which is safe: the server checks the
+  client before the code, so a refused try does not spend it. The way that worked is remembered
+  and refreshes go it at once. A client refused both ways fails the sign-in with a message pointing
+  to `--token-auth-method`; a method the settings fix is used alone, without the second try.
 - **The browser comes back** to the daemon itself, on `http://127.0.0.1:<port>/oauth/callback`. The
   port is chosen once and kept in `<data>/mcp-proxy.json`, so a registered client's redirect URI stays
   right; when it is taken at a start, another is chosen and dynamically registered clients register

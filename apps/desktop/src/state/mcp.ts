@@ -115,6 +115,7 @@ export function oauthOf(oauth: McpOAuth): McpOAuth | { problem: string } {
     const value = oauth[key]?.trim();
     if (value) trimmed[key] = value;
   }
+  if (oauth.token_auth_method) trimmed.token_auth_method = oauth.token_auth_method;
   if (trimmed.redirect_uri && !/^https?:\/\/./.test(trimmed.redirect_uri)) {
     return { problem: "The redirect URI must start with http:// or https://" };
   }
