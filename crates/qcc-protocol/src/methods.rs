@@ -1564,6 +1564,10 @@ method!(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct McpLoginParams {
     pub name: String,
+    /// The user pastes where the browser ended (`mcp.login_finish` with
+    /// `response`): the daemon does not listen for the browser.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paste: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1571,6 +1575,10 @@ pub struct McpLoginResult {
     pub login_id: String,
     pub authorization_url: String,
     pub redirect_uri: String,
+    /// The daemon waits for the browser at `redirect_uri`. False when the user
+    /// asked to paste, or when the redirect URI is not on this machine: then only
+    /// a pasted response finishes the sign-in.
+    pub listening: bool,
 }
 
 method!(
@@ -2032,6 +2040,13 @@ pub struct McpOAuth {
     /// The scopes to ask for, separated by spaces.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scopes: Option<String>,
+    /// Where the authorization server sends the browser back, for a client
+    /// registered by hand whose redirect URI the provider fixed. A loopback one
+    /// (`http://localhost:3000/callback`) gets a listener of its own while a sign-in
+    /// waits; any other is finished by pasting where the browser ended. Absent: the
+    /// daemon's own address (`McpStatusResult::redirect_uri`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redirect_uri: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

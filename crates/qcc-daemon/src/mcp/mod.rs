@@ -11,7 +11,7 @@ mod oauth;
 mod proxy;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::net::Ipv4Addr;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -23,6 +23,7 @@ use qcc_protocol::methods::{McpAuthState, McpAuthStatus, McpLoginResult, McpStat
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use tokio::sync::watch;
+use url::{Host, Url};
 
 use crate::secrets::Submitter;
 use oauth::{AuthServer, Client, Discovery, Pkce, TokenError, Tokens};
@@ -54,6 +55,7 @@ pub(crate) struct OAuthConfig {
     pub(crate) client_id: Option<String>,
     pub(crate) client_secret: Option<String>,
     pub(crate) scopes: Option<String>,
+    pub(crate) redirect_uri: Option<String>,
 }
 
 /// What is stored for one server.
@@ -79,6 +81,10 @@ struct Login {
     discovery: Discovery,
     client: Client,
     redirect_uri: String,
+    /// The daemon waits for the browser: at the proxy or at `listener`.
+    waits: bool,
+    /// Held while the sign-in waits; dropping it closes the listener.
+    listener: Option<proxy::CallbackListener>,
     started: Instant,
     /// Set once the code was taken, so a second one is refused.
     claimed: bool,
@@ -123,6 +129,24 @@ pub(crate) struct Mcp {
 enum TokenProblem {
     SignedOut,
     Unavailable(String),
+}
+
+/// The addresses and port to listen on for a redirect URI on this machine: plain
+/// `http` to `localhost`, `127.0.0.1` or `[::1]`. `None` for any other, which qcc
+/// cannot answer (TLS, another host).
+fn loopback(uri: &Url) -> Option<(Vec<IpAddr>, u16)> {
+    if uri.scheme() != "http" {
+        return None;
+    }
+    let addrs = match uri.host()? {
+        Host::Domain(name) if name.eq_ignore_ascii_case("localhost") => {
+            vec![IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)]
+        }
+        Host::Ipv4(ip) if ip == Ipv4Addr::LOCALHOST => vec![IpAddr::V4(ip)],
+        Host::Ipv6(ip) if ip == Ipv6Addr::LOCALHOST => vec![IpAddr::V6(ip)],
+        _ => return None,
+    };
+    Some((addrs, uri.port_or_known_default()?))
 }
 
 fn now_ms() -> u64 {
@@ -407,14 +431,50 @@ impl Mcp {
         Ok(oauth::probe(&self.inner.oauth_http, url, headers).await?.is_some())
     }
 
-    /// Begin signing in: discovery, a client, the page to open.
-    pub(crate) async fn login(&self, name: &str) -> Result<McpLoginResult, String> {
+    /// Begin signing in: discovery, a client, the page to open. With `paste` the
+    /// user pastes where the browser ended and nothing listens for it.
+    pub(crate) async fn login(&self, name: &str, paste: bool) -> Result<McpLoginResult, String> {
         let server =
             self.server(name).ok_or_else(|| format!("there is no HTTP MCP server {name:?}"))?;
         let config = server.oauth.clone().unwrap_or_default();
-        let redirect_uri = self
-            .redirect_uri()
-            .ok_or("the daemon does not listen for the browser (see its log)")?;
+        let own = self.redirect_uri();
+        let redirect_uri = match (&config.redirect_uri, &own) {
+            (Some(uri), _) => uri.clone(),
+            (None, Some(own)) => own.clone(),
+            (None, None) => {
+                return Err("the daemon does not listen for the browser (see its log)".into());
+            }
+        };
+        let login_id = oauth::random_text(16);
+        // An unfinished sign-in to the same server gives way, and with it its
+        // listener and port.
+        let replaced: Vec<String> = (self.state().logins.iter())
+            .filter(|(_, login)| login.name == name)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in replaced {
+            let replaced = format!("a newer sign-in to {name} replaced this one");
+            if let Some(listener) = self.finish(&id, Err(replaced)) {
+                listener.close().await;
+            }
+        }
+        self.state().logins.retain(|_, login| login.started.elapsed() < LOGIN_TIMEOUT);
+        let listener = if paste || Some(&redirect_uri) == own.as_ref() {
+            None
+        } else {
+            let uri = Url::parse(&redirect_uri).map_err(|error| {
+                format!("the redirect URI {redirect_uri} is not a URL: {error}")
+            })?;
+            match loopback(&uri) {
+                Some((addrs, port)) => Some(
+                    proxy::CallbackListener::bind(&addrs, port, uri.path(), self, &login_id)
+                        .await
+                        .map_err(|error| cannot_listen(name, &redirect_uri, port, &error))?,
+                ),
+                None => None,
+            }
+        };
+        let waits = !paste && (listener.is_some() || Some(&redirect_uri) == own.as_ref());
         let discovery =
             oauth::discover(&self.inner.oauth_http, &server.url, &server.headers).await?;
         let scope = config.scopes.clone().or_else(|| discovery.scope.clone());
@@ -463,10 +523,8 @@ impl Mcp {
             resource: &discovery.resource,
         }
         .url()?;
-        let login_id = oauth::random_text(16);
         let (outcome, _) = watch::channel(None);
         let mut state = self.state();
-        state.logins.retain(|_, login| login.started.elapsed() < LOGIN_TIMEOUT);
         state.logins.insert(
             login_id.clone(),
             Login {
@@ -476,12 +534,14 @@ impl Mcp {
                 discovery,
                 client,
                 redirect_uri: redirect_uri.clone(),
+                waits,
+                listener,
                 started: Instant::now(),
                 claimed: false,
                 outcome,
             },
         );
-        Ok(McpLoginResult { login_id, authorization_url, redirect_uri })
+        Ok(McpLoginResult { login_id, authorization_url, redirect_uri, listening: waits })
     }
 
     /// Finish a sign-in with what the user pasted, or wait for the browser.
@@ -499,6 +559,12 @@ impl Mcp {
                 let mut outcome = {
                     let state = self.state();
                     let login = state.logins.get(login_id).ok_or("there is no such sign-in")?;
+                    if !login.waits {
+                        return Err(format!(
+                            "nothing waits for the browser at {}: paste the address it ends on",
+                            login.redirect_uri
+                        ));
+                    }
                     login.outcome.subscribe()
                 };
                 let finished =
@@ -506,19 +572,29 @@ impl Mcp {
                 match finished {
                     Ok(Ok(result)) => result.clone().expect("waited for an outcome"),
                     Ok(Err(_)) => Err("the sign-in was dropped".into()),
-                    Err(_) => Err("the browser did not come back in time".into()),
+                    Err(_) => {
+                        let error = "the browser did not come back in time".to_owned();
+                        self.finish(login_id, Err(error.clone()));
+                        Err(error)
+                    }
                 }
             }
         }
     }
 
-    /// The browser came back with `state` and `code` (or an error).
-    async fn callback(&self, state: &str, code: Result<&str, String>) -> Result<String, String> {
+    /// The browser came back with `state` and `code` (or an error). A listener of
+    /// one sign-in passes its id as `only`: it takes no other.
+    async fn callback(
+        &self,
+        state: &str,
+        code: Result<&str, String>,
+        only: Option<&str>,
+    ) -> Result<String, String> {
         let found = self
             .state()
             .logins
             .iter()
-            .find(|(_, login)| login.state == state)
+            .find(|(id, login)| login.state == state && only.is_none_or(|only| only == *id))
             .map(|(id, login)| (id.clone(), login.name.clone()));
         let Some((login_id, name)) = found else {
             return Err("this sign-in is not one qcc started, or it was finished already".into());
@@ -594,10 +670,16 @@ impl Mcp {
         result
     }
 
-    fn finish(&self, login_id: &str, result: Result<(), String>) {
-        if let Some(login) = self.state().logins.remove(login_id) {
-            login.outcome.send_replace(Some(result));
-        }
+    /// End a sign-in with `result`; its listener, if any, is the caller's to close
+    /// or drop.
+    fn finish(
+        &self,
+        login_id: &str,
+        result: Result<(), String>,
+    ) -> Option<proxy::CallbackListener> {
+        let login = self.state().logins.remove(login_id)?;
+        login.outcome.send_replace(Some(result));
+        login.listener
     }
 
     /// Forget a server's tokens; its client registration is kept for next time.
@@ -746,6 +828,18 @@ impl Mcp {
     fn current_access(&self, name: &str) -> Option<String> {
         let state = self.state();
         Some(state.credentials.get(name)?.tokens.as_ref()?.access.clone())
+    }
+}
+
+fn cannot_listen(name: &str, redirect_uri: &str, port: u16, error: &std::io::Error) -> String {
+    let instead = format!("or sign in by pasting the address (`qcc mcp login {name} --paste`)");
+    if error.kind() == std::io::ErrorKind::AddrInUse {
+        format!(
+            "cannot wait for the browser at {redirect_uri}: port {port} is in use by another \
+             program; free it, {instead}"
+        )
+    } else {
+        format!("cannot wait for the browser at {redirect_uri}: {error}; {instead}")
     }
 }
 

@@ -69,21 +69,26 @@ export function McpSignInButton({ name, size = "sm" }: { name: string; size?: "s
 
 /**
  * Opens the authorization page and waits for the browser to come back to the daemon. A
- * browser on another machine cannot reach it: the address it ends on is pasted instead.
+ * browser on another machine cannot reach it, nor can a redirect URI off this machine: the
+ * address it ends on is pasted instead.
  */
 export function McpSignInDialog({ name, close }: { name: string; close: () => void }) {
   const [login, setLogin] = useState<McpLoginResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pasted, setPasted] = useState("");
   const [finishing, setFinishing] = useState(false);
+  // Nothing listens for the browser: after the redirect URI's port turned out busy.
+  const [pasteOnly, setPasteOnly] = useState(false);
   const open = useRef(true);
   const closeRef = useRef(close);
   closeRef.current = close;
 
   useEffect(() => {
     open.current = true;
+    setError(null);
+    setLogin(null);
     void store()
-      .mcpLogin(name)
+      .mcpLogin(name, pasteOnly)
       .then(async (started) => {
         if (!open.current) return;
         if ("error" in started) {
@@ -92,6 +97,7 @@ export function McpSignInDialog({ name, close }: { name: string; close: () => vo
         }
         setLogin(started);
         openPage(started.authorization_url);
+        if (!started.listening) return;
         const finished = await store().mcpLoginFinish(started.login_id);
         if (!open.current) return;
         if (finished) setError(finished.error);
@@ -100,7 +106,7 @@ export function McpSignInDialog({ name, close }: { name: string; close: () => vo
     return () => {
       open.current = false;
     };
-  }, [name]);
+  }, [name, pasteOnly]);
 
   const finishWithPasted = async () => {
     if (!login || !pasted.trim()) return;
@@ -119,7 +125,9 @@ export function McpSignInDialog({ name, close }: { name: string; close: () => vo
           <DialogTitle>Sign in to {name}</DialogTitle>
           <DialogDescription>
             {login
-              ? "Finish signing in in the browser. qcc keeps the token and every agent gets the server."
+              ? login.listening
+                ? "Finish signing in in the browser. qcc keeps the token and every agent gets the server."
+                : `Sign in in the browser. It then goes to ${login.redirect_uri}, where qcc does not listen: paste the address it ends on below.`
               : error
                 ? "Signing in could not start."
                 : "Finding where the server signs in…"}
@@ -141,7 +149,9 @@ export function McpSignInDialog({ name, close }: { name: string; close: () => vo
               <CopyButton text={login.authorization_url} label="Copy the page's address" />
             </div>
             <Field>
-              <FieldLabel htmlFor="mcp-sign-in-pasted">Browser on another computer?</FieldLabel>
+              <FieldLabel htmlFor="mcp-sign-in-pasted">
+                {login.listening ? "Browser on another computer?" : "The address the browser ends on"}
+              </FieldLabel>
               <Input
                 id="mcp-sign-in-pasted"
                 value={pasted}
@@ -151,7 +161,7 @@ export function McpSignInDialog({ name, close }: { name: string; close: () => vo
                 className="font-mono text-xs"
               />
               <FieldDescription>
-                After signing in there, the page will not load: paste its address here.
+                After signing in, the page may not load: paste its address here.
               </FieldDescription>
             </Field>
             <DialogFooter>
@@ -169,6 +179,11 @@ export function McpSignInDialog({ name, close }: { name: string; close: () => vo
             <Button variant="outline" onClick={close}>
               {error ? "Close" : "Cancel"}
             </Button>
+            {error && !pasteOnly && (
+              <Button onClick={() => setPasteOnly(true)} title="Sign in without qcc listening for the browser">
+                Paste the address instead
+              </Button>
+            )}
           </DialogFooter>
         )}
       </DialogContent>

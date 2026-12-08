@@ -68,6 +68,17 @@ describe("server drafts", () => {
     expect(serverOf({ ...draftOf("web", signing), kind: "stdio", commandLine: "x" })).not.toHaveProperty("oauth");
   });
 
+  it("keep a redirect URI and client id, trimmed, and leave out empty ones", () => {
+    const draft = { ...draftOf("shop", undefined), kind: "http" as const, url: "https://x/mcp" };
+    const oauth = { client_id: " c-1 ", redirect_uri: " http://localhost:3000/callback", scopes: "" };
+    expect(serverOf({ ...draft, oauth })).toEqual({
+      transport: { type: "http", url: "https://x/mcp" },
+      oauth: { client_id: "c-1", redirect_uri: "http://localhost:3000/callback" },
+      disabled: undefined,
+    });
+    expect(serverOf({ ...draft, oauth: { redirect_uri: "localhost:3000" } })).toHaveProperty("problem");
+  });
+
   it("say what is missing", () => {
     expect(serverOf(draftOf("docs", undefined))).toEqual({ problem: "Give the program that runs the server" });
     expect(serverOf({ ...draftOf("docs", undefined), commandLine: "npx 'x" })).toEqual({ problem: "A quote is not closed" });

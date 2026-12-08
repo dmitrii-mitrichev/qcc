@@ -5234,4 +5234,91 @@ mod mcp_oauth {
         assert!(daemon.qcc(&["mcp", "logout", "linear"]).ok);
         daemon.mcp_servers_become(&after, &["linear needs-auth"]);
     }
+
+    /// The answer to a plain GET, status line and body.
+    fn fetch(url: &str) -> String {
+        let rest = url.strip_prefix("http://").unwrap();
+        let (address, path) = rest.split_once('/').unwrap();
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        write!(stream, "GET /{path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+    }
+
+    #[test]
+    fn a_redirect_uri_of_the_provider_is_listened_on_or_pasted() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (base, _fake) = runtime.block_on(serve());
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        let url = format!("{base}/mcp");
+        let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let redirect = format!("http://localhost:{port}/callback");
+
+        let added = daemon.qcc(&[
+            "mcp",
+            "add",
+            "shop",
+            "--url",
+            &url,
+            "--client-id",
+            "by-hand",
+            "--redirect-uri",
+            &redirect,
+        ]);
+        assert!(added.ok, "{}", added.stderr);
+        let listed = daemon.qcc(&["mcp", "list", "--json"]).json();
+        assert_eq!(
+            listed["shop"]["oauth"],
+            json!({"client_id": "by-hand", "redirect_uri": redirect})
+        );
+
+        let mut login = Command::new(env!("CARGO_BIN_EXE_qcc"))
+            .arg("--socket")
+            .arg(&daemon.socket)
+            .args(["mcp", "login", "shop", "--no-browser"])
+            .env_remove("QCC_THREAD_ID")
+            .env_remove("QCC_SOCKET")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = BufReader::new(login.stderr.take().unwrap());
+        let page = loop {
+            let mut line = String::new();
+            assert!(stderr.read_line(&mut line).unwrap() > 0, "qcc mcp login printed no page");
+            if let Some(page) = line.trim().strip_prefix(&format!("{base}/authorize")) {
+                break format!("{base}/authorize{page}");
+            }
+        };
+        assert!(page.contains("client_id=by-hand"), "{page}");
+        let back = location(&page);
+        assert!(back.starts_with(&format!("{redirect}?code=c-1")), "{back}");
+        let answer = fetch(&back);
+        assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+        assert!(answer.contains("Signed in"), "{answer}");
+        let finished = login.wait_with_output().unwrap();
+        assert!(finished.status.success());
+        let listed = daemon.qcc(&["mcp", "list", "--json"]).json();
+        assert_eq!(listed["shop"]["auth"]["state"], "signed-in");
+
+        // A redirect URI qcc cannot listen on is for pasting only.
+        let elsewhere = daemon.qcc(&[
+            "mcp",
+            "add",
+            "remote",
+            "--url",
+            &url,
+            "--client-id",
+            "by-hand",
+            "--redirect-uri",
+            "https://app.example.com/callback",
+        ]);
+        assert!(elsewhere.ok, "{}", elsewhere.stderr);
+        let refused = daemon.qcc(&["mcp", "login", "remote", "--no-browser"]);
+        assert!(!refused.ok);
+        assert!(refused.stderr.contains("qcc mcp login remote --paste"), "{}", refused.stderr);
+    }
 }

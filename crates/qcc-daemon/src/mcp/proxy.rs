@@ -1,18 +1,20 @@
 //! The proxy's HTTP side: `/mcp/<server>` forwards an agent's request to the
 //! server as it is, with the server's headers and token in place of the proxy's
 //! token, and streams the answer back; `/oauth/callback` is where the browser comes
-//! back after signing in.
+//! back after signing in. A sign-in whose redirect URI is another loopback address
+//! gets a [`CallbackListener`] of its own there.
 
 use std::collections::BTreeMap;
+use std::net::{IpAddr, SocketAddr};
 
 use axum::Router;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
-use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode, Uri, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{any, get};
 
-use super::{CALLBACK_PATH, Mcp, TokenProblem};
+use super::{CALLBACK_PATH, LOGIN_TIMEOUT, Mcp, TokenProblem};
 
 /// An MCP message is JSON-RPC; one this large is not.
 const MAX_REQUEST_BYTES: usize = 32 << 20;
@@ -188,7 +190,103 @@ async fn callback(
     headers: HeaderMap,
     Query(query): Query<BTreeMap<String, String>>,
 ) -> Response {
-    if !local_host(&headers) {
+    answer(&mcp, &headers, &query, None).await
+}
+
+/// A listener for one sign-in on the port of its redirect URI. It answers only on
+/// the URI's path and only to that sign-in, and stops when dropped or when the
+/// sign-in would have timed out anyway.
+pub(super) struct CallbackListener {
+    tasks: Vec<tokio::task::JoinHandle<()>>,
+}
+
+impl CallbackListener {
+    /// Listen on every one of `addrs` (`localhost` is both 127.0.0.1 and ::1, and
+    /// the browser may pick either). A machine without IPv6 still gets the IPv4
+    /// one; a port another program holds fails it.
+    pub(super) async fn bind(
+        addrs: &[IpAddr],
+        port: u16,
+        path: &str,
+        mcp: &Mcp,
+        login_id: &str,
+    ) -> std::io::Result<Self> {
+        let mut listeners = Vec::new();
+        let mut unavailable = None;
+        for addr in addrs {
+            match tokio::net::TcpListener::bind(SocketAddr::new(*addr, port)).await {
+                Ok(listener) => listeners.push(listener),
+                Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(error),
+                Err(error) => {
+                    tracing::debug!(%addr, port, %error, "cannot listen for the browser there");
+                    unavailable = Some(error);
+                }
+            }
+        }
+        if listeners.is_empty() {
+            return Err(unavailable.unwrap_or_else(|| std::io::ErrorKind::AddrNotAvailable.into()));
+        }
+        let waiter =
+            Waiter { mcp: mcp.clone(), login_id: login_id.to_owned(), path: path.to_owned() };
+        let app = Router::new().fallback(get(wait_here)).with_state(waiter);
+        let tasks = listeners
+            .into_iter()
+            .map(|listener| {
+                let app = app.clone();
+                tokio::spawn(async move {
+                    let _ = tokio::time::timeout(LOGIN_TIMEOUT, axum::serve(listener, app)).await;
+                })
+            })
+            .collect();
+        Ok(Self { tasks })
+    }
+
+    /// Stop listening and wait until the port is let go: dropping only asks for it.
+    pub(super) async fn close(mut self) {
+        let tasks = std::mem::take(&mut self.tasks);
+        for task in &tasks {
+            task.abort();
+        }
+        for task in tasks {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for CallbackListener {
+    fn drop(&mut self) {
+        for task in &self.tasks {
+            task.abort();
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Waiter {
+    mcp: Mcp,
+    login_id: String,
+    path: String,
+}
+
+async fn wait_here(
+    State(waiter): State<Waiter>,
+    uri: Uri,
+    headers: HeaderMap,
+    Query(query): Query<BTreeMap<String, String>>,
+) -> Response {
+    if uri.path() != waiter.path {
+        return page(StatusCode::NOT_FOUND, "Not found", "qcc waits for the browser elsewhere.");
+    }
+    answer(&waiter.mcp, &headers, &query, Some(&waiter.login_id)).await
+}
+
+async fn answer(
+    mcp: &Mcp,
+    headers: &HeaderMap,
+    query: &BTreeMap<String, String>,
+    only: Option<&str>,
+) -> Response {
+    if !local_host(headers) {
         return plain(
             StatusCode::MISDIRECTED_REQUEST,
             "the MCP proxy answers only to this machine",
@@ -206,7 +304,7 @@ async fn callback(
         (Some(code), None) => Ok(code.as_str()),
         (None, None) => Err("the answer has no code".to_owned()),
     };
-    match mcp.callback(state, code).await {
+    match mcp.callback(state, code, only).await {
         Ok(name) => page(
             StatusCode::OK,
             "Signed in",

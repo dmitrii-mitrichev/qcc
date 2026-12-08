@@ -75,6 +75,7 @@ impl Core {
                         .as_ref()
                         .and_then(|secret| self.secret_values.global(secret)),
                     scopes: oauth.scopes.clone(),
+                    redirect_uri: oauth.redirect_uri.clone(),
                 });
                 Some((
                     name.clone(),
@@ -175,7 +176,7 @@ impl Core {
     }
 
     pub(super) fn mcp_login(&mut self, p: McpLoginParams, responder: Responder) {
-        let McpLoginParams { name } = p;
+        let McpLoginParams { name, paste } = p;
         let Some(server) = self.settings.mcp_servers.get(&name) else {
             return responder
                 .reply::<Empty>(Err(invalid(format!("there is no MCP server {name:?}"))));
@@ -197,7 +198,7 @@ impl Core {
         }
         let mcp = self.mcp.clone();
         tokio::spawn(async move {
-            responder.reply(mcp.login(&name).await.map_err(failed));
+            responder.reply(mcp.login(&name, paste).await.map_err(failed));
         });
     }
 

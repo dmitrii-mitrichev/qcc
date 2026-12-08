@@ -187,8 +187,9 @@ qcc mcp logout linear
   `resource` parameter (RFC 8707), asking for the scopes the 401 or the metadata names. An
   authorization server that does not register clients needs one registered by hand:
   `qcc mcp add … --client-id ID [--client-secret-from SECRET] [--scopes "a b"]`, where `SECRET` is
-  the name of a global [secret](secrets.md) holding the client's secret. Its redirect URI is the one
-  `qcc mcp login` prints.
+  the name of a global [secret](secrets.md) holding the client's secret. Register it with the
+  redirect URI `qcc mcp login` prints (the daemon's own, below), or, when the provider fixes the
+  redirect URI itself, give qcc the one it issued with `--redirect-uri` (below).
 - **The browser comes back** to the daemon itself, on `http://127.0.0.1:<port>/oauth/callback`. The
   port is chosen once and kept in `<data>/mcp-proxy.json`, so a registered client's redirect URI stays
   right; when it is taken at a start, another is chosen and dynamically registered clients register
@@ -196,6 +197,25 @@ qcc mcp logout linear
   reach it: `qcc mcp login <name> --paste` prints the page and reads the address the browser ended on
   (it does not load; copy it from the address bar), or only the code. `--no-browser` prints the page
   without opening it and still waits.
+- **A redirect URI of the provider's.** Some providers
+  register a client by hand and fix its redirect URI, and their authorization server wants exactly
+  that one. `--redirect-uri` (the Redirect URI field of the desktop app's form) makes qcc use it in
+  the authorization request and in the code exchange:
+
+  ```sh
+  qcc mcp add vkusvill --url https://mcp.vkusvill.ru/mcp \
+    --client-id <the issued id> --redirect-uri http://localhost:3000/callback
+  qcc mcp login vkusvill
+  ```
+
+  When it is plain `http` to this machine (`localhost`, `127.0.0.1` or `[::1]`), the daemon listens
+  on its port only while a sign-in waits (on both 127.0.0.1 and ::1 for `localhost`), answers only on
+  its path and only to that sign-in, and stops once signed in, when a new sign-in to the server
+  replaces it, or when the sign-in times out. A port another program holds fails the sign-in with a
+  message saying so: free the port, or sign in with `--paste`, which does not listen. Any other
+  redirect URI (`https`, another host) cannot be listened on: `qcc mcp login --paste` finishes the
+  sign-in with the address the browser ends on, and `qcc mcp login` without it says so. The desktop
+  app's sign-in dialog asks for the address right away there.
 - **Tokens** (access, refresh, expiry and the client registration) are kept where
   [secrets](secrets.md#where-the-values-are-kept) are, under the key `mcp/<server>`: the system
   keyring, or the private values file. They are never logged, never in the protocol, and agents

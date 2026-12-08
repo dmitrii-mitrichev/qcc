@@ -1137,9 +1137,10 @@ qcc mcp add [OPTIONS] <NAME> [-- <COMMAND>...]
 - `--header <NAME=VALUE>` — A header the agent sends to an HTTP server: NAME=VALUE. Repeatable.
 - `--oauth` — Sign in to the HTTP server with OAuth, whatever it answers now.
 - `--no-oauth` — Give agents the HTTP server as it is, without asking whether it signs in.
-- `--client-id <CLIENT_ID>` — A client registered by hand with the server's authorization server, for one that does not register clients itself. Implies --oauth.
+- `--client-id <CLIENT_ID>` — A client registered by hand with the server's authorization server, for one that does not register clients itself. Register it with the redirect URI `qcc mcp login` prints, or give the one the provider fixed with --redirect-uri. Implies --oauth.
 - `--client-secret-from <SECRET>` — The global qcc secret that holds the client's secret, for a confidential client (`qcc secret set NAME --global`).
 - `--scopes <SCOPES>` — The scopes to ask for, separated by spaces, instead of those the server names. Implies --oauth.
+- `--redirect-uri <URI>` — Where the authorization server sends the browser back, instead of the daemon's own address: for a client whose redirect URI the provider fixed. On this machine over plain http (`http://localhost:3000/callback`) qcc listens there while signing in; anywhere else, sign in with `qcc mcp login --paste`. Implies --oauth.
 - `--env <NAME=VALUE>` — A variable the server program sees: NAME=VALUE. Repeatable.
 - `<COMMAND>` — The program to start and its arguments, after `--`.
 
@@ -1175,7 +1176,7 @@ qcc mcp disable [OPTIONS] <NAME>
 
 ### qcc mcp login
 
-Sign in to an HTTP server with OAuth: opens the authorization page in the browser and waits for it to come back to the daemon. Sessions get the server once signed in, running ones too where the agent allows. The browser comes back to the daemon's own address on 127.0.0.1. When the browser runs on another machine than the daemon, use --paste and paste the address the browser ends on (the page will not load, which is fine).
+Sign in to an HTTP server with OAuth: opens the authorization page in the browser and waits for it to come back to the daemon. Sessions get the server once signed in, running ones too where the agent allows. The browser comes back to the daemon's own address on 127.0.0.1, or to the server's --redirect-uri: qcc listens there while signing in when it is on this machine. When the browser runs on another machine than the daemon, or the redirect URI is not on this machine, use --paste and paste the address the browser ends on (the page will not load, which is fine).
 
 ```sh
 qcc mcp login [OPTIONS] <NAME>

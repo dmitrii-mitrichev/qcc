@@ -175,6 +175,10 @@ struct Harness {
 }
 
 fn harness(url: &str) -> Harness {
+    harness_with(url, OAuthConfig::default())
+}
+
+fn harness_with(url: &str, oauth: OAuthConfig) -> Harness {
     let dir = tempfile::tempdir().unwrap();
     let (vault, _) = Vault::open(&dir.path().join("secrets"), SecretsBackend::File, "test".into());
     let changes = Arc::new(AtomicUsize::new(0));
@@ -185,7 +189,7 @@ fn harness(url: &str) -> Harness {
     let server = ServerConfig {
         url: url.to_owned(),
         headers: BTreeMap::from([("X-Static".into(), "yes".into())]),
-        oauth: Some(OAuthConfig::default()),
+        oauth: Some(oauth),
     };
     mcp.set_servers(BTreeMap::from([("docs".to_owned(), server)]));
     Harness { mcp, changes, _dir: dir, _vault: vault }
@@ -198,7 +202,7 @@ async fn browse(url: &str) -> (StatusCode, String) {
 }
 
 async fn sign_in(mcp: &Mcp) {
-    let login = mcp.login("docs").await.unwrap();
+    let login = mcp.login("docs", false).await.unwrap();
     let waiting = {
         let mcp = mcp.clone();
         let id = login.login_id.clone();
@@ -364,7 +368,7 @@ async fn a_pasted_redirect_finishes_the_sign_in_and_tokens_survive_a_restart() {
         (mcp, vault)
     };
     let (mcp, _vault) = start();
-    let login = mcp.login("docs").await.unwrap();
+    let login = mcp.login("docs", false).await.unwrap();
     // The browser is elsewhere: the user copies where it was sent back to.
     let redirect = reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
@@ -391,4 +395,147 @@ async fn a_pasted_redirect_finishes_the_sign_in_and_tokens_survive_a_restart() {
     }
     assert!(again.signed_in().contains("docs"));
     assert_eq!(fake.0.lock().unwrap().registrations.len(), 1);
+}
+
+/// A port nothing listens on right now.
+fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+}
+
+fn redirect_to(uri: &str) -> OAuthConfig {
+    OAuthConfig { redirect_uri: Some(uri.to_owned()), ..OAuthConfig::default() }
+}
+
+async fn closed(port: u16) -> bool {
+    for _ in 0..100 {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_loopback_redirect_uri_gets_a_listener_of_its_own_until_signed_in() {
+    let (base, fake) = fake_server().await;
+    let port = free_port();
+    let redirect = format!("http://localhost:{port}/callback");
+    let harness = harness_with(&format!("{base}/mcp"), redirect_to(&redirect));
+    let mcp = &harness.mcp;
+    let login = mcp.login("docs", false).await.unwrap();
+    assert_eq!(login.redirect_uri, redirect);
+    assert!(login.listening);
+
+    let elsewhere = browse(&format!("http://127.0.0.1:{port}/oauth/callback?state=s&code=c")).await;
+    assert_eq!(elsewhere.0, StatusCode::NOT_FOUND, "{}", elsewhere.1);
+    let forged = browse(&format!("http://127.0.0.1:{port}/callback?state=forged&code=c")).await;
+    assert_eq!(forged.0, StatusCode::BAD_REQUEST, "{}", forged.1);
+
+    let waiting = {
+        let mcp = mcp.clone();
+        let id = login.login_id.clone();
+        tokio::spawn(async move { mcp.login_finish(&id, None).await })
+    };
+    let (status, page) = browse(&login.authorization_url).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("signed in to the MCP server docs"), "{page}");
+    waiting.await.unwrap().unwrap();
+    assert!(mcp.signed_in().contains("docs"));
+    assert!(closed(port).await, "the listener closes once signed in");
+
+    let state = fake.0.lock().unwrap();
+    assert_eq!(state.registrations[0]["redirect_uris"], json!([redirect]));
+    assert_eq!(state.authorize_queries[0]["redirect_uri"], redirect);
+    assert_eq!(state.token_forms[0]["redirect_uri"], redirect);
+}
+
+#[tokio::test]
+async fn a_new_sign_in_replaces_one_left_waiting_and_its_listener() {
+    let (base, _) = fake_server().await;
+    let port = free_port();
+    let redirect = format!("http://127.0.0.1:{port}/cb");
+    let harness = harness_with(&format!("{base}/mcp"), redirect_to(&redirect));
+    let mcp = &harness.mcp;
+    let first = mcp.login("docs", false).await.unwrap();
+    let second = mcp.login("docs", false).await.expect("the first sign-in's port was let go");
+    let replaced = mcp.login_finish(&first.login_id, None).await.unwrap_err();
+    assert!(replaced.contains("no such sign-in"), "{replaced}");
+    assert!(second.listening);
+}
+
+#[tokio::test]
+async fn a_port_in_use_fails_the_sign_in_and_points_to_pasting() {
+    let (base, fake) = fake_server().await;
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = taken.local_addr().unwrap().port();
+    let redirect = format!("http://127.0.0.1:{port}/cb");
+    let harness = harness_with(&format!("{base}/mcp"), redirect_to(&redirect));
+    let mcp = &harness.mcp;
+    let error = mcp.login("docs", false).await.unwrap_err();
+    assert!(error.contains(&format!("port {port} is in use")), "{error}");
+    assert!(error.contains("qcc mcp login docs --paste"), "{error}");
+
+    let login = mcp.login("docs", true).await.unwrap();
+    assert!(!login.listening);
+    let pasted = visit(&login.authorization_url).await;
+    mcp.login_finish(&login.login_id, Some(&pasted)).await.unwrap();
+    assert!(mcp.signed_in().contains("docs"));
+    assert_eq!(fake.0.lock().unwrap().token_forms[0]["redirect_uri"], redirect);
+}
+
+#[tokio::test]
+async fn a_redirect_uri_elsewhere_is_finished_only_by_pasting() {
+    let (base, fake) = fake_server().await;
+    let redirect = "https://app.example.com/callback";
+    let oauth = OAuthConfig {
+        client_id: Some("by-hand".into()),
+        redirect_uri: Some(redirect.into()),
+        ..OAuthConfig::default()
+    };
+    let harness = harness_with(&format!("{base}/mcp"), oauth);
+    let mcp = &harness.mcp;
+    let login = mcp.login("docs", false).await.unwrap();
+    assert!(!login.listening);
+    let error = mcp.login_finish(&login.login_id, None).await.unwrap_err();
+    assert!(error.contains("paste"), "{error}");
+
+    let pasted = visit(&login.authorization_url).await;
+    assert!(pasted.starts_with(redirect), "{pasted}");
+    mcp.login_finish(&login.login_id, Some(&pasted)).await.unwrap();
+    assert!(mcp.signed_in().contains("docs"));
+    let fake = fake.0.lock().unwrap();
+    assert!(fake.registrations.is_empty(), "a client registered by hand is not registered again");
+    let authorize = fake.authorize_queries.last().unwrap();
+    assert_eq!(authorize["client_id"], "by-hand");
+    assert_eq!(authorize["redirect_uri"], redirect);
+    assert_eq!(fake.token_forms.last().unwrap()["redirect_uri"], redirect);
+}
+
+/// Where the authorization page sends the browser, without going there.
+async fn visit(authorization_url: &str) -> String {
+    let response = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(authorization_url)
+        .send()
+        .await
+        .unwrap();
+    response.headers()[header::LOCATION].to_str().unwrap().to_owned()
+}
+
+#[test]
+fn only_plain_http_to_this_machine_is_listened_for() {
+    let addrs = |uri: &str| loopback(&Url::parse(uri).unwrap());
+    assert_eq!(addrs("http://localhost:3000/callback").unwrap().0.len(), 2);
+    assert_eq!(
+        addrs("http://127.0.0.1:3000/cb").unwrap(),
+        (vec![Ipv4Addr::LOCALHOST.into()], 3000)
+    );
+    assert_eq!(addrs("http://[::1]:8/cb").unwrap(), (vec![Ipv6Addr::LOCALHOST.into()], 8));
+    assert_eq!(addrs("http://localhost/cb").unwrap().1, 80);
+    assert!(addrs("https://localhost:3000/cb").is_none());
+    assert!(addrs("http://example.com:3000/cb").is_none());
+    assert!(addrs("http://127.0.0.2:3000/cb").is_none());
 }

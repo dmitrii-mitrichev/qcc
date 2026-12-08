@@ -962,12 +962,23 @@ export type McpLoginFinishParams = {
 
 export type McpLoginParams = {
 	name: string,
+	/**
+	 *  The user pastes where the browser ended (`mcp.login_finish` with
+	 *  `response`): the daemon does not listen for the browser.
+	 */
+	paste?: boolean,
 };
 
 export type McpLoginResult = {
 	login_id: string,
 	authorization_url: string,
 	redirect_uri: string,
+	/**
+	 *  The daemon waits for the browser at `redirect_uri`. False when the user
+	 *  asked to paste, or when the redirect URI is not on this machine: then only
+	 *  a pasted response finishes the sign-in.
+	 */
+	listening: boolean,
 };
 
 export type McpLogoutParams = {
@@ -992,6 +1003,14 @@ export type McpOAuth = {
 	client_secret?: string | null,
 	/**  The scopes to ask for, separated by spaces. */
 	scopes?: string | null,
+	/**
+	 *  Where the authorization server sends the browser back, for a client
+	 *  registered by hand whose redirect URI the provider fixed. A loopback one
+	 *  (`http://localhost:3000/callback`) gets a listener of its own while a sign-in
+	 *  waits; any other is finished by pasting where the browser ended. Absent: the
+	 *  daemon's own address (`McpStatusResult::redirect_uri`).
+	 */
+	redirect_uri?: string | null,
 };
 
 export type McpProbeParams = {

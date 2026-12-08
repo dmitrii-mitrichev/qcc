@@ -41,7 +41,9 @@ pub(crate) enum McpCommand {
         #[arg(long, requires = "url")]
         no_oauth: bool,
         /// A client registered by hand with the server's authorization server, for
-        /// one that does not register clients itself. Implies --oauth.
+        /// one that does not register clients itself. Register it with the redirect
+        /// URI `qcc mcp login` prints, or give the one the provider fixed with
+        /// --redirect-uri. Implies --oauth.
         #[arg(long, requires = "url", conflicts_with = "no_oauth")]
         client_id: Option<String>,
         /// The global qcc secret that holds the client's secret, for a confidential
@@ -52,6 +54,13 @@ pub(crate) enum McpCommand {
         /// names. Implies --oauth.
         #[arg(long, requires = "url", conflicts_with = "no_oauth")]
         scopes: Option<String>,
+        /// Where the authorization server sends the browser back, instead of the
+        /// daemon's own address: for a client whose redirect URI the provider fixed.
+        /// On this machine over plain http (`http://localhost:3000/callback`) qcc
+        /// listens there while signing in; anywhere else, sign in with
+        /// `qcc mcp login --paste`. Implies --oauth.
+        #[arg(long, value_name = "URI", requires = "url", conflicts_with = "no_oauth")]
+        redirect_uri: Option<String>,
         /// A variable the server program sees: NAME=VALUE. Repeatable.
         #[arg(long = "env", value_name = "NAME=VALUE")]
         env: Vec<String>,
@@ -69,9 +78,11 @@ pub(crate) enum McpCommand {
     /// browser and waits for it to come back to the daemon. Sessions get the server
     /// once signed in, running ones too where the agent allows.
     ///
-    /// The browser comes back to the daemon's own address on 127.0.0.1. When the
-    /// browser runs on another machine than the daemon, use --paste and paste the
-    /// address the browser ends on (the page will not load, which is fine).
+    /// The browser comes back to the daemon's own address on 127.0.0.1, or to the
+    /// server's --redirect-uri: qcc listens there while signing in when it is on
+    /// this machine. When the browser runs on another machine than the daemon, or
+    /// the redirect URI is not on this machine, use --paste and paste the address
+    /// the browser ends on (the page will not load, which is fine).
     Login {
         name: String,
         /// Print the page instead of opening it, and read the address the browser
@@ -140,11 +151,23 @@ pub(crate) async fn run(
             client_id,
             client_secret_from,
             scopes,
+            redirect_uri,
             env,
             command,
         } => {
-            let mut sign_in = (oauth || client_id.is_some() || scopes.is_some())
-                .then_some(McpOAuth { client_id, client_secret: client_secret_from, scopes });
+            if let Some(uri) = &redirect_uri
+                && !(uri.starts_with("http://") || uri.starts_with("https://"))
+            {
+                bail!("the redirect URI must start with http:// or https://");
+            }
+            let wants_sign_in =
+                oauth || client_id.is_some() || scopes.is_some() || redirect_uri.is_some();
+            let mut sign_in = wants_sign_in.then_some(McpOAuth {
+                client_id,
+                client_secret: client_secret_from,
+                scopes,
+                redirect_uri,
+            });
             let transport = match url {
                 Some(url) => {
                     let headers = pairs(headers)?;
@@ -213,7 +236,14 @@ async fn login(
     no_browser: bool,
     json: bool,
 ) -> anyhow::Result<ExitCode> {
-    let login = client.call::<McpLogin>(McpLoginParams { name: name.clone() }).await?;
+    let login = client.call::<McpLogin>(McpLoginParams { name: name.clone(), paste }).await?;
+    if !paste && !login.listening {
+        bail!(
+            "the browser comes back to {}, which is not on this machine, so qcc cannot wait \
+             for it there: run `qcc mcp login {name} --paste` and paste the address it ends on",
+            login.redirect_uri
+        );
+    }
     let url = &login.authorization_url;
     let opened = !paste && !no_browser && open_browser(url);
     if opened {
