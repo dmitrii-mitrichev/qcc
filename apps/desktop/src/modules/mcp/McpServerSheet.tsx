@@ -152,7 +152,9 @@ function StateSection({ entry }: { entry: McpEntry }) {
               {error}
             </code>
           ))}
-          {needsAuth && <span className="text-meta text-muted-foreground">Sign in to it in the agent itself; its next session picks it up.</span>}
+          {needsAuth && !entry.server?.oauth && (
+            <span className="text-meta text-muted-foreground">Sign in to it in the agent itself; its next session picks it up.</span>
+          )}
         </span>
       )}
     </Detail>

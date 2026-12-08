@@ -242,7 +242,8 @@ function ServerRow({ entry }: { entry: McpEntry }) {
           <span className={cn("truncate font-mono text-sm font-medium", off && "text-muted-foreground")}>{name}</span>
           <span className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
             <McpOverallBadge state={entry.state} />
-            {auth && <McpAuthBadge status={auth} className="narrow:hidden" />}
+            {/* "Needs sign-in" and the button say it already for a server never signed in. */}
+            {auth && auth.state !== "signed-out" && <McpAuthBadge status={auth} className="narrow:hidden" />}
             {entry.threads > 0 && <span className="truncate">· {entry.threads === 1 ? "1 thread" : `${entry.threads} threads`}</span>}
           </span>
         </span>
