@@ -13,3 +13,8 @@ timers = true
 process = ["claude"]
 # The agent's task list of each session, for the session that resumes it.
 kv = true
+# Its own memory, `~/.claude/projects/*/memory`, and the first lines of the sessions
+# next to it, which say what folder the memory is about: read only when the user
+# imports it into qcc's memory.
+files = true
+home-files = [".claude/projects"]

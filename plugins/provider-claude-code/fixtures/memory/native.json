@@ -1,0 +1,102 @@
+{
+  "items": [
+    {
+      "origin": "~/.claude/projects/-old-work-app/memory/about-me.md",
+      "kind": "preference",
+      "title": "The user writes Rust and prefers explanations in Russian",
+      "body": "Backend developer; answers in Russian, code and commits in English.",
+      "tags": [
+        "about-me"
+      ],
+      "created_at": 1794852631894
+    },
+    {
+      "origin": "~/.claude/projects/-old-work-app/memory/dashboard.md",
+      "kind": "reference",
+      "title": "Load metrics are on the team's Grafana board \"app / overview\"",
+      "body": "Open the \"app / overview\" board for request rates and latency.",
+      "tags": [
+        "metrics-dashboard"
+      ],
+      "dir": "/work/app"
+    },
+    {
+      "origin": "~/.claude/projects/-old-work-app/memory/deploy.md",
+      "kind": "fact",
+      "title": "The app deploys to the staging host first, then to production by tag",
+      "body": "A push to main deploys to staging; a `v*` tag deploys to production.",
+      "why": "production deploys need a reviewed tag.",
+      "tags": [
+        "deploy-target"
+      ],
+      "dir": "/work/app",
+      "created_at": 1794646664712
+    },
+    {
+      "origin": "~/.claude/projects/-old-work-app/memory/short-answers.md",
+      "kind": "preference",
+      "title": "Answer in short sentences, without lists unless asked",
+      "body": "Keep replies to a few short sentences.\n\n**How to apply:** every reply, including summaries.",
+      "why": "the user reads answers on a phone.",
+      "tags": [
+        "short-answers"
+      ],
+      "dir": "/work/app",
+      "created_at": 1793519936174,
+      "session": "11111111-2222-3333-4444-555555555555"
+    },
+    {
+      "origin": "~/.claude/projects/-old-work-app/memory/undescribed.md",
+      "kind": "fact",
+      "title": "No description",
+      "body": "The integration tests need a running database.",
+      "tags": [
+        "undescribed"
+      ],
+      "dir": "/work/app"
+    },
+    {
+      "origin": "~/.claude/projects/-tmp-probe/memory/probe.md",
+      "kind": "preference",
+      "title": "A live check wrote this in a temporary folder",
+      "tags": [
+        "probe"
+      ],
+      "dir": "/tmp/probe"
+    }
+  ],
+  "skipped": [
+    {
+      "origin": "~/.claude/projects/-old-work-app/memory/notes.md",
+      "reason": "has no frontmatter"
+    },
+    {
+      "origin": "~/.claude/projects/-work-app/memory/about-me.md",
+      "reason": "the same as ~/.claude/projects/-old-work-app/memory/about-me.md"
+    },
+    {
+      "origin": "~/.claude/projects/-work-app/memory/dashboard.md",
+      "reason": "the same as ~/.claude/projects/-old-work-app/memory/dashboard.md"
+    },
+    {
+      "origin": "~/.claude/projects/-work-app/memory/deploy.md",
+      "reason": "the same as ~/.claude/projects/-old-work-app/memory/deploy.md"
+    },
+    {
+      "origin": "~/.claude/projects/-work-app/memory/notes.md",
+      "reason": "has no frontmatter"
+    },
+    {
+      "origin": "~/.claude/projects/-work-app/memory/short-answers.md",
+      "reason": "the same as ~/.claude/projects/-old-work-app/memory/short-answers.md"
+    },
+    {
+      "origin": "~/.claude/projects/-work-app/memory/undescribed.md",
+      "reason": "the same as ~/.claude/projects/-old-work-app/memory/undescribed.md"
+    },
+    {
+      "origin": "~/.claude/projects/-work-gone/memory/fact.md",
+      "reason": "no session of this project says which folder it is"
+    }
+  ]
+}
