@@ -18,6 +18,7 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
   const [saving, setSaving] = useState(false);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const configured = useApp((state) => state.settings?.settings.mcp_servers);
+  const ownRedirectUri = useApp((state) => state.mcpRedirectUri);
   const taken = Object.keys(configured ?? {}).filter((other) => other !== original);
   const update = (patch: Partial<McpDraft>) => setDraft({ ...draft, ...patch });
 
@@ -134,6 +135,41 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
                     </FieldDescription>
                   </FieldLabel>
                 </Field>
+                {draft.oauth && (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-client-id">Client ID</FieldLabel>
+                      <Input
+                        id="mcp-client-id"
+                        value={draft.oauth.client_id ?? ""}
+                        onChange={(event) => update({ oauth: { ...draft.oauth, client_id: event.target.value } })}
+                        placeholder="Registered on its own"
+                        spellCheck={false}
+                        className="font-mono text-xs"
+                      />
+                      <FieldDescription>
+                        For a client registered by hand with the provider. Leave empty when the server registers clients
+                        itself.
+                      </FieldDescription>
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="mcp-redirect-uri">Redirect URI</FieldLabel>
+                      <Input
+                        id="mcp-redirect-uri"
+                        value={draft.oauth.redirect_uri ?? ""}
+                        onChange={(event) => update({ oauth: { ...draft.oauth, redirect_uri: event.target.value } })}
+                        placeholder={ownRedirectUri ?? "qcc's own address"}
+                        spellCheck={false}
+                        className="font-mono text-xs"
+                      />
+                      <FieldDescription>
+                        Register the client with qcc's own address, or enter the one the provider gave it. On this computer
+                        (http://localhost:3000/callback) qcc listens there while signing in; anywhere else you paste the
+                        address the browser ends on.
+                      </FieldDescription>
+                    </Field>
+                  </>
+                )}
                 <Field>
                   <FieldLabel>Headers</FieldLabel>
                   <EnvEditor

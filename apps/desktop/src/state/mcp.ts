@@ -84,9 +84,11 @@ export function serverOf(draft: McpDraft): McpServerSettings | { problem: string
     const url = draft.url.trim();
     if (!/^https?:\/\/./.test(url)) return { problem: "The URL must start with http:// or https://" };
     const headers = envOf(draft.headers);
+    const oauth = draft.oauth && oauthOf(draft.oauth);
+    if (oauth && "problem" in oauth) return oauth;
     return {
       transport: { type: "http", url, ...(Object.keys(headers).length ? { headers } : {}) },
-      ...(draft.oauth ? { oauth: draft.oauth } : {}),
+      ...(oauth ? { oauth } : {}),
       disabled,
     };
   }
@@ -104,6 +106,19 @@ export function serverOf(draft: McpDraft): McpServerSettings | { problem: string
     },
     disabled,
   };
+}
+
+/** Trimmed, with empty fields left out. */
+export function oauthOf(oauth: McpOAuth): McpOAuth | { problem: string } {
+  const trimmed: McpOAuth = {};
+  for (const key of ["client_id", "client_secret", "scopes", "redirect_uri"] as const) {
+    const value = oauth[key]?.trim();
+    if (value) trimmed[key] = value;
+  }
+  if (trimmed.redirect_uri && !/^https?:\/\/./.test(trimmed.redirect_uri)) {
+    return { problem: "The redirect URI must start with http:// or https://" };
+  }
+  return trimmed;
 }
 
 /** Plain shell quoting only; null when a quote is left open. */

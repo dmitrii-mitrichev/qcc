@@ -182,6 +182,9 @@ export type AppState = {
   secrets: SecretListResult | null;
   /** How signing in stands for each MCP server that signs in with OAuth, by name. */
   mcpAuth: Readonly<Record<string, McpAuthStatus>>;
+  /** Where the browser comes back to the daemon after signing in to a server without a
+   *  redirect URI of its own; null while the daemon does not listen. */
+  mcpRedirectUri: string | null;
   settings: SettingsResult | null;
   /** What the user chose for the app, kept by the daemon; `blockLayout`, `sidebarWidth`,
    *  `sidePanel.width` and `showExamples` are read from it. */
@@ -250,6 +253,7 @@ export class AppStore {
     automations: [],
     secrets: null,
     mcpAuth: {},
+    mcpRedirectUri: null,
     settings: null,
     desktop: this.starting.settings,
     seen: readSeen() ?? {},
@@ -374,6 +378,7 @@ export class AppStore {
         automations: automations.automations,
         secrets,
         mcpAuth: mcpAuth.servers,
+        mcpRedirectUri: mcpAuth.redirect_uri ?? null,
         limits: mergeLimits(this.state.limits, limits.limits),
       });
       this.setPlugins(plugins.plugins);
@@ -1136,9 +1141,10 @@ export class AppStore {
   }
 
   /** Begin signing in to an MCP server: the page to open and the sign-in to finish. */
-  async mcpLogin(name: string): Promise<McpLoginResult | { error: string }> {
+  /** With `paste`, the daemon does not listen: the address the browser ends on is pasted. */
+  async mcpLogin(name: string, paste = false): Promise<McpLoginResult | { error: string }> {
     try {
-      return await this.api.call("mcp.login", { name });
+      return await this.api.call("mcp.login", { name, ...(paste ? { paste } : {}) });
     } catch (error) {
       return { error: errorMessage(error) };
     }
