@@ -29,6 +29,9 @@ Guides and reference:
 - [secrets.md](secrets.md) — secrets agents use without seeing them: the keyring or a file,
   global and project scopes, `qcc secret exec` with redacted output, `qcc secret ask` and the
   hidden field in the app, redaction of values from every timeline, and what it does not protect.
+- [memory.md](memory.md) — one memory for every agent: entries agents save with `qcc memory`,
+  projects and the user, the index each session starts with, confirming, retracting and undoing,
+  and the agents' own memory turned off while it is on.
 - [automations.md](automations.md) — prompts the daemon sends an agent on a schedule (cron or
   intervals): new thread or one thread per automation, overlapping and missed runs, history.
 - [remote-access.md](remote-access.md) — the app in a phone's browser in the local network:

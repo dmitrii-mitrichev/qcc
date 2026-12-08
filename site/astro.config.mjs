@@ -41,6 +41,7 @@ export default defineConfig({
             'projects-and-worktrees',
             'orchestration',
             'secrets',
+            'memory',
             'automations',
             'remote-access',
             'github',

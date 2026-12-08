@@ -1,0 +1,19 @@
+[package]
+name = "memory"
+description = "Memory shared by every agent qcc runs, in place of each agent's own"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+qcc-plugin-sdk.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+# Generated component glue needs `unsafe`, which the workspace lints forbid.
+[lints]

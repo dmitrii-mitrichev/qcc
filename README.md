@@ -248,6 +248,7 @@ every command is in the [CLI reference](docs/cli.md).
 | 🐙 [GitHub](docs/github.md) | pull requests of a thread's branch beside the thread: checks, mergeability, reviews, unresolved review threads; github.com and GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge requests of a thread's branch beside the thread: pipeline, mergeability, approvals, open discussions; gitlab.com and self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | tokens and passwords agents use without seeing them: keyring storage, `qcc secret exec` with redacted output, asking the user through a hidden field |
+| 🧠 [Memory](docs/memory.md) | one memory for every agent in place of each one's own: entries agents save, an index at the start of each session, search, retract and undo |
 | ⏰ [Automations](docs/automations.md) | prompts sent to an agent on a schedule: cron or intervals, overlapping and missed runs, history |
 | 🖥️ [Desktop app](docs/desktop.md) | screens, panels, shortcuts, layout |
 | 🧩 [Writing a plugin](docs/plugins.md) | the plugin contract, UI, commands, skills, threads, permissions |

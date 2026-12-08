@@ -2997,6 +2997,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "memory"
+version = "0.7.0"
+dependencies = [
+ "qcc-plugin-sdk",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4037,6 +4046,7 @@ dependencies = [
 name = "qcc-forge"
 version = "0.7.0"
 dependencies = [
+ "qcc-domain",
  "qcc-plugin-sdk",
  "serde_json",
 ]

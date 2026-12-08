@@ -54,6 +54,7 @@ WASM-плагинами.
 | `plugins/env-git-worktree` | окружение треда в отдельном git worktree |
 | `plugins/orchestration` | skill `qcc-orchestration` и команды `handoff`/`review` |
 | `plugins/notify` | уведомления на рабочем столе: агент закончил ход, упал или ждёт ответа |
+| `plugins/memory` | общая память агентов (`qcc memory`): журнал и записи в `kv`, поиск, индекс в начале сессии через `session-context`, выключение собственной памяти агентов (`native-memory`) |
 | `plugins/secrets` | skill `qcc-secrets`: как агентам пользоваться секретами (`qcc secret`), не видя значений |
 | `plugins/desktop` | skill `qcc-desktop`: как агентам смотреть и менять раскладку и настройки desktop-приложения (`qcc desktop`) |
 | `plugins/plugin-dev` | skill `qcc-plugins`: как агентам написать, собрать, установить и перезагрузить сторонний плагин qcc; тело `SKILL.md`, версия релиза и API плагинов подставляются при сборке |

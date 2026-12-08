@@ -336,12 +336,13 @@ only when it can enforce it, not just tell the agent:
 - **Claude Code**: `--permission-mode dontAsk` with only the tools that read (`Read`, `Grep`,
   `Glob`) and `Bash` limited to commands that look (`git diff`, `git log`, `git show`,
   `git status`, `git blame`, `git ls-files`, `qcc thread diff`, `qcc thread changes`,
-  `qcc thread show`, `qcc comment list`, `ls`), and `--restricted`, so that allow rules in the
+  `qcc thread show`, `qcc comment list`, `ls`, and the [`qcc memory`](memory.md) commands but
+  `export`), and `--restricted`, so that allow rules in the
   user's settings files cannot loosen it. Anything else is refused without a prompt; should a
   prompt come anyway, the bridge refuses it.
 - **Codex**: the `read-only` sandbox with the approval policy `never`. A command that writes fails
   in the sandbox. The sandbox also keeps `qcc` from reaching the daemon's socket, so a Codex
-  session in this mode reads changes with git.
+  session in this mode reads changes with git and cannot save to [memory](memory.md).
 - **opencode** does not offer `read-only`.
 
 Known limits: a command that looks may still take an option that writes (`git diff

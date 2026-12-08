@@ -890,6 +890,7 @@ fn plugins_and_daemon_are_listed() {
             "env-git-worktree",
             "github",
             "gitlab",
+            "memory",
             "notify",
             "orchestration",
             "plugin-dev",
@@ -907,15 +908,15 @@ fn plugins_and_daemon_are_listed() {
     let gitlab = &plugins["plugins"][3];
     assert_eq!(gitlab["permissions"]["secrets"], serde_json::json!(["GITLAB_*"]));
     assert_eq!(gitlab["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
-    let notify = &plugins["plugins"][4];
+    let notify = &plugins["plugins"][5];
     assert_eq!(notify["permissions"]["thread_events"], true);
     assert_eq!(notify["permissions"]["notifications"], true);
     assert_eq!(notify["permissions"]["threads"], false);
-    let orchestration = &plugins["plugins"][5];
+    let orchestration = &plugins["plugins"][6];
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][10];
+    let echo = &plugins["plugins"][11];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
     assert!(plugins["plugins"][1].get("example").is_none());
@@ -2806,7 +2807,14 @@ fn skills_are_switched_for_all_threads_and_for_one() {
         listed.as_array().unwrap().iter().map(|skill| skill["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["echo-demo", "qcc-desktop", "qcc-orchestration", "qcc-plugins", "qcc-secrets"]
+        [
+            "echo-demo",
+            "qcc-desktop",
+            "qcc-memory",
+            "qcc-orchestration",
+            "qcc-plugins",
+            "qcc-secrets"
+        ]
     );
     assert_eq!(listed[0]["on_request"], true);
 
@@ -3109,6 +3117,81 @@ fn a_plugin_is_told_its_own_settings() {
         ask(&daemon),
         "greeting=hello\nloud=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN"
     );
+}
+
+#[test]
+fn memory_reaches_sessions_until_its_plugin_is_turned_off() {
+    let dir = tempfile::tempdir().unwrap();
+    let work = dir.path().join("work");
+    std::fs::create_dir(&work).unwrap();
+    let daemon = Daemon::start(&dir.path().join("data"));
+    let told = |prompt: &str| {
+        let spawned = daemon.qcc_in(
+            &work,
+            &["thread", "spawn", "--provider", "echo", "--prompt", prompt, "--json"],
+        );
+        assert!(spawned.ok, "{}", spawned.stderr);
+        let id = spawned.json()["thread"]["id"].as_str().unwrap().to_owned();
+        let waited = daemon.qcc(&["thread", "wait", &id, "--json"]).json();
+        waited["threads"][0]["last_message"].as_str().unwrap().to_owned()
+    };
+
+    let saved = daemon.qcc_in(
+        &work,
+        &[
+            "memory",
+            "save",
+            "--kind",
+            "lesson",
+            "--title",
+            "Run the e2e tests on the echo provider",
+            "--why",
+            "real agents cost money",
+        ],
+    );
+    assert!(saved.ok, "{}", saved.stderr);
+    let real = std::fs::canonicalize(&work).unwrap();
+    assert!(saved.stdout.contains(&format!("path:{}", real.display())), "{}", saved.stdout);
+    let again = daemon.qcc_in(
+        &work,
+        &["memory", "save", "--kind", "lesson", "--title", "e2e tests run on the echo provider"],
+    );
+    assert!(!again.ok && again.stderr.contains("--supersedes"), "{}", again.stderr);
+    let secret = daemon.qcc_in(
+        &work,
+        &[
+            "memory",
+            "save",
+            "--kind",
+            "fact",
+            "--title",
+            "CI",
+            "--body",
+            "token ghp_aB3dE5gH7jK9mN1pQ3sT5vX7zA9cE1gI3kM5",
+        ],
+    );
+    assert!(!secret.ok && secret.stderr.contains("qcc secret set"), "{}", secret.stderr);
+    let found = daemon.qcc_in(&work, &["memory", "search", "echo", "--json"]).json();
+    assert_eq!(found["entries"][0]["title"], "Run the e2e tests on the echo provider");
+    let elsewhere = daemon.qcc_in(dir.path(), &["memory", "search", "echo"]);
+    assert!(elsewhere.stdout.starts_with("Nothing found"), "{}", elsewhere.stdout);
+
+    let context = told("/skills");
+    assert!(context.contains("Run the e2e tests on the echo provider"), "{context}");
+    assert!(context.contains("qcc-memory:"), "{context}");
+    assert_eq!(told("/memory"), "native memory off");
+
+    assert!(daemon.qcc(&["plugin", "set", "memory", "native-memory", "keep"]).ok);
+    assert_eq!(told("/memory"), "native memory on");
+    assert!(daemon.qcc(&["plugin", "set", "memory", "native-memory"]).ok);
+    assert_eq!(told("/memory"), "native memory off");
+
+    let disabled = daemon.qcc(&["plugin", "disable", "memory"]);
+    assert!(disabled.ok, "{}", disabled.stderr);
+    let context = told("/skills");
+    assert!(!context.contains("echo provider") && !context.contains("qcc-memory"), "{context}");
+    assert_eq!(told("/memory"), "native memory on");
+    assert!(!daemon.qcc_in(&work, &["memory", "list"]).ok);
 }
 
 #[test]

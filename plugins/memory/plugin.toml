@@ -1,0 +1,18 @@
+id = "memory"
+name = "Memory"
+description = "One memory for every agent qcc runs, in place of each agent's own: qcc memory commands, the qcc-memory skill and an index of what is kept at the start of every session."
+version = "0.1.0"
+api = "0.13"
+wasm = "plugin.wasm"
+
+[permissions]
+# The journal of the memory and its entries.
+kv = true
+# Tell every agent when and how to save and look things up.
+skills = true
+# Hand every session the index of what is kept for its project and the user.
+session-context = true
+# Turn the agents' own memory off in qcc's sessions while this one is on.
+native-memory = true
+# Which repository a thread or folder belongs to, to keep a project's memory together.
+project-keys = true

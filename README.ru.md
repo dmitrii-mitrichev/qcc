@@ -248,6 +248,7 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | 🐙 [GitHub](docs/github.md) | pull request'ы ветки треда рядом с тредом: checks, возможность слить, ревью, неразрешённые review threads; github.com и GitHub Enterprise |
 | 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; gitlab.com и self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
+| 🧠 [Memory](docs/memory.md) | одна память на всех агентов вместо собственной у каждого: записи, которые сохраняют агенты, индекс в начале каждой сессии, поиск, отзыв и отмена |
 | ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |
 | 🖥️ [Desktop app](docs/desktop.md) | экраны, панели, горячие клавиши, раскладка |
 | 🧩 [Writing a plugin](docs/plugins.md) | контракт плагинов, UI, команды, skills, треды, права |
