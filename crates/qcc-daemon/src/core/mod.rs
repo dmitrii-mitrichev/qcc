@@ -40,6 +40,7 @@ mod extensions;
 mod files;
 mod fork;
 mod limits;
+mod mcp;
 mod remote;
 mod rpc;
 mod secrets;
@@ -373,6 +374,11 @@ pub(crate) struct Core {
     /// `secret.ask` calls waiting for the user, by the request they made.
     secret_asks: HashMap<qcc_domain::InteractionId, secrets::SecretAsk>,
     remote: crate::remote::Remote,
+    /// The MCP proxy and its sign-ins.
+    mcp: crate::mcp::Mcp,
+    /// The OAuth MCP servers signed in, as sessions were last given them: what a
+    /// change of signing in is compared with.
+    mcp_signed_in: std::collections::BTreeSet<String>,
     /// Set when the journal cannot be written. The daemon stops rather than let
     /// memory and disk disagree.
     fatal: Option<anyhow::Error>,
@@ -472,6 +478,13 @@ impl Core {
         );
         let remote =
             crate::remote::Remote::open(config.remote(), config.web_dir.clone(), commands.clone());
+        let mcp = {
+            let commands = commands.clone();
+            crate::mcp::Mcp::start(config.mcp_proxy(), vault.submitter(), move || {
+                let changed = |core: &mut Core| core.mcp_auth_changed();
+                let _ = commands.send(Command::Continue(Box::new(changed)));
+            })
+        };
         let mut core = Self {
             config: config.clone(),
             commands,
@@ -511,9 +524,12 @@ impl Core {
             secret_values: secrets::KnownValues::default(),
             secret_asks: HashMap::new(),
             remote,
+            mcp,
+            mcp_signed_in: Default::default(),
             fatal: None,
         };
         core.load_secrets(migration);
+        core.mcp_sync();
         core.remote.resume();
         let plugins: Vec<String> =
             core.host.plugins().iter().map(|plugin| plugin.id().to_owned()).collect();

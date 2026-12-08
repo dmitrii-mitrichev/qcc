@@ -720,6 +720,7 @@ impl Core {
         let events = engine.set_mcp_disabled(disabled, now_ms());
         self.commit(events);
         self.mcp_changed(&thread_id, &before);
+        self.mcp_statuses(&thread_id);
         self.thread_result(&thread_id)
     }
 

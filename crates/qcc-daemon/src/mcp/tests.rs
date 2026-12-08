@@ -1,0 +1,394 @@
+//! The OAuth client and the proxy against a fake MCP server that is its own
+//! authorization server.
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::{Query, Request, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Redirect, Response};
+use axum::routing::{any, get, post};
+use serde_json::{Value, json};
+use sha2::{Digest as _, Sha256};
+use tokio::sync::Notify;
+
+use super::*;
+use crate::secrets::{SecretsBackend, Vault};
+
+#[derive(Default)]
+struct Fake {
+    base: String,
+    /// The only access token the MCP endpoint takes.
+    valid: String,
+    issued: usize,
+    refresh_ok: bool,
+    challenge: Option<String>,
+    registrations: Vec<Value>,
+    token_forms: Vec<BTreeMap<String, String>>,
+    authorize_queries: Vec<BTreeMap<String, String>>,
+    /// Headers of the requests that reached the MCP endpoint with a good token.
+    seen: Vec<BTreeMap<String, String>>,
+}
+
+type Shared = Arc<(Mutex<Fake>, Notify)>;
+
+async fn mcp_endpoint(State(fake): State<Shared>, request: Request) -> Response {
+    let lock = &fake.0;
+    let authorization = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_owned();
+    let mut state = lock.lock().unwrap();
+    if authorization != format!("Bearer {}", state.valid) || state.valid.is_empty() {
+        let metadata = format!("{}/.well-known/oauth-protected-resource/mcp", state.base);
+        let challenge = format!(r#"Bearer resource_metadata="{metadata}", scope="tools""#);
+        return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)]).into_response();
+    }
+    let headers: BTreeMap<String, String> = request
+        .headers()
+        .iter()
+        .map(|(name, value)| (name.to_string(), value.to_str().unwrap_or_default().to_owned()))
+        .collect();
+    state.seen.push(headers);
+    drop(state);
+    let release = fake.clone();
+    // The second event waits until the test has read the first: a proxy that gathered
+    // the stream first would never hand it over.
+    let stream = futures_util::stream::unfold(0, move |step| {
+        let release = release.clone();
+        async move {
+            match step {
+                0 => Some((Ok::<_, std::io::Error>("data: {\"first\":true}\n\n".to_owned()), 1)),
+                1 => {
+                    release.1.notified().await;
+                    Some((Ok("data: {\"second\":true}\n\n".to_owned()), 2))
+                }
+                _ => None,
+            }
+        }
+    });
+    Response::builder()
+        .header(header::CONTENT_TYPE, "text/event-stream")
+        .header("mcp-session-id", "session-1")
+        .body(Body::from_stream(stream))
+        .unwrap()
+}
+
+async fn resource_metadata(State(fake): State<Shared>) -> Response {
+    let base = fake.0.lock().unwrap().base.clone();
+    axum::Json(json!({
+        "resource": format!("{base}/mcp"),
+        "authorization_servers": [format!("{base}/tenant")],
+        "scopes_supported": ["tools", "extra"],
+    }))
+    .into_response()
+}
+
+async fn auth_metadata(State(fake): State<Shared>) -> Response {
+    let base = fake.0.lock().unwrap().base.clone();
+    axum::Json(json!({
+        "issuer": format!("{base}/tenant"),
+        "authorization_endpoint": format!("{base}/tenant/authorize"),
+        "token_endpoint": format!("{base}/tenant/token"),
+        "registration_endpoint": format!("{base}/tenant/register"),
+        "code_challenge_methods_supported": ["S256"],
+    }))
+    .into_response()
+}
+
+async fn register(State(fake): State<Shared>, axum::Json(body): axum::Json<Value>) -> Response {
+    fake.0.lock().unwrap().registrations.push(body);
+    (StatusCode::CREATED, axum::Json(json!({"client_id": "client-1"}))).into_response()
+}
+
+async fn authorize(
+    State(fake): State<Shared>,
+    Query(query): Query<BTreeMap<String, String>>,
+) -> Response {
+    let mut state = fake.0.lock().unwrap();
+    state.challenge = query.get("code_challenge").cloned();
+    state.authorize_queries.push(query.clone());
+    let target = format!("{}?code=the-code&state={}", query["redirect_uri"], query["state"]);
+    Redirect::to(&target).into_response()
+}
+
+async fn token(
+    State(fake): State<Shared>,
+    axum::Form(form): axum::Form<BTreeMap<String, String>>,
+) -> Response {
+    let mut state = fake.0.lock().unwrap();
+    state.token_forms.push(form.clone());
+    let refused = |error: &str| {
+        (StatusCode::BAD_REQUEST, axum::Json(json!({"error": error}))).into_response()
+    };
+    match form["grant_type"].as_str() {
+        "authorization_code" => {
+            let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .encode(Sha256::digest(form["code_verifier"].as_bytes()));
+            if form["code"] != "the-code" || state.challenge.as_ref() != Some(&challenge) {
+                return refused("invalid_grant");
+            }
+        }
+        "refresh_token" if state.refresh_ok && form["refresh_token"] == "refresh-1" => {}
+        _ => return refused("invalid_grant"),
+    }
+    state.issued += 1;
+    state.valid = format!("access-{}", state.issued);
+    axum::Json(json!({
+        "access_token": state.valid,
+        "token_type": "Bearer",
+        "expires_in": 3600,
+        "refresh_token": "refresh-1",
+    }))
+    .into_response()
+}
+
+async fn fake_server() -> (String, Shared) {
+    install_crypto();
+    let fake: Shared =
+        Arc::new((Mutex::new(Fake { refresh_ok: true, ..Fake::default() }), Notify::new()));
+    let app = Router::new()
+        .route("/mcp", any(mcp_endpoint))
+        .route("/.well-known/oauth-protected-resource/mcp", get(resource_metadata))
+        .route("/.well-known/oauth-authorization-server/tenant", get(auth_metadata))
+        .route("/tenant/register", post(register))
+        .route("/tenant/authorize", get(authorize))
+        .route("/tenant/token", post(token))
+        .with_state(fake.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    fake.0.lock().unwrap().base = base.clone();
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (base, fake)
+}
+
+struct Harness {
+    mcp: Mcp,
+    changes: Arc<AtomicUsize>,
+    _dir: tempfile::TempDir,
+    _vault: Vault,
+}
+
+fn harness(url: &str) -> Harness {
+    let dir = tempfile::tempdir().unwrap();
+    let (vault, _) = Vault::open(&dir.path().join("secrets"), SecretsBackend::File, "test".into());
+    let changes = Arc::new(AtomicUsize::new(0));
+    let counted = changes.clone();
+    let mcp = Mcp::start(dir.path().join("mcp-proxy.json"), vault.submitter(), move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+    });
+    let server = ServerConfig {
+        url: url.to_owned(),
+        headers: BTreeMap::from([("X-Static".into(), "yes".into())]),
+        oauth: Some(OAuthConfig::default()),
+    };
+    mcp.set_servers(BTreeMap::from([("docs".to_owned(), server)]));
+    Harness { mcp, changes, _dir: dir, _vault: vault }
+}
+
+/// What the user's browser does: open the page and follow the redirects back.
+async fn browse(url: &str) -> (StatusCode, String) {
+    let response = reqwest::get(url).await.unwrap();
+    (response.status(), response.text().await.unwrap())
+}
+
+async fn sign_in(mcp: &Mcp) {
+    let login = mcp.login("docs").await.unwrap();
+    let waiting = {
+        let mcp = mcp.clone();
+        let id = login.login_id.clone();
+        tokio::spawn(async move { mcp.login_finish(&id, None).await })
+    };
+    let (status, page) = browse(&login.authorization_url).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("signed in to the MCP server docs"), "{page}");
+    waiting.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn discovery_follows_the_401_to_the_authorization_server() {
+    let (base, _) = fake_server().await;
+    let http = reqwest::Client::new();
+    let discovery = oauth::discover(&http, &format!("{base}/mcp"), &BTreeMap::new()).await.unwrap();
+    assert_eq!(discovery.resource, format!("{base}/mcp"));
+    assert_eq!(discovery.scope.as_deref(), Some("tools"), "the 401's scope wins");
+    assert_eq!(discovery.server.token_endpoint, format!("{base}/tenant/token"));
+    assert_eq!(discovery.server.registration_endpoint, Some(format!("{base}/tenant/register")));
+    assert!(oauth::probe(&http, &format!("{base}/mcp"), &BTreeMap::new()).await.unwrap().is_some());
+}
+
+#[tokio::test]
+async fn sign_in_registers_a_client_and_the_proxy_streams_with_the_token() {
+    let (base, fake) = fake_server().await;
+    let harness = harness(&format!("{base}/mcp"));
+    let mcp = &harness.mcp;
+    assert_eq!(mcp.status().servers["docs"].state, McpAuthState::SignedOut);
+    assert!(mcp.signed_in().is_empty());
+
+    sign_in(mcp).await;
+    assert_eq!(mcp.status().servers["docs"].state, McpAuthState::SignedIn);
+    assert!(mcp.signed_in().contains("docs"));
+    assert!(harness.changes.load(Ordering::SeqCst) > 0, "the core heard of it");
+    {
+        let state = fake.0.lock().unwrap();
+        let redirect = mcp.redirect_uri().unwrap();
+        assert_eq!(state.registrations[0]["redirect_uris"], json!([redirect]));
+        assert_eq!(state.authorize_queries[0]["resource"], format!("{base}/mcp"));
+        assert_eq!(state.authorize_queries[0]["scope"], "tools");
+        assert_eq!(state.token_forms[0]["client_id"], "client-1");
+        assert_eq!(state.token_forms[0]["resource"], format!("{base}/mcp"));
+    }
+
+    let (url, authorization) = mcp.endpoint("docs", "thr_1").unwrap();
+    let client = reqwest::Client::new();
+    let mut response = client
+        .post(format!("{url}?debug=1"))
+        .header(header::AUTHORIZATION, &authorization)
+        .header("MCP-Protocol-Version", "2025-06-18")
+        .header("Last-Event-ID", "7")
+        .header(header::ACCEPT, "application/json, text/event-stream")
+        .body(r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()["mcp-session-id"], "session-1");
+    let first = response.chunk().await.unwrap().unwrap();
+    assert_eq!(&first[..], b"data: {\"first\":true}\n\n");
+    fake.1.notify_one();
+    let second = response.chunk().await.unwrap().unwrap();
+    assert_eq!(&second[..], b"data: {\"second\":true}\n\n");
+
+    let seen = fake.0.lock().unwrap().seen[0].clone();
+    assert_eq!(seen["authorization"], "Bearer access-1", "the proxy's token is replaced");
+    assert_eq!(seen["mcp-protocol-version"], "2025-06-18");
+    assert_eq!(seen["last-event-id"], "7");
+    assert_eq!(seen["x-static"], "yes");
+}
+
+#[tokio::test]
+async fn the_proxy_lets_in_only_its_own_tokens() {
+    let (base, _) = fake_server().await;
+    let harness = harness(&format!("{base}/mcp"));
+    let (url, authorization) = harness.mcp.endpoint("docs", "thr_1").unwrap();
+    let client = reqwest::Client::new();
+    let forged = authorization.replace("thr_1", "thr_2");
+    for header_value in [None, Some("Bearer nonsense"), Some(forged.as_str())] {
+        let mut request = client.post(&url).body("{}");
+        if let Some(value) = header_value {
+            request = request.header(header::AUTHORIZATION, value);
+        }
+        assert_eq!(request.send().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    }
+    // A good token for a server it has not signed in to says how to sign in.
+    let response =
+        client.post(&url).header(header::AUTHORIZATION, &authorization).send().await.unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(response.text().await.unwrap().contains("qcc mcp login docs"));
+}
+
+#[tokio::test]
+async fn a_refused_token_is_refreshed_and_the_request_sent_again() {
+    let (base, fake) = fake_server().await;
+    let harness = harness(&format!("{base}/mcp"));
+    let mcp = &harness.mcp;
+    sign_in(mcp).await;
+    // The server forgets the token it gave: only a refreshed one gets in.
+    fake.0.lock().unwrap().valid = "access-2".into();
+    fake.0.lock().unwrap().issued = 1;
+    let (url, authorization) = mcp.endpoint("docs", "thr_1").unwrap();
+    fake.1.notify_one();
+    let response = reqwest::Client::new()
+        .post(&url)
+        .header(header::AUTHORIZATION, &authorization)
+        .body("{}")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let state = fake.0.lock().unwrap();
+    let refresh = state.token_forms.last().unwrap();
+    assert_eq!(refresh["grant_type"], "refresh_token");
+    assert_eq!(refresh["resource"], format!("{base}/mcp"));
+    assert_eq!(state.seen.last().unwrap()["authorization"], "Bearer access-2");
+}
+
+#[tokio::test]
+async fn a_refresh_the_server_refuses_asks_for_a_new_sign_in() {
+    let (base, fake) = fake_server().await;
+    let harness = harness(&format!("{base}/mcp"));
+    let mcp = &harness.mcp;
+    sign_in(mcp).await;
+    {
+        let mut state = fake.0.lock().unwrap();
+        state.valid = "revoked".into();
+        state.refresh_ok = false;
+    }
+    let (url, authorization) = mcp.endpoint("docs", "thr_1").unwrap();
+    let response = reqwest::Client::new()
+        .post(&url)
+        .header(header::AUTHORIZATION, &authorization)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    let status = &mcp.status().servers["docs"];
+    assert_eq!(status.state, McpAuthState::Expired);
+    assert!(status.error.as_deref().unwrap().contains("invalid_grant"));
+    assert!(mcp.signed_in().is_empty());
+
+    mcp.logout("docs").unwrap();
+    assert_eq!(mcp.status().servers["docs"].state, McpAuthState::SignedOut);
+}
+
+#[tokio::test]
+async fn a_pasted_redirect_finishes_the_sign_in_and_tokens_survive_a_restart() {
+    let (base, fake) = fake_server().await;
+    let dir = tempfile::tempdir().unwrap();
+    let url = format!("{base}/mcp");
+    let start = || {
+        let (vault, _) =
+            Vault::open(&dir.path().join("secrets"), SecretsBackend::File, "test".into());
+        let mcp = Mcp::start(dir.path().join("mcp-proxy.json"), vault.submitter(), || {});
+        let server = ServerConfig {
+            url: url.clone(),
+            headers: BTreeMap::new(),
+            oauth: Some(OAuthConfig::default()),
+        };
+        mcp.set_servers(BTreeMap::from([("docs".to_owned(), server)]));
+        (mcp, vault)
+    };
+    let (mcp, _vault) = start();
+    let login = mcp.login("docs").await.unwrap();
+    // The browser is elsewhere: the user copies where it was sent back to.
+    let redirect = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap()
+        .get(&login.authorization_url)
+        .send()
+        .await
+        .unwrap();
+    let pasted = redirect.headers()[header::LOCATION].to_str().unwrap().to_owned();
+    let wrong_state = pasted.replace("state=", "state=x");
+    assert!(mcp.login_finish(&login.login_id, Some(&wrong_state)).await.is_err());
+    mcp.login_finish(&login.login_id, Some(&pasted)).await.unwrap();
+    assert!(mcp.signed_in().contains("docs"));
+    drop(mcp);
+
+    let (again, _vault) = start();
+    // The stored credentials are read on the secrets worker.
+    for _ in 0..100 {
+        if again.signed_in().contains("docs") {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(again.signed_in().contains("docs"));
+    assert_eq!(fake.0.lock().unwrap().registrations.len(), 1);
+}

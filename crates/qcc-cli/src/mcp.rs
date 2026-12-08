@@ -86,7 +86,7 @@ pub(crate) async fn run(
                     }
                 }
             };
-            settings.mcp_servers.insert(name, McpServerSettings { transport, disabled: false });
+            settings.mcp_servers.insert(name, McpServerSettings { transport, oauth: None, disabled: false });
         }
         McpCommand::Remove { name } => {
             if settings.mcp_servers.remove(&name).is_none() {
