@@ -7,7 +7,7 @@ import { fileLines, splitLines } from "../../state/sourceLines";
 import { utf16Offset, wordAt, wordChars } from "../../state/sourceText";
 import { settledEdits } from "../../state/stats";
 import { store, useApp } from "../../state/store";
-import { CopyButton, FileBase, Markdown } from "../../ui/kit";
+import { CopyButton, FileBase, HtmlPreview, Markdown } from "../../ui/kit";
 import { type SourceDocument, type TabProps, useTabPosition, useUi } from "../../ui/registry";
 import { errorMessage, formatSize } from "../../util/format";
 import { Button } from "@/components/ui/button";
@@ -29,8 +29,11 @@ type Read =
   | ({ state: "read" } & Loaded);
 type Loaded = { size: number; content: FileContent };
 
-function isMarkdown(path: string): boolean {
-  return /\.(md|markdown|mdx)$/i.test(path);
+/** How a file can be shown besides its source. */
+function renderingOf(path: string): "markdown" | "html" | null {
+  if (/\.(md|markdown|mdx)$/i.test(path)) return "markdown";
+  if (/\.html?$/i.test(path)) return "html";
+  return null;
 }
 
 /** Re-read when the agent settles an edit or ends a turn (it may have changed the file) and on `reload`; the old text stays meanwhile. */
@@ -116,14 +119,14 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
   const { path, line } = params;
   const { read, reload } = useFile(thread, path);
   const shown = read.state === "read" ? read : read.state === "reading" ? read.previous : undefined;
-  const markdown = isMarkdown(path);
+  const rendering = renderingOf(path);
   // Opened at a line: show the source, where the lines are.
   const [rendered, setRendered] = useState(line === undefined);
   useEffect(() => {
     if (line !== undefined) setRendered(false);
   }, [line, tab.opened]);
   const actions = useUi((snapshot) => snapshot.fileActions);
-  const asSource = !markdown || !rendered;
+  const asSource = rendering === null || !rendered;
   const text = shown?.content.kind === "text" ? shown.content.text : null;
   const lines = useMemo(() => (text === null ? null : fileLines(splitLines(text))), [text]);
   const document = useMemo<SourceDocument | null>(() => {
@@ -148,7 +151,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
         <CopyButton text={path} label="Copy the path" className="size-6" />
         <span className="flex-1" />
         {document && <SourceStatusList status={surface.status(document.id)} />}
-        {markdown && shown?.content.kind === "text" && (
+        {rendering && shown?.content.kind === "text" && (
           <span className="flex flex-none items-center rounded-md border bg-background p-0.5" role="group" aria-label="Show">
             {(["rendered", "source"] as const).map((mode) => (
               <Button
@@ -159,7 +162,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
                 className="h-5 px-2 text-xs text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground"
                 onClick={() => setRendered(mode === "rendered")}
               >
-                {mode === "rendered" ? "Rendered" : "Source"}
+                {mode === "source" ? "Source" : rendering === "html" ? "Preview" : "Rendered"}
               </Button>
             ))}
           </span>
@@ -193,6 +196,7 @@ export function FileViewer({ thread, params, tab }: TabProps<FileTabParams>) {
           opened={tab.opened}
           focus={caret}
           source={asSource}
+          rendering={rendering}
           document={document}
           surface={surface}
         />
@@ -214,6 +218,7 @@ function Content(props: {
   opened: number;
   focus: boolean;
   source: boolean;
+  rendering: "markdown" | "html" | null;
   document: SourceDocument | null;
   surface: SourceSurface;
 }) {
@@ -234,6 +239,9 @@ function Content(props: {
         </div>
       );
     case "text":
+      if (!props.source && props.rendering === "html") {
+        return <HtmlPreview html={content.text} title={path} fill />;
+      }
       if (!props.source) {
         const dir = path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
         return (

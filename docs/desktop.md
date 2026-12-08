@@ -319,6 +319,19 @@ A ` ```mermaid ` block in an agent's answer is drawn as a diagram (in the light 
 with a switch to the source. A block with an error is shown as source plus the error text. The
 library loads only when a diagram appears; HTML in labels and scripts are forbidden.
 
+### HTML mockups
+
+A ` ```html ` block in an agent's answer can be shown as the page it describes, with a switch
+between **Preview** and **Code**. A whole page (one starting with `<!doctype html>` or `<html>`)
+opens as a preview; a snippet opens as code, unless the block is marked ` ```html preview `. The
+preview is as tall as the page, up to a limit past which it scrolls. Its bar sets the page's width:
+as wide as the answer (**Fit**), **Mobile** (375 px), **Tablet** (768 px) or **Desktop** (1280 px);
+a page wider than the answer is shrunk to fit. A button shows it full screen.
+
+The page is drawn in a sandboxed frame: its scripts never run, it loads nothing from the network
+or the app (only inline styles and `data:` pictures and fonts), forms do not submit and links go
+nowhere. Ask the agent for a self-contained page.
+
 ### Changes
 
 The list of changed files and the combined diff: for a thread in a worktree, everything it did; for
@@ -373,7 +386,10 @@ with **Show the whole file** the whole file does. **Ctrl+click** and **F12** go 
 A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the thread,
 read only: text with line numbers, highlighted by its language (files over 5,000 lines stay
 plain), at the line asked for, which is marked and scrolled to. A markdown file is drawn, with a
-switch to its source; its links to other files of the directory open them too. A picture is shown
+switch to its source; its links to other files of the directory open them too. An HTML file
+(`.html`, `.htm`) has a **Preview** beside its source, the same as an
+[HTML mockup](#html-mockups) in an answer; it shows only what the file holds, not the styles or
+pictures next to it, and follows the file when it is read again. A picture is shown
 as itself; a binary file, or text over 2 MiB, only says its size. The header has the path, a
 button that copies it, **Open in editor** (the editor of [Open in editor](#open-in-editor), on that
 file) and a button that reads the file again. The file is also read again as the agent edits
