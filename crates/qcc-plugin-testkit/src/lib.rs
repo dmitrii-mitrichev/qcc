@@ -25,15 +25,16 @@ use qcc_domain::{
 };
 use qcc_plugin_host::services::{KvStore, ProcessBackend};
 use qcc_plugin_host::{
-    Grant, Manifest, PluginError, PluginHandle, PluginHost, PluginRequest, Services, SessionStart,
+    Grant, Manifest, PluginError, PluginHandle, PluginHost, Services, SessionStart,
 };
 /// What a test asks of a provider beyond a session's own requests, and its answers.
 pub use qcc_plugin_host::{Outcome, ProviderRequest};
 use qcc_runtime::{GrammarViolation, NewThread, Resolved, SequentialMint, ThreadEngine, Timeline};
 
+pub use bench::home_folder;
 pub use bench::{Bench, BenchBuilder, Daemon, Network};
 pub use qcc_plugin_host::{
-    HttpReply, HttpRequest, SecretValue, ThreadSummary, ThreadsAnswer, ThreadsCall,
+    HttpReply, HttpRequest, PluginRequest, SecretValue, ThreadSummary, ThreadsAnswer, ThreadsCall,
 };
 pub use scripted::{ScriptStep, ScriptedProcesses, message_key, script_from_recording};
 
@@ -541,29 +542,34 @@ impl Harness {
     /// Compare the timeline with a recorded one. Run with `QCC_UPDATE_GOLDEN=1` to
     /// record.
     pub fn assert_golden(&self, path: impl AsRef<Path>) {
-        let path = path.as_ref();
-        let actual = self.rendered().join("\n") + "\n";
-        if std::env::var_os("QCC_UPDATE_GOLDEN").is_some() {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).expect("golden directory");
-            }
-            std::fs::write(path, &actual).expect("write golden file");
-            return;
+        assert_golden_text(path, &(self.rendered().join("\n") + "\n"));
+    }
+}
+
+/// Compare `actual` with the text recorded at `path`. Run with `QCC_UPDATE_GOLDEN=1`
+/// to record.
+pub fn assert_golden_text(path: impl AsRef<Path>, actual: &str) {
+    let path = path.as_ref();
+    if std::env::var_os("QCC_UPDATE_GOLDEN").is_some() {
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).expect("golden directory");
         }
-        let expected = std::fs::read_to_string(path).unwrap_or_else(|error| {
-            panic!("{}: {error}; record it with QCC_UPDATE_GOLDEN=1", path.display())
-        });
-        if expected != actual {
-            let line = expected.lines().zip(actual.lines()).position(|(e, a)| e != a);
-            let line = line.unwrap_or(expected.lines().count().min(actual.lines().count()));
-            panic!(
-                "timeline differs from {} at line {}:\n  expected: {}\n  actual:   {}\n\
-                 re-record with QCC_UPDATE_GOLDEN=1 if the change is intended",
-                path.display(),
-                line + 1,
-                expected.lines().nth(line).unwrap_or("<end>"),
-                actual.lines().nth(line).unwrap_or("<end>"),
-            );
-        }
+        std::fs::write(path, actual).expect("write golden file");
+        return;
+    }
+    let expected = std::fs::read_to_string(path).unwrap_or_else(|error| {
+        panic!("{}: {error}; record it with QCC_UPDATE_GOLDEN=1", path.display())
+    });
+    if expected != actual {
+        let line = expected.lines().zip(actual.lines()).position(|(e, a)| e != a);
+        let line = line.unwrap_or(expected.lines().count().min(actual.lines().count()));
+        panic!(
+            "{} differs at line {}:\n  expected: {}\n  actual:   {}\n\
+             re-record with QCC_UPDATE_GOLDEN=1 if the change is intended",
+            path.display(),
+            line + 1,
+            expected.lines().nth(line).unwrap_or("<end>"),
+            actual.lines().nth(line).unwrap_or("<end>"),
+        );
     }
 }

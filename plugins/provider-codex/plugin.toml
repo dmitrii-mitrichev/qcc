@@ -2,7 +2,7 @@ id = "provider-codex"
 name = "Codex"
 description = "Runs Codex sessions through the codex CLI."
 version = "0.1.0"
-api = "0.13"
+api = "0.14"
 wasm = "plugin.wasm"
 
 [permissions]
@@ -10,3 +10,7 @@ deltas = true
 # Model probes are cut off after a while.
 timers = true
 process = ["codex"]
+# Its own memory, `~/.codex/memories/MEMORY.md`: read only when the user imports it
+# into qcc's memory.
+files = true
+home-files = [".codex/memories"]

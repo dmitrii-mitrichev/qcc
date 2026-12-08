@@ -75,6 +75,37 @@ impl Node {
         self.with("value", value.into())
     }
 
+    /// Make a `button` quiet: for actions beside the main one.
+    pub fn ghost(self) -> Self {
+        self.with("style", "ghost")
+    }
+
+    /// Make the rows of a `table` open something: a click on row `n` sends
+    /// `action` with `values[n]`.
+    pub fn on_row(
+        self,
+        action: impl Into<String>,
+        values: impl IntoIterator<Item = String>,
+    ) -> Self {
+        let values: Vec<String> = values.into_iter().collect();
+        self.with("action", action.into()).with("values", values)
+    }
+
+    /// Mark the row of a `table` whose value is `value` as the one shown.
+    pub fn selected(self, value: impl Into<String>) -> Self {
+        self.with("selected", value.into())
+    }
+
+    /// Let a form `field` take several lines.
+    pub fn multiline(self) -> Self {
+        self.with("multiline", true)
+    }
+
+    /// A hint shown in an empty form `field`.
+    pub fn placeholder(self, placeholder: impl Into<String>) -> Self {
+        self.with("placeholder", placeholder.into())
+    }
+
     pub fn to_value(&self) -> Value {
         Value::Object(self.0.clone())
     }
@@ -208,6 +239,62 @@ pub fn settings(label: impl Into<String>) -> Node {
     Node::new("settings", json!({ "label": label.into() }))
 }
 
+/// A row of tabs, `(value, label)`, one of them `selected`: `action` arrives with
+/// the value of the tab the user picks.
+pub fn tabs<V: Into<String>, L: Into<String>>(
+    options: impl IntoIterator<Item = (V, L)>,
+    selected: impl Into<String>,
+    action: impl Into<String>,
+) -> Node {
+    let options: Vec<Value> = options
+        .into_iter()
+        .map(|(value, label)| json!({ "value": value.into(), "label": label.into() }))
+        .collect();
+    Node::new(
+        "tabs",
+        json!({ "options": options, "value": selected.into(), "action": action.into() }),
+    )
+}
+
+/// Fields the user fills in and submits at once. `action` arrives with a JSON
+/// object of the `field`s inside, by name, with their text. `id` tells one form
+/// from another: a form with a new id starts again from its fields' values.
+pub fn form(
+    id: impl Into<String>,
+    submit: impl Into<String>,
+    action: impl Into<String>,
+    nodes: impl IntoIterator<Item = Node>,
+) -> Node {
+    Node::new(
+        "form",
+        json!({
+            "id": id.into(),
+            "submit": submit.into(),
+            "action": action.into(),
+            "children": children(nodes),
+        }),
+    )
+}
+
+/// A text field of a `form`, starting with `value`. Outside a form it is not drawn.
+pub fn field(name: impl Into<String>, label: impl Into<String>, value: impl Into<String>) -> Node {
+    Node::new("field", json!({ "name": name.into(), "label": label.into(), "value": value.into() }))
+}
+
+/// A field of a `form` that is a choice among `options`, `(value, label)`.
+pub fn choice_field<V: Into<String>, L: Into<String>>(
+    name: impl Into<String>,
+    label: impl Into<String>,
+    options: impl IntoIterator<Item = (V, L)>,
+    value: impl Into<String>,
+) -> Node {
+    let options: Vec<Value> = options
+        .into_iter()
+        .map(|(value, label)| json!({ "value": value.into(), "label": label.into() }))
+        .collect();
+    field(name, label, value).with("options", options)
+}
+
 /// An on/off switch: `action` arrives with `"true"` or `"false"`, what it is now.
 pub fn switch(label: impl Into<String>, on: bool, action: impl Into<String>) -> Node {
     Node::new("switch", json!({ "label": label.into(), "checked": on, "action": action.into() }))
@@ -228,6 +315,9 @@ mod tests {
             select("Agent", [("codex", "Codex")], "codex", "agent"),
             switch("On", true, "on"),
             link("a.rs:3", "thr_1", Some("a.rs"), Some(3)),
+            tabs([("a", "A")], "a", "tab"),
+            form("f1", "Save", "save", [field("title", "Title", "x").multiline()]),
+            table(["x"], [vec!["1".to_owned()]]).on_row("open", ["id1".to_owned()]).selected("id1"),
         ]);
         assert_eq!(
             tree.to_value(),
@@ -246,6 +336,14 @@ mod tests {
                       "options": [{ "value": "codex", "label": "Codex" }] },
                     { "type": "switch", "label": "On", "checked": true, "action": "on" },
                     { "type": "link", "label": "a.rs:3", "thread": "thr_1", "path": "a.rs", "line": 3 },
+                    { "type": "tabs", "options": [{ "value": "a", "label": "A" }], "value": "a",
+                      "action": "tab" },
+                    { "type": "form", "id": "f1", "submit": "Save", "action": "save", "children": [
+                        { "type": "field", "name": "title", "label": "Title", "value": "x",
+                          "multiline": true },
+                    ]},
+                    { "type": "table", "columns": ["x"], "rows": [["1"]], "action": "open",
+                      "values": ["id1"], "selected": "id1" },
                 ],
             })
         );

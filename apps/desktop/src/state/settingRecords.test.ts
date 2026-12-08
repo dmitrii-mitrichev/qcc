@@ -4,8 +4,8 @@ import type { SettingColumn } from "../api/protocol.gen";
 import { parseRecords, pluginSecretProblem, secretAllowed, serializeRecords } from "./settingRecords";
 
 const columns: SettingColumn[] = [
-  { id: "url", label: "URL", kind: "text" },
-  { id: "token", label: "Token", kind: "secret", default: "GITLAB_TOKEN" },
+  { id: "url", label: "URL", kind: { type: "text" } },
+  { id: "token", label: "Token", kind: { type: "secret" }, default: "GITLAB_TOKEN" },
 ];
 
 describe("records settings", () => {

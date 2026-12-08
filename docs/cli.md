@@ -14,8 +14,9 @@ Inside an agent session started by qcc, `QCC_THREAD_ID` holds the session's thre
 spawn` makes new threads its children, and plugin commands act on it by default.
 
 Plugins add commands of their own, run as `qcc <plugin> <command> [--thread <id>]
-[--<param> <value>]…`; `qcc command list` shows what is installed. The bundled ones are described
-with their plugins, for example [`handoff` and `review`](orchestration.md#the-orchestration-plugin).
+[--<param> <value>]…`; a `--<param>` with no value after it is `true`, as in `qcc memory import
+codex --dry-run`. `qcc command list` shows what is installed. The bundled ones are described with
+their plugins, for example [`handoff` and `review`](orchestration.md#the-orchestration-plugin).
 
 ## qcc daemon
 

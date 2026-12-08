@@ -15,6 +15,7 @@ use qcc_domain::{
 use qcc_domain::{CommentAuthor, DiffSide, LineComment};
 use qcc_domain::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 use qcc_domain::{LimitStatus, LimitWindow, RateLimits};
+use qcc_domain::{MemoryKind, NativeMemoryItem, NativeMemoryReport, NativeMemorySkip};
 use qcc_domain::{Question, QuestionOption};
 use qcc_domain::{SubAgent, Todo, TodoStatus, WaitKind, WaitReport};
 use qcc_domain::{is_icon_name, plausible_icon};
@@ -349,6 +350,7 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                 rate_limits: p.capabilities.rate_limits,
                 fork: fork_from_wit(p.capabilities.fork),
                 native_memory: native_memory_from_wit(p.capabilities.native_memory),
+                read_native_memory: p.capabilities.read_native_memory,
                 permission_modes: p
                     .capabilities
                     .permission_modes
@@ -429,6 +431,13 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                             kind: match column.kind {
                                 wit::SettingColumnKind::Text => SettingColumnKind::Text,
                                 wit::SettingColumnKind::Secret => SettingColumnKind::Secret,
+                                wit::SettingColumnKind::Provider => SettingColumnKind::Provider,
+                                wit::SettingColumnKind::Model(provider) => {
+                                    SettingColumnKind::Model { provider }
+                                }
+                                wit::SettingColumnKind::Effort((provider, model)) => {
+                                    SettingColumnKind::Effort { provider, model }
+                                }
                             },
                             default: column.default,
                         })
@@ -573,6 +582,7 @@ pub(crate) fn provider_info(info: ProviderInfo) -> wit::ProviderInfo {
                 ForkSupport::Any => wit::ForkSupport::Any,
             },
             native_memory: native_memory_to_wit(c.native_memory),
+            read_native_memory: c.read_native_memory,
         },
         icon: info.icon,
     }
@@ -760,6 +770,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         wit::Outcome::SessionContext(context) => {
             Outcome::SessionContext { text: context.text, replaces_memory: context.replaces_memory }
         }
+        wit::Outcome::NativeMemory(read) => {
+            Outcome::NativeMemory(native_memory_from_wit_read(read))
+        }
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,
     }
@@ -898,6 +911,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                 ProviderRequest::ListSkills { cwd } => wit::ProviderRequest::ListSkills(cwd),
                 ProviderRequest::ListCommands { cwd } => wit::ProviderRequest::ListCommands(cwd),
                 ProviderRequest::ReadRateLimits => wit::ProviderRequest::ReadRateLimits,
+                ProviderRequest::ReadNativeMemory => wit::ProviderRequest::ReadNativeMemory,
             },
             provider: provider.0,
         }),
@@ -954,6 +968,13 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                 request,
                 provider: provider.0,
                 answer: answer.map(|models| models.into_iter().map(model_info).collect()),
+            })
+        }
+        PluginRequest::NativeMemoryRead { request, provider, answer } => {
+            wit::Event::NativeMemoryRead(wit::NativeMemoryRead {
+                request,
+                provider: provider.0,
+                answer: answer.map(native_memory_to_wit_read),
             })
         }
         PluginRequest::ThreadDiff { request, thread, answer } => {
@@ -1071,6 +1092,76 @@ fn wait(wait: wit::AgentWait) -> WaitReport {
         at: wait.at,
         after_ms: wait.after_ms,
         every: wait.every,
+    }
+}
+
+fn memory_kind_from_wit(kind: wit::MemoryKind) -> MemoryKind {
+    match kind {
+        wit::MemoryKind::Preference => MemoryKind::Preference,
+        wit::MemoryKind::Fact => MemoryKind::Fact,
+        wit::MemoryKind::Lesson => MemoryKind::Lesson,
+        wit::MemoryKind::Reference => MemoryKind::Reference,
+    }
+}
+
+fn memory_kind_to_wit(kind: MemoryKind) -> wit::MemoryKind {
+    match kind {
+        MemoryKind::Preference => wit::MemoryKind::Preference,
+        MemoryKind::Fact => wit::MemoryKind::Fact,
+        MemoryKind::Lesson => wit::MemoryKind::Lesson,
+        MemoryKind::Reference => wit::MemoryKind::Reference,
+    }
+}
+
+fn native_memory_from_wit_read(read: wit::NativeMemoryReport) -> NativeMemoryReport {
+    NativeMemoryReport {
+        items: read
+            .items
+            .into_iter()
+            .map(|item| NativeMemoryItem {
+                origin: item.origin,
+                kind: memory_kind_from_wit(item.kind),
+                title: item.title,
+                body: item.body,
+                why: item.why,
+                tags: item.tags,
+                dir: item.dir,
+                user_without_dir: item.user_without_dir,
+                created_at: item.created_at,
+                session: item.session,
+            })
+            .collect(),
+        skipped: read
+            .skipped
+            .into_iter()
+            .map(|skip| NativeMemorySkip { origin: skip.origin, reason: skip.reason })
+            .collect(),
+    }
+}
+
+fn native_memory_to_wit_read(read: NativeMemoryReport) -> wit::NativeMemoryReport {
+    wit::NativeMemoryReport {
+        items: read
+            .items
+            .into_iter()
+            .map(|item| wit::NativeMemoryItem {
+                origin: item.origin,
+                kind: memory_kind_to_wit(item.kind),
+                title: item.title,
+                body: item.body,
+                why: item.why,
+                tags: item.tags,
+                dir: item.dir,
+                user_without_dir: item.user_without_dir,
+                created_at: item.created_at,
+                session: item.session,
+            })
+            .collect(),
+        skipped: read
+            .skipped
+            .into_iter()
+            .map(|skip| wit::NativeMemorySkip { origin: skip.origin, reason: skip.reason })
+            .collect(),
     }
 }
 

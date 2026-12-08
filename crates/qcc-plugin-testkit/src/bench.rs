@@ -13,6 +13,39 @@ use qcc_plugin_host::{
 
 pub use qcc_plugin_host::Outcome;
 
+/// A daemon that serves the plugin's `files` calls on the home folder from `root`,
+/// a folder of fixtures, and refuses every other call.
+pub fn home_folder(
+    root: std::path::PathBuf,
+) -> impl Fn(&ThreadsCall) -> Result<ThreadsAnswer, String> + Send + Sync + 'static {
+    use qcc_plugin_host::FileRoot;
+    move |call| match call {
+        ThreadsCall::ListFiles { root: FileRoot::Home, dir } => {
+            let mut names: Vec<String> = std::fs::read_dir(root.join(dir))
+                .map(|entries| {
+                    entries.flatten().filter_map(|e| e.file_name().into_string().ok()).collect()
+                })
+                .unwrap_or_default();
+            names.sort();
+            Ok(ThreadsAnswer::Names(names))
+        }
+        ThreadsCall::ReadFile { root: FileRoot::Home, path } => {
+            Ok(ThreadsAnswer::File(std::fs::read_to_string(root.join(path)).ok()))
+        }
+        ThreadsCall::FileHead { root: FileRoot::Home, path, max_bytes } => {
+            let text = std::fs::read_to_string(root.join(path)).ok().map(|text| {
+                let mut end = text.len().min(*max_bytes as usize);
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                text[..end].to_owned()
+            });
+            Ok(ThreadsAnswer::File(text))
+        }
+        other => Err(format!("unexpected {other:?}")),
+    }
+}
+
 /// What the test answers for the daemon: the plugin's `threads` and `comments` calls.
 pub type Daemon = Arc<dyn Fn(&ThreadsCall) -> Result<ThreadsAnswer, String> + Send + Sync>;
 

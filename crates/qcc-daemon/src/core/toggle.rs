@@ -34,6 +34,7 @@ fn permissions_info(permissions: &Permissions) -> PluginPermissions {
         session_context: permissions.session_context,
         native_memory: permissions.native_memory,
         project_keys: permissions.project_keys,
+        read_native_memory: permissions.read_native_memory,
         process: permissions.process.clone(),
         home_files: permissions.home_files.clone(),
         secrets: permissions.secrets.clone(),

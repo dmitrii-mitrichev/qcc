@@ -3,6 +3,7 @@
 
 pub mod bridge;
 pub mod limits;
+pub mod memory;
 pub mod models;
 mod probe;
 pub mod skills;
@@ -47,6 +48,7 @@ impl Provider for Codex {
                 rate_limits: true,
                 fork: ForkSupport::Any,
                 native_memory: NativeMemory::Switchable,
+                read_native_memory: true,
             },
         }
     }
@@ -129,6 +131,10 @@ impl Provider for Codex {
 
     fn rate_limits(&mut self) -> Result<Reply<RateLimits>, String> {
         self.probe(limits::requests(), limits::probe())
+    }
+
+    fn read_native_memory(&mut self) -> Result<Reply<NativeMemoryReport>, String> {
+        Ok(Reply::Now(memory::read_host()))
     }
 }
 

@@ -1,0 +1,105 @@
+{
+  "items": [
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Review and fix the app's build pipeline/preferences/1",
+      "kind": "preference",
+      "title": "The user wants the full check run before any commit, not just the changed crate's tests.",
+      "why": "safe for this checkout while the CI layout stays the same",
+      "tags": [
+        "ci",
+        "integration",
+        "flaky",
+        "retry",
+        "postgres"
+      ],
+      "dir": "/work/app",
+      "user_without_dir": true
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Review and fix the app's build pipeline/preferences/2",
+      "kind": "preference",
+      "title": "When a job is flaky, the user asked to find the cause rather than add retries -> look at timing and shared state first.",
+      "body": "When a job is flaky, the user asked to find the cause rather than add retries -> look at timing and shared state first. Retries only hide it.",
+      "why": "safe for this checkout while the CI layout stays the same",
+      "tags": [
+        "ci",
+        "integration",
+        "flaky",
+        "retry",
+        "postgres"
+      ],
+      "dir": "/work/app",
+      "user_without_dir": true
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Review and fix the app's build pipeline/knowledge/1",
+      "kind": "fact",
+      "title": "The integration job needs Postgres 16 from the compose file in `ci/`; `ci/up.sh` starts it.",
+      "why": "safe for this checkout while the CI layout stays the same",
+      "tags": [
+        "ci",
+        "integration",
+        "flaky",
+        "retry",
+        "postgres"
+      ],
+      "dir": "/work/app"
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Review and fix the app's build pipeline/knowledge/2",
+      "kind": "fact",
+      "title": "`./scripts/check.sh` is the same check CI runs.",
+      "why": "safe for this checkout while the CI layout stays the same",
+      "tags": [
+        "ci",
+        "integration",
+        "flaky",
+        "retry",
+        "postgres"
+      ],
+      "dir": "/work/app"
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Live check of the bridge in a temporary folder/preferences/1",
+      "kind": "preference",
+      "title": "Reply with exactly the word asked for.",
+      "why": "only for this live check",
+      "tags": [
+        "probe"
+      ],
+      "dir": "/tmp/live-check.Ab12",
+      "user_without_dir": true
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Live check of the bridge in a temporary folder/knowledge/1",
+      "kind": "fact",
+      "title": "The probe folder is empty.",
+      "why": "only for this live check",
+      "tags": [
+        "probe"
+      ],
+      "dir": "/tmp/live-check.Ab12"
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Old service on a folder since removed/preferences/1",
+      "kind": "preference",
+      "title": "Commit messages in English, in the imperative.",
+      "why": "only while the service lives there",
+      "dir": "/gone/service",
+      "user_without_dir": true
+    },
+    {
+      "origin": "~/.codex/memories/MEMORY.md#Old service on a folder since removed/knowledge/1",
+      "kind": "fact",
+      "title": "The service listened on port 8080.",
+      "why": "only while the service lives there",
+      "dir": "/gone/service"
+    }
+  ],
+  "skipped": [
+    {
+      "origin": "~/.codex/memories/MEMORY.md#A group without a folder",
+      "reason": "the group names no folder (applies_to: cwd=)"
+    }
+  ]
+}

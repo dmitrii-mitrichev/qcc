@@ -28,13 +28,27 @@ The contract is `wit/plugin.wit`; how the pieces fit together is in
 A plugin can add its own screen and thread tab to the app, and draw timeline items of its own
 kind. It does not send markup or code; it answers with a tree of nodes from a fixed set (`stack`,
 `row`, `heading`, `text`, `markdown`, `code`, `badge`, `keyValues`, `table`, `button`, `input`,
-`select`, `switch`, `link`, `settings`, `divider`). The app draws the nodes it knows and skips the
+`select`, `switch`, `tabs`, `form`, `field`, `link`, `settings`, `divider`). The app draws the nodes it knows and skips the
 rest. A `link` opens a place of the app: a thread, or with `path` (and `line`) that file of the
 thread's changes; a plugin names the place and cannot point anywhere else. A `settings` button
 (`ui::settings(label)`) opens the Plugins tab of the "Settings" screen with the plugin's own card unfolded, for a problem the user
 fixes there; it opens no other plugin's. A `select`
 sends its action with the value picked, a `switch` with `true` or `false`, and an `input` given a
 value starts with it and keeps what was submitted: enough for a small settings form.
+
+For a screen with more to it:
+
+- `ui::tabs([(id, label)…], current, action)` draws a tab bar and sends its action with the tab
+  picked; the plugin draws the tab's content after it.
+- `ui::form(id, submit, action, fields)` gathers its `ui::field(name, label, value)` (one line,
+  `.multiline()`, or `ui::choice_field` with options) and sends one action whose value is a JSON
+  object of name → text. A form with another `id` starts from the values given, so an edit form
+  per entry does not keep what was typed into the last one.
+- A table with `.on_row(action, values)` is clickable: a click on row *n* sends the action with
+  `values[n]`, and `.selected(value)` marks the row shown.
+- A button can be `.ghost()`, for secondary actions beside a primary one.
+
+The `memory` plugin's screen (`plugins/memory/src/view.rs`) uses all of these.
 
 ```rust
 use qcc_plugin_sdk::{prelude::*, ui};   // feature "ui"
@@ -148,7 +162,8 @@ at a thread's changes when its agent is done and comments on them:
   user's home folder, but only inside the folders the manifest names in
   `home-files = [".config/opencode", …]` (relative to the home; a link inside may lead elsewhere in
   the home, not out of it). The app and `qcc plugin list` show those folders among the plugin's
-  permissions.
+  permissions. `files::head` reads only the start of a file, however large (up to `max-bytes`,
+  1 MiB at most, never cutting a character): the first lines of an agent's session log, say.
 - **An agent's skills and commands** (provider capabilities `list-skills`, `list-commands`):
   `Provider::skills` and `Provider::commands` answer what the agent finds by itself, in a thread's
   working directory when `cwd` is given. A skill's `origin` says whether the user has it (`installed`:
@@ -268,6 +283,15 @@ plugin keeps [memory](memory.md):
   main repository's remote, normalised (`github.com/owner/repo`); without a remote, `path:` and the
   main repository's real path; outside git, `path:` and the real path of the qcc project folder
   around it, or of the directory itself. `root` is that real path.
+- **Reading the agents' memory** (permission `read-native-memory`): a provider that declares
+  `ProviderCapabilities::read_native_memory` answers `Provider::read_native_memory` with what its
+  agent keeps in its own memory, parsed without a model: a `NativeMemoryReport` of items (kind,
+  title, text, why, tags, the folder it is about or `user_without_dir`, where it came from) and the
+  files it left out with the reason. A plugin with the permission lists such providers with
+  `agent_memory::providers()` and asks one with `agent_memory::read(provider)`; the answer comes
+  later in `Plugin::on_native_memory_read`, matched by the request number `read` returned. The
+  provider reads the files through `files` with `home-files`, so the user sees which folders it
+  may read. The `memory` plugin uses it for `qcc memory import`.
 
 ## Settings
 
@@ -287,8 +311,12 @@ plugins that talk to services:
   to set, replace and delete it, which write to the secret store at once. The daemon refuses a name
   the plugin's `secrets` permission does not cover.
 - **`records(columns)`**: a list of rows, which the app edits as a small table with Add and
-  Remove. A column (`SettingColumn`) is `text` or `secret`, and may have a default for an empty
-  cell; a `secret` column is drawn like a `secret` setting, its status under each cell. The value
+  Remove and arrows to reorder. A column (`SettingColumn`) is `text`, `secret`, `provider`,
+  `model(provider column)` or `effort(provider column, model column)`, and may have a default for
+  an empty cell; a `secret` column is drawn like a `secret` setting, its status under each cell,
+  and the last three are picked from the agents qcc runs, their models and those models' efforts,
+  like the settings of the same kinds. A model column names the column holding its provider, so
+  each row picks from its own agent's models. The value
   the plugin receives is a JSON array of objects keyed by column id, empty cells left out:
   `[{"url": "https://gitlab.com"}, {"url": "https://gitlab.example.com", "token": "GITLAB_WORK"}]`.
   On the command line rows can be written the short way — rows separated by commas, semicolons or

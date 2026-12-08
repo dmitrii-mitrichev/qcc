@@ -439,6 +439,7 @@ pub fn plugin(plugin: &PluginInfo) -> String {
         ("session-context", permissions.session_context),
         ("native-memory", permissions.native_memory),
         ("project-keys", permissions.project_keys),
+        ("read-native-memory", permissions.read_native_memory),
     ] {
         if on {
             granted.push(name.to_owned());

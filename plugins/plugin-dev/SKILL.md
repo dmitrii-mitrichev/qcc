@@ -251,8 +251,9 @@ Each line: what, how in the SDK, and the permission it needs.
 
 - **Commands** for the CLI and the palette: `Commands` (`commands`, `run`); none.
 - **Views** from UI nodes (`stack`, `row`, `heading`, `text`, `markdown`, `code`,
-  `badge`, `key_values`, `table`, `button`, `input`, `select`, `switch`, `link`,
-  `settings`, `divider` in `qcc_plugin_sdk::ui`): `Ui` (`views`, `render`, `action`),
+  `badge`, `key_values`, `table`, `button`, `input`, `select`, `switch`, `tabs`,
+  `form` with `field`s, `link`, `settings`, `divider` in `qcc_plugin_sdk::ui`; a table
+  with `.on_row(action, values)` is clickable): `Ui` (`views`, `render`, `action`),
   placement `App` (a screen of its own), `ThreadTab` (a tab of the thread) or
   `ThreadPanel` (the panel beside it), scope `AllThreads` or `OwnThreads` (threads of
   the plugin's own agents); none.
@@ -280,9 +281,12 @@ Each line: what, how in the SDK, and the permission it needs.
 - **The user's secrets**: `secrets::get(name, thread)`; `secrets = ["MY_TOKEN", "MY_*"]`.
 - **Processes**: `process::spawn`, output and exit to `on_process`;
   `process = ["git"]` (exact executable names, looked up in the daemon's `PATH`).
-- **Files**: `files::read/list` in a thread's directory, the plugin's own
+- **Files**: `files::read/list/head` in a thread's directory, the plugin's own
   `<data>/plugin-data/<id>`, or listed home folders; `files = true`, plus
   `home-files = [".config/x"]` for the home.
+- **The agents' own memory**: `agent_memory::providers/read`, the answer to
+  `on_native_memory_read`; `read-native-memory = true`. A provider offers it with
+  the capability `read_native_memory` and `Provider::read_native_memory`.
 - **Threads**: create, read, message and watch threads, their diffs and changes,
   agents and models (`threads::…`, answers to `on_thread_settled`, `on_thread_diff`,
   `on_thread_changes`, `on_provider_models`); `threads = true`.

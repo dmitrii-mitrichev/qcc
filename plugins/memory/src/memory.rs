@@ -3,8 +3,10 @@
 
 use serde_json::{Value, json};
 
+use crate::import::{self, Candidate, Link, Plan, Skipped};
 use crate::model::{
-    Action, Confidence, DAY_MS, Entry, Event, Kind, Links, Scope, Source, Status, review_after,
+    Action, Confidence, DAY_MS, Entry, Event, Imported, Kind, Links, Scope, Source, Status,
+    review_after,
 };
 use crate::search;
 use crate::secrets;
@@ -28,6 +30,8 @@ pub struct Caller {
     pub cwd: Option<String>,
     /// The key of the project the caller works in, or names.
     pub project: Option<String>,
+    /// The provider of the caller's thread, when known.
+    pub provider: Option<String>,
     pub now: u64,
 }
 
@@ -96,6 +100,145 @@ impl<B: Backend> Memory<B> {
         Self { store }
     }
 
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> + Clone {
+        self.store.entries()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Entry> {
+        self.store.get(id)
+    }
+
+    /// The journal, oldest first.
+    pub fn events(&self) -> &[Event] {
+        self.store.events()
+    }
+
+    pub fn history(&self, id: &str) -> Vec<&Event> {
+        self.store.history(id)
+    }
+
+    /// Whether event `seq` was taken back already.
+    pub fn is_undone(&self, seq: u64) -> bool {
+        self.store.events().iter().any(|event| event.action == Action::Undone(seq))
+    }
+
+    /// What importing `candidates` from `provider` would add and leave out now.
+    pub fn plan_import(
+        &self,
+        provider: &str,
+        candidates: Vec<Candidate>,
+        skipped: Vec<Skipped>,
+    ) -> Plan {
+        import::plan(provider, self.store.entries(), candidates, skipped, fit_import)
+    }
+
+    /// Add what `plan` says: one event per batch of entries, so that a large
+    /// import keeps each journal segment within what `kv` holds.
+    pub fn import(&mut self, caller: &Caller, plan: &Plan) -> Result<Answer, String> {
+        const BATCH: usize = 40;
+        let mut events = Vec::new();
+        let mut made = Vec::new();
+        let mut taken: Vec<String> = Vec::new();
+        for batch in plan.add.chunks(BATCH) {
+            let mut changes = Vec::new();
+            for planned in batch {
+                let candidate = &planned.candidate;
+                let id = self.fresh_id(caller.now, &taken);
+                taken.push(id.clone());
+                let mut entry = Entry {
+                    id,
+                    scope: planned.scope,
+                    project: planned.project.clone(),
+                    kind: candidate.kind,
+                    title: candidate.title.clone(),
+                    body: candidate.body.clone(),
+                    why: candidate.why.clone(),
+                    tags: candidate.tags.clone(),
+                    refs: Vec::new(),
+                    confidence: Confidence::Low,
+                    status: Status::Active,
+                    reason: None,
+                    links: Links::default(),
+                    source: Source {
+                        thread: None,
+                        cwd: None,
+                        provider: Some(plan.provider.clone()),
+                        session: candidate.session.clone(),
+                        import: Some(Imported {
+                            origin: candidate.origin.clone(),
+                            hash: planned.hash.clone(),
+                        }),
+                    },
+                    created_at: candidate.created_at.unwrap_or(caller.now),
+                    updated_at: caller.now,
+                    invalid_at: None,
+                    confirmed_at: None,
+                    confirmations: 0,
+                    used_at: None,
+                    uses: 0,
+                    review_after: review_after(candidate.kind, caller.now),
+                    seq: 0,
+                };
+                match &planned.link {
+                    Link::New => {}
+                    Link::Supersedes(old) => {
+                        let before = self.entry(old)?.clone();
+                        let mut after = before.clone();
+                        after.status = Status::Superseded;
+                        after.invalid_at = Some(caller.now);
+                        after.updated_at = caller.now;
+                        after.links.superseded_by = Some(entry.id.clone());
+                        entry.links.supersedes.push(before.id.clone());
+                        changes.push((Some(before), after));
+                    }
+                    Link::Contradicts(old) => {
+                        let before = self.entry(old)?.clone();
+                        let mut after = before.clone();
+                        after.links.contradicts.push(entry.id.clone());
+                        after.updated_at = caller.now;
+                        entry.links.contradicts.push(before.id.clone());
+                        changes.push((Some(before), after));
+                    }
+                }
+                made.push(entry.id.clone());
+                changes.push((None, entry));
+            }
+            let reason = Some(format!("from {}", plan.provider));
+            let event = self.store.commit(
+                Action::Imported,
+                caller.now,
+                caller.thread.clone(),
+                reason,
+                changes,
+            )?;
+            events.push(event.seq);
+        }
+        let mut message = plan.summary(true);
+        match events.as_slice() {
+            [] => {}
+            [seq] => message.push_str(&format!(
+                " Imported entries start with low confidence. `qcc memory undo ev_{seq}` takes \
+                 it back."
+            )),
+            [first, .., last] => message.push_str(&format!(
+                " Imported entries start with low confidence. Undoing ev_{first} to ev_{last} \
+                 (`qcc memory undo ev_<n>` each) takes it back."
+            )),
+        }
+        Ok(Answer { message, data: plan_json(plan, &made, &events) })
+    }
+
+    fn fresh_id(&self, now: u64, taken: &[String]) -> String {
+        let mut stamp = now << 8;
+        loop {
+            let id = format!("mem_{}", base32(stamp));
+            if self.store.get(&id).is_none() && !taken.contains(&id) {
+                return id;
+            }
+            stamp += 1;
+        }
+    }
+
     fn entry(&self, id: &str) -> Result<&Entry, String> {
         self.store.get(id.trim()).ok_or_else(|| format!("no memory entry {}", id.trim()))
     }
@@ -141,7 +284,12 @@ impl<B: Backend> Memory<B> {
             status: Status::Active,
             reason: None,
             links: Links::default(),
-            source: Source { thread: caller.thread.clone(), cwd: caller.cwd.clone() },
+            source: Source {
+                thread: caller.thread.clone(),
+                cwd: caller.cwd.clone(),
+                provider: caller.provider.clone(),
+                ..Source::default()
+            },
             created_at: caller.now,
             updated_at: caller.now,
             invalid_at: None,
@@ -293,7 +441,10 @@ impl<B: Backend> Memory<B> {
             vec![(Some(before), after.clone())],
         )?;
         Ok(Answer {
-            message: format!("Confirmed {} ({} times now).", after.id, after.confirmations),
+            message: match after.confirmations {
+                1 => format!("Confirmed {} (once now).", after.id),
+                times => format!("Confirmed {} ({times} times now).", after.id),
+            },
             data: json!({"entry": self.store.get(&after.id), "event": event.seq}),
         })
     }
@@ -593,15 +744,62 @@ impl<B: Backend> Memory<B> {
     }
 
     fn new_id(&self, now: u64) -> String {
-        let mut stamp = now << 8;
-        loop {
-            let id = format!("mem_{}", base32(stamp));
-            if self.store.get(&id).is_none() {
-                return id;
-            }
-            stamp += 1;
-        }
+        self.fresh_id(now, &[])
     }
+}
+
+/// An item as an entry can hold it: one-line title within [`TITLE_MAX`], text
+/// within [`TEXT_MAX`], no credentials.
+fn fit_import(candidate: &Candidate) -> Result<Candidate, String> {
+    let mut fitted = candidate.clone();
+    fitted.title = shorten(&one_line(&candidate.title), TITLE_MAX - 1);
+    if fitted.title.is_empty() {
+        return Err("has no title".into());
+    }
+    fitted.body = candidate.body.trim().to_owned();
+    fitted.why = candidate.why.as_ref().map(|why| why.trim().to_owned()).filter(|w| !w.is_empty());
+    let fixed = fitted.title.len() + fitted.why.as_deref().map_or(0, str::len) + 2;
+    if fixed + fitted.body.len() > TEXT_MAX {
+        let room = TEXT_MAX.saturating_sub(fixed + 4);
+        let mut cut = room.min(fitted.body.len());
+        while !fitted.body.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        fitted.body = format!("{}…", fitted.body[..cut].trim_end());
+    }
+    let all = format!(
+        "{}\n{}\n{}\n{}",
+        fitted.title,
+        fitted.body,
+        fitted.why.as_deref().unwrap_or(""),
+        fitted.tags.join(" ")
+    );
+    if let Some(found) = secrets::find(&all) {
+        return Err(format!("holds what looks like {found}"));
+    }
+    Ok(fitted)
+}
+
+pub fn plan_json(plan: &Plan, made: &[String], events: &[u64]) -> Value {
+    json!({
+        "provider": plan.provider,
+        "add": plan.add.iter().map(|planned| json!({
+            "origin": planned.candidate.origin,
+            "kind": planned.candidate.kind.name(),
+            "title": planned.candidate.title,
+            "scope": planned.scope.name(),
+            "project": planned.project,
+            "supersedes": match &planned.link { Link::Supersedes(id) => Some(id), _ => None },
+            "contradicts": match &planned.link { Link::Contradicts(id) => Some(id), _ => None },
+        })).collect::<Vec<_>>(),
+        "skipped": plan.skipped.iter().map(|skipped| json!({
+            "origin": skipped.origin,
+            "title": skipped.title,
+            "reason": skipped.reason,
+        })).collect::<Vec<_>>(),
+        "entries": made,
+        "events": events,
+    })
 }
 
 fn check_text(
@@ -657,7 +855,7 @@ fn refusal(entry: &Entry, similar: &[(&Entry, f64)]) -> String {
 }
 
 /// One line, collapsed: the index has no room for line breaks.
-fn one_line(text: &str) -> String {
+pub fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
@@ -727,7 +925,7 @@ fn search_line(entry: &Entry) -> String {
     line
 }
 
-fn shorten(text: &str, max: usize) -> String {
+pub fn shorten(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
     }
@@ -735,7 +933,7 @@ fn shorten(text: &str, max: usize) -> String {
     format!("{}…", cut.trim_end())
 }
 
-fn entry_markdown(entry: &Entry) -> String {
+pub fn entry_markdown(entry: &Entry) -> String {
     let mut text = format!("## {} — {}\n\n", entry.id, entry.title);
     let place = entry.project.as_deref().map_or("user".to_owned(), |p| format!("project {p}"));
     text.push_str(&format!(
@@ -783,7 +981,7 @@ fn entry_markdown(entry: &Entry) -> String {
     text
 }
 
-fn action_name(action: Action) -> String {
+pub fn action_name(action: Action) -> String {
     match action {
         Action::Saved => "saved".into(),
         Action::Updated => "updated".into(),
@@ -791,6 +989,7 @@ fn action_name(action: Action) -> String {
         Action::Retracted => "retracted".into(),
         Action::Restored => "restored".into(),
         Action::Undone(seq) => format!("undid ev_{seq}"),
+        Action::Imported => "imported".into(),
     }
 }
 
@@ -861,6 +1060,7 @@ mod tests {
             thread: Some("thr_a".into()),
             cwd: Some("/work".into()),
             project: Some(project.into()),
+            provider: Some("echo".into()),
             now: NOW,
         }
     }

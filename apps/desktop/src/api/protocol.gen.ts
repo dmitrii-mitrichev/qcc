@@ -1228,6 +1228,8 @@ export type PluginPermissions = {
 	native_memory?: boolean,
 	/**  Asks what a folder belongs to: the key of its repository. */
 	project_keys?: boolean,
+	/**  Reads what agents keep in their own memory, through their providers. */
+	read_native_memory?: boolean,
 	/**  Executables the plugin may run. */
 	process: string[],
 	/**  Folders of the user's home whose files it reads, relative to the home. */
@@ -1353,6 +1355,11 @@ export type ProviderCapabilities = {
 	fork?: ForkSupport,
 	/**  What the provider can do about its agent's own memory. */
 	native_memory?: NativeMemory,
+	/**
+	 *  The provider reads what its agent keeps in its own memory, for a plugin to
+	 *  take it over.
+	 */
+	read_native_memory?: boolean,
 };
 
 export type ProviderCommandsParams = {
@@ -1733,7 +1740,11 @@ export type SettingColumn = {
 	default?: string | null,
 };
 
-export type SettingColumnKind = "text" | "secret";
+/**
+ *  What a column of a [`SettingKind::Records`] setting holds, as for a setting of
+ *  that kind. The columns `Model` and `Effort` name are of the same row.
+ */
+export type SettingColumnKind = { type: "text" } | { type: "secret" } | { type: "provider" } | { type: "model"; provider: string } | { type: "effort"; provider: string; model: string };
 
 /**  A setting of a plugin's own. Every value is text. */
 export type SettingField = {

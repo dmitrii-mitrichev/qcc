@@ -35,6 +35,9 @@ pub struct Permissions {
     pub native_memory: bool,
     /// Ask what a folder or a thread's folder belongs to (`project-keys`).
     pub project_keys: bool,
+    /// Read what agents keep in their own memory, through their providers
+    /// (`agent-memory`).
+    pub read_native_memory: bool,
     /// Executables the plugin may run, matched exactly against `spawn`'s `program`.
     pub process: Vec<String>,
     /// Names of the user's secrets the plugin may read: exact (`GITLAB_TOKEN`) or a
@@ -67,6 +70,7 @@ impl Permissions {
             session_context: self.session_context && other.session_context,
             native_memory: self.native_memory && other.native_memory,
             project_keys: self.project_keys && other.project_keys,
+            read_native_memory: self.read_native_memory && other.read_native_memory,
             process: self.process.iter().filter(|p| other.process.contains(p)).cloned().collect(),
             secrets: self.secrets.iter().filter(|s| other.secrets.contains(s)).cloned().collect(),
             http: self.http.iter().filter(|o| other.http.contains(o)).cloned().collect(),

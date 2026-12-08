@@ -33,7 +33,8 @@ The app is a control panel: you see all agents at once and can answer each of th
 ### Screens
 
 Screens open with icon buttons in the sidebar (the name and the shortcut are in the tooltip).
-Above the threads are the places where you watch agents (Metrics, plugin screens); at the bottom is
+Above the threads are the places where you watch agents (Metrics, plugin screens such as
+[Memory](memory.md#the-memory-screen)); at the bottom is
 configuration (Automations, MCP servers, Skills, Settings) and the archived threads switch.
 `Alt+1` … `Alt+9` open screens in the order of the buttons, `Ctrl+,` opens the settings. With no
 thread open the app shows the first screen in the list, Metrics unless you rearranged them.

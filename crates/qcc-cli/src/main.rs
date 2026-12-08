@@ -574,9 +574,10 @@ fn absolute(folder: PathBuf) -> anyhow::Result<String> {
 }
 
 /// `<plugin> <command> [--thread <id>] [--<name> <value> | --<name>=<value> | <word>]…`;
-/// the words without a name come back apart, for the positional parameter.
+/// the words without a name come back apart, for the positional parameter. A name
+/// with nothing after it, or another name, is a flag: `true`.
 fn plugin_command(args: Vec<String>) -> anyhow::Result<(CommandRunParams, Vec<String>)> {
-    let mut args = args.into_iter();
+    let mut args = args.into_iter().peekable();
     let (Some(plugin), Some(command)) = (args.next(), args.next()) else {
         bail!("run a plugin command as `qcc <plugin> <command>`; `qcc command list` shows them");
     };
@@ -590,10 +591,11 @@ fn plugin_command(args: Vec<String>) -> anyhow::Result<(CommandRunParams, Vec<St
         };
         let (name, value) = match name.split_once('=') {
             Some((name, value)) => (name.to_owned(), value.to_owned()),
-            None => {
-                let value = args.next().with_context(|| format!("--{name} needs a value"))?;
-                (name.to_owned(), value)
-            }
+            None => match args.next_if(|next| !next.starts_with("--")) {
+                Some(value) => (name.to_owned(), value),
+                None if name == "thread" => bail!("--thread needs a value"),
+                None => (name.to_owned(), "true".to_owned()),
+            },
         };
         if name == "thread" {
             thread_id = Some(value);
@@ -634,7 +636,13 @@ mod tests {
         let named: Vec<_> = params.args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
         assert_eq!(named, [("tag", "x"), ("title", "Plan")]);
         assert_eq!(words, ["one", "two"]);
-        assert!(plugin_command(vec!["notes".into(), "add".into(), "--tag".into()]).is_err());
+        // A name with no value after it is a flag.
+        let flags = ["memory", "import", "codex", "--dry-run", "--all", "--limit", "3"];
+        let (params, words) = plugin_command(flags.map(str::to_owned).to_vec()).unwrap();
+        let named: Vec<_> = params.args.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+        assert_eq!(named, [("all", "true"), ("dry-run", "true"), ("limit", "3")]);
+        assert_eq!(words, ["codex"]);
+        assert!(plugin_command(vec!["notes".into(), "add".into(), "--thread".into()]).is_err());
     }
 
     #[test]
