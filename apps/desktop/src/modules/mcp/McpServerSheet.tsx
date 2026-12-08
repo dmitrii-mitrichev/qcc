@@ -13,6 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetT
 import { Switch } from "@/components/ui/switch";
 import { agentMcpConfig } from "./agentConfig";
 import { openMcpServer } from "./open";
+import { McpAuthBadge, McpSignInButton, useMcpAuth } from "./McpSignIn";
 import { McpOverallBadge, McpServerIcon, setMcpEnabled, useMcpEntries } from "./parts";
 
 const ORDER: McpState[] = ["failed", "needs-auth", "starting", "ready", "disabled"];
@@ -54,6 +55,7 @@ export function McpServerSheet({ close, name }: { close: () => void; name: strin
                   <CopyButton text={transportSummary(server.transport)} />
                 </span>
               </Detail>
+              {server.oauth && <SignIn name={name} />}
               <Secrets
                 label={server.transport.type === "stdio" ? "Environment" : "Headers"}
                 names={Object.keys((server.transport.type === "stdio" ? server.transport.env : server.transport.headers) ?? {})}
@@ -95,6 +97,24 @@ export function McpServerSheet({ close, name }: { close: () => void; name: strin
         )}
       </SheetContent>
     </Sheet>
+  );
+}
+
+function SignIn({ name }: { name: string }) {
+  const auth = useMcpAuth(name);
+  return (
+    <Detail term="Sign-in">
+      <span className="flex flex-col items-start gap-1.5">
+        <span className="flex flex-wrap items-center gap-2">
+          {auth ? <McpAuthBadge status={auth} /> : <span className="text-muted-foreground">Not known yet</span>}
+          <McpSignInButton name={name} size="xs" />
+        </span>
+        {auth?.error && <span className="text-meta text-destructive [overflow-wrap:anywhere]">{auth.error}</span>}
+        <span className="text-meta text-muted-foreground">
+          OAuth: qcc signs in once and keeps the token; agents reach the server through qcc.
+        </span>
+      </span>
+    </Detail>
   );
 }
 

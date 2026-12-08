@@ -161,6 +161,7 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{MCP_AUTH_UPDATED}\": McpAuthUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));

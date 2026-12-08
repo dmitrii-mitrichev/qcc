@@ -2859,6 +2859,7 @@ export type Notifications = {
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
 	"secrets.updated": SecretsUpdatedNotification,
+	"mcp.auth_updated": McpAuthUpdatedNotification,
 	"desktop.updated": DesktopUpdatedNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,

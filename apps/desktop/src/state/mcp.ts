@@ -1,4 +1,6 @@
 import type {
+  McpAuthState,
+  McpOAuth,
   McpServerSettings,
   McpServerStatus,
   McpState,
@@ -15,6 +17,12 @@ export const mcpStateLabel: Record<McpState, string> = {
   failed: "Failed",
   "needs-auth": "Needs sign-in",
   disabled: "Off",
+};
+
+export const mcpAuthLabel: Record<McpAuthState, string> = {
+  "signed-in": "Signed in",
+  "signed-out": "Not signed in",
+  expired: "Sign-in expired",
 };
 
 export function mcpServersOf(settings: Settings | undefined): [string, McpServerSettings][] {
@@ -51,6 +59,8 @@ export type McpDraft = {
   env: EnvRow[];
   url: string;
   headers: EnvRow[];
+  /** qcc signs in to the HTTP server and agents reach it through qcc. */
+  oauth: McpOAuth | null;
   disabled: boolean;
 };
 
@@ -63,6 +73,7 @@ export function draftOf(name: string, server: McpServerSettings | undefined): Mc
     env: transport?.type === "stdio" ? envRows(transport.env) : [],
     url: transport?.type === "http" ? transport.url : "",
     headers: transport?.type === "http" ? envRows(transport.headers) : [],
+    oauth: transport?.type === "http" ? (server?.oauth ?? null) : null,
     disabled: server?.disabled ?? false,
   };
 }
@@ -73,7 +84,11 @@ export function serverOf(draft: McpDraft): McpServerSettings | { problem: string
     const url = draft.url.trim();
     if (!/^https?:\/\/./.test(url)) return { problem: "The URL must start with http:// or https://" };
     const headers = envOf(draft.headers);
-    return { transport: { type: "http", url, ...(Object.keys(headers).length ? { headers } : {}) }, disabled };
+    return {
+      transport: { type: "http", url, ...(Object.keys(headers).length ? { headers } : {}) },
+      ...(draft.oauth ? { oauth: draft.oauth } : {}),
+      disabled,
+    };
   }
   const words = splitArgs(draft.commandLine);
   if (words === null) return { problem: "A quote is not closed" };

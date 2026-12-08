@@ -59,6 +59,15 @@ describe("server drafts", () => {
     expect(http).toEqual({ transport: { type: "http", url: "https://x/mcp" }, disabled: true });
   });
 
+  it("keep how an HTTP server signs in through an edit", () => {
+    const oauth = { client_id: "c-1" };
+    const signing = { transport: { type: "http" as const, url: "https://x/mcp" }, oauth };
+    const edited = serverOf({ ...draftOf("web", signing), url: "https://y/mcp" });
+    expect(edited).toEqual({ transport: { type: "http", url: "https://y/mcp" }, oauth, disabled: undefined });
+    // A program does not sign in.
+    expect(serverOf({ ...draftOf("web", signing), kind: "stdio", commandLine: "x" })).not.toHaveProperty("oauth");
+  });
+
   it("say what is missing", () => {
     expect(serverOf(draftOf("docs", undefined))).toEqual({ problem: "Give the program that runs the server" });
     expect(serverOf({ ...draftOf("docs", undefined), commandLine: "npx 'x" })).toEqual({ problem: "A quote is not closed" });

@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { MCP_VIEW, openMcpDetails } from "./open";
+import { McpSignInButton } from "./McpSignIn";
 import { MCP_ROW_BUTTON, McpOverallBadge, McpRows, McpServerIcon } from "./parts";
 
 /** Reported, kept off, or set up in qcc. */
@@ -123,8 +124,11 @@ function ServerRow({ row, thread, live }: { row: ThreadMcpRow; thread: Thread; l
     : row.pendingOn && !live
       ? "On again from the thread's next session."
       : row.status?.state === "needs-auth" && !row.off
-        ? "Sign in to it in the agent itself; the next session picks it up."
+        ? server?.oauth
+          ? "qcc signs in to it; every thread gets it once signed in."
+          : "Sign in to it in the agent itself; the next session picks it up."
         : null;
+  const signIn = !!server?.oauth && row.status?.state === "needs-auth" && !row.off;
   return (
     <li className="flex flex-col">
       <div className="flex items-center gap-item pr-3">
@@ -139,6 +143,7 @@ function ServerRow({ row, thread, live }: { row: ThreadMcpRow; thread: Thread; l
           </span>
           <ChevronRightIcon className="size-4 flex-none text-faint" />
         </button>
+        {signIn && <McpSignInButton name={row.name} size="xs" />}
         {/* An agent's own server kept off earlier can be let go, not turned off again. */}
         {(row.ours || row.off) && (
           <Switch

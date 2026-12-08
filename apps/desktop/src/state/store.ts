@@ -20,6 +20,8 @@ import type {
   InteractionId,
   InteractionResolution,
   LineComment,
+  McpAuthStatus,
+  McpLoginResult,
   MessageContext,
   ModelInfo,
   NewAttachment,
@@ -178,6 +180,8 @@ export type AppState = {
   automations: readonly AutomationEntry[];
   /** Names and scopes, never values, and where the daemon keeps the values. */
   secrets: SecretListResult | null;
+  /** How signing in stands for each MCP server that signs in with OAuth, by name. */
+  mcpAuth: Readonly<Record<string, McpAuthStatus>>;
   settings: SettingsResult | null;
   /** What the user chose for the app, kept by the daemon; `blockLayout`, `sidebarWidth`,
    *  `sidePanel.width` and `showExamples` are read from it. */
@@ -245,6 +249,7 @@ export class AppStore {
     projects: [],
     automations: [],
     secrets: null,
+    mcpAuth: {},
     settings: null,
     desktop: this.starting.settings,
     seen: readSeen() ?? {},
@@ -341,7 +346,7 @@ export class AppStore {
     const watch = this.nextSubscription++;
     this.watch = watch;
     try {
-      const [list, plugins, projects, settings, skills, automations, limits, secrets] = await Promise.all([
+      const [list, plugins, projects, settings, skills, automations, limits, secrets, mcpAuth] = await Promise.all([
         this.api.call("thread.watch", { subscription: watch }),
         this.api.call("plugin.list", {}),
         this.api.call("project.list", {}),
@@ -350,6 +355,7 @@ export class AppStore {
         this.api.call("automation.list", {}),
         this.api.call("provider.limits", {}),
         this.api.call("secret.list", {}),
+        this.api.call("mcp.status", {}),
       ]);
       if (this.watch !== watch) return;
       this.mergeThreads(list.threads);
@@ -367,6 +373,7 @@ export class AppStore {
         skills: skills.skills,
         automations: automations.automations,
         secrets,
+        mcpAuth: mcpAuth.servers,
         limits: mergeLimits(this.state.limits, limits.limits),
       });
       this.setPlugins(plugins.plugins);
@@ -393,6 +400,8 @@ export class AppStore {
     } else if (notification.method === "secrets.updated") {
       const { subscription, backend, secrets } = notification.params;
       if (subscription === this.watch) this.set({ secrets: { backend, secrets } });
+    } else if (notification.method === "mcp.auth_updated") {
+      if (notification.params.subscription === this.watch) this.set({ mcpAuth: notification.params.servers });
     } else if (notification.method === "automations.updated") {
       if (notification.params.subscription === this.watch) this.set({ automations: notification.params.automations });
     } else if (notification.method === "limits.updated") {
@@ -1123,6 +1132,38 @@ export class AppStore {
       return (await this.api.call("secret.set", { name, scope, value })).secret;
     } catch (error) {
       return { error: errorMessage(error) };
+    }
+  }
+
+  /** Begin signing in to an MCP server: the page to open and the sign-in to finish. */
+  async mcpLogin(name: string): Promise<McpLoginResult | { error: string }> {
+    try {
+      return await this.api.call("mcp.login", { name });
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  /** Resolves once signed in: when the browser comes back, or with the address it was sent to. */
+  async mcpLoginFinish(loginId: string, response?: string): Promise<{ error: string } | null> {
+    try {
+      await this.api.call("mcp.login_finish", { login_id: loginId, ...(response ? { response } : {}) });
+      return null;
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
+  }
+
+  async mcpLogout(name: string) {
+    return (await this.attempt(() => this.api.call("mcp.logout", { name }))) !== null;
+  }
+
+  /** Whether an HTTP server answers 401, so it signs in with OAuth; false when it cannot be asked. */
+  async mcpProbe(url: string, headers: Record<string, string>): Promise<boolean> {
+    try {
+      return (await this.api.call("mcp.probe", { url, headers })).oauth;
+    } catch {
+      return false;
     }
   }
 
