@@ -328,6 +328,10 @@ preview is as tall as the page, up to a limit past which it scrolls. Its bar set
 as wide as the answer (**Fit**), **Mobile** (375 px), **Tablet** (768 px) or **Desktop** (1280 px);
 a page wider than the answer is shrunk to fit. A button shows it full screen.
 
+While the agent is still writing the block, the page grows in place, element by element: what is
+already drawn stays put, new elements fade in (unless the system asks for reduced motion), and a
+reader at the bottom of the preview is kept at the growing end.
+
 The page is drawn in a sandboxed frame: its scripts never run, it loads nothing from the network
 or the app (only inline styles and `data:` pictures and fonts), forms do not submit and links go
 nowhere. Ask the agent for a self-contained page.
@@ -389,7 +393,7 @@ plain), at the line asked for, which is marked and scrolled to. A markdown file 
 switch to its source; its links to other files of the directory open them too. An HTML file
 (`.html`, `.htm`) has a **Preview** beside its source, the same as an
 [HTML mockup](#html-mockups) in an answer; it shows only what the file holds, not the styles or
-pictures next to it, and follows the file when it is read again. A picture is shown
+pictures next to it, and follows the file when it is read again, in place and keeping the scroll. A picture is shown
 as itself; a binary file, or text over 2 MiB, only says its size. The header has the path, a
 button that copies it, **Open in editor** (the editor of [Open in editor](#open-in-editor), on that
 file) and a button that reads the file again. The file is also read again as the agent edits

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { PREVIEW_SANDBOX, htmlBlockOpensAsPreview, isHtmlBlock, previewDocument, previewScale } from "./htmlPreview";
+import { PREVIEW_SANDBOX, htmlBlockOpensAsPreview, isHtmlBlock, previewScale, throttleWait } from "./htmlPreview";
 
 describe("PREVIEW_SANDBOX", () => {
   it("never lets the page run scripts, submit forms, open windows or navigate the app", () => {
@@ -11,18 +11,12 @@ describe("PREVIEW_SANDBOX", () => {
   });
 });
 
-describe("previewDocument", () => {
-  it("puts the page under a policy without scripts or network", () => {
-    const page = previewDocument("<p>hi</p>");
-    expect(page).toMatch(/^<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src 'none';/);
-    expect(page).not.toMatch(/script-src/);
-    expect(page.endsWith("<p>hi</p>")).toBe(true);
-  });
-
-  it("keeps the page's doctype first, so it stays in standards mode", () => {
-    const page = previewDocument("\n<!DOCTYPE html>\n<html><body>x</body></html>");
-    expect(page.startsWith("\n<!DOCTYPE html><meta http-equiv=")).toBe(true);
-    expect(page.match(/doctype/gi)).toHaveLength(1);
+describe("throttleWait", () => {
+  it("shows the first text at once and the rest at most once an interval", () => {
+    expect(throttleWait(null, 1000, 100)).toBe(0);
+    expect(throttleWait(1000, 1030, 100)).toBe(70);
+    expect(throttleWait(1000, 1100, 100)).toBe(0);
+    expect(throttleWait(1000, 1500, 100)).toBe(0);
   });
 });
 

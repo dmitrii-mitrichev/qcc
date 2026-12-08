@@ -6,21 +6,13 @@
  */
 export const PREVIEW_SANDBOX = "allow-same-origin";
 
-/**
- * Narrower than the app's policy the frame inherits: the page gets its inline styles and
- * `data:` pictures and fonts, nothing from the app or the network.
- */
-const PAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:";
+/** While text streams in, the page is redrawn at most this often; the last text at once. */
+export const STREAM_INTERVAL_MS = 100;
 
-const DOCTYPE = /^\s*<!doctype[^>]*>/i;
-
-/** The page as the frame gets it: under its own policy, in standards mode. */
-export function previewDocument(html: string): string {
-  const policy = `<meta http-equiv="Content-Security-Policy" content="${PAGE_POLICY}">`;
-  const doctype = DOCTYPE.exec(html);
-  // A policy before the doctype would put the page in quirks mode.
-  if (doctype) return doctype[0] + policy + html.slice(doctype[0].length);
-  return `<!doctype html>${policy}${html}`;
+/** How long to wait before showing new text, given when the page was last redrawn. */
+export function throttleWait(lastShownAt: number | null, now: number, interval: number): number {
+  if (lastShownAt === null) return 0;
+  return Math.max(0, lastShownAt + interval - now);
 }
 
 export type PreviewWidth = "fit" | "mobile" | "tablet" | "desktop";

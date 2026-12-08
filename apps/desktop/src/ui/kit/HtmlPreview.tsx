@@ -1,31 +1,43 @@
 import { CodeIcon, EyeIcon, Maximize2Icon } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import {
   PREVIEW_SANDBOX,
   PREVIEW_WIDTHS,
   type PreviewWidth,
-  previewDocument,
+  STREAM_INTERVAL_MS,
   previewScale,
+  throttleWait,
 } from "../../state/htmlPreview";
+import { FRAME_SHELL, isFrameShell, morphPage } from "../../state/previewFrame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cn } from "@/lib/utils";
 
-/** Text keeps arriving while an agent streams; a frame reloaded on every piece would flicker. */
-const SETTLE_MS = 400;
-
 /** Tall enough for a screen of a mockup; the rest scrolls, and the full view shows it whole. */
 const MAX_HEIGHT = 560;
 
-function useSettled<T>(value: T, ms: number): T {
-  const [settled, setSettled] = useState(value);
+/** How near the bottom still counts as reading the end, which a growing page keeps in view. */
+const BOTTOM_SLACK_PX = 24;
+
+function useThrottled<T>(value: T, interval: number): T {
+  const [shown, setShown] = useState(value);
+  const shownAt = useRef<number | null>(null);
   useEffect(() => {
-    const timer = setTimeout(() => setSettled(value), ms);
+    const show = () => {
+      shownAt.current = performance.now();
+      setShown(value);
+    };
+    const wait = throttleWait(shownAt.current, performance.now(), interval);
+    if (wait === 0) {
+      show();
+      return;
+    }
+    const timer = setTimeout(show, wait);
     return () => clearTimeout(timer);
-  }, [value, ms]);
-  return settled;
+  }, [value, interval]);
+  return shown;
 }
 
 function useWidth(element: React.RefObject<HTMLElement | null>): number {
@@ -48,11 +60,16 @@ function isElement(target: EventTarget | null): target is Element {
   return target !== null && "closest" in target;
 }
 
+function atBottom(scroller: Element): boolean {
+  return scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - BOTTOM_SLACK_PX;
+}
+
 /**
- * Follows the page's height and keeps its links where they are: the page has no scripts,
- * so the app watches it from outside. Returns the height, or null before the first load.
+ * The frame's document once it holds the shell. The page has no scripts, so the app
+ * follows its height and stops its links from outside, once per document.
  */
-function useFrame(frame: React.RefObject<HTMLIFrameElement | null>, srcDoc: string): number | null {
+function useShell(frame: React.RefObject<HTMLIFrameElement | null>) {
+  const [doc, setDoc] = useState<Document | null>(null);
   const [height, setHeight] = useState<number | null>(null);
   useEffect(() => {
     const iframe = frame.current;
@@ -60,43 +77,49 @@ function useFrame(frame: React.RefObject<HTMLIFrameElement | null>, srcDoc: stri
     let release = () => {};
     const attach = () => {
       release();
-      const doc = iframe.contentDocument;
-      if (!doc) return;
+      const shell = iframe.contentDocument;
+      if (!isFrameShell(shell)) {
+        // Something took the frame elsewhere: it starts over from the shell.
+        setDoc(null);
+        iframe.srcdoc = FRAME_SHELL;
+        return;
+      }
       const stopLink = (event: Event) => {
         if (isElement(event.target) && event.target.closest("a, area")) event.preventDefault();
       };
-      doc.addEventListener("click", stopLink, true);
-      doc.addEventListener("auxclick", stopLink, true);
-      const observer = new ResizeObserver(() => setHeight(pageHeight(doc)));
-      observer.observe(doc.documentElement);
-      if (doc.body) observer.observe(doc.body);
-      setHeight(pageHeight(doc));
+      shell.addEventListener("click", stopLink, true);
+      shell.addEventListener("auxclick", stopLink, true);
+      const observer = new ResizeObserver(() => setHeight(pageHeight(shell)));
+      observer.observe(shell.documentElement);
+      observer.observe(shell.body);
+      setDoc(shell);
       release = () => {
         observer.disconnect();
-        doc.removeEventListener("click", stopLink, true);
-        doc.removeEventListener("auxclick", stopLink, true);
+        shell.removeEventListener("click", stopLink, true);
+        shell.removeEventListener("auxclick", stopLink, true);
       };
     };
     iframe.addEventListener("load", attach);
-    if (iframe.contentDocument?.readyState === "complete") attach();
+    // Before the shell loads, the frame holds an empty document of its own.
+    if (isFrameShell(iframe.contentDocument) && iframe.contentDocument.readyState === "complete") attach();
     return () => {
       iframe.removeEventListener("load", attach);
       release();
     };
-  }, [frame, srcDoc]);
-  return height;
+  }, [frame]);
+  return { doc, height };
 }
 
 /**
  * `fill`: the frame takes its box's height and scrolls inside; otherwise it is as tall as
- * the page up to a limit, past which the box scrolls.
+ * the page up to a limit, past which the box scrolls. `follow`: while the page grows, a
+ * reader at its bottom stays there.
  */
-function PreviewFrame(props: { html: string; title: string; width: PreviewWidth; fill?: boolean }) {
-  const srcDoc = useMemo(() => previewDocument(props.html), [props.html]);
+function PreviewFrame(props: { html: string; title: string; width: PreviewWidth; fill?: boolean; follow?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
   const columnWidth = useWidth(box);
-  const contentHeight = useFrame(frame, srcDoc);
+  const { doc, height: contentHeight } = useShell(frame);
   const [boxHeight, setBoxHeight] = useState(0);
   useEffect(() => {
     const node = box.current;
@@ -105,6 +128,29 @@ function PreviewFrame(props: { html: string; title: string; width: PreviewWidth;
     observer.observe(node);
     return () => observer.disconnect();
   }, [props.fill]);
+
+  const drawn = useRef<Document | null>(null);
+  const followBox = useRef(false);
+  const { fill, follow } = props;
+  useEffect(() => {
+    if (!doc) return;
+    const first = drawn.current !== doc;
+    const scroller = fill ? doc.scrollingElement : box.current;
+    const keepBottom = !!follow && !first && !!scroller && atBottom(scroller);
+    // The first page of a frame is there at once; only what comes after it enters.
+    morphPage(doc, props.html, !first);
+    drawn.current = doc;
+    if (!keepBottom || !scroller) return;
+    // The box grows only once the frame reports its new height.
+    if (fill) scroller.scrollTop = scroller.scrollHeight;
+    else followBox.current = true;
+  }, [doc, props.html, fill, follow]);
+  useEffect(() => {
+    const node = box.current;
+    if (!followBox.current || !node) return;
+    followBox.current = false;
+    node.scrollTop = node.scrollHeight;
+  }, [contentHeight]);
 
   const pagePx = PREVIEW_WIDTHS.find((preset) => preset.id === props.width)?.px ?? null;
   const scale = previewScale(pagePx, columnWidth);
@@ -132,7 +178,7 @@ function PreviewFrame(props: { html: string; title: string; width: PreviewWidth;
           title={props.title}
           sandbox={PREVIEW_SANDBOX}
           referrerPolicy="no-referrer"
-          srcDoc={srcDoc}
+          srcDoc={FRAME_SHELL}
           // A page's canvas is white, as in a browser, whatever the app's theme.
           className="block origin-top-left border-0 bg-white"
           style={{
@@ -187,10 +233,11 @@ function WidthPicker(props: { value: PreviewWidth; onChange: (value: PreviewWidt
 
 /**
  * An HTML page drawn in a sandboxed frame: its scripts never run, it reaches neither the
- * network nor the app, and its links go nowhere. `start` goes first in its bar.
+ * network nor the app, and its links go nowhere. `start` goes first in its bar. New text
+ * reshapes the page in place, so a page an agent is still writing grows without flicker.
  */
-export function HtmlPreview(props: { html: string; title: string; fill?: boolean; start?: ReactNode }) {
-  const html = useSettled(props.html, SETTLE_MS);
+export function HtmlPreview(props: { html: string; title: string; fill?: boolean; follow?: boolean; start?: ReactNode }) {
+  const html = useThrottled(props.html, STREAM_INTERVAL_MS);
   const [width, setWidth] = useState<PreviewWidth>("fit");
   const [full, setFull] = useState(false);
   return (
@@ -203,7 +250,7 @@ export function HtmlPreview(props: { html: string; title: string; fill?: boolean
           <Maximize2Icon />
         </Button>
       </div>
-      <PreviewFrame html={html} title={props.title} width={width} fill={props.fill} />
+      <PreviewFrame html={html} title={props.title} width={width} fill={props.fill} follow={props.follow} />
       <Dialog open={full} onOpenChange={setFull}>
         <DialogContent className="flex h-[92vh] w-[95vw] max-w-[95vw] flex-col gap-2 p-3 sm:max-w-[95vw]">
           <div className="flex flex-none items-center gap-2 pr-8">
@@ -212,7 +259,7 @@ export function HtmlPreview(props: { html: string; title: string; fill?: boolean
             <WidthPicker value={width} onChange={setWidth} />
           </div>
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-md border">
-            <PreviewFrame html={html} title={props.title} width={width} fill />
+            <PreviewFrame html={html} title={props.title} width={width} fill follow={props.follow} />
           </div>
         </DialogContent>
       </Dialog>
@@ -257,7 +304,7 @@ export function HtmlBlock(props: { source: string; preview: boolean }) {
   return (
     <figure className="my-2 overflow-hidden rounded-lg border">
       {view === "preview" ? (
-        <HtmlPreview html={props.source} title="HTML preview" start={switcher} />
+        <HtmlPreview html={props.source} title="HTML preview" follow start={switcher} />
       ) : (
         <>
           <div className="flex items-center gap-1.5 border-b px-3 py-1 text-xs text-muted-foreground">{switcher}</div>
