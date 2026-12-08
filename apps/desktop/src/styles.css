@@ -486,6 +486,9 @@ textarea {
   border: 1px solid var(--border);
   padding: 3px 9px;
   text-align: left;
+  /* `anywhere` makes every word's minimum width one letter, and a table then squeezes a column
+     of short words down to that. Long code and links get places to wrap of their own (`<wbr>`). */
+  overflow-wrap: break-word;
 }
 
 .md-image {
