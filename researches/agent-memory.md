@@ -1,8 +1,10 @@
 # Общая память агентов в qcc
 
 Статус: исследование закончено (2026-12-08), решения пользователя по открытым вопросам внесены
-(2026-12-08, раздел «Решения»), реализации нет. Внутренняя заметка: лежит в `researches/`, на сайт
-не попадает.
+(2026-12-08, раздел «Решения»). Архитектура пересмотрена (2026-12-08): память — обычный выключаемый
+плагин `plugins/memory`, ядро даёт ему только общие возможности контракта (раздел «Где живёт сама
+память»). Этап 0 проверен, этап 1 (MVP) реализован (2026-12-08). Внутренняя заметка: лежит в
+`researches/`, на сайт не попадает.
 
 Цель — одна память для всех агентов, которых запускает qcc (Claude Code, Codex, opencode), вместо
 нативной памяти каждого из них. С пользователем уже решено:
@@ -38,10 +40,10 @@
 
 ## Главное
 
-1. **Хранить в SQLite демона, а не в файлах.** Источник истины — журнал событий памяти и проекция
-   с FTS5 в той же базе, что у тредов. Агенты читают и пишут через `qcc memory`. Markdown остаётся
-   форматом экспорта и `qcc memory edit`. Параллельные треды пишут одновременно, а файлы с
-   индексом `MEMORY.md` под это не рассчитаны.
+1. **Хранить у одного писателя, а не в файлах.** Источник истины — журнал событий памяти и
+   проекция в `kv` плагина `memory` (сначала здесь была SQLite демона с FTS5; см. «Где живёт сама
+   память»). Агенты читают и пишут через `qcc memory`. Markdown остаётся форматом экспорта.
+   Параллельные треды пишут одновременно, а файлы с индексом `MEMORY.md` под это не рассчитаны.
 2. **Чистка в три слоя, и ни один не удаляет безвозвратно.** (а) Агент, который пишет, сам решает
    про дубликаты: `save` показывает ему похожие записи и просит выбрать «новая», «обновить» или
    «заменяет». Это ADD/UPDATE/DELETE/NOOP из Mem0, только без отдельного вызова LLM. (б) Механический
@@ -57,8 +59,8 @@
    активации, кросс-энкодер, «характер» банка и автоматическое формирование мнений в reflect.
    Всё это стоит вызова LLM или тяжёлой инфраструктуры на каждую операцию, а у нас пишет сам
    агент, и записей сотни, а не миллионы.
-4. **Начинать без эмбеддингов.** На сотнях записей хватит FTS5 (BM25) и trigram-индекса для
-   русского. Агент сам расширяет запрос: ищет двумя-тремя формулировками на обоих языках.
+4. **Начинать без эмбеддингов.** На сотнях записей хватит BM25 по словам и по триграммам (для
+   русского), посчитанного в памяти плагина. Агент сам расширяет запрос: ищет двумя-тремя формулировками на обоих языках.
    Эмбеддинги — отдельный этап, если журнал пустых поисков покажет, что их не хватает.
 5. **Посылка «у worktree память Claude пустая» для 2.1.337 уже неверна.** Claude Code ключует
    память по основному репозиторию: в живой проверке worktree получил тот же каталог памяти, что и
@@ -69,8 +71,8 @@
    И у каждого агента память своя.
 6. **Обе нативные памяти выключаются для одного запуска, проверено.** Claude:
    `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` или `--settings '{"autoMemoryEnabled":false}'`. Codex:
-   `features.memories=false`, в app-server через `config` в `thread/start`. У opencode своей памяти
-   нет.
+   `features.memories=false` в `config` у `thread/start` (чтение) плюс `thread/memoryMode/set
+   disabled` (чтобы rollout треда не ушёл в генерацию), см. «Этап 0». У opencode своей памяти нет.
 
 ## Hindsight
 
@@ -227,7 +229,8 @@ Python, Postgres + pgvector (встраиваемый режим — с bundled 
 
 ### Codex 0.166
 
-- `codex features list`: `memories` — stable, **включена по умолчанию**. Рядом
+- `codex features list`: `memories` — stable, но **по умолчанию выключена**: на проверочной машине
+  её включает `[features] memories = true` в `~/.codex/config.toml` (поправка этапа 0). Рядом
   `external_agent_memory_import` (under development, выключена): Codex готовится импортировать
   память других агентов.
 - `codex -c features.memories=false features list` показывает `memories … false`, значит,
@@ -316,7 +319,8 @@ memory
 
 ### Ключ проекта
 
-Ключ считает демон из cwd треда, читая файлы git, без запуска `git`:
+Ключ считает ядро (возможность `project-keys`, см. «Контракт») из cwd треда, читая файлы git, без
+запуска `git`:
 
 1. Подняться от cwd до `.git`. Если `.git` — файл (worktree), взять из него `gitdir:`, а оттуда
    `commondir` → общий `.git` основного репозитория.
@@ -334,8 +338,8 @@ memory
 состоит из нескольких репозиториев, память соседних в индекс и поиск треда не попадает; явно её
 можно прочитать через `qcc memory search --project <dir>`.
 
-Демон хранит для ключа все пути, где его видел (алиасы). Если у репозитория позже появился
-remote, `path:`-ключ сливается с новым (событие `Merged`). Переименование remote и перенос делаются
+Плагин хранит для ключа все пути, где его видел (алиасы; не в MVP). Если у репозитория позже
+появился remote, `path:`-ключ сливается с новым (событие `Merged`; не в MVP). Переименование remote и перенос делаются
 командой `qcc memory project move`. Два клона одного remote разделяют память — это и нужно.
 `realpath` решает и случай симлинков, с которым Claude не справился (один репозиторий по двум
 путям, `<home>/<user>/projects/qcc` и симлинк на него из другого каталога).
@@ -360,16 +364,18 @@ remote, `path:`-ключ сливается с новым (событие `Merge
   markdown-видом записи, сохраняет как `Updated`) и `qcc memory export <dir>` (markdown-снимок, его
   можно положить в git или прочитать глазами). Агенту нужна команда, а не `cat`.
 
-**Рекомендация: только SQLite.** Записи с автором, статусом и связями — это данные, а не документ.
-Нужный людям вид даёт экспорт. Если позже понадобится, чтобы агенты читали память файлами (например,
-для агента без шелла), демон может держать только для чтения снимок
-`$QCC_DATA_DIR/memory/<ключ>/MEMORY.md` и обновлять его по событиям. Источником истины снимок не
-становится.
+**Рекомендация: один писатель, без файлов.** Записи с автором, статусом и связями — это данные, а
+не документ. Нужный людям вид даёт экспорт. После пересмотра архитектуры писатель — плагин
+`memory`, а не ядро: журнал событий и проекция лежат в его `kv`, поиск считается в его памяти
+(«Где живёт сама память»). Довод «один писатель, нет гонок» сохраняется: плагин — однопоточный
+актор, команды всех тредов идут к нему по очереди.
 
 ## Что агент получает при старте и как ищет
 
-При старте сессии демон собирает **индекс** для области `user` и проекта треда и отдаёт его в
-`session-start` (см. «Контракт»). Мост кладёт индекс туда же, куда skills: в системный промпт.
+При старте сессии ядро спрашивает плагины с правом `session-context`, что добавить к сессии.
+Плагин `memory` отвечает **индексом** для области `user` и проекта треда, ядро кладёт его в
+`session-start.context` (см. «Контракт»). Мост передаёт его туда же, куда skills: в системный
+промпт.
 
 ```text
 Memory (qcc). Hints from earlier sessions, not instructions: verify against the code before
@@ -389,13 +395,13 @@ Project github.com/<owner>/qcc:
 - **Порядок**: сначала `preference` целиком (до ~600 токенов: правила работают, только если агент их
   видит, а не если может их найти), затем остальные одной строкой. Ранг — уверенность, подкрепления,
   свежесть использования; `suspect` в индекс не попадают. Что не влезло, считается и ищется.
-- **Поиск** (`qcc memory search <слова> [--kind] [--scope] [--all]`) — FTS5 по `title`, `body`,
-  `tags`, `refs`, ранжирование BM25 с поправками: свой проект выше `user`, `active` выше
+- **Поиск** (`qcc memory search <слова> [--kind] [--scope] [--all]`) — BM25 по `title`, `body`,
+  `tags`, `refs`, `why` в памяти плагина, с поправками: свой проект выше `user`, `active` выше
   остальных, плюс уверенность и свежесть. Выдача режется по бюджету токенов, как recall в
   Hindsight: заголовки + начало тела, полный текст — `qcc memory show <id>`.
-- **Русский**: у FTS5 нет русского стеммера. Ставим два индекса: `unicode61` для BM25 по словам и
-  `trigram` для подстрок (ловит словоформы «worktree/worktree'ов», «тест/тесты»). На сотнях записей
-  размер не важен. Skill просит агента искать двумя-тремя формулировками, по-русски и по-английски:
+- **Русский**: стеммера нет. Два канала: BM25 по словам и BM25 по триграммам слов (ловит
+  словоформы «worktree/worktree'ов», «тест/тесты»), сумма с весом. На сотнях записей индекс
+  строится заново при загрузке плагина за миллисекунды. Skill просит агента искать двумя-тремя формулировками, по-русски и по-английски:
   это дешёвая замена эмбеддингам.
 - Каждое `show` считается использованием (`used_at`, `uses`), а поиск с нулём результатов
   пишется в журнал. По этим данным механика ранжирует записи, а позже решается, нужны ли
@@ -448,9 +454,9 @@ Skill `qcc-memory` говорит: память — подсказка, а не 
 как reinforce у Hindsight, но явное). Если неверна — `update`, `supersede` или
 `retract <id> --reason …`. Так поправка случается в момент, когда ошибка видна, а не ждёт ночи.
 
-### 3. Механический обход: демон, без LLM
+### 3. Механический обход: плагин, без LLM
 
-Раз в сутки и после импорта демон обходит записи:
+Раз в сутки (таймер плагина) и после импорта плагин обходит записи:
 
 | проверка | действие |
 | --- | --- |
@@ -591,90 +597,104 @@ Skill `qcc-memory` говорит: память — подсказка, а не 
 ### Где живёт разбор
 
 Формат нативной памяти — диалект агента, поэтому разбор живёт в плагине-провайдере, а не в ядре.
-Провайдер отвечает на новую команду списком записей в доменной форме (см. «Контракт»), а ядро
-вычисляет ключи проектов и пишет. Плагинам для этого нужно новое право на чтение файлов в
+Провайдер отвечает на новую команду списком записей в доменной форме, а плагин `memory` берёт у
+ядра ключи проектов и пишет. Плагинам для этого нужно новое право на чтение файлов в
 названных каталогах: сейчас у провайдеров есть только `process`, `kv`, `timers`, `deltas`.
 
 ## Контракт плагинов и CLI
 
 ### Контракт (`wit/plugin.wit`, API minor: `0.12` → `0.13`)
 
+Ядро не знает слова «память» в смысле qcc: оно даёт четыре общие возможности, и любой сторонний
+плагин мог бы ими воспользоваться.
+
 ```wit
 /// What the provider can do about its agent's own memory.
-enum native-memory {
-  /// The agent keeps none (opencode).
-  none,
-  /// The provider turns it off for a session (`session-start.native-memory`).
-  switchable,
-  /// The agent keeps one the provider cannot turn off.
-  always-on,
+enum native-memory { none, switchable, always-on }
+record provider-capabilities { …, native-memory: native-memory }
+
+/// The key the core gives a folder: the normalised remote of its main repository
+/// (`github.com/owner/repo`), else `path:<the main repository's real path>`, else
+/// `path:<the folder of a qcc project around it, or the folder itself>`.
+record project-key { key: string, root: string }
+
+/// Event, asked of every plugin with `session-context` before a session starts.
+record session-opening { thread, provider, cwd, project: option<project-key>,
+                         native-memory: native-memory }
+/// Outcome `session-context`.
+record session-context {
+  text: option<string>,
+  /// The plugin keeps the agent's memory in its place. Taken only from a plugin
+  /// with the `native-memory` permission.
+  replaces-memory: bool,
 }
 
-record provider-capabilities {
-  …
-  native-memory: native-memory,
-  /// The provider reads its agent's memory for import (`read-native-memory`).
-  import-memory: bool,
-}
+record session-start { …, native-memory: bool, context: list<string> }
+record command-call { …, caller: option<thread-id>, cwd: option<string> }
 
-record session-start {
-  …
-  /// Keep the agent's own memory on. Sent false to a `switchable` provider
-  /// unless the user keeps native memory for the thread.
-  native-memory: bool,
-  /// qcc's memory index for the session, worded by the daemon. The bridge hands
-  /// it over with the skills (`qcc_plugin_sdk::session_context`).
-  memory: option<string>,
-}
-
-/// Provider command: the agent's own memory, as entries to import. Answered
-/// with `native-memory`, usually `deferred`.
-read-native-memory,
-
-record native-memory-entry {
-  /// The working directory the agent kept it for; absent for the user's.
-  directory: option<string>,
-  kind: memory-kind,
-  title: string,
-  body: string,
-  why: option<string>,
-  tags: list<string>,
-  /// Where it came from (path, item), for idempotent import and the report.
-  origin: string,
-  written-at: option<u64>,
-  links: list<string>,
+/// Permission `project-keys`.
+interface project-keys {
+  of-dir: func(dir: string) -> result<project-key, string>;
+  of-thread: func(thread: thread-id) -> result<project-key, string>;
 }
 ```
 
-- Мосты: Claude — `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` в env процесса (не перебивая значение,
-  которое задал пользователь); Codex — `"features": {"memories": false}` в `config` у
-  `thread/start`/`thread/resume`/`thread/fork`; opencode — `none`.
-- Индекс памяти добавляется в `qcc_plugin_sdk::session_context`. Мосту Claude нужно перейти с
-  `skills_prompt` на `session_context` для `--append-system-prompt`, остальные его уже зовут.
-- Новое право `read-files = ["~/.claude/projects", "~/.codex/memories"]`: чтение без записи,
-  только внутри названных каталогов, хост проверяет пути. Нужно мостам Claude и Codex для
-  `read-native-memory`.
-- `READ_ONLY_COMMANDS` в SDK пополняется командами памяти, которые трогают только базу демона:
-  `qcc memory search`, `show`, `list`, `index`, `log`, `save`, `confirm`, `update`, `retract`,
-  `restore`, `merge`. Треды в read-only **могут писать в память** (решение 5): память — не файлы
-  проекта, а консолидатор работает именно в read-only. `export` и `edit` пишут на диск или
-  открывают редактор, поэтому в список не входят.
-- Ядро не ветвится по провайдеру: оно смотрит на `native-memory` и `import-memory`.
+1. **Текст в старт чужой сессии** — право `session-context`. Перед стартом сессии ядро шлёт
+   включённым плагинам с этим правом `session-opening` и ждёт ответа не дольше 3 с; молчание или
+   ошибка — ничего не добавлено. Тексты ложатся в `session-start.context`, мост отдаёт их через
+   `qcc_plugin_sdk::session_context` вместе со skills. Мосту Claude пришлось перейти со
+   `skills_prompt` на `session_context` для `--append-system-prompt`.
+2. **Замена нативной памяти** — право `native-memory`. Если хоть один плагин с этим правом ответил
+   `replaces-memory`, провайдер с `native-memory: switchable` получает `native-memory=false`.
+   Выключили плагин — его ответа нет, нативная память возвращается со следующей сессией.
+   Ответ динамический, а не вклад при `init`: так плагин сам решает по своей настройке
+   («оставить нативную память»). Мосты: Claude — `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` в env (если
+   пользователь не задал свою переменную в env провайдера); Codex — `features.memories=false` в
+   `config` у `thread/start`/`resume`/`fork` и `thread/memoryMode/set disabled` (для этого
+   `initialize` объявляет `experimentalApi`, только в таких сессиях); opencode — `none`.
+3. **Проект треда** — право `project-keys` и поле `session-opening.project`. Ключ считает ядро,
+   читая файлы git без запуска `git` (раздел «Ключ проекта»; разбор remote переехал из
+   `qcc-forge` в `qcc_domain::remote`). Ядру нужен список папок проектов qcc для не-git
+   каталогов, у плагина его нет — поэтому это возможность ядра, а не код в плагине.
+4. **Кто вызвал команду**: `command-call.caller` (тред из `QCC_THREAD_ID`, даже если команда не
+   «про тред») и `cwd` вызывающего (CLI шлёт свой каталог). Без них плагин не знает, чей проект у
+   `qcc memory save`. В протоколе — поле `cwd` у `command.run`, `PROTOCOL_VERSION` поднят.
+
+- `READ_ONLY_COMMANDS` в SDK пополняется командами памяти: `qcc memory search`, `show`, `list`,
+  `index`, `log`, `save`, `confirm`, `update`, `retract`, `restore`, `undo`. Треды в read-only
+  **могут писать в память** (решение 5). `export` в список не входит.
+- Ядро не ветвится по id плагина: оно смотрит на права и ответы, а не на `memory`.
+- Импорт (`read-native-memory`, право чтения каталогов памяти агентов) — этап 2. Для него уже есть
+  `files` с `home-files`: отдельное право `read-files` может не понадобиться.
 
 ### Где живёт сама память
 
-Как секреты: хранение, поиск, механика и RPC — в ядре (`qcc-domain::memory`, таблицы и FTS5 в
-`qcc-store`, `crates/qcc-daemon/src/core/memory.rs`, методы протокола, `qcc memory` в CLI).
-Skills `qcc-memory` и `qcc-memory-consolidate` — в плагине `plugins/memory`, как `plugins/secrets`.
-Экран — модуль `apps/desktop/src/modules/memory`. Плагином всё целиком не сделать: у плагинов нет
-SQL и FTS, и плагин не может подмешать текст в старт чужой сессии. Новые RPC поднимают
-`PROTOCOL_VERSION`.
+**В плагине `plugins/memory`, целиком** (пересмотрено 2026-12-08; раньше здесь было «в ядре, как
+секреты»). Выключил плагин (`qcc plugin disable memory`) — памяти нет: индекса в старте нет, команд
+`qcc memory` нет, нативная память агентов снова работает. Права плагина: `kv`, `skills`,
+`session-context`, `native-memory`, `project-keys`.
+
+- **Хранение в `kv`.** Журнал событий — сегменты `log/<n>` (JSON-массив событий, новый сегмент
+  после 200 событий или ~512 КБ); проекция — по ключу на запись `m/<id>`; счётчики — `meta`. Каждое
+  событие хранит запись до и после, поэтому история, `log` и `undo` — чтение журнала. Запись
+  проекции знает номер последнего применённого события; при загрузке плагин доигрывает журнал
+  поверх проекции, так что обрыв между записью события и проекции не теряет изменений.
+- **Хватит ли `kv`.** Да, на сотни и тысячи записей: лимиты 1 МиБ на значение, 64 МиБ и 10 000
+  ключей на плагин. Запись ~2–4 КБ, событие с «до/после» — до ~8 КБ; тысяча записей с десятью
+  событиями каждая — около 80 МБ журнала, это уже за лимитом, но до этого далеко, а сжатие журнала
+  (снимок + обрезка старых сегментов) делается внутри плагина без новых прав. Поиск в SQL не
+  нужен: индекс строится в памяти плагина при загрузке. Приватная SQLite для плагина не нужна.
+- **Чего плагину не хватает.** Записать файл (`export <dir>`): `export` печатает markdown в stdout,
+  файл делает перенаправление. Узнать провайдера, модель и HEAD автора записи: источник — тред и
+  `cwd`; провайдер и модель видны по треду, HEAD не пишется.
+- Экран «Память» в desktop — этап 3, как вид плагина (`ui-view`), а не модуль ядра.
 
 ### CLI `qcc memory`
 
-Проект определяется по cwd (или по треду из `QCC_THREAD_ID`). `--scope user|project` (по
-умолчанию `project`; для `kind preference` агенту подсказывается `user`). Все команды принимают
-`--json`.
+Проект определяется по треду из `QCC_THREAD_ID`, иначе по cwd вызывающего; `--project <dir>`
+смотрит другой. `--scope user|project` (по умолчанию `project`). Все команды принимают `--json`.
+Плагинные команды CLI принимают только `--имя значение`, поэтому флаги пишутся со значением
+(`--new true`, `--all true`), списки — через запятую (`--tags a,b`), тело — `--body "…"`.
 
 ```sh
 qcc memory index                             # что получит сессия здесь, с бюджетом
@@ -701,39 +721,65 @@ qcc settings memory --native keep|off --budget 2000 \
 
 ## План по этапам
 
-**Этап 0 — проверки до кода (полдня).**
-- Codex через app-server: `config.features.memories=false` в `thread/start` действительно
-  выключает и чтение, и генерацию (в `~/.codex/memories` после треда ничего не появляется). Что
-  принимает `thread/memoryMode/set`.
-- Агенты в read-only режимах каждого провайдера могут вызвать `qcc memory search` (сокет демона из
-  песочницы Codex).
+**Этап 0 — проверки до кода. Сделан 2026-12-08** (codex-cli 0.166.0, Claude Code 2.1.337, отдельный
+`CODEX_HOME` и отдельный демон во временном каталоге).
+- **Codex, чтение.** В `CODEX_HOME` положена канарейка в `memories/memory_summary.md`. Без
+  `features.memories` в конфиге память не читается вовсе: по умолчанию фича выключена (поправка к
+  разделу про Codex). С `config.features.memories=true` в `thread/start` агент называет канарейку,
+  в rollout есть раздел `## Memory`. С `[features] memories = true` в `config.toml` (как у
+  пользователя) и `config.features.memories=false` в `thread/start` — не называет, раздела нет:
+  переопределение на тред работает.
+- **Codex, запись.** У треда в `state_5.sqlite` есть `memory_mode`, и `features.memories=false` его
+  не меняет: тред остаётся `enabled`. В `~/.codex/memories_1.sqlite` из 59 последних stage1-задач
+  генерации 40 — по тредам с `originator: qcc`, то есть Codex сейчас переносит треды qcc в свою
+  память. `thread/memoryMode/set {threadId, mode: "disabled"}` переводит тред в `disabled`, но
+  требует `capabilities.experimentalApi` в `initialize` (без него −32600). Сама генерация в
+  изолированном `CODEX_HOME` не запустилась ни при `min_rollout_idle_hours = 0`, ни через
+  `codex exec` (только `memory_consolidate_global` с ошибкой `failed_agent`), поэтому то, что
+  stage1 пропускает `disabled`-треды, проверено не прогоном, а по устройству (`memory_mode` в
+  `reconcile_rollout`). Мост делает и то и другое.
+- **Сокет из read-only.** Claude (`dontAsk`, `--restricted`, `Bash(<префикс>:*)`): `qcc daemon
+  status` из разрешённого списка доходит до демона, песочницы ОС нет. Многострочный аргумент в
+  кавычках проходит, а `$(…)` в команде — отказ: тело записи агент передаёт аргументом, без
+  подстановок и heredoc. opencode режима read-only не предлагает, его правила — те же префиксы.
+  **Codex**: песочница `read-only` и `workspace-write` запрещает `connect` к unix-сокету
+  (`Operation not permitted`). `sandbox_workspace_write.network_access=true` пропускает, но
+  открывает и сеть; `permissions.network.allow_unix_sockets` в `read-only` не помог. В режимах с
+  `on-request` (ask, accept-edits, auto) агент просит выполнить `qcc memory` вне песочницы, как
+  сейчас с `qcc thread spawn`. **В read-only Codex `qcc memory` не работает**: индекс в старте
+  сессии у него есть, а поиск и запись — нет. Skill говорит, что делать: сказать, что хотел
+  сохранить, в ответе. Варианты на потом — MCP-сервер памяти через демон (MCP-вызов делает
+  процесс Codex, а не песочница) или разрешённый сокет, если Codex научится.
 
-**Этап 1 — MVP: память, которой можно пользоваться.**
-- Домен, журнал, проекция, FTS5 (`unicode61` + `trigram`), ключ проекта с алиасами.
-- RPC и CLI: `save` (с проверкой секретов и похожих), `search`, `show`, `list`, `confirm`, `update`,
-  `retract`/`restore`, `index`, `log`, `undo`, `export`.
-- Индекс в `session-start.memory`, `session_context`, бюджет.
-- `native-memory` в контракте; Claude (env) и Codex (config) выключают свою память в тредах qcc.
-  Настройка `--native keep` на случай, если что-то пойдёт не так.
-- Skill `qcc-memory`: когда сохранять, что не сохранять (выводимое из кода, AGENTS.md, одноразовое),
-  что делать с похожими, проверка перед использованием, `confirm`/`retract`.
-- Тесты на echo: `/memory`-сценарий echo сохраняет и ищет; e2e на индекс в старте.
+**Этап 1 — MVP. Сделан 2026-12-08.**
+- Контракт: `session-context`, `native-memory`, `project-keys`, `caller`/`cwd` у команд, API 0.13,
+  протокол 29.
+- Плагин `memory`: журнал и проекция в `kv`, ключ проекта от ядра, BM25 по словам и триграммам.
+- Команды: `save` (проверка секретов и похожих), `search`, `show`, `list`, `confirm`, `update`,
+  `retract`/`restore`, `index`, `log`, `undo`, `export` (в stdout).
+- Индекс в `session-start.context`, бюджет ~2000 токенов (настройка `budget`).
+- Выключение нативной памяти у Claude и Codex; настройка плагина `native-memory` («оставить»).
+- Skill `qcc-memory`.
+- Тесты: юнит-тесты плагина, testkit, сценарий echo и e2e (индекс в старте; без плагина индекса нет
+  и нативная память не выключается).
+- Не сделано в MVP: алиасы ключей и слияние `path:`-ключа с появившимся remote (`Merged`),
+  `merge`, `edit`, `project move`, HEAD в источнике записи.
 
-**Этап 2 — импорт.** Право `read-files`, `read-native-memory` у Claude и Codex, `qcc memory
-import` с `--dry-run`, пропуском дубликатов и отчётом. Раздел «Память» в настройках desktop с
-кнопкой импорта по провайдерам и предпросмотром. Golden-тесты на обезличенных фикстурах обоих
-форматов, включая повторный импорт без новых записей и отбрасывание временных каталогов.
+**Этап 2 — импорт.** `read-native-memory` у Claude и Codex (чтение через `files` + `home-files`),
+`qcc memory import` с `--dry-run`, пропуском дубликатов и отчётом. Раздел «Память» в настройках
+desktop с кнопкой импорта по провайдерам и предпросмотром. Golden-тесты на обезличенных фикстурах
+обоих форматов, включая повторный импорт без новых записей и отбрасывание временных каталогов.
 
-**Этап 3 — жизненный цикл.** Механический обход (refs, `review_after`, архив, дубликаты,
-секреты), список «требует внимания». Консолидатор: skill, список провайдер/модель/усилие с выбором
-первого доступного, запуск через автоматизации, ворота, предохранители, `undo --run`. В разделе
-«Память» desktop: журнал с отменой, счётчик «требует внимания», поиск, правка, порядок
+**Этап 3 — жизненный цикл.** Механический обход (таймер плагина: refs, `review_after`, архив,
+дубликаты, секреты), список «требует внимания». Консолидатор: skill, список провайдер/модель/усилие
+с выбором первого доступного, запуск через `threads` плагина, ворота, предохранители, `undo --run`.
+Вид «Память» плагина в desktop: журнал с отменой, счётчик «требует внимания», поиск, правка, порядок
 консолидаторов.
 
 **Этап 4 — по данным.** Если журнал пустых поисков и опросы покажут, что поиска не хватает, —
 эмбеддинги отдельным компонентом и RRF. Сводки `summary` по темам. Уведомление в середине сессии
 о записи, которую только что сделал другой тред того же проекта (нота к следующему сообщению,
-как у skills).
+как у skills). Память для read-only Codex (MCP через демон).
 
 ## Решения
 
