@@ -27,7 +27,9 @@
 //! | `/wake <secs> <text>`| ends the turn with a wakeup set: it waits on a timer, and    |
 //! |                      | when that fires starts a turn of its own that says `<text>`  |
 //! | `/fail <message>`    | the turn fails                                               |
-//! | `/skills`            | says what the session was told (skills, project folders)     |
+//! | `/skills`            | says what the session was told (skills, project folders,     |
+//! |                      | what plugins added)                                          |
+//! | `/memory`            | says whether the session keeps its own memory                |
 //! | `/mcp`               | lists the MCP servers the session was given                  |
 //! | `/agent`             | says the model and effort the session was started with       |
 //! | `/notes`             | says what qcc told it along with the message                 |
@@ -113,6 +115,8 @@ struct Session {
     next_request: u64,
     mode: Option<PermissionMode>,
     skills: Option<String>,
+    /// `session-start.native-memory`: echo pretends to have a memory it can turn off.
+    native_memory: bool,
     agent: String,
     mcp_servers: Vec<McpServer>,
     id: String,
@@ -733,6 +737,14 @@ impl Echo {
                 out.push(Delta::RateLimits(limits));
                 out.push(completed());
             }
+            "/memory" => {
+                let state = if session.native_memory { "on" } else { "off" };
+                let reply = format!("native memory {state}");
+                out.push(text(reply.clone()));
+                out.push(text_close());
+                out.push(session.usage(prompt, &reply));
+                out.push(completed());
+            }
             "/skills" => {
                 let reply = session.skills.clone().unwrap_or_else(|| "no skills".into());
                 out.push(text(reply.clone()));
@@ -804,6 +816,7 @@ impl Provider for Echo {
                 images: true,
                 rate_limits: true,
                 fork: ForkSupport::Any,
+                native_memory: NativeMemory::Switchable,
             },
         }
     }
@@ -835,6 +848,7 @@ impl Provider for Echo {
             history,
             mode: start.permission_mode,
             skills: session_context(&start),
+            native_memory: start.native_memory,
             agent: format!(
                 "model {}, effort {}",
                 start.model.as_deref().unwrap_or("default"),

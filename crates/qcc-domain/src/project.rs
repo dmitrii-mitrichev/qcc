@@ -8,6 +8,20 @@ use crate::ids::ProjectId;
 
 /// What the user works on: one or several repositories or folders under a name.
 /// A thread belongs to at most one project and works in one of its folders.
+/// What a folder belongs to, the same for every copy of one repository: its
+/// worktrees, its main checkout, the paths a link gives it. Not a qcc [`Project`],
+/// which groups folders under a name the user chose.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ProjectKey {
+    /// The main repository's remote, normalised (`github.com/owner/repo`); without
+    /// one, `path:` and the main repository's real path; outside git, `path:` and
+    /// the real path of the qcc project's folder around it, or of the folder itself.
+    pub key: String,
+    /// The real path of the main repository's working tree, or of the folder the
+    /// key names.
+    pub root: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Project {
     pub id: ProjectId,

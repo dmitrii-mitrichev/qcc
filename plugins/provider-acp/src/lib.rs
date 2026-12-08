@@ -198,6 +198,8 @@ impl Provider for AcpProvider {
                 rate_limits: false,
                 // `session/fork` copies the whole session: only from its latest turn.
                 fork: if self.agent.fork { ForkSupport::Latest } else { ForkSupport::None },
+                // opencode keeps no memory of its own between sessions.
+                native_memory: NativeMemory::None,
             },
         }
     }

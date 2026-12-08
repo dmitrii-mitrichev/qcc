@@ -46,6 +46,7 @@ impl Provider for Codex {
                 images: true,
                 rate_limits: true,
                 fork: ForkSupport::Any,
+                native_memory: NativeMemory::Switchable,
             },
         }
     }
@@ -68,6 +69,7 @@ impl Provider for Codex {
             effort: start.effort,
             writable_roots: start.extra_dirs,
             mcp_servers: start.mcp_servers,
+            memory_off: !start.native_memory,
         });
         self.sessions.insert(&start.thread, process, bridge);
 

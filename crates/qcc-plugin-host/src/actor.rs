@@ -11,7 +11,7 @@ use wasmtime::{Engine, ResourceLimiter, Store};
 use wasmtime_wasi::{WasiCtx, WasiCtxView, WasiView};
 
 use crate::api::{
-    Contribution, FileRoot, Outcome, PluginRequest, SecretValue, ThreadsAnswer, ThreadsCall,
+    Contribution, FileRoot, KeyOf, Outcome, PluginRequest, SecretValue, ThreadsAnswer, ThreadsCall,
 };
 use crate::bindings::qcc::plugin as imports;
 use crate::bindings::{Plugin, wit};
@@ -122,7 +122,21 @@ impl PluginHandle {
     }
 
     pub async fn call(&self, request: PluginRequest) -> Result<Outcome, PluginError> {
+        self.check_call(&request)?;
         self.send(request)?.await.map_err(|_| PluginError::Gone)?.map(convert::outcome)
+    }
+
+    /// What starts every agent session is asked only of a plugin allowed to add to it.
+    fn check_call(&self, request: &PluginRequest) -> Result<(), PluginError> {
+        if matches!(request, PluginRequest::SessionOpening(_))
+            && !self.inner.permissions.session_context
+        {
+            return Err(PluginError::Rejected(format!(
+                "plugin {} lacks the session-context permission",
+                self.id()
+            )));
+        }
+        Ok(())
     }
 
     /// Deliver an event nobody waits on, like process output: the plugin's answer is
@@ -148,6 +162,7 @@ impl PluginHandle {
 
     /// [`PluginHandle::call`] for callers outside an async runtime.
     pub fn call_blocking(&self, request: PluginRequest) -> Result<Outcome, PluginError> {
+        self.check_call(&request)?;
         self.send(request)?.blocking_recv().map_err(|_| PluginError::Gone)?.map(convert::outcome)
     }
 
@@ -903,6 +918,28 @@ impl imports::secrets::Host for State {
         let call = ThreadsCall::Secret { name, thread: thread.map(ThreadId) };
         match (self.services.threads)(&self.plugin_id, call)? {
             ThreadsAnswer::Secret(value) => Ok(value.map(SecretValue::expose)),
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+}
+
+impl imports::project_keys::Host for State {
+    fn of_dir(&mut self, dir: String) -> Result<wit::ProjectKey, String> {
+        self.project_key(KeyOf::Dir(dir))
+    }
+
+    fn of_thread(&mut self, thread: String) -> Result<wit::ProjectKey, String> {
+        self.project_key(KeyOf::Thread(ThreadId(thread)))
+    }
+}
+
+impl State {
+    fn project_key(&self, of: KeyOf) -> Result<wit::ProjectKey, String> {
+        if !self.permissions.project_keys {
+            return Err(self.denied("project-keys"));
+        }
+        match (self.services.threads)(&self.plugin_id, ThreadsCall::ProjectKey(of))? {
+            ThreadsAnswer::ProjectKey(key) => Ok(convert::project_key(key)),
             other => Err(format!("unexpected answer {other:?}")),
         }
     }

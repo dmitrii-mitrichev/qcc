@@ -131,6 +131,8 @@ impl HarnessBuilder {
             model: None,
             effort: None,
             permission_mode: None,
+            native_memory: true,
+            context: Vec::new(),
         }
     }
 }
@@ -154,6 +156,8 @@ pub struct Harness {
     model: Option<String>,
     effort: Option<String>,
     permission_mode: Option<PermissionMode>,
+    native_memory: bool,
+    context: Vec<String>,
 }
 
 impl Harness {
@@ -211,6 +215,18 @@ impl Harness {
 
     pub fn set_permission_mode(&mut self, mode: Option<PermissionMode>) {
         self.permission_mode = mode;
+    }
+
+    /// Whether the sessions started from now on keep the agent's own memory, as
+    /// `session-start.native-memory` says; true by default.
+    pub fn set_native_memory(&mut self, keep: bool) {
+        self.native_memory = keep;
+    }
+
+    /// What plugins add to the sessions started from now on
+    /// (`session-start.context`).
+    pub fn set_context(&mut self, context: &[&str]) {
+        self.context = context.iter().map(|text| (*text).to_owned()).collect();
     }
 
     /// Hand the plugin its settings by id, the way the daemon does when it starts
@@ -286,6 +302,8 @@ impl Harness {
             skills: Vec::new(),
             extra_dirs: Vec::new(),
             mcp_servers: Vec::new(),
+            native_memory: self.native_memory,
+            context: self.context.clone(),
         })));
         match outcome {
             Ok(Outcome::SessionStarted { provider_session }) => {

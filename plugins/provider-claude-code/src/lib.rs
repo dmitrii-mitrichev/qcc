@@ -19,6 +19,10 @@ use tasks::Tasks;
 
 const PROGRAM: &str = "claude";
 
+/// Turns Claude Code's auto memory off for one run, its reading and its writing. A
+/// value the user set for the agent in qcc wins.
+const DISABLE_AUTO_MEMORY: &str = "CLAUDE_CODE_DISABLE_AUTO_MEMORY";
+
 /// `dontAsk` refuses whatever is not allowed here without asking. `--restricted` keeps
 /// the user's settings files out, so their allow rules cannot loosen read-only mode.
 fn read_only_args() -> Vec<String> {
@@ -64,6 +68,7 @@ impl Provider for ClaudeCode {
                 images: true,
                 rate_limits: true,
                 fork: ForkSupport::Any,
+                native_memory: NativeMemory::Switchable,
             },
         }
     }
@@ -118,10 +123,19 @@ impl Provider for ClaudeCode {
         if let Some(config) = bridge::mcp_config(&start.mcp_servers) {
             args.push(format!("--mcp-config={config}"));
         }
-        if let Some(skills) = skills_prompt(&start.skills) {
-            args.extend(["--append-system-prompt".to_owned(), skills]);
+        // The project's other folders went with `--add-dir`; the rest of qcc's context
+        // goes into the system prompt.
+        let context: Vec<String> = skills_prompt(&start.skills)
+            .into_iter()
+            .chain(start.context.iter().filter(|text| !text.trim().is_empty()).cloned())
+            .collect();
+        if !context.is_empty() {
+            args.extend(["--append-system-prompt".to_owned(), context.join("\n\n")]);
         }
         let mut env = start.env;
+        if !start.native_memory && !env.iter().any(|(name, _)| name == DISABLE_AUTO_MEMORY) {
+            env.push((DISABLE_AUTO_MEMORY.to_owned(), "1".to_owned()));
+        }
         // Claude Code withholds its task tools from Claude 5 models; turn them on only
         // when the user asks, and never override a variable the user set.
         if self.todo_tools && !env.iter().any(|(name, _)| name == TODO_TOOLS) {

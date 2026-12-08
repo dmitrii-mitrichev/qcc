@@ -10,6 +10,7 @@ mod handover;
 mod mcp;
 mod paths;
 mod plugins;
+mod project_key;
 mod projects;
 mod remote;
 mod schedule;

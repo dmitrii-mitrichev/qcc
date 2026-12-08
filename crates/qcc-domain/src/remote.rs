@@ -12,6 +12,14 @@ pub struct Remote {
     pub path: String,
 }
 
+impl Remote {
+    /// The same repository whichever way it is reached (ssh or https, any user, any
+    /// port): `github.com/owner/repo`, in lowercase, as forges treat paths.
+    pub fn key(&self) -> String {
+        format!("{}/{}", self.host, self.path).to_lowercase()
+    }
+}
+
 /// Parse the forms git accepts for a remote on a server:
 ///
 /// - `ssh://git@host:2222/group/project.git`, `git+ssh://…`, `ssh+git://…`
@@ -134,6 +142,19 @@ mod tests {
         for (url, expected) in cases {
             assert_eq!(parse(url), expected, "{url}");
         }
+    }
+
+    #[test]
+    fn one_repository_has_one_key_however_it_is_reached() {
+        let keys: Vec<String> = [
+            "git@github.com:Owner/Repo.git",
+            "https://user:token@github.com/owner/repo",
+            "ssh://git@github.com:22/owner/repo.git",
+        ]
+        .iter()
+        .map(|url| parse(url).unwrap().key())
+        .collect();
+        assert!(keys.iter().all(|key| key == "github.com/owner/repo"), "{keys:?}");
     }
 
     #[test]

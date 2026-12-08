@@ -26,6 +26,7 @@
 //!                 images: false,
 //!                 rate_limits: false,
 //!                 fork: ForkSupport::None,
+//!                 native_memory: NativeMemory::None,
 //!             },
 //!             // An SVG document of the agent's mark, or `None` for its initials.
 //!             icon: None,
@@ -92,8 +93,8 @@ pub use bindings::qcc::plugin::types;
 /// Host imports. Most are gated by a manifest permission, and a call without it
 /// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
-    comments, completions, deltas, files, http, kv, notifications, process, secrets, threads,
-    timers, views,
+    comments, completions, deltas, files, http, kv, notifications, process, project_keys, secrets,
+    threads, timers, views,
 };
 
 use types::{
@@ -101,10 +102,10 @@ use types::{
     Delta, EnvironmentChanges, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo,
     EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, Event,
     HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, OptionKind,
-    Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionStart, SessionStarted,
-    SettingField, SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff,
-    ThreadInput, TokenUsage, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender,
-    UiRequest, UiViewInfo,
+    Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionContext, SessionOpening,
+    SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef, ThreadChange,
+    ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TurnBoundary, TurnEnded, TurnStatus,
+    UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -113,8 +114,8 @@ pub mod prelude {
     pub use crate::{
         Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Ui, add_usage,
         attachments_note, boundary, boundary_at, comments, completions, deltas, files, http, kv,
-        log, message, notifications, option, process, secrets, session_context, skills_prompt,
-        slash_command, threads, timers, views, with_notes,
+        log, message, notifications, option, process, project_keys, secrets, session_context,
+        skills_prompt, slash_command, threads, timers, views, with_notes,
     };
 }
 
@@ -340,7 +341,11 @@ pub trait Commands {
 /// enforces the read-only mode through the agent's own rules allows these, so a
 /// read-only thread can do the same whatever agent it runs on. Each is a prefix: its
 /// arguments may follow.
-pub const READ_ONLY_COMMANDS: [&str; 11] = [
+///
+/// The `qcc memory` commands write, but only to qcc's shared memory, never to a file:
+/// a read-only thread may keep what it learned. `qcc memory export` is not among
+/// them, since its output can be sent to a file.
+pub const READ_ONLY_COMMANDS: [&str; 22] = [
     "git diff",
     "git log",
     "git show",
@@ -352,6 +357,17 @@ pub const READ_ONLY_COMMANDS: [&str; 11] = [
     "qcc thread show",
     "qcc comment list",
     "ls",
+    "qcc memory search",
+    "qcc memory show",
+    "qcc memory list",
+    "qcc memory index",
+    "qcc memory log",
+    "qcc memory save",
+    "qcc memory confirm",
+    "qcc memory update",
+    "qcc memory retract",
+    "qcc memory restore",
+    "qcc memory undo",
 ];
 
 /// The paragraph a provider bridge hands its agent about the skills of a session,
@@ -506,11 +522,13 @@ pub fn add_usage(total: &mut TokenUsage, last: &TokenUsage) {
 }
 
 /// Everything qcc tells an agent at the start of a session that is not the user's
-/// message: its skills and the folders of its project.
+/// message: its skills, the folders of its project and what plugins add
+/// (`session-start.context`, such as the index of qcc's memory).
 pub fn session_context(start: &SessionStart) -> Option<String> {
     let parts: Vec<String> = [skills_prompt(&start.skills), extra_dirs_prompt(&start.extra_dirs)]
         .into_iter()
         .flatten()
+        .chain(start.context.iter().filter(|text| !text.trim().is_empty()).cloned())
         .collect();
     (!parts.is_empty()).then(|| parts.join("\n\n"))
 }
@@ -599,6 +617,15 @@ pub trait Plugin: Default + 'static {
     /// The answer to a request sent with [`http::send`].
     fn on_http_response(&mut self, response: HttpResponse) {
         let _ = response;
+    }
+
+    /// A session of an agent is about to start: what to add to it. Only for a plugin
+    /// with the `session-context` permission; `replaces_memory` counts only with the
+    /// `native-memory` permission too. Answer at once: the start waits a few seconds
+    /// at most, and a plugin that cannot tell adds nothing.
+    fn on_session_opening(&mut self, opening: SessionOpening) -> Result<SessionContext, String> {
+        let _ = opening;
+        Ok(SessionContext { text: None, replaces_memory: false })
     }
 }
 
@@ -800,6 +827,9 @@ pub mod __private {
             Event::Settings(values) => {
                 plugin.on_settings(values);
                 Ok(Outcome::Done)
+            }
+            Event::SessionOpening(opening) => {
+                plugin.on_session_opening(opening).map(Outcome::SessionContext)
             }
         })
     }

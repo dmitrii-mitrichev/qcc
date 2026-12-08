@@ -13,7 +13,7 @@
 
 pub mod instances;
 pub mod panel;
-pub mod remote;
+pub use qcc_domain::remote;
 pub mod tracker;
 
 pub use instances::Instance;

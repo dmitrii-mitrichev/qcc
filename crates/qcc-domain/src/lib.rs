@@ -22,6 +22,7 @@ pub mod item;
 pub mod limits;
 pub mod project;
 pub mod provider;
+pub mod remote;
 pub mod secret;
 pub mod stats;
 pub mod thread;
@@ -48,14 +49,15 @@ pub use interaction::{
 pub use item::{Item, ItemShape, ItemStatus, SubAgent, Todo, TodoStatus};
 pub use limits::{LimitStatus, LimitWindow, ProviderLimits, RateLimits};
 pub use project::{
-    ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, is_icon_name, project_of,
+    ICON_EMOJI_MAX, ICON_NAME_MAX, IconColor, Project, ProjectIcon, ProjectKey, is_icon_name,
+    project_of,
 };
 pub use provider::{
     AgentCommand, AgentSkill, ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam,
     DeliverMode, EnvironmentChanges, EnvironmentInfo, ForkSupport, McpServer, McpServerStatus,
-    McpState, McpTransport, ModelInfo, PermissionMode, ProviderCapabilities, ProviderInfo, Record,
-    Revision, SettingColumn, SettingColumnKind, SettingField, SettingKind, SkillInfo, SkillOrigin,
-    SkillRef, UiPlacement, UiScope, UiViewInfo, plausible_icon, records,
+    McpState, McpTransport, ModelInfo, NativeMemory, PermissionMode, ProviderCapabilities,
+    ProviderInfo, Record, Revision, SettingColumn, SettingColumnKind, SettingField, SettingKind,
+    SkillInfo, SkillOrigin, SkillRef, UiPlacement, UiScope, UiViewInfo, plausible_icon, records,
 };
 pub use secret::{
     REDACT_MIN_LEN, Redactor, SECRET_DECLINED, SECRET_NAME_MAX, SECRET_STORED, SecretBackend,

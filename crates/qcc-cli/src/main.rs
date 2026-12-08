@@ -601,8 +601,10 @@ fn plugin_command(args: Vec<String>) -> anyhow::Result<(CommandRunParams, Vec<St
             values.insert(name, value);
         }
     }
-    let params =
-        CommandRunParams { plugin, command, thread_id: thread_id.map(ThreadId::new), args: values };
+    // A plugin may care where it is run from, like `qcc memory` about the project.
+    let cwd = std::env::current_dir().ok().map(|dir| dir.display().to_string());
+    let thread_id = thread_id.map(ThreadId::new);
+    let params = CommandRunParams { plugin, command, thread_id, args: values, cwd };
     Ok((params, words))
 }
 

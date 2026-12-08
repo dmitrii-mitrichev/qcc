@@ -1,13 +1,82 @@
+use std::time::Duration;
+
 use qcc_domain::{
-    Delta, EnvironmentState, EventPayload, McpServer, PermissionMode, ProviderCapabilities,
-    ProviderId, Role, ThreadId, UserInput,
+    Delta, EnvironmentState, EventPayload, McpServer, NativeMemory, PermissionMode,
+    ProviderCapabilities, ProviderId, Role, ThreadId, UserInput,
 };
-use qcc_plugin_host::{Outcome, PluginError, PluginRequest, ProviderRequest, SessionStart};
+use qcc_plugin_host::{
+    KeyOf, Outcome, PluginError, PluginHandle, PluginRequest, ProviderRequest, SessionOpening,
+    SessionStart,
+};
 use qcc_protocol::methods::Empty;
 use qcc_protocol::paths;
 
 use super::{Action, Command, Core, Responder, now_ms};
 use crate::handover;
+
+/// How long a session's start waits for a plugin to say what it adds.
+const SESSION_CONTEXT_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// What plugins add to a session that starts, and whether one of them keeps the
+/// agents' memory in their place.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(super) struct Additions {
+    pub context: Vec<String>,
+    pub replaces_memory: bool,
+}
+
+/// Ask every plugin allowed to add to a session's start, all at once. A plugin
+/// that fails or is slow adds nothing; a replacement of the agents' memory counts
+/// only from one allowed to make it.
+async fn session_additions(plugins: Vec<PluginHandle>, opening: SessionOpening) -> Additions {
+    let asked: Vec<_> = plugins
+        .into_iter()
+        .map(|plugin| {
+            let request = PluginRequest::SessionOpening(Box::new(opening.clone()));
+            tokio::spawn(async move {
+                let answer =
+                    tokio::time::timeout(SESSION_CONTEXT_TIMEOUT, plugin.call(request)).await;
+                (plugin, answer)
+            })
+        })
+        .collect();
+    let mut additions = Additions::default();
+    for task in asked {
+        let Ok((plugin, answer)) = task.await else { continue };
+        match answer {
+            Ok(Ok(Outcome::SessionContext { text, replaces_memory })) => {
+                additions.context.extend(text.filter(|text| !text.trim().is_empty()));
+                if replaces_memory {
+                    if plugin.permissions().native_memory {
+                        additions.replaces_memory = true;
+                    } else {
+                        tracing::warn!(
+                            plugin = plugin.id(),
+                            "a plugin without the native-memory permission asked to replace agents' memory"
+                        );
+                    }
+                }
+            }
+            Ok(Ok(other)) => {
+                tracing::warn!(
+                    plugin = plugin.id(),
+                    ?other,
+                    "a plugin answered a session's opening with something else"
+                );
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(plugin = plugin.id(), %error, "a plugin added nothing to a session's start");
+            }
+            Err(_) => {
+                tracing::warn!(
+                    plugin = plugin.id(),
+                    "a plugin did not say in time what to add to a session's start"
+                );
+            }
+        }
+    }
+    additions
+}
 
 impl Core {
     fn session_env(&self, id: &ThreadId) -> Vec<(String, String)> {
@@ -80,29 +149,54 @@ impl Core {
             }
             prompt => prompt,
         };
-        let request = PluginRequest::Provider {
-            provider: thread.provider,
-            request: ProviderRequest::Start(Box::new(SessionStart {
-                thread: id.clone(),
-                cwd: thread.cwd,
-                model: thread.model,
-                effort: thread.effort,
-                resume,
-                fork_at,
-                prompt,
-                permission_mode,
-                env: self.session_env(id),
-                skills: self.session_skills(&thread.skills_enabled, &thread.skills_disabled),
-                extra_dirs,
-                mcp_servers,
-            })),
+        let opening = SessionOpening {
+            thread: id.clone(),
+            provider: thread.provider.clone(),
+            cwd: thread.cwd.clone(),
+            project: self.project_key(&KeyOf::Thread(id.clone())).ok(),
+            native_memory: capabilities.native_memory,
         };
+        let openers: Vec<PluginHandle> = self
+            .host
+            .plugins()
+            .iter()
+            .filter(|plugin| plugin.permissions().session_context)
+            .cloned()
+            .collect();
+        let start = SessionStart {
+            thread: id.clone(),
+            cwd: thread.cwd,
+            model: thread.model,
+            effort: thread.effort,
+            resume,
+            fork_at,
+            prompt,
+            permission_mode,
+            env: self.session_env(id),
+            skills: self.session_skills(&thread.skills_enabled, &thread.skills_disabled),
+            extra_dirs,
+            mcp_servers,
+            native_memory: true,
+            context: Vec::new(),
+        };
+        let provider = thread.provider;
         let session = self.sessions.entry(id.clone()).or_default();
         session.starting = true;
         // The new session is told everything from the start.
         session.notes.clear();
         let (plugin, commands, thread) = (plugin, self.commands.clone(), id.clone());
         tokio::spawn(async move {
+            let mut start = start;
+            if !openers.is_empty() {
+                let additions = session_additions(openers, opening).await;
+                start.context = additions.context;
+                start.native_memory = !(additions.replaces_memory
+                    && capabilities.native_memory == NativeMemory::Switchable);
+            }
+            let request = PluginRequest::Provider {
+                provider,
+                request: ProviderRequest::Start(Box::new(start)),
+            };
             let result = plugin.call(request).await;
             let _ = commands.send(Command::SessionStartFinished { thread, resumed, result });
         });

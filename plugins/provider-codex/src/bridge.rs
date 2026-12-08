@@ -28,6 +28,7 @@ use serde_json::{Value, json};
 enum Call {
     Initialize,
     Thread,
+    MemoryMode,
     TurnStart,
     Compact,
     Steer,
@@ -168,6 +169,9 @@ pub struct Config {
     pub writable_roots: Vec<String>,
     /// Merged into the user's Codex MCP configuration via a config override.
     pub mcp_servers: Vec<McpServer>,
+    /// Keep Codex's own memory out of the session: it neither reads it nor, later,
+    /// learns from this thread.
+    pub memory_off: bool,
 }
 
 pub struct Bridge {
@@ -205,6 +209,7 @@ pub struct Bridge {
     effort: Option<String>,
     writable_roots: Vec<String>,
     mcp_servers: Vec<McpServer>,
+    memory_off: bool,
     /// Empty until `skills/list` answers; until then `/name` goes as written, which Codex's model
     /// still finds, only less surely.
     skills: HashMap<String, String>,
@@ -388,6 +393,7 @@ impl Bridge {
             effort,
             writable_roots,
             mcp_servers,
+            memory_off,
         } = config;
         let mut bridge = Self {
             peer: Peer::default(),
@@ -412,14 +418,16 @@ impl Bridge {
             effort,
             writable_roots,
             mcp_servers,
+            memory_off,
             skills: HashMap::new(),
             children: HashMap::new(),
         };
-        let initialize = bridge.peer.request(
-            "initialize",
-            json!({"clientInfo": client_info()}),
-            Call::Initialize,
-        );
+        let mut params = json!({"clientInfo": client_info()});
+        // `thread/memoryMode/set` is behind it; nothing else is asked of it.
+        if bridge.memory_off {
+            params["capabilities"] = json!({"experimentalApi": true});
+        }
+        let initialize = bridge.peer.request("initialize", params, Call::Initialize);
         (bridge, Output { writes: vec![initialize], ..Output::default() })
     }
 
@@ -604,6 +612,13 @@ impl Bridge {
                 if let Some(name) = result["thread"].get("name").and_then(Value::as_str) {
                     output.deltas.push(Delta::SessionTitle(name.to_owned()));
                 }
+                if self.memory_off {
+                    output.writes.push(self.peer.request(
+                        "thread/memoryMode/set",
+                        json!({"threadId": thread, "mode": "disabled"}),
+                        Call::MemoryMode,
+                    ));
+                }
                 self.thread = Some(thread);
                 self.send_next_prompt(output);
             }
@@ -653,6 +668,13 @@ impl Bridge {
             }
             // The turn's own `turn/completed` is what counts.
             (Call::Interrupt, _) => {}
+            (Call::MemoryMode, Ok(_)) => {}
+            (Call::MemoryMode, Err(error)) => {
+                output.deltas.push(Delta::ProviderWarning(format!(
+                    "Codex may still learn from this thread for its own memory: {}",
+                    error.message
+                )));
+            }
         }
     }
 
@@ -707,6 +729,11 @@ impl Bridge {
         }
         if !self.mcp_servers.is_empty() {
             config.insert("mcp_servers".into(), mcp_servers(&self.mcp_servers));
+        }
+        // Reading: the session gets no memory. Codex also learns from the threads it
+        // ran later, by their `memoryMode`, which is set once the thread is known.
+        if self.memory_off {
+            config.insert("features".into(), json!({"memories": false}));
         }
         if !config.is_empty() {
             params["config"] = Value::Object(config);
@@ -1519,6 +1546,37 @@ mod tests {
         assert_eq!(methods(&ready), ["turn/start"]);
         assert_eq!(ready.deltas, [Delta::SessionIdentity("th".into()), Delta::TurnOpen]);
         assert!(ready.writes[0].contains("\"threadId\":\"th\""));
+    }
+
+    #[test]
+    fn with_memory_off_codex_neither_reads_nor_learns_from_the_thread() {
+        let (mut bridge, handshake) = Bridge::new(Config { memory_off: true, ..config() });
+        let init: Value = serde_json::from_str(&handshake.writes[0]).unwrap();
+        assert_eq!(init["params"]["capabilities"]["experimentalApi"], true);
+        let initialized = bridge.on_line(r#"{"id":1,"result":{}}"#);
+        let start: Value = serde_json::from_str(&initialized.writes[1]).unwrap();
+        assert_eq!(start["params"]["config"]["features"], json!({"memories": false}));
+
+        let ready = bridge.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
+        let set: Value = serde_json::from_str(&ready.writes[0]).unwrap();
+        assert_eq!(set["method"], "thread/memoryMode/set");
+        assert_eq!(set["params"], json!({"threadId": "th", "mode": "disabled"}));
+        let id = set["id"].as_u64().unwrap();
+        let refused = bridge.on_line(&format!(
+            r#"{{"id":{id},"error":{{"code":-32600,"message":"experimental"}}}}"#
+        ));
+        assert!(
+            matches!(&refused.deltas[..], [Delta::ProviderWarning(text)] if text.contains("own memory")),
+            "{:?}",
+            refused.deltas
+        );
+
+        let (mut plain, handshake) = Bridge::new(config());
+        assert!(!handshake.writes[0].contains("experimentalApi"));
+        let initialized = plain.on_line(r#"{"id":1,"result":{}}"#);
+        assert!(!initialized.writes[1].contains("memories"));
+        let ready = plain.on_line(r#"{"id":2,"result":{"thread":{"id":"th"}}}"#);
+        assert!(!ready.writes.iter().any(|write| write.contains("memoryMode")));
     }
 
     #[test]

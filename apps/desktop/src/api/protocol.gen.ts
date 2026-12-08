@@ -329,9 +329,14 @@ export type CommandParam = {
 export type CommandRunParams = {
 	plugin: string,
 	command: string,
-	/**  Required by a command that acts on a thread. */
+	/**
+	 *  Required by a command that acts on a thread. For any other command, the
+	 *  thread it is run from (`QCC_THREAD_ID`), which the plugin is told.
+	 */
 	thread_id?: ThreadId | null,
 	args?: { [key in string]: string },
+	/**  The caller's working directory, an absolute path, which the plugin is told. */
+	cwd?: string | null,
 };
 
 export type CommandRunResult = {
@@ -1065,6 +1070,18 @@ export type ModelInfo = {
 };
 
 /**
+ *  What a provider can do about the memory its agent keeps by itself between
+ *  sessions.
+ */
+export type NativeMemory = 
+/**  The agent keeps none. */
+"none" | 
+/**  The provider turns it off for a session when asked. */
+"switchable" | 
+/**  The agent keeps one the provider cannot turn off. */
+"alwaysOn";
+
+/**
  *  A file to attach to a message: one on the daemon's machine (`path`) or its
  *  contents (`data`), like a pasted image. qcc keeps a copy of it with the thread,
  *  which the agent can read and the timeline shows.
@@ -1186,6 +1203,12 @@ export type PluginPermissions = {
 	thread_events?: boolean,
 	/**  Shows the user notifications. */
 	notifications?: boolean,
+	/**  Adds text to the start of every agent session. */
+	session_context?: boolean,
+	/**  Turns agents' own memory off in their sessions, keeping theirs instead. */
+	native_memory?: boolean,
+	/**  Asks what a folder belongs to: the key of its repository. */
+	project_keys?: boolean,
 	/**  Executables the plugin may run. */
 	process: string[],
 	/**  Folders of the user's home whose files it reads, relative to the home. */
@@ -1216,10 +1239,6 @@ export type ProgramStatus = {
 	error?: string | null,
 };
 
-/**
- *  What the user works on: one or several repositories or folders under a name.
- *  A thread belongs to at most one project and works in one of its folders.
- */
 export type Project = {
 	id: ProjectId,
 	name: string,
@@ -1313,6 +1332,8 @@ export type ProviderCapabilities = {
 	 */
 	rate_limits?: boolean,
 	fork?: ForkSupport,
+	/**  What the provider can do about its agent's own memory. */
+	native_memory?: NativeMemory,
 };
 
 export type ProviderCommandsParams = {

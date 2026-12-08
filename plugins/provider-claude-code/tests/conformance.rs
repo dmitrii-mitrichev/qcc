@@ -52,8 +52,30 @@ fn basic_turn() {
     assert!(!spawn.args.iter().any(|arg| arg == "--resume"));
     assert!(spawn.env.iter().any(|(name, value)| name == "QCC_THREAD_ID" && value == "thread-1"));
     assert!(!spawn.env.iter().any(|(name, _)| name == "CLAUDE_CODE_ENABLE_TODO_TOOLS"));
+    assert!(!spawn.env.iter().any(|(name, _)| name == "CLAUDE_CODE_DISABLE_AUTO_MEMORY"));
     let sent = processes.stdin_messages();
     assert_eq!(sent[0]["message"]["content"], "Reply with exactly: pong");
+}
+
+#[test]
+fn a_plugin_s_context_goes_with_the_skills_and_native_memory_can_be_off() {
+    let (mut harness, processes) = replay(&["basic"]);
+    harness.set_context(&["Memory (qcc): the index"]);
+    harness.set_native_memory(false);
+    harness.start(Some("Reply with exactly: pong")).unwrap();
+    harness.wait_turns(1);
+    let spawn = &processes.spawns()[0];
+    let prompt = spawn.args.iter().position(|arg| arg == "--append-system-prompt");
+    let prompt = &spawn.args[prompt.expect("a system prompt") + 1];
+    assert!(prompt.ends_with("Memory (qcc): the index"), "{prompt}");
+    assert!(
+        spawn
+            .env
+            .iter()
+            .any(|(name, value)| name == "CLAUDE_CODE_DISABLE_AUTO_MEMORY" && value == "1"),
+        "{:?}",
+        spawn.env
+    );
 }
 
 #[test]

@@ -1,7 +1,9 @@
-use qcc_domain::{AgentCommand, AgentSkill, ChangeScope, ModelInfo, ProviderId, ThreadId};
+use qcc_domain::{
+    AgentCommand, AgentSkill, ChangeScope, ModelInfo, ProjectKey, ProviderId, ThreadId,
+};
 use qcc_plugin_host::{
-    Contribution, NewComment, Outcome, PluginRequest, ProviderRequest, ThreadsAnswer, ThreadsCall,
-    UiRequest,
+    Contribution, KeyOf, NewComment, Outcome, PluginRequest, ProviderRequest, ThreadsAnswer,
+    ThreadsCall, UiRequest,
 };
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
@@ -338,7 +340,22 @@ impl Core {
             ThreadsCall::Secret { name, thread } => {
                 self.plugin_secret(plugin, &name, thread.as_ref()).map(ThreadsAnswer::Secret)
             }
+            ThreadsCall::ProjectKey(of) => self.project_key(&of).map(ThreadsAnswer::ProjectKey),
         }
+    }
+
+    /// What a folder, or the folder a thread works in, belongs to.
+    pub(super) fn project_key(&self, of: &KeyOf) -> Result<ProjectKey, String> {
+        let dir = match of {
+            KeyOf::Dir(dir) if Path::new(dir).is_absolute() => PathBuf::from(dir),
+            KeyOf::Dir(dir) => return Err(format!("{dir:?} is not an absolute path")),
+            KeyOf::Thread(thread) => match self.supervisor.thread(thread) {
+                Some(thread) => PathBuf::from(&thread.cwd),
+                None => return Err(format!("thread {thread} does not exist")),
+            },
+        };
+        let folders = self.projects.iter().flat_map(|project| &project.folders);
+        crate::project_key::of_dir(&dir, folders.map(String::as_str))
     }
 
     /// Ask the environment for a thread's diff on behalf of a plugin, and post the
@@ -481,7 +498,7 @@ impl Core {
     }
 
     pub(super) fn command_run(&mut self, p: CommandRunParams, responder: Responder) {
-        let CommandRunParams { plugin: plugin_id, command, thread_id, args } = p;
+        let CommandRunParams { plugin: plugin_id, command, thread_id, args, cwd } = p;
         let invalid = |message: String| RpcError::new(codes::INVALID_PARAMS, message);
         let Some(plugin) = self.host.plugin(&plugin_id).cloned() else {
             return responder.reply::<Empty>(Err(RpcError::new(
@@ -499,6 +516,7 @@ impl Core {
                 format!("plugin {plugin_id:?} has no command {command:?}"),
             )));
         };
+        let caller = thread_id.clone().filter(|id| self.supervisor.thread(id).is_some());
         let thread = match (info.thread, thread_id) {
             (true, None) => {
                 return responder
@@ -526,7 +544,8 @@ impl Core {
                 missing.name, missing.label
             ))));
         }
-        let request = PluginRequest::Command { command, thread, args: args.into_iter().collect() };
+        let args = args.into_iter().collect();
+        let request = PluginRequest::Command { command, thread, args, caller, cwd };
         tokio::spawn(async move {
             let answer = tokio::time::timeout(QUERY_TIMEOUT, plugin.call(request)).await;
             let error = |message: String| RpcError::new(codes::PLUGIN_ERROR, message);

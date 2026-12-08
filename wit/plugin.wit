@@ -9,8 +9,9 @@
 ///
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
-/// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`).
-package qcc:plugin@0.12.0;
+/// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
+/// `session-opening`: `session-context`).
+package qcc:plugin@0.13.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -480,6 +481,17 @@ interface types {
     any,
   }
 
+  /// What a provider can do about the memory its agent keeps by itself between
+  /// sessions.
+  enum native-memory {
+    /// The agent keeps none.
+    none,
+    /// The provider turns it off for a session: `session-start.native-memory`.
+    switchable,
+    /// The agent keeps one the provider cannot turn off.
+    always-on,
+  }
+
   /// Session-behaviour facts, reported by the code that implements them.
   record provider-capabilities {
     /// A session can be resumed from its `provider-session` handle.
@@ -513,6 +525,8 @@ interface types {
     /// Whether and from where it forks a session (`session-start.fork-at`). A turn
     /// can be forked from only if its boundary carried a `point`.
     fork: fork-support,
+    /// What it can do about its agent's own memory.
+    native-memory: native-memory,
   }
 
   record provider-info {
@@ -861,6 +875,52 @@ interface types {
     /// for every thread or for this one are left out. The bridge adds them to
     /// those the agent's own configuration names, the way its agent takes them.
     mcp-servers: list<mcp-server>,
+    /// Keep the agent's own memory on. False only for a provider that declared
+    /// `native-memory: switchable`, while a plugin keeps the agents' memory in its
+    /// place (`session-context.replaces-memory`); the bridge turns it off for the
+    /// session.
+    native-memory: bool,
+    /// What plugins add to the session (`session-context`), one text each. The
+    /// bridge hands them over with the skills: `qcc_plugin_sdk::session_context`
+    /// words it all.
+    context: list<string>,
+  }
+
+  /// What a folder belongs to, the same for every copy of one repository: its
+  /// worktrees, its main checkout, the paths a link gives it. Worked out by the
+  /// core from the files of git, without running it.
+  record project-key {
+    /// The main repository's remote, normalised (`github.com/owner/repo`); without
+    /// one, `path:` and the main repository's real path; outside git, `path:` and
+    /// the real path of the qcc project's folder around it, or of the folder itself.
+    key: string,
+    /// The real path of the main repository's working tree, or of the folder the
+    /// key names.
+    root: string,
+  }
+
+  /// A session of an agent is about to start. Asked of every plugin with the
+  /// `session-context` permission, which answers with `session-context`. The start
+  /// waits a few seconds at most; no answer adds nothing.
+  record session-opening {
+    thread: thread-id,
+    provider: string,
+    cwd: string,
+    /// What `cwd` belongs to, when the core can tell.
+    project: option<project-key>,
+    /// What the provider can do about its agent's own memory.
+    native-memory: native-memory,
+  }
+
+  /// What a plugin adds to a session that starts.
+  record session-context {
+    /// Text for the agent along with the skills, in a paragraph or more. Absent:
+    /// nothing to add.
+    text: option<string>,
+    /// The plugin keeps the agents' memory in their place: a provider that can
+    /// turn its agent's own memory off does so for the session. Taken only from a
+    /// plugin with the `native-memory` permission.
+    replaces-memory: bool,
   }
 
   record session-started {
@@ -1112,6 +1172,11 @@ interface types {
     thread: option<thread-id>,
     /// Parameter values by name. Required ones are always present.
     args: list<tuple<string, string>>,
+    /// The thread whose agent ran the command (the CLI's `QCC_THREAD_ID`), for any
+    /// command; a thread that does not exist is left out.
+    caller: option<thread-id>,
+    /// The working directory of whoever ran it, when the client tells.
+    cwd: option<string>,
   }
 
   record command-result {
@@ -1187,6 +1252,9 @@ interface types {
     /// one not set. Delivered once the daemon is up and whenever the user changes
     /// one.
     settings(list<tuple<string, string>>),
+    /// A session is about to start (permission `session-context`). Answered with
+    /// `session-context`; it cannot be `deferred`.
+    session-opening(session-opening),
   }
 
   record model-info {
@@ -1250,6 +1318,8 @@ interface types {
     /// knows and skips the rest, so a plugin cannot put anything else on screen.
     ui-tree(string),
     command-result(command-result),
+    /// What the plugin adds to a session that starts.
+    session-context(session-context),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),
@@ -1478,6 +1548,17 @@ interface files {
   %list: func(root: root, dir: string) -> result<list<string>, string>;
 }
 
+/// Permission `project-keys`. What a folder or a thread's folder belongs to, the
+/// same for every copy of one repository (`project-key`).
+interface project-keys {
+  use types.{thread-id, project-key};
+
+  /// The key of an absolute folder that exists.
+  of-dir: func(dir: string) -> result<project-key, string>;
+  /// The key of the folder a thread works in.
+  of-thread: func(thread: thread-id) -> result<project-key, string>;
+}
+
 /// Permission `notifications`. Tell the user something on their desktop.
 interface notifications {
   use types.{thread-id};
@@ -1547,6 +1628,7 @@ world plugin {
   import notifications;
   import secrets;
   import http;
+  import project-keys;
 
   use types.{contribution, event, outcome};
 

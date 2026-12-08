@@ -8,6 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
+qcc-domain.workspace = true
 qcc-plugin-sdk = { workspace = true, features = ["ui"] }
 serde_json.workspace = true
 

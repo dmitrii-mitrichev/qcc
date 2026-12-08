@@ -92,7 +92,8 @@ the daemon. The built-in plugins use `git-pull-request` (GitHub, GitLab).
 has a title, a description, an "acts on a thread" flag and text parameters. One parameter may be
 `positional`: the CLI's words without a `--name` go to it, separated by spaces (`qcc notes
 add buy milk`). A result may carry `data`, JSON for programs, which `qcc … --json` prints instead
-of the message. The daemon itself checks
+of the message. A `CommandCall` says who ran it: `caller` is the thread whose agent did (the CLI's
+`QCC_THREAD_ID`, if such a thread exists) and `cwd` the directory the CLI ran in. The daemon itself checks
 that the thread exists and that required parameters are given. `Plugin::skills` offers instructions
 to agents (the `skills` permission: their text can reach every session); a skill with `on_request`
 is given only to threads that asked for it (`SpawnOptions::skills_enabled`). The `threads` import
@@ -239,6 +240,34 @@ finishes its turn, fails or waits for an answer; its settings, in the app's plug
 A turn the user interrupted is not told. The notification's title is the thread's title, its body
 the state and the start of the agent's last message or of what it asks. Turning the plugin off (`qcc
 plugin disable notify`) stops the notifications.
+
+## Adding to sessions and standing in for the agents' memory
+
+Three capabilities let a plugin keep something for every agent, the way the bundled `memory`
+plugin keeps [memory](memory.md):
+
+- **Session context** (permission `session-context`): before a session of any agent starts, the
+  core asks every plugin with it through `Plugin::on_session_opening`. The `SessionOpening` names
+  the thread, the provider, the working directory, its project key (below) and what the provider
+  can do about its agent's own memory. The answer's `text` reaches the agent along with the skills:
+  the core passes the texts of all plugins in `SessionStart::context`, and a bridge that uses
+  `qcc_plugin_sdk::session_context` (or puts `context` where it puts skills) delivers it. The start
+  waits three seconds at most; a plugin that is slower or fails adds nothing.
+- **Native memory** (permission `native-memory`): an answer with `replaces_memory` says the plugin
+  keeps the agents' memory in their place. A provider that declares
+  `ProviderCapabilities::native_memory = Switchable` then gets `SessionStart::native_memory =
+  false` and turns its agent's own memory off for the session: Claude Code with
+  `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` (unless the user set it for the agent), Codex with
+  `features.memories = false` in the thread's config and `thread/memoryMode/set` to `disabled`.
+  `None` is for agents without such memory (opencode), `AlwaysOn` for ones that cannot turn it off.
+  Without the permission, `replaces_memory` is ignored. Turning the plugin off gives the agents
+  their memory back from the next session.
+- **Project keys** (permission `project-keys`): `project_keys::of_dir(dir)` and
+  `project_keys::of_thread(thread)` say which project a directory or a thread's working directory
+  belongs to, so that a worktree, a symlink and the main checkout are one project. The key is the
+  main repository's remote, normalised (`github.com/owner/repo`); without a remote, `path:` and the
+  main repository's real path; outside git, `path:` and the real path of the qcc project folder
+  around it, or of the directory itself. `root` is that real path.
 
 ## Settings
 

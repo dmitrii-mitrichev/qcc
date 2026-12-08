@@ -97,6 +97,29 @@ pub struct ProviderCapabilities {
     pub rate_limits: bool,
     #[serde(default, skip_serializing_if = "ForkSupport::is_none")]
     pub fork: ForkSupport,
+    /// What the provider can do about its agent's own memory.
+    #[serde(default, skip_serializing_if = "NativeMemory::is_none")]
+    pub native_memory: NativeMemory,
+}
+
+/// What a provider can do about the memory its agent keeps by itself between
+/// sessions.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeMemory {
+    /// The agent keeps none.
+    #[default]
+    None,
+    /// The provider turns it off for a session when asked.
+    Switchable,
+    /// The agent keeps one the provider cannot turn off.
+    AlwaysOn,
+}
+
+impl NativeMemory {
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
+    }
 }
 
 /// From which points a provider can fork a session into a new one holding the

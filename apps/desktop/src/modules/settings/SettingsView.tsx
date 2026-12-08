@@ -538,6 +538,9 @@ function PluginCard(props: {
     permissions.files && "reads files",
     permissions.thread_events && "follows all threads",
     permissions.notifications && "notifications",
+    permissions.session_context && "adds to sessions",
+    permissions.native_memory && "replaces agents' memory",
+    permissions.project_keys && "knows repositories",
     permissions.process.length > 0 && `runs ${permissions.process.join(", ")}`,
     (permissions.home_files ?? []).length > 0 &&
       `reads ${(permissions.home_files ?? []).map((dir) => `~/${dir}`).join(", ")}`,

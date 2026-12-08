@@ -5,8 +5,8 @@
 use std::path::PathBuf;
 
 use qcc_domain::{
-    Attachment, EventPayload, ForkSupport, InteractionResolution, ItemStatus, PermissionMode,
-    ProviderCapabilities, TurnStatus, UserInput,
+    Attachment, EventPayload, ForkSupport, InteractionResolution, ItemStatus, NativeMemory,
+    PermissionMode, ProviderCapabilities, TurnStatus, UserInput,
 };
 use qcc_plugin_host::services::DirKv;
 use qcc_plugin_host::{Contribution, Grant, Outcome, Permissions, PluginError, ProviderRequest};
@@ -58,6 +58,7 @@ fn declares_its_provider_and_its_ui() {
             images: true,
             rate_limits: true,
             fork: ForkSupport::Any,
+            native_memory: NativeMemory::Switchable,
         }
     );
     assert_eq!(harness.handle().id(), "provider-echo");
@@ -418,4 +419,18 @@ fn a_fork_starts_with_the_turns_up_to_its_point_and_leaves_the_session_alone() {
     harness.stop().unwrap();
     harness.fork(&source, "9", None).expect_err("there is no ninth turn");
     harness.assert_conformant();
+}
+
+#[test]
+fn a_session_hears_what_plugins_add_and_whether_its_memory_is_on() {
+    let mut harness = echo();
+    harness.set_context(&["Memory (qcc): the index"]);
+    harness.set_native_memory(false);
+    harness.start(None).unwrap();
+    harness.input("/memory").unwrap();
+    harness.input("/skills").unwrap();
+    harness.wait_turns(2);
+    let messages = harness.agent_messages();
+    assert_eq!(messages[0], "native memory off");
+    assert!(messages[1].contains("Memory (qcc): the index"), "{}", messages[1]);
 }

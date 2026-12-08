@@ -4,8 +4,9 @@
 use qcc_domain::{
     AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, DeliverMode,
     DiffSide, EnvironmentChanges, EnvironmentInfo, InteractionResolution, LineComment, McpServer,
-    ModelInfo, PermissionMode, ProviderId, ProviderInfo, RateLimits, SettingField, SkillInfo,
-    SkillRef, Thread, ThreadId, ThreadState, TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
+    ModelInfo, NativeMemory, PermissionMode, ProjectKey, ProviderId, ProviderInfo, RateLimits,
+    SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState, TranscriptEntry, TurnStatus,
+    UiViewInfo, UserInput,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +40,21 @@ pub struct SessionStart {
     pub extra_dirs: Vec<String>,
     /// MCP servers to add to the agent's own: those of qcc the thread wants.
     pub mcp_servers: Vec<McpServer>,
+    /// Keep the agent's own memory on; false only for a `switchable` provider while
+    /// a plugin keeps the agents' memory in its place.
+    pub native_memory: bool,
+    /// What plugins add to the session, one text each.
+    pub context: Vec<String>,
+}
+
+/// A session is about to start: what plugins with `session_context` are asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionOpening {
+    pub thread: ThreadId,
+    pub provider: ProviderId,
+    pub cwd: String,
+    pub project: Option<ProjectKey>,
+    pub native_memory: NativeMemory,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,7 +188,14 @@ pub enum PluginRequest {
         command: String,
         thread: Option<ThreadId>,
         args: Vec<(String, String)>,
+        /// The thread whose agent ran it, for any command.
+        caller: Option<ThreadId>,
+        /// The working directory of whoever ran it.
+        cwd: Option<String>,
     },
+    /// Answered with [`Outcome::SessionContext`]; only for plugins with the
+    /// `session_context` permission.
+    SessionOpening(Box<SessionOpening>),
     /// A watched thread settled. Nobody waits for the answer; see
     /// [`crate::PluginHandle::post`].
     ThreadSettled(Box<SettledThread>),
@@ -327,6 +350,16 @@ pub enum ThreadsCall {
         name: String,
         thread: Option<ThreadId>,
     },
+    /// The `project-keys` import, checked against its permission: what a folder
+    /// belongs to.
+    ProjectKey(KeyOf),
+}
+
+/// Whose project key the `project-keys` import asks for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum KeyOf {
+    Dir(String),
+    Thread(ThreadId),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -383,6 +416,7 @@ pub enum ThreadsAnswer {
     Names(Vec<String>),
     /// `None` when there is no such secret.
     Secret(Option<SecretValue>),
+    ProjectKey(ProjectKey),
 }
 
 /// A secret's value on its way to a plugin. Its `Debug` leaves the value out, so
@@ -433,5 +467,11 @@ pub enum Outcome {
         thread: Option<ThreadId>,
         /// JSON text, as the plugin wrote it.
         data: Option<String>,
+    },
+    /// What a plugin adds to a session that starts.
+    SessionContext {
+        text: Option<String>,
+        /// The plugin keeps the agents' memory in their place.
+        replaces_memory: bool,
     },
 }

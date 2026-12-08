@@ -1734,6 +1734,15 @@ pub struct PluginPermissions {
     /// Shows the user notifications.
     #[serde(default)]
     pub notifications: bool,
+    /// Adds text to the start of every agent session.
+    #[serde(default)]
+    pub session_context: bool,
+    /// Turns agents' own memory off in their sessions, keeping theirs instead.
+    #[serde(default)]
+    pub native_memory: bool,
+    /// Asks what a folder belongs to: the key of its repository.
+    #[serde(default)]
+    pub project_keys: bool,
     /// Executables the plugin may run.
     pub process: Vec<String>,
     /// Folders of the user's home whose files it reads, relative to the home.
@@ -2181,11 +2190,15 @@ method!(
 pub struct CommandRunParams {
     pub plugin: String,
     pub command: String,
-    /// Required by a command that acts on a thread.
+    /// Required by a command that acts on a thread. For any other command, the
+    /// thread it is run from (`QCC_THREAD_ID`), which the plugin is told.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_id: Option<ThreadId>,
     #[serde(default)]
     pub args: BTreeMap<String, String>,
+    /// The caller's working directory, an absolute path, which the plugin is told.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

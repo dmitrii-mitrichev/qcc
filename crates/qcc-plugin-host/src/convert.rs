@@ -1,8 +1,8 @@
 //! Translation between the WIT types and the domain. The only place that knows both.
 
 use qcc_domain::{
-    AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, SettingColumn,
-    SettingColumnKind, SettingField, SettingKind, SkillOrigin,
+    AgentCommand, AgentSkill, Attachment, Compaction, ForkSupport, NativeMemory, ProjectKey,
+    SettingColumn, SettingColumnKind, SettingField, SettingKind, SkillOrigin,
 };
 use qcc_domain::{
     ChangeKind, ChangeScope, ChangedFile, CommandInfo, CommandParam, DeliverMode, Delta,
@@ -21,8 +21,8 @@ use qcc_domain::{is_icon_name, plausible_icon};
 
 use crate::api::{
     Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
-    ProviderRequest, SessionStart, SettledThread, SpawnThread, ThreadChange, ThreadSummary,
-    UiRequest,
+    ProviderRequest, SessionOpening, SessionStart, SettledThread, SpawnThread, ThreadChange,
+    ThreadSummary, UiRequest,
 };
 use crate::bindings::qcc::plugin::comments as wit_comments;
 use crate::bindings::qcc::plugin::notifications as wit_notifications;
@@ -348,6 +348,7 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
                 images: p.capabilities.images,
                 rate_limits: p.capabilities.rate_limits,
                 fork: fork_from_wit(p.capabilities.fork),
+                native_memory: native_memory_from_wit(p.capabilities.native_memory),
                 permission_modes: p
                     .capabilities
                     .permission_modes
@@ -571,9 +572,30 @@ pub(crate) fn provider_info(info: ProviderInfo) -> wit::ProviderInfo {
                 ForkSupport::Latest => wit::ForkSupport::Latest,
                 ForkSupport::Any => wit::ForkSupport::Any,
             },
+            native_memory: native_memory_to_wit(c.native_memory),
         },
         icon: info.icon,
     }
+}
+
+fn native_memory_from_wit(memory: wit::NativeMemory) -> NativeMemory {
+    match memory {
+        wit::NativeMemory::None => NativeMemory::None,
+        wit::NativeMemory::Switchable => NativeMemory::Switchable,
+        wit::NativeMemory::AlwaysOn => NativeMemory::AlwaysOn,
+    }
+}
+
+fn native_memory_to_wit(memory: NativeMemory) -> wit::NativeMemory {
+    match memory {
+        NativeMemory::None => wit::NativeMemory::None,
+        NativeMemory::Switchable => wit::NativeMemory::Switchable,
+        NativeMemory::AlwaysOn => wit::NativeMemory::AlwaysOn,
+    }
+}
+
+pub(crate) fn project_key(key: ProjectKey) -> wit::ProjectKey {
+    wit::ProjectKey { key: key.key, root: key.root }
 }
 
 fn fork_from_wit(fork: wit::ForkSupport) -> ForkSupport {
@@ -735,6 +757,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
             thread: result.thread.map(ThreadId),
             data: result.data,
         },
+        wit::Outcome::SessionContext(context) => {
+            Outcome::SessionContext { text: context.text, replaces_memory: context.replaces_memory }
+        }
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,
     }
@@ -804,6 +829,8 @@ fn session_start(start: SessionStart, images: bool) -> wit::SessionStart {
             .collect(),
         extra_dirs: start.extra_dirs,
         mcp_servers: start.mcp_servers.into_iter().map(mcp_server).collect(),
+        native_memory: start.native_memory,
+        context: start.context,
     }
 }
 
@@ -890,8 +917,24 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                 wit::UiRequest::RenderItem(wit::UiItem { kind, payload })
             }
         }),
-        PluginRequest::Command { command, thread, args } => {
-            wit::Event::Command(wit::CommandCall { command, thread: thread.map(|t| t.0), args })
+        PluginRequest::Command { command, thread, args, caller, cwd } => {
+            wit::Event::Command(wit::CommandCall {
+                command,
+                thread: thread.map(|t| t.0),
+                args,
+                caller: caller.map(|t| t.0),
+                cwd,
+            })
+        }
+        PluginRequest::SessionOpening(opening) => {
+            let SessionOpening { thread, provider, cwd, project, native_memory } = *opening;
+            wit::Event::SessionOpening(wit::SessionOpening {
+                thread: thread.0,
+                provider: provider.0,
+                cwd,
+                project: project.map(project_key),
+                native_memory: native_memory_to_wit(native_memory),
+            })
         }
         PluginRequest::Settings(values) => wit::Event::Settings(values),
         PluginRequest::TurnEnded { summary, status } => wit::Event::TurnEnded(wit::TurnEnded {

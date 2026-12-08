@@ -436,6 +436,9 @@ pub fn plugin(plugin: &PluginInfo) -> String {
         ("files", permissions.files),
         ("thread-events", permissions.thread_events),
         ("notifications", permissions.notifications),
+        ("session-context", permissions.session_context),
+        ("native-memory", permissions.native_memory),
+        ("project-keys", permissions.project_keys),
     ] {
         if on {
             granted.push(name.to_owned());

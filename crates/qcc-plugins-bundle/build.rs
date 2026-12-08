@@ -36,7 +36,14 @@ fn main() {
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let plugins_dir = root.join("plugins");
 
-    for input in ["plugins", "wit", "crates/qcc-plugin-sdk", "crates/qcc-forge", "Cargo.lock"] {
+    for input in [
+        "plugins",
+        "wit",
+        "crates/qcc-plugin-sdk",
+        "crates/qcc-forge",
+        "crates/qcc-domain",
+        "Cargo.lock",
+    ] {
         println!("cargo::rerun-if-changed={}", root.join(input).display());
     }
 
