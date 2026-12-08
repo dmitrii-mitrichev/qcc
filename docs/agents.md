@@ -155,8 +155,80 @@ qcc mcp remove search
 
 A server name consists of Latin letters, digits, `_` and `-`. Bridges pass the servers the way the
 agent accepts them: Claude Code through `--mcp-config`, Codex through an override of `mcp_servers`
-in the thread's config, opencode through `mcpServers` of the ACP protocol. If an ACP agent does not
-support HTTP servers, it gets only the stdio servers, and a warning appears in the timeline.
+in the thread's config, opencode through `mcpServers` of the ACP protocol. An ACP agent that does
+not take HTTP servers gets each of them as a stdio server, `qcc mcp connect <name>` (see
+[below](#stdio-for-agents-without-http)); without the daemon's socket in the session's environment
+it is left out, with a warning in the timeline.
+
+### Servers that sign in with OAuth
+
+Many hosted MCP servers (Linear, GitHub's, Notion, …) want a token from an OAuth sign-in, as the
+[MCP authorization spec](https://modelcontextprotocol.io/specification/2025-06-18/basic/authorization)
+describes. An agent in a qcc session cannot sign in itself, and each agent would have to sign in on
+its own anyway. So qcc signs in once, for every agent and every project, and puts itself between
+the agents and the server:
+
+```sh
+qcc mcp add linear --url https://mcp.linear.app/mcp   # answers 401: marked to sign in
+qcc mcp login linear                                  # opens the browser, waits for it to come back
+qcc mcp list                                          # linear  https://…  [signed in]
+qcc mcp logout linear
+```
+
+- **Which servers sign in.** `qcc mcp add --url` asks the server: one that answers an
+  unauthenticated `initialize` with 401 gets `oauth` in its settings. `--oauth` and `--no-oauth`
+  decide without asking, and `qcc mcp login` marks any HTTP server it is run for. The desktop app
+  asks the same way when an HTTP server is added, and its form has a switch for it.
+- **Signing in.** The daemon follows the server's 401 (`WWW-Authenticate: Bearer
+  resource_metadata=…`) to its Protected Resource Metadata (RFC 9728), and that to the authorization
+  server's metadata (RFC 8414 or OpenID Connect discovery, with the spec's fallbacks, and the
+  2025-03-26 defaults for a server without metadata). It registers itself as a client (Dynamic Client
+  Registration, RFC 7591) and signs in with the authorization code grant, PKCE (S256) and the
+  `resource` parameter (RFC 8707), asking for the scopes the 401 or the metadata names. An
+  authorization server that does not register clients needs one registered by hand:
+  `qcc mcp add … --client-id ID [--client-secret-from SECRET] [--scopes "a b"]`, where `SECRET` is
+  the name of a global [secret](secrets.md) holding the client's secret. Its redirect URI is the one
+  `qcc mcp login` prints.
+- **The browser comes back** to the daemon itself, on `http://127.0.0.1:<port>/oauth/callback`. The
+  port is chosen once and kept in `<data>/mcp-proxy.json`, so a registered client's redirect URI stays
+  right; when it is taken at a start, another is chosen and dynamically registered clients register
+  again. A browser on another machine than the daemon (a remote daemon, a browser over SSH) cannot
+  reach it: `qcc mcp login <name> --paste` prints the page and reads the address the browser ended on
+  (it does not load; copy it from the address bar), or only the code. `--no-browser` prints the page
+  without opening it and still waits.
+- **Tokens** (access, refresh, expiry and the client registration) are kept where
+  [secrets](secrets.md#where-the-values-are-kept) are, under the key `mcp/<server>`: the system
+  keyring, or the private values file. They are never logged, never in the protocol, and agents
+  never see them. The daemon refreshes a token a minute before it runs out (and up to five minutes
+  ahead while nothing uses it), and when the server answers 401. A refresh the authorization server
+  refuses makes the sign-in **expired**; a server never signed in or signed out is **not signed in**;
+  `qcc mcp list` and `mcp.status` say which. Signing in is global: one account per server, for all
+  projects.
+
+**The proxy.** The daemon listens on the same port of 127.0.0.1 for `/mcp/<server>`. A session gets
+a server that signs in as `http://127.0.0.1:<port>/mcp/<server>` with an `Authorization: Bearer`
+token of the proxy's own, made for its thread (a MAC of the thread's id under a key that lives as
+long as the daemon): another program on the machine without the token is refused. The proxy
+forwards each request as it is — method, body, query, `Mcp-Session-Id`, `MCP-Protocol-Version`,
+`Last-Event-ID` and the other headers, minus those about the connection — adds the server's own
+headers, puts the server's token in `Authorization`, and streams the answer back as it comes (an SSE
+stream is never gathered first). A 401 from the server gets the token refreshed and the request sent
+once more. The server's `WWW-Authenticate` is not passed on, so an agent never starts a sign-in of
+its own. Requests with a `Host` other than the loopback names are refused.
+
+**What threads see.** Until qcc is signed in, sessions do not get the server, and each thread with
+a session shows it as needing sign-in, with the hint `qcc mcp login <name>`. After the sign-in the
+server reaches running sessions the way any change does (see
+[below](#changes-reach-running-sessions)): at once for Claude Code, after the turn for Codex and
+opencode; the same when a sign-in expires or is signed out.
+
+### Stdio for agents without HTTP
+
+`qcc mcp connect <name>` is an MCP server over stdio made of an HTTP one: every line it reads is a
+JSON-RPC message it POSTs to the server through the daemon's proxy, and what comes back — a JSON
+answer, the events of an SSE stream, the messages the server sends on its own GET stream — it writes
+out a message per line. Run inside a thread it goes in as that thread. It works for every HTTP server
+set up in qcc, signing in or not.
 
 ### Changes reach running sessions
 

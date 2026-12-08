@@ -42,6 +42,9 @@ qcc secret rm GITLAB_TOKEN --global
   file` (or `QCC_SECRETS_BACKEND=file`) uses the file even with a keyring.
 - When the keyring appears later (Secret Service was turned on), the next start moves the values
   from the file into it and deletes the file.
+- The tokens of MCP servers qcc signs in to are kept in the same store, under `mcp/<server>`
+  ([agents](agents.md#servers-that-sign-in-with-oauth)); they are not secrets of their own and
+  `qcc secret list` does not show them.
 - Names, scopes and times are kept apart from the values, in `<data>/secrets/index.json`, so
   listing secrets never needs the keyring. The journal (`qcc.db`) never holds a value.
 

@@ -221,6 +221,7 @@ async fn login(
     } else {
         eprintln!("to sign in to {name}, open:\n\n  {url}\n");
     }
+    eprintln!("the browser comes back to {}", login.redirect_uri);
     let response = if paste {
         eprintln!(
             "after signing in, the browser goes to {}…, which may not load.\n\

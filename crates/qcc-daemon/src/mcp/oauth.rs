@@ -195,7 +195,9 @@ pub(crate) async fn discover(
     headers: &BTreeMap<String, String>,
 ) -> Result<Discovery, String> {
     let server_url = Url::parse(url).map_err(|error| format!("{url:?} is not a URL: {error}"))?;
-    let challenge = probe(http, url, headers).await?.unwrap_or_default();
+    let probed = probe(http, url, headers).await?;
+    let asked_for_token = probed.is_some();
+    let challenge = probed.unwrap_or_default();
     let mut metadata_urls: Vec<String> = challenge.resource_metadata.iter().cloned().collect();
     metadata_urls.extend(well_known(&server_url, "oauth-protected-resource", Placement::Inserted));
     metadata_urls.extend(well_known(&server_url, "oauth-protected-resource", Placement::Root));
@@ -239,6 +241,13 @@ pub(crate) async fn discover(
             let origin = origin(&server_url);
             match auth_server_metadata(http, &origin).await? {
                 Some(server) => server,
+                // Default paths only for a server that did ask for a token: guessed
+                // for any other, they would only fail later and less clearly.
+                None if !asked_for_token => {
+                    return Err(format!(
+                        "{url} did not ask for a token (no 401) and publishes no OAuth metadata"
+                    ));
+                }
                 None => AuthServer {
                     issuer: None,
                     authorization_endpoint: join(&origin, "/authorize"),
