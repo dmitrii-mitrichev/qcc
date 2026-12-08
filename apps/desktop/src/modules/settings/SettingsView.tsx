@@ -541,6 +541,7 @@ function PluginCard(props: {
     permissions.session_context && "adds to sessions",
     permissions.native_memory && "replaces agents' memory",
     permissions.project_keys && "knows repositories",
+    permissions.read_native_memory && "reads agents' memory",
     permissions.process.length > 0 && `runs ${permissions.process.join(", ")}`,
     (permissions.home_files ?? []).length > 0 &&
       `reads ${(permissions.home_files ?? []).map((dir) => `~/${dir}`).join(", ")}`,
@@ -740,7 +741,17 @@ function PluginSettingField(props: {
       control = <SecretSettingField id={id} plugin={plugin} field={field} value={value} change={change} />;
       break;
     case "records":
-      control = <RecordsSettingField id={id} plugin={plugin} field={field} columns={kind.columns} value={value} change={change} />;
+      control = (
+        <RecordsSettingField
+          id={id}
+          plugin={plugin}
+          field={field}
+          columns={kind.columns}
+          providers={props.providers}
+          value={value}
+          change={change}
+        />
+      );
       break;
   }
   return (

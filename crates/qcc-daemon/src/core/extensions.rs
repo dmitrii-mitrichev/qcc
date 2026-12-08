@@ -337,6 +337,19 @@ impl Core {
             ThreadsCall::ListFiles { root, dir } => {
                 self.plugin_list_files(plugin, &root, &dir).map(ThreadsAnswer::Names)
             }
+            ThreadsCall::FileHead { root, path, max_bytes } => {
+                self.plugin_file_head(plugin, &root, &path, max_bytes).map(ThreadsAnswer::File)
+            }
+            ThreadsCall::NativeMemoryProviders => Ok(ThreadsAnswer::Providers(
+                self.host
+                    .providers()
+                    .filter(|(_, info)| info.capabilities.read_native_memory)
+                    .map(|(_, info)| info.clone())
+                    .collect(),
+            )),
+            ThreadsCall::ReadNativeMemory { provider, request } => self
+                .plugin_read_native_memory(plugin, provider, request)
+                .map(|()| ThreadsAnswer::Done),
             ThreadsCall::Secret { name, thread } => {
                 self.plugin_secret(plugin, &name, thread.as_ref()).map(ThreadsAnswer::Secret)
             }
@@ -421,6 +434,40 @@ impl Core {
                 Err(_) => Err("the daemon dropped the request".to_owned()),
             };
             let _ = asker.post(PluginRequest::ProviderModels { request, provider, answer });
+        });
+        Ok(())
+    }
+
+    /// Ask a provider to read its agent's memory for `plugin`, and hand the plugin
+    /// what it read.
+    fn plugin_read_native_memory(
+        &mut self,
+        plugin: &str,
+        provider: ProviderId,
+        request: u64,
+    ) -> Result<(), String> {
+        let asker = self.host.plugin(plugin).cloned().ok_or("the plugin is not loaded")?;
+        let reader = match self.host.provider(&provider) {
+            Some((handle, info)) if info.capabilities.read_native_memory => handle.clone(),
+            Some(_) => return Err(format!("provider {provider} does not read its agent's memory")),
+            None => return Err(format!("no provider {provider}")),
+        };
+        tokio::spawn(async move {
+            let call = PluginRequest::Provider {
+                provider: provider.clone(),
+                request: ProviderRequest::ReadNativeMemory,
+            };
+            let answer = match tokio::time::timeout(PROVIDER_QUERY_TIMEOUT, reader.call(call)).await
+            {
+                Ok(Ok(Outcome::NativeMemory(read))) => Ok(read),
+                Ok(Ok(other)) => Err(format!("the provider answered with {other:?}")),
+                Ok(Err(error)) => Err(error.to_string()),
+                Err(_) => Err(format!(
+                    "the provider did not read its agent's memory within {} s",
+                    PROVIDER_QUERY_TIMEOUT.as_secs()
+                )),
+            };
+            let _ = asker.post(PluginRequest::NativeMemoryRead { request, provider, answer });
         });
         Ok(())
     }

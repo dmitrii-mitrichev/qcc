@@ -807,6 +807,7 @@ impl State {
         let home_path = match &call {
             ThreadsCall::ReadFile { root: FileRoot::Home, path } => Some(path),
             ThreadsCall::ListFiles { root: FileRoot::Home, dir } => Some(dir),
+            ThreadsCall::FileHead { root: FileRoot::Home, path, .. } => Some(path),
             _ => None,
         };
         if let Some(path) = home_path
@@ -843,6 +844,45 @@ impl imports::files::Host for State {
             ThreadsAnswer::Names(names) => Ok(names),
             other => Err(format!("unexpected answer {other:?}")),
         }
+    }
+
+    fn head(
+        &mut self,
+        root: imports::files::Root,
+        path: String,
+        max_bytes: u32,
+    ) -> Result<Option<String>, String> {
+        match self.files(ThreadsCall::FileHead { root: file_root(root), path, max_bytes })? {
+            ThreadsAnswer::File(text) => Ok(text),
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+}
+
+impl imports::agent_memory::Host for State {
+    fn providers(&mut self) -> Result<Vec<wit::ProviderInfo>, String> {
+        match self.agent_memory(ThreadsCall::NativeMemoryProviders)? {
+            ThreadsAnswer::Providers(providers) => {
+                Ok(providers.into_iter().map(convert::provider_info).collect())
+            }
+            other => Err(format!("unexpected answer {other:?}")),
+        }
+    }
+
+    fn read(&mut self, provider: String) -> Result<u64, String> {
+        let request = self.next_request + 1;
+        self.agent_memory(ThreadsCall::ReadNativeMemory { provider: provider.into(), request })?;
+        self.next_request = request;
+        Ok(request)
+    }
+}
+
+impl State {
+    fn agent_memory(&self, call: ThreadsCall) -> Result<ThreadsAnswer, String> {
+        if !self.permissions.read_native_memory {
+            return Err(self.denied("read-native-memory"));
+        }
+        (self.services.threads)(&self.plugin_id, call)
     }
 }
 

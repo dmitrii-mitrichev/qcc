@@ -4,9 +4,9 @@
 use qcc_domain::{
     AgentCommand, AgentSkill, ChangeScope, CommandInfo, CommentAuthor, CommentId, DeliverMode,
     DiffSide, EnvironmentChanges, EnvironmentInfo, InteractionResolution, LineComment, McpServer,
-    ModelInfo, NativeMemory, PermissionMode, ProjectKey, ProviderId, ProviderInfo, RateLimits,
-    SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState, TranscriptEntry, TurnStatus,
-    UiViewInfo, UserInput,
+    ModelInfo, NativeMemory, NativeMemoryReport, PermissionMode, ProjectKey, ProviderId,
+    ProviderInfo, RateLimits, SettingField, SkillInfo, SkillRef, Thread, ThreadId, ThreadState,
+    TranscriptEntry, TurnStatus, UiViewInfo, UserInput,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,6 +99,9 @@ pub enum ProviderRequest {
     },
     /// The account's usage limits now. Only for providers that declared `rate_limits`.
     ReadRateLimits,
+    /// What the agent keeps in its own memory. Only for providers that declared
+    /// `read_native_memory`; answered with [`Outcome::NativeMemory`].
+    ReadNativeMemory,
     /// Only for providers that declared `compact`, while no turn runs.
     Compact {
         thread: ThreadId,
@@ -235,6 +238,13 @@ pub enum PluginRequest {
         provider: ProviderId,
         answer: Result<Vec<ModelInfo>, String>,
     },
+    /// The answer to a [`ThreadsCall::ReadNativeMemory`]. Posted like
+    /// [`PluginRequest::ThreadSettled`].
+    NativeMemoryRead {
+        request: u64,
+        provider: ProviderId,
+        answer: Result<NativeMemoryReport, String>,
+    },
 }
 
 /// A thread as plugins see it: the projection and where it is.
@@ -343,6 +353,21 @@ pub enum ThreadsCall {
     ListFiles {
         root: FileRoot,
         dir: String,
+    },
+    /// The `files` import: the start of a file, up to `max_bytes`.
+    FileHead {
+        root: FileRoot,
+        path: String,
+        max_bytes: u32,
+    },
+    /// The `agent-memory` import, checked against the `read-native-memory`
+    /// permission: the providers that read their agent's memory.
+    NativeMemoryProviders,
+    /// The `agent-memory` import: ask a provider to read its agent's memory; the
+    /// answer is posted as [`PluginRequest::NativeMemoryRead`] with `request`.
+    ReadNativeMemory {
+        provider: ProviderId,
+        request: u64,
     },
     /// The `secrets` import, its name already checked against the permission: a
     /// secret's value, looked up for the thread's project when a thread is named.
@@ -474,4 +499,5 @@ pub enum Outcome {
         /// The plugin keeps the agents' memory in their place.
         replaces_memory: bool,
     },
+    NativeMemory(NativeMemoryReport),
 }

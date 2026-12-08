@@ -10,8 +10,8 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
-/// `session-opening`: `session-context`).
-package qcc:plugin@0.13.0;
+/// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`).
+package qcc:plugin@0.14.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -527,6 +527,9 @@ interface types {
     fork: fork-support,
     /// What it can do about its agent's own memory.
     native-memory: native-memory,
+    /// The provider reads what its agent keeps in its own memory
+    /// (`read-native-memory`), for it to be taken elsewhere.
+    read-native-memory: bool,
   }
 
   record provider-info {
@@ -651,11 +654,19 @@ interface types {
     records(list<setting-column>),
   }
 
-  /// What a column of a `records` setting holds.
-  enum setting-column-kind {
+  /// What a column of a `records` setting holds, as for a setting of that kind.
+  /// The columns `model` and `effort` name are columns of the same row.
+  variant setting-column-kind {
     text,
     /// The name of a secret, as in a `secret` setting.
     secret,
+    /// The id of an agent provider.
+    provider,
+    /// A model of the provider the named column holds.
+    model(string),
+    /// An effort level of the model the second named column holds, for the
+    /// provider the first one holds.
+    effort(tuple<string, string>),
   }
 
   record setting-column {
@@ -923,6 +934,64 @@ interface types {
     replaces-memory: bool,
   }
 
+  /// What an item of an agent's own memory is, sorted the way the qcc memory
+  /// plugin sorts its entries.
+  enum memory-kind {
+    /// How the user wants the work done: a rule, a correction.
+    preference,
+    /// Something true about a project.
+    fact,
+    /// What did not work, and what does.
+    lesson,
+    /// Where to look: a document, a dashboard, a ticket.
+    reference,
+  }
+
+  /// One item of what an agent keeps in its own memory, as its provider reads it.
+  record native-memory-item {
+    /// Where the item is in the agent's memory, the same on every read while it
+    /// stays there: a file under the home folder (`~/…`), and a place in the file
+    /// when it holds several (`#<section>/<n>`).
+    origin: string,
+    kind: memory-kind,
+    /// One line.
+    title: string,
+    body: string,
+    /// Why it is so, or when to rely on it.
+    why: option<string>,
+    tags: list<string>,
+    /// The folder the item is about, as the agent recorded it; absent for one that
+    /// holds for the user everywhere.
+    dir: option<string>,
+    /// When `dir` is gone, the item still holds for the user.
+    user-without-dir: bool,
+    /// When it was written, in milliseconds since the Unix epoch.
+    created-at: option<u64>,
+    /// The agent's session it came from.
+    session: option<string>,
+  }
+
+  /// Something in the agent's memory the provider did not make an item of.
+  record native-memory-skip {
+    origin: string,
+    /// Why, in a few words.
+    reason: string,
+  }
+
+  /// What `read-native-memory` found.
+  record native-memory-report {
+    items: list<native-memory-item>,
+    skipped: list<native-memory-skip>,
+  }
+
+  /// The answer to `agent-memory.read`.
+  record native-memory-read {
+    /// The id `agent-memory.read` returned.
+    request: u64,
+    provider: string,
+    answer: result<native-memory-report, string>,
+  }
+
   record session-started {
     /// Durable handle that names this provider session across daemon restarts.
     provider-session: option<string>,
@@ -992,6 +1061,10 @@ interface types {
     /// (a complete report; no windows when the account has no such limits), usually
     /// `deferred`.
     read-rate-limits,
+    /// What the agent keeps in its own memory, read from its files, for a plugin
+    /// to take it over (`agent-memory.read`). Sent only to a provider that declared
+    /// `read-native-memory`. Answered with `native-memory`.
+    read-native-memory,
   }
 
   record provider-call {
@@ -1255,6 +1328,9 @@ interface types {
     /// A session is about to start (permission `session-context`). Answered with
     /// `session-context`; it cannot be `deferred`.
     session-opening(session-opening),
+    /// What a provider read of its agent's memory, asked for with
+    /// `agent-memory.read`.
+    native-memory-read(native-memory-read),
   }
 
   record model-info {
@@ -1314,12 +1390,16 @@ interface types {
     environment-delivered(string),
     /// A tree of UI nodes, as JSON. A node is an object with a `type` out of a
     /// fixed set (`stack`, `row`, `heading`, `text`, `markdown`, `code`, `badge`,
-    /// `keyValues`, `table`, `button`, `input`, `divider`); the app draws what it
-    /// knows and skips the rest, so a plugin cannot put anything else on screen.
+    /// `keyValues`, `table`, `button`, `input`, `select`, `switch`, `tabs`, `form`,
+    /// `field`, `link`, `settings`, `divider`; listed in the plugin guide); the app
+    /// draws what it knows and skips the rest, so a plugin cannot put anything else
+    /// on screen.
     ui-tree(string),
     command-result(command-result),
     /// What the plugin adds to a session that starts.
     session-context(session-context),
+    /// What the agent keeps in its own memory.
+    native-memory(native-memory-report),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),
@@ -1546,6 +1626,10 @@ interface files {
   read: func(root: root, path: string) -> result<option<string>, string>;
   /// The names in a folder, sorted; empty when there is no such folder.
   %list: func(root: root, dir: string) -> result<list<string>, string>;
+  /// The start of a file of any size: up to `max-bytes` (at most 1 MiB), cut back
+  /// to whole characters; none when there is no such file. For a file read only
+  /// for what it says first, such as the first lines of a log.
+  head: func(root: root, path: string, max-bytes: u32) -> result<option<string>, string>;
 }
 
 /// Permission `project-keys`. What a folder or a thread's folder belongs to, the
@@ -1557,6 +1641,18 @@ interface project-keys {
   of-dir: func(dir: string) -> result<project-key, string>;
   /// The key of the folder a thread works in.
   of-thread: func(thread: thread-id) -> result<project-key, string>;
+}
+
+/// Permission `read-native-memory`. Read what agents keep in their own memory,
+/// through the providers that can read it, to take it over.
+interface agent-memory {
+  use types.{provider-info};
+
+  /// The providers that read their agent's memory (`read-native-memory`).
+  providers: func() -> result<list<provider-info>, string>;
+  /// Ask a provider to read its agent's memory. The answer comes later as a
+  /// `native-memory-read` event with the returned id.
+  read: func(provider: string) -> result<u64, string>;
 }
 
 /// Permission `notifications`. Tell the user something on their desktop.
@@ -1629,6 +1725,7 @@ world plugin {
   import secrets;
   import http;
   import project-keys;
+  import agent-memory;
 
   use types.{contribution, event, outcome};
 

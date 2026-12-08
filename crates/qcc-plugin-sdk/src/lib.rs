@@ -27,6 +27,7 @@
 //!                 rate_limits: false,
 //!                 fork: ForkSupport::None,
 //!                 native_memory: NativeMemory::None,
+//!                 read_native_memory: false,
 //!             },
 //!             // An SVG document of the agent's mark, or `None` for its initials.
 //!             icon: None,
@@ -93,26 +94,27 @@ pub use bindings::qcc::plugin::types;
 /// Host imports. Most are gated by a manifest permission, and a call without it
 /// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
-    comments, completions, deltas, files, http, kv, notifications, process, project_keys, secrets,
-    threads, timers, views,
+    agent_memory, comments, completions, deltas, files, http, kv, notifications, process,
+    project_keys, secrets, threads, timers, views,
 };
 
 use types::{
     AgentCommand, AgentSkill, Attachment, CommandCall, CommandInfo, CommandResult, Contribution,
     Delta, EnvironmentChanges, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo,
     EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, Event,
-    HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo, OptionKind,
-    Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionContext, SessionOpening,
-    SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef, ThreadChange,
-    ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TurnBoundary, TurnEnded, TurnStatus,
-    UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
+    HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo,
+    NativeMemoryRead, NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels,
+    ProviderRequest, SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField,
+    SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
+    TokenUsage, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest,
+    UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
 pub mod prelude {
     pub use crate::types::*;
     pub use crate::{
-        Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Ui, add_usage,
+        Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Ui, add_usage, agent_memory,
         attachments_note, boundary, boundary_at, comments, completions, deltas, files, http, kv,
         log, message, notifications, option, process, project_keys, secrets, session_context,
         skills_prompt, slash_command, threads, timers, views, with_notes,
@@ -220,6 +222,14 @@ pub trait Provider {
     /// usually answered later, with [`Outcome::RateLimits`] (a complete report).
     fn rate_limits(&mut self) -> Result<Reply<types::RateLimits>, String> {
         Ok(Reply::Now(types::RateLimits { plan: None, windows: Vec::new(), complete: true }))
+    }
+
+    /// What the agent keeps in its own memory, read from its files and put in the
+    /// shape of [`types::NativeMemoryItem`]. Called only if the provider declared
+    /// the `read_native_memory` capability. Answer a deferred call with
+    /// [`Outcome::NativeMemory`].
+    fn read_native_memory(&mut self) -> Result<Reply<NativeMemoryReport>, String> {
+        Err("this provider does not read its agent's memory".into())
     }
 }
 
@@ -599,6 +609,12 @@ pub trait Plugin: Default + 'static {
         let _ = models;
     }
 
+    /// What a provider read of its agent's memory, asked for with
+    /// [`agent_memory::read`].
+    fn on_native_memory_read(&mut self, read: NativeMemoryRead) {
+        let _ = read;
+    }
+
     /// A thread changed: it moved to another state, a turn ended, or it waits on
     /// another request. Only for a plugin with the `thread-events` permission, which
     /// hears of every thread. Wider than [`Plugin::on_turn_ended`].
@@ -727,6 +743,9 @@ pub mod __private {
                     ProviderRequest::ReadRateLimits => {
                         provider.rate_limits().map(|r| reply(r, Outcome::RateLimits))
                     }
+                    ProviderRequest::ReadNativeMemory => {
+                        provider.read_native_memory().map(|r| reply(r, Outcome::NativeMemory))
+                    }
                     ProviderRequest::SetMcpServers(update) => {
                         provider.set_mcp_servers(update).map(done)
                     }
@@ -792,6 +811,10 @@ pub mod __private {
             }
             Event::ProviderModels(models) => {
                 plugin.on_provider_models(models);
+                Ok(Outcome::Done)
+            }
+            Event::NativeMemoryRead(read) => {
+                plugin.on_native_memory_read(read);
                 Ok(Outcome::Done)
             }
             Event::ThreadChanged(change) => {

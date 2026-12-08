@@ -194,6 +194,42 @@ impl Core {
         String::from_utf8(bytes).map(Some).map_err(|_| format!("{path:?} is not text"))
     }
 
+    /// The start of a file of any size, up to `max_bytes` (at most
+    /// [`MAX_FILE_BYTES`]), cut back to whole characters.
+    pub(super) fn plugin_file_head(
+        &self,
+        plugin: &str,
+        root: &FileRoot,
+        path: &str,
+        max_bytes: u32,
+    ) -> Result<Option<String>, String> {
+        let Some(path) = inside(&self.file_root(plugin, root)?, path)? else {
+            return Ok(None);
+        };
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let file =
+            std::fs::File::open(&path).map_err(|error| format!("cannot read {path:?}: {error}"))?;
+        let mut bytes = Vec::new();
+        file.take(u64::from(max_bytes).min(MAX_FILE_BYTES))
+            .read_to_end(&mut bytes)
+            .map_err(|error| format!("cannot read {path:?}: {error}"))?;
+        match String::from_utf8(bytes) {
+            Ok(text) => Ok(Some(text)),
+            // A character cut by the limit is dropped; anything else is not text.
+            Err(error) => {
+                let valid = error.utf8_error().valid_up_to();
+                if error.utf8_error().error_len().is_some() {
+                    return Err(format!("{path:?} is not text"));
+                }
+                let mut bytes = error.into_bytes();
+                bytes.truncate(valid);
+                Ok(Some(String::from_utf8(bytes).unwrap_or_default()))
+            }
+        }
+    }
+
     pub(super) fn plugin_list_files(
         &self,
         plugin: &str,

@@ -3,15 +3,18 @@
 // nothing a plugin sends can put markup or code of its own on screen.
 
 import { SettingsIcon } from "lucide-react";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, createContext, useContext, useState } from "react";
 
 import { store } from "../../state/store";
 import { ui } from "../registry";
 import { Choice } from "./Choice";
 import { Markdown } from "./Markdown";
+import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 
 export type NodeAction = (action: string, value?: string) => void;
 
@@ -49,6 +52,98 @@ function InputNode({ node, act, busy }: { node: Fields; act: NodeAction; busy: b
         {str(node.submit) ?? "Submit"}
       </Button>
     </form>
+  );
+}
+
+type Option = { value: string; label: string };
+
+function options(value: unknown): Option[] {
+  return (Array.isArray(value) ? value : []).flatMap((option: Fields | null) => {
+    const value = str(option?.value);
+    return value === undefined ? [] : [{ value, label: str(option?.label) ?? value }];
+  });
+}
+
+/** The values of the fields of the form being drawn, by name. */
+type FormValues = { values: Record<string, string>; set: (name: string, value: string) => void };
+const FormContext = createContext<FormValues | null>(null);
+
+/** The `field` nodes anywhere under a node, as `name → value`: what a form starts with. */
+export function fieldValues(node: unknown, into: Record<string, string> = {}, depth = 0): Record<string, string> {
+  if (typeof node !== "object" || node === null || Array.isArray(node) || depth > MAX_DEPTH) return into;
+  const fields = node as Fields;
+  if (fields.type === "field") {
+    const name = str(fields.name);
+    if (name !== undefined) into[name] = str(fields.value) ?? "";
+  } else if (fields.type !== "form" && Array.isArray(fields.children)) {
+    for (const child of fields.children) fieldValues(child, into, depth + 1);
+  }
+  return into;
+}
+
+function FormNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+  const [values, setValues] = useState(() => fieldValues({ children: node.children }));
+  const action = str(node.action);
+  if (!action) return null;
+  const set = (name: string, value: string) => setValues((values) => ({ ...values, [name]: value }));
+  const children = Array.isArray(node.children) ? node.children : [];
+  return (
+    <FormContext.Provider value={{ values, set }}>
+      <form
+        className="pn-stack"
+        onSubmit={(event) => {
+          event.preventDefault();
+          drawing.act(action, JSON.stringify(values));
+        }}
+      >
+        {children.map((child, index) => draw(child, drawing, depth + 1, index))}
+        <Button type="submit" className="self-start" disabled={drawing.busy}>
+          {str(node.submit) ?? "Submit"}
+        </Button>
+      </form>
+    </FormContext.Provider>
+  );
+}
+
+function FieldNode({ node }: { node: Fields }) {
+  const form = useContext(FormContext);
+  const name = str(node.name);
+  if (!form || name === undefined) return null;
+  const label = str(node.label);
+  const value = form.values[name] ?? "";
+  const choices = options(node.options);
+  let control: ReactNode;
+  if (choices.length > 0) {
+    control = (
+      <Choice
+        size="sm"
+        className="w-full max-w-full"
+        aria-label={label}
+        value={value || null}
+        options={choices}
+        onChange={(next) => form.set(name, next ?? "")}
+      />
+    );
+  } else if (node.multiline === true) {
+    control = (
+      <Textarea
+        aria-label={label}
+        value={value}
+        placeholder={str(node.placeholder)}
+        rows={Math.min(12, Math.max(3, value.split("\n").length + 1))}
+        onChange={(event) => form.set(name, event.target.value)}
+      />
+    );
+  } else {
+    control = (
+      <Input aria-label={label} value={value} placeholder={str(node.placeholder)} onChange={(event) => form.set(name, event.target.value)} />
+    );
+  }
+  return (
+    <label className="flex min-w-48 flex-1 flex-col gap-1 text-sm">
+      {label && <span className="text-muted-foreground">{label}</span>}
+      {control}
+    </label>
   );
 }
 
@@ -116,8 +211,12 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
     case "table": {
       const columns = Array.isArray(node.columns) ? node.columns : [];
       const rows = Array.isArray(node.rows) ? node.rows : [];
+      // Rows that open something: a click sends the action with the row's value.
+      const action = str(node.action);
+      const values = Array.isArray(node.values) ? node.values : [];
+      const selected = str(node.selected);
       return (
-        <table key={key} className="pn-table">
+        <table key={key} className={cn("pn-table", action && "w-full")}>
           <thead>
             <tr>
               {columns.map((column, index) => (
@@ -126,21 +225,69 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
             </tr>
           </thead>
           <tbody>
-            {rows.map((row, index) => (
-              <tr key={index}>
-                {(Array.isArray(row) ? row : []).map((cell, cellIndex) => (
-                  <td key={cellIndex}>{str(cell)}</td>
-                ))}
-              </tr>
-            ))}
+            {rows.map((row, index) => {
+              const value = action ? str(values[index]) : undefined;
+              const open = value === undefined ? undefined : () => act(action as string, value);
+              return (
+                <tr
+                  key={index}
+                  className={cn(open && "cursor-pointer hover:bg-muted", value !== undefined && value === selected && "bg-muted")}
+                  tabIndex={open ? 0 : undefined}
+                  aria-selected={open ? value === selected : undefined}
+                  onClick={open}
+                  onKeyDown={
+                    open &&
+                    ((event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        open();
+                      }
+                    })
+                  }
+                >
+                  {(Array.isArray(row) ? row : []).map((cell, cellIndex) => {
+                    const text = str(cell);
+                    // A single word (a date, an id) reads wrong broken at its hyphens.
+                    return (
+                      <td key={cellIndex} className={cn(text && !/\s/.test(text) && "whitespace-nowrap")}>
+                        {text}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       );
     }
+    case "tabs": {
+      const action = str(node.action);
+      const choices = options(node.options);
+      const first = choices[0];
+      if (!action || !first) return null;
+      return (
+        <Tabs key={key} value={str(node.value) ?? first.value} onValueChange={(value) => act(action, String(value))}>
+          <TabsList>
+            {choices.map((choice) => (
+              <TabsTrigger key={choice.value} value={choice.value} disabled={busy}>
+                {choice.label}
+              </TabsTrigger>
+            ))}
+          </TabsList>
+        </Tabs>
+      );
+    }
+    case "form":
+      // A new id is a new form, starting again from its fields' values.
+      return <FormNode key={`${key ?? 0}:${str(node.id) ?? ""}`} node={node} drawing={drawing} depth={depth} />;
+    case "field":
+      return <FieldNode key={key} node={node} />;
     case "button": {
       const action = str(node.action);
       if (!action) return null;
-      const variant = node.style === "primary" ? "default" : node.style === "danger" ? "destructive" : "outline";
+      const variant =
+        node.style === "primary" ? "default" : node.style === "danger" ? "destructive" : node.style === "ghost" ? "ghost" : "outline";
       return (
         <Button key={key} variant={variant} disabled={busy} onClick={() => act(action, str(node.value))}>
           {str(node.label) ?? action}
@@ -151,11 +298,8 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       return <InputNode key={key} node={node} act={act} busy={busy} />;
     case "select": {
       const action = str(node.action);
-      const options = (Array.isArray(node.options) ? node.options : []).flatMap((option: Fields | null) => {
-        const value = str(option?.value);
-        return value === undefined ? [] : [{ value, label: str(option?.label) ?? value }];
-      });
-      if (!action || options.length === 0) return null;
+      const choices = options(node.options);
+      if (!action || choices.length === 0) return null;
       const label = str(node.label);
       return (
         <label key={key} className="flex flex-col gap-1 text-sm">
@@ -165,7 +309,7 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
             className="w-full max-w-full"
             aria-label={label}
             value={str(node.value) ?? null}
-            options={options}
+            options={choices}
             disabled={busy}
             onChange={(value) => act(action, value ?? "")}
           />

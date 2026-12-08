@@ -100,6 +100,10 @@ pub struct ProviderCapabilities {
     /// What the provider can do about its agent's own memory.
     #[serde(default, skip_serializing_if = "NativeMemory::is_none")]
     pub native_memory: NativeMemory,
+    /// The provider reads what its agent keeps in its own memory, for a plugin to
+    /// take it over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub read_native_memory: bool,
 }
 
 /// What a provider can do about the memory its agent keeps by itself between
@@ -432,11 +436,16 @@ pub enum SettingKind {
     },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "kebab-case")]
+/// What a column of a [`SettingKind::Records`] setting holds, as for a setting of
+/// that kind. The columns `Model` and `Effort` name are of the same row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "type", rename_all = "kebab-case")]
 pub enum SettingColumnKind {
     Text,
     Secret,
+    Provider,
+    Model { provider: String },
+    Effort { provider: String, model: String },
 }
 
 /// A column of a [`SettingKind::Records`] setting.

@@ -47,6 +47,7 @@ impl Provider for Codex {
                 rate_limits: true,
                 fork: ForkSupport::Any,
                 native_memory: NativeMemory::Switchable,
+                read_native_memory: false,
             },
         }
     }

@@ -1743,6 +1743,9 @@ pub struct PluginPermissions {
     /// Asks what a folder belongs to: the key of its repository.
     #[serde(default)]
     pub project_keys: bool,
+    /// Reads what agents keep in their own memory, through their providers.
+    #[serde(default)]
+    pub read_native_memory: bool,
     /// Executables the plugin may run.
     pub process: Vec<String>,
     /// Folders of the user's home whose files it reads, relative to the home.
