@@ -1,9 +1,10 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { type ReactNode, createContext, memo, useContext } from "react";
+import { Fragment, type ReactNode, createContext, memo, useContext } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 import { native } from "../../api/platform";
+import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
 import { FileLink, useFileRef } from "./FileLinks";
@@ -17,6 +18,9 @@ const InLink = createContext(false);
 
 /** Code keeps its columns: a thread's status mark would shift them. */
 const InCode = createContext(false);
+
+/** In a table, where long code and links are given places to wrap at their names' boundaries. */
+const InTable = createContext(false);
 
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
 
@@ -53,7 +57,9 @@ function InlineCode({ className, text, children }: { className?: string; text: s
 // Agent output is untrusted: links leave through the system browser instead of
 // navigating the app, and images are never fetched.
 const components: Components = {
-  a({ href, children }) {
+  a: function Anchor({ href, children }) {
+    const inTable = useContext(InTable);
+    if (inTable && typeof children === "string") children = withSoftBreaks(children);
     const external = href !== undefined && /^https?:\/\//.test(href);
     if (href && !external && !/^[a-z][a-z0-9+.-]*:/i.test(href.replace(/^file:/, ""))) {
       return <LocalLink href={href}>{children}</LocalLink>;
@@ -99,10 +105,19 @@ const components: Components = {
       </pre>
     );
   },
+  table({ children }) {
+    return (
+      <table>
+        <InTable.Provider value={true}>{children}</InTable.Provider>
+      </table>
+    );
+  },
   code: function Code({ className, children }) {
     const block = useContext(InBlock);
+    const inTable = useContext(InTable);
     if (isMermaid(className)) return <MermaidDiagram source={String(children).replace(/\n$/, "")} />;
     const text = typeof children === "string" ? children : null;
+    if (inTable && !block && text !== null) children = withSoftBreaks(text);
     children = <InCode.Provider value={true}>{children}</InCode.Provider>;
     if (block) return <code className={className}>{children}</code>;
     return (
@@ -112,6 +127,17 @@ const components: Components = {
     );
   },
 };
+
+function withSoftBreaks(text: string): ReactNode {
+  const parts = softBreakParts(text);
+  if (parts.length === 1) return text;
+  return parts.map((part, index) => (
+    <Fragment key={index}>
+      {index > 0 && <wbr />}
+      {part}
+    </Fragment>
+  ));
+}
 
 function isMermaid(className: unknown): boolean {
   const names = Array.isArray(className) ? className : String(className ?? "").split(" ");
