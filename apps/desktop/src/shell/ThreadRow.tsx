@@ -26,14 +26,17 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { cn } from "@/lib/utils";
 
 const MAX_INDENT = 4;
-/** A root row's left padding; its chevron or, without children, its dot starts there. */
+/** Where a root's chevron column starts. */
 const PAD = 8;
 const CHEVRON_ICON = 14;
-/** The room a parent's chevron takes before its dot. */
+/** The room a parent's chevron takes left of its dot. */
 const CHEVRON = CHEVRON_ICON + 4;
 const DOT = 8;
-/** Where the dots of a depth stand: every ancestor has children, so a root ancestor's dot follows its chevron. */
-const ROOT_PARENT_DOT = PAD + CHEVRON;
+/**
+ * Every root keeps a chevron column, empty without children, so a parent's dot lines up with
+ * its childless siblings' and the chevron alone does not read as nesting.
+ */
+const ROOT_DOT = PAD + CHEVRON;
 /**
  * How far a child's dot stands right of its parent's: past the parent's dot and the start of its title,
  * with room left of the dot for the child's own chevron when it has children.
@@ -41,7 +44,7 @@ const ROOT_PARENT_DOT = PAD + CHEVRON;
 const INDENT = 24;
 
 function dotX(depth: number) {
-  return ROOT_PARENT_DOT + depth * INDENT;
+  return ROOT_DOT + depth * INDENT;
 }
 
 export function ThreadRow({
@@ -81,8 +84,7 @@ export function ThreadRow({
   const child = depth > 0;
   // A child always names where it works: its agent is often in another repository than its parent's.
   const chip = child || showsProjectLabel(thread, place);
-  // A root keeps its chevron before its dot, a child hangs it in the indent so siblings' dots line up.
-  const dot = indent > 0 ? dotX(indent) : PAD + (parent ? CHEVRON : 0);
+  const dot = dotX(indent);
   const left = dot - (parent ? CHEVRON : 0);
   return (
     <div
