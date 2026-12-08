@@ -84,6 +84,11 @@ pub(crate) enum McpCommand {
     },
     /// Forget the tokens of an HTTP server. Sessions lose it until the next login.
     Logout { name: String },
+    /// Serve an HTTP server over stdio, through the daemon: for agents that take
+    /// only servers they start. Each line on stdin is a JSON-RPC message; answers and
+    /// the server's own messages come out on stdout, one per line. Inside a thread
+    /// it goes in as that thread.
+    Connect { name: String },
 }
 
 pub(crate) async fn run(
@@ -190,6 +195,7 @@ pub(crate) async fn run(
             }
             return Ok(ExitCode::SUCCESS);
         }
+        McpCommand::Connect { name } => return crate::mcp_connect::run(client, name).await,
         McpCommand::Enable { name } => switch(&mut settings.mcp_servers, &name, false)?,
         McpCommand::Disable { name } => switch(&mut settings.mcp_servers, &name, true)?,
     }

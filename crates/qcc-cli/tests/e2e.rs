@@ -4970,6 +4970,12 @@ mod mcp_oauth {
             return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)])
                 .into_response();
         }
+        // No stream of its own, and nothing to end.
+        match request.method().as_str() {
+            "GET" => return StatusCode::METHOD_NOT_ALLOWED.into_response(),
+            "DELETE" => return StatusCode::NO_CONTENT.into_response(),
+            _ => {}
+        }
         let body = axum::body::to_bytes(request.into_body(), 1 << 20).await.unwrap();
         let body = String::from_utf8(body.to_vec()).unwrap();
         fake.lock().unwrap().served.push(body.clone());
@@ -5119,7 +5125,28 @@ mod mcp_oauth {
         let line = told(&after);
         let proxied = line.strip_prefix("linear http ").unwrap_or_else(|| panic!("{line}"));
         assert!(proxied.starts_with("http://127.0.0.1:") && proxied.ends_with("/mcp/linear"));
-        let _ = fake;
+
+        // An agent that starts only stdio servers reaches it through `qcc mcp connect`.
+        let mut connect = Command::new(env!("CARGO_BIN_EXE_qcc"))
+            .arg("--socket")
+            .arg(&daemon.socket)
+            .args(["mcp", "connect", "linear"])
+            .env_remove("QCC_THREAD_ID")
+            .env_remove("QCC_SOCKET")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let initialize = r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}"#;
+        writeln!(connect.stdin.as_mut().unwrap(), "{initialize}").unwrap();
+        let mut answer = String::new();
+        BufReader::new(connect.stdout.take().unwrap()).read_line(&mut answer).unwrap();
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap();
+        assert_eq!(answer, json!({"jsonrpc": "2.0", "id": 1, "result": {"tools": []}}));
+        drop(connect.stdin.take());
+        assert!(connect.wait().unwrap().success());
+        assert_eq!(fake.lock().unwrap().served, [initialize]);
 
         assert!(daemon.qcc(&["mcp", "logout", "linear"]).ok);
         daemon.mcp_servers_become(&after, &["linear needs-auth"]);

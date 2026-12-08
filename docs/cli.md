@@ -1114,6 +1114,7 @@ MCP servers every agent session gets on top of those of the agent's own configur
 - [`qcc mcp disable`](#qcc-mcp-disable) — Keep a server in the settings but give it to no session.
 - [`qcc mcp login`](#qcc-mcp-login) — Sign in to an HTTP server with OAuth: opens the authorization page in the browser and waits for it to come back to the daemon. Sessions get the server once signed in, running ones too where the agent allows.
 - [`qcc mcp logout`](#qcc-mcp-logout) — Forget the tokens of an HTTP server. Sessions lose it until the next login.
+- [`qcc mcp connect`](#qcc-mcp-connect) — Serve an HTTP server over stdio, through the daemon: for agents that take only servers they start. Each line on stdin is a JSON-RPC message; answers and the server's own messages come out on stdout, one per line. Inside a thread it goes in as that thread.
 
 ### qcc mcp list
 
@@ -1190,6 +1191,16 @@ Forget the tokens of an HTTP server. Sessions lose it until the next login.
 
 ```sh
 qcc mcp logout [OPTIONS] <NAME>
+```
+
+- `<NAME>`
+
+### qcc mcp connect
+
+Serve an HTTP server over stdio, through the daemon: for agents that take only servers they start. Each line on stdin is a JSON-RPC message; answers and the server's own messages come out on stdout, one per line. Inside a thread it goes in as that thread.
+
+```sh
+qcc mcp connect [OPTIONS] <NAME>
 ```
 
 - `<NAME>`
