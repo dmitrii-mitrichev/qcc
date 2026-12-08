@@ -4,6 +4,68 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.8.0] - 2026-12-08
+
+Protocol version 31, plugin API 0.14: a daemon, the CLI and the app of 0.7.0 do not talk to those of
+this release, and plugins built for API 0.12 have to be rebuilt. qcc now signs in to MCP servers
+that use OAuth, and its agents share one memory.
+
+### Added
+
+- MCP servers that sign in with OAuth. The daemon finds the server's authorization server, registers
+  a client or uses one given, signs in with the code grant and PKCE, keeps the tokens in the secrets
+  store and refreshes them. Agents reach the server through a proxy of the daemon on 127.0.0.1 and
+  never see its token; a session gets the server only while qcc is signed in to it.
+- `qcc mcp login` and `qcc mcp logout`, with `--paste` for a browser on another machine;
+  `qcc mcp list` shows whether qcc is signed in. `qcc mcp add --url` asks the server whether it
+  signs in (`--oauth` / `--no-oauth` decide without asking) and takes `--client-id`,
+  `--client-secret-from`, `--scopes`, `--redirect-uri` for a client whose redirect URI the provider
+  fixed, and `--token-auth-method` for how the client proves itself at the token endpoint. Without
+  it qcc follows the client's registration, else tries the secret in a header, then in the form,
+  and remembers which one the server took.
+- `qcc mcp connect` serves an HTTP MCP server over stdio through the daemon's proxy, for agents that
+  take only servers they start. ACP agents without HTTP support get their HTTP servers this way
+  instead of going without them.
+- The app signs in to MCP servers and out of them from the MCP screen, a server's details and a
+  thread's MCP panel, with a field for the address a browser on another computer ends on. Adding an
+  HTTP server that asks for a token marks it to sign in; the server form has switches and fields
+  for the OAuth client.
+- One memory for every agent, the bundled `memory` plugin: agents save entries with
+  `qcc memory save`, each session starts with an index of the entries that matter where it runs, and
+  `qcc memory search`, `show`, `update`, `confirm`, `retract`, `log` and `undo` find and change the
+  rest. Saving checks for secrets and duplicates. See [Memory](docs/memory.md).
+- The Memory screen in the app: entries by scope with search and filters, an entry's details, edit,
+  confirm, retract, restore and undo, the journal, entries that need attention, import and the
+  plugin's settings.
+- `qcc memory import claude-code|codex [--dry-run]` turns what Claude Code and Codex keep in their own
+  memory into low-confidence entries, leaving out temporary folders, duplicates, credentials and
+  what was imported or retracted before. The app shows a preview first.
+- The memory plugin's `consolidators` setting: an ordered list of agent, model and effort for tidying
+  memory up. It is kept and shown; nothing runs it yet.
+- The app previews ` ```html ` blocks in agents' answers and HTML files as pages, at the answer's
+  width or a phone's, tablet's or desktop's, and full screen. The page is drawn in a sandboxed frame
+  with no scripts and no network; it grows in place while the agent writes it, and a re-read file
+  keeps its scroll.
+- Plugins (API 0.14): `session-context` adds text to every session that starts, `native-memory`
+  turns agents' own memory off, `read-native-memory` reads it through providers that declare it,
+  `project-keys` tells which repository a directory or thread belongs to, and `files.head` reads
+  the start of a file of any size. Commands learn their caller and working directory. Records
+  settings get provider, model and effort columns and reorderable rows; plugin UI gets tabs, forms,
+  fields, clickable table rows and ghost buttons.
+
+### Changed
+
+- While the memory plugin is on, Claude Code's and Codex's own memory is off, so agents do not keep
+  two memories that disagree. The plugin's `native-memory` setting set to `keep` leaves it on, and
+  disabling the plugin brings it back.
+- A plugin command's flag with no value after it means `true`: `qcc memory import codex --dry-run`.
+
+### Fixed
+
+- Markdown tables in the app keep words whole and wrap long code at its separators.
+- Root threads in the sidebar keep a chevron column, so a parent's dot lines up with its childless
+  siblings'.
+
 ## [0.7.0] - 2026-12-07
 
 Protocol version 27, plugin API 0.12: a daemon, the CLI and the app of 0.6.0 do not talk to those of
