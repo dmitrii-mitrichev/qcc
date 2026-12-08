@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 pub const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
 /// Whose an entry is: the user's, wherever they work, or one project's.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Scope {
     User,
@@ -65,6 +65,24 @@ pub struct Source {
     pub thread: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
+    /// The agent's provider: the thread's, or the one whose memory it was imported
+    /// from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// The agent's own session it came from, for an imported entry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<Imported>,
+}
+
+/// Where in an agent's own memory an imported entry came from, and what it said
+/// there: a later import of the same item finds it by these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imported {
+    pub origin: String,
+    /// A hash of the item's text as imported ([`crate::import::text_hash`]).
+    pub hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +171,8 @@ pub enum Action {
     Restored,
     /// Took back the event with this number.
     Undone(u64),
+    /// Brought in from an agent's own memory.
+    Imported,
 }
 
 /// One entry as an event found and left it.

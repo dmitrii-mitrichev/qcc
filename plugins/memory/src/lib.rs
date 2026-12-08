@@ -5,25 +5,38 @@
 //! Everything lives in the plugin's `kv`, written only by this plugin, so the
 //! journal in it is the one truth; see `store.rs` for the layout.
 
+mod import;
 mod memory;
 mod model;
 mod search;
 mod secrets;
 mod store;
+mod view;
 
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use qcc_plugin_sdk::prelude::*;
 
+use crate::import::{Candidate, Skipped, Target};
 use crate::memory::{Answer, Caller, DEFAULT_BUDGET, Edit, Filter, Memory, NewEntry, Relation};
 use crate::model::{Confidence, Kind, Scope, Status};
 use crate::store::{Backend, Store};
+use crate::view::{Context, ImportState, Request, Screen, VIEW};
 
 const SKILL_NAME: &str = "qcc-memory";
 const SKILL_BODY: &str = include_str!("../SKILL.md");
 
 const NATIVE_MEMORY: &str = "native-memory";
 const BUDGET: &str = "budget";
+const CONSOLIDATORS: &str = "consolidators";
+/// The light models a consolidator runs on, first available first: Claude Haiku,
+/// then Codex's light GPT at high effort.
+const DEFAULT_CONSOLIDATORS: &str = r#"[{"model":"haiku","provider":"claude-code"},{"effort":"high","model":"gpt-6-luna","provider":"codex"}]"#;
+/// The threads whose agent is known, for the source of what they save; kept
+/// across restarts in `kv`, the latest ones.
+const THREADS_KEY: &str = "threads";
+const THREADS_KEPT: usize = 2000;
 /// What a search shows at most, in tokens: enough to choose, not to flood.
 const SEARCH_BUDGET: usize = 1500;
 const LOG_LIMIT: usize = 30;
@@ -50,12 +63,32 @@ struct Settings {
     /// The agents keep their own memory too.
     keep_native: bool,
     budget: usize,
+    /// `provider / model / effort`, in order. Kept for the consolidator, which does
+    /// not run yet.
+    consolidators: Vec<String>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { keep_native: false, budget: DEFAULT_BUDGET }
+        Self {
+            keep_native: false,
+            budget: DEFAULT_BUDGET,
+            consolidators: consolidators(DEFAULT_CONSOLIDATORS),
+        }
     }
+}
+
+/// The consolidators setting as lines: `codex / gpt-6-luna / high`.
+fn consolidators(value: &str) -> Vec<String> {
+    let rows: Vec<BTreeMap<String, String>> = serde_json::from_str(value).unwrap_or_default();
+    rows.iter()
+        .filter_map(|row| {
+            let provider = row.get("provider")?;
+            let model = row.get("model").map_or("its default model", String::as_str);
+            let effort = row.get("effort").map_or("default effort", String::as_str);
+            Some(format!("{provider} / {model} / {effort}"))
+        })
+        .collect()
 }
 
 impl Settings {
@@ -69,11 +102,20 @@ impl Settings {
                         settings.budget = budget.clamp(200, 20_000);
                     }
                 }
+                CONSOLIDATORS => settings.consolidators = consolidators(value),
                 _ => {}
             }
         }
         settings
     }
+}
+
+/// Who waits for an agent's memory to be read.
+enum Pending {
+    /// `qcc memory import`, answered through `completions`.
+    Command { token: u64, dry_run: bool },
+    /// The import tab of the screen.
+    Screen,
 }
 
 #[derive(Default)]
@@ -82,6 +124,12 @@ struct MemoryPlugin {
     /// Loaded on first use: the plugin starts with the daemon, and most sessions
     /// start long after.
     memory: Option<Memory<Kv>>,
+    screen: Screen,
+    /// Reads of agents' memory asked for, by the id `agent_memory::read` gave.
+    pending: HashMap<u64, Pending>,
+    next_token: u64,
+    /// Each thread's provider, from its sessions' openings; loaded on first use.
+    threads: Option<VecDeque<(String, String)>>,
 }
 
 impl MemoryPlugin {
@@ -92,8 +140,95 @@ impl MemoryPlugin {
         Ok(self.memory.as_mut().expect("loaded above"))
     }
 
+    fn threads(&mut self) -> &mut VecDeque<(String, String)> {
+        self.threads.get_or_insert_with(|| {
+            kv::get(THREADS_KEY)
+                .ok()
+                .flatten()
+                .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+                .unwrap_or_default()
+        })
+    }
+
+    fn provider_of(&mut self, thread: &str) -> Option<String> {
+        self.threads().iter().rev().find(|(id, _)| id == thread).map(|(_, p)| p.clone())
+    }
+
+    fn remember_thread(&mut self, thread: String, provider: String) {
+        let threads = self.threads();
+        if threads.back().is_some_and(|(id, known)| *id == thread && *known == provider) {
+            return;
+        }
+        threads.retain(|(id, _)| *id != thread);
+        threads.push_back((thread, provider));
+        while threads.len() > THREADS_KEPT {
+            threads.pop_front();
+        }
+        if let Ok(bytes) = serde_json::to_vec(threads)
+            && let Err(error) = kv::put(THREADS_KEY, &bytes)
+        {
+            log::warn(format!("cannot keep the threads' agents: {error}"));
+        }
+    }
+
+    /// Ask a provider for its agent's memory, for `pending`.
+    fn read_native(&mut self, provider: &str, pending: Pending) -> Result<(), String> {
+        let request = agent_memory::read(provider)?;
+        self.pending.insert(request, pending);
+        Ok(())
+    }
+
+    fn context(&self) -> Context {
+        let importers = agent_memory::providers()
+            .map(|providers| providers.into_iter().map(|p| (p.id, p.name)).collect())
+            .unwrap_or_default();
+        Context {
+            importers,
+            keep_native: self.settings.keep_native,
+            budget: self.settings.budget,
+            consolidators: self.settings.consolidators.clone(),
+        }
+    }
+
+    fn import_command(&mut self, call: &CommandCall) -> Result<Reply<CommandResult>, String> {
+        let provider = required(call, "provider")?.to_owned();
+        let dry_run = flag(call, "dry-run")?;
+        self.next_token += 1;
+        let token = self.next_token;
+        self.read_native(&provider, Pending::Command { token, dry_run })?;
+        Ok(Reply::Later(token))
+    }
+
+    /// Apply the import the screen previewed, planned again against the memory as
+    /// it is now.
+    fn apply_screen_import(&mut self) {
+        let ImportState::Ready { candidates, skipped, plan } =
+            std::mem::take(&mut self.screen.import)
+        else {
+            self.screen.notice = Some((true, "preview an import first".into()));
+            return;
+        };
+        let caller = Caller { now: now(), ..Caller::default() };
+        let outcome = self.memory().and_then(|memory| {
+            let plan = memory.plan_import(&plan.provider, candidates, skipped);
+            memory.import(&caller, &plan)
+        });
+        self.screen.import = match outcome {
+            Ok(answer) => ImportState::Done { message: answer.message },
+            Err(message) => ImportState::Failed { message },
+        };
+    }
+
+    fn render_screen(&mut self) -> Result<String, String> {
+        let context = self.context();
+        self.memory()?;
+        let memory = self.memory.as_ref().expect("loaded above");
+        Ok(view::render(&self.screen, memory, &context).to_json())
+    }
+
     fn run_command(&mut self, call: &CommandCall) -> Result<Answer, String> {
-        let caller = caller(call)?;
+        let mut caller = caller(call)?;
+        caller.provider = call.caller.as_deref().and_then(|thread| self.provider_of(thread));
         let filter = filter(call)?;
         let budget = self.settings.budget;
         let memory = self.memory()?;
@@ -133,6 +268,58 @@ impl MemoryPlugin {
             other => Err(format!("unknown command {other:?}")),
         }
     }
+}
+
+/// The items a provider read, each with where it goes: the user's when it names
+/// no folder, the project of its folder, or nowhere for a temporary folder or one
+/// that is gone (unless the item still holds for the user without it).
+fn candidates(report: NativeMemoryReport) -> (Vec<Candidate>, Vec<Skipped>) {
+    let mut keys: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+    let mut key_of = |dir: &str| {
+        keys.entry(dir.to_owned())
+            .or_insert_with(|| project_keys::of_dir(dir).map(|key| key.key))
+            .clone()
+    };
+    let candidates = report
+        .items
+        .into_iter()
+        .map(|item| {
+            let kind = match item.kind {
+                MemoryKind::Preference => Kind::Preference,
+                MemoryKind::Fact => Kind::Fact,
+                MemoryKind::Lesson => Kind::Lesson,
+                MemoryKind::Reference => Kind::Reference,
+            };
+            let target = match item.dir.as_deref() {
+                None => Ok(Target::User),
+                Some(dir) if import::is_temporary(dir) => {
+                    Err("about a temporary folder: a live check, not a project".to_owned())
+                }
+                Some(dir) => match key_of(dir) {
+                    Ok(key) => Ok(Target::Project(key)),
+                    Err(_) if item.user_without_dir => Ok(Target::User),
+                    Err(_) => Err(format!("the folder {dir} is gone")),
+                },
+            };
+            Candidate {
+                origin: item.origin,
+                kind,
+                title: item.title,
+                body: item.body,
+                why: item.why,
+                tags: item.tags,
+                created_at: item.created_at,
+                session: item.session,
+                target,
+            }
+        })
+        .collect();
+    let skipped = report
+        .skipped
+        .into_iter()
+        .map(|skip| Skipped { origin: skip.origin, title: None, reason: skip.reason })
+        .collect();
+    (candidates, skipped)
 }
 
 fn now() -> u64 {
@@ -207,7 +394,13 @@ fn caller(call: &CommandCall) -> Result<Caller, String> {
                 .map(|key| key.key)
         }
     };
-    Ok(Caller { thread: call.caller.clone(), cwd: call.cwd.clone(), project, now: now() })
+    Ok(Caller {
+        thread: call.caller.clone(),
+        cwd: call.cwd.clone(),
+        project,
+        provider: None,
+        now: now(),
+    })
 }
 
 /// A project named by a directory, relative to `cwd`, or by its key as the index
@@ -413,10 +606,24 @@ impl Commands for MemoryPlugin {
                 "Every entry this project sees, as markdown.",
                 filter_params(),
             ),
+            command(
+                "import",
+                "Import an agent's memory",
+                "Bring in what an agent kept in its own memory (claude-code, codex), each item \
+                 in the user's memory or its project's. What was imported or retracted before \
+                 is left out. With --dry-run, only say what would happen.",
+                vec![
+                    positional("provider", "Agent", "claude-code or codex"),
+                    param("dry-run", "Only preview", "true to change nothing"),
+                ],
+            ),
         ]
     }
 
     fn run(&mut self, call: CommandCall) -> Result<Reply<CommandResult>, String> {
+        if call.command == "import" {
+            return self.import_command(&call);
+        }
         let answer = self.run_command(&call)?;
         Ok(Reply::Now(CommandResult {
             message: answer.message,
@@ -426,9 +633,99 @@ impl Commands for MemoryPlugin {
     }
 }
 
+impl Ui for MemoryPlugin {
+    fn views(&self) -> Vec<UiViewInfo> {
+        vec![UiViewInfo {
+            id: VIEW.into(),
+            title: "Memory".into(),
+            placement: UiPlacement::App,
+            scope: UiScope::AllThreads,
+            web: None,
+            icon: Some("book-open".into()),
+        }]
+    }
+
+    fn render(&mut self, _request: UiRender) -> Result<String, String> {
+        self.render_screen()
+    }
+
+    fn action(&mut self, action: UiAction) -> Result<String, String> {
+        let request = {
+            let screen = &mut self.screen;
+            self.memory.get_or_insert(Memory::new(Store::load(Kv)?));
+            let memory = self.memory.as_mut().expect("loaded above");
+            view::act(screen, memory, now(), &action.action, action.value.as_deref())
+        };
+        match request {
+            Some(Request::ReadNativeMemory(provider)) => {
+                if let Err(message) = self.read_native(&provider, Pending::Screen) {
+                    self.screen.import = ImportState::Failed { message };
+                }
+            }
+            Some(Request::ApplyImport) => self.apply_screen_import(),
+            None => {}
+        }
+        self.render_screen()
+    }
+}
+
 impl Plugin for MemoryPlugin {
     fn commands(&mut self) -> Option<&mut dyn Commands> {
         Some(self)
+    }
+
+    fn ui(&mut self) -> Option<&mut dyn Ui> {
+        Some(self)
+    }
+
+    fn on_native_memory_read(&mut self, read: NativeMemoryRead) {
+        let Some(pending) = self.pending.remove(&read.request) else { return };
+        let outcome = read.answer.and_then(|report| {
+            let (candidates, skipped) = candidates(report);
+            let plan =
+                self.memory()?.plan_import(&read.provider, candidates.clone(), skipped.clone());
+            Ok((candidates, skipped, plan))
+        });
+        match pending {
+            Pending::Screen => {
+                self.screen.import = match outcome {
+                    Ok((candidates, skipped, plan)) => {
+                        ImportState::Ready { candidates, skipped, plan }
+                    }
+                    Err(error) => ImportState::Failed {
+                        message: format!("Cannot read {}'s memory: {error}", read.provider),
+                    },
+                };
+                if let Err(error) = views::refresh(VIEW, None) {
+                    log::warn(format!("cannot redraw the memory screen: {error}"));
+                }
+            }
+            Pending::Command { token, dry_run } => {
+                let result = outcome.and_then(|(_, _, plan)| {
+                    if dry_run {
+                        let data = memory::plan_json(&plan, &[], &[]);
+                        return Ok(Answer { message: plan.summary(false), data });
+                    }
+                    let caller = Caller { now: now(), ..Caller::default() };
+                    let answer = self.memory()?.import(&caller, &plan)?;
+                    // The screen shows what the memory holds now.
+                    let _ = views::refresh(VIEW, None);
+                    Ok(answer)
+                });
+                let answer = result.map(|answer| {
+                    Outcome::CommandResult(CommandResult {
+                        message: answer.message,
+                        thread: None,
+                        data: Some(answer.data.to_string()),
+                    })
+                });
+                if let Err(error) =
+                    completions::complete(token, answer.as_ref().map_err(String::as_str))
+                {
+                    log::warn(format!("cannot answer an import: {error}"));
+                }
+            }
+        }
     }
 
     fn skills(&self) -> Vec<SkillInfo> {
@@ -468,6 +765,37 @@ impl Plugin for MemoryPlugin {
                 kind: SettingKind::Text,
                 default: Some(DEFAULT_BUDGET.to_string()),
             },
+            SettingField {
+                id: CONSOLIDATORS.into(),
+                label: "Consolidators, first available first".into(),
+                description: Some(
+                    "The light models that will tidy memory up once a day: merge duplicates, \
+                     replace what went stale, check what is flagged. Not used yet: the \
+                     consolidator comes in a later release."
+                        .into(),
+                ),
+                kind: SettingKind::Records(vec![
+                    SettingColumn {
+                        id: "provider".into(),
+                        label: "Agent".into(),
+                        kind: SettingColumnKind::Provider,
+                        default: None,
+                    },
+                    SettingColumn {
+                        id: "model".into(),
+                        label: "Model".into(),
+                        kind: SettingColumnKind::Model("provider".into()),
+                        default: None,
+                    },
+                    SettingColumn {
+                        id: "effort".into(),
+                        label: "Effort".into(),
+                        kind: SettingColumnKind::Effort(("provider".into(), "model".into())),
+                        default: None,
+                    },
+                ]),
+                default: Some(DEFAULT_CONSOLIDATORS.into()),
+            },
         ]
     }
 
@@ -476,6 +804,7 @@ impl Plugin for MemoryPlugin {
     }
 
     fn on_session_opening(&mut self, opening: SessionOpening) -> Result<SessionContext, String> {
+        self.remember_thread(opening.thread.clone(), opening.provider.clone());
         let budget = self.settings.budget;
         let replaces_memory = !self.settings.keep_native;
         let project = opening.project.map(|project| project.key);

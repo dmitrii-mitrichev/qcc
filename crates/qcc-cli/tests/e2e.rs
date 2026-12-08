@@ -2529,6 +2529,14 @@ fn a_plugin_draws_its_views_and_items_from_ui_nodes() {
                     "icon": "git-pull-request",
                     "providers": [],
                 }, {
+                    "plugin": "memory",
+                    "id": "memory",
+                    "title": "Memory",
+                    "placement": "app",
+                    "scope": "allThreads",
+                    "icon": "book-open",
+                    "providers": [],
+                }, {
                     "plugin": "provider-echo",
                     "id": "playground",
                     "title": "Echo",

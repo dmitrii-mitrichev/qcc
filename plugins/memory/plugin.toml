@@ -16,3 +16,6 @@ session-context = true
 native-memory = true
 # Which repository a thread or folder belongs to, to keep a project's memory together.
 project-keys = true
+# Read what agents kept in their own memory, through their providers, when the
+# user imports it (`qcc memory import`, the Import tab of the Memory screen).
+read-native-memory = true

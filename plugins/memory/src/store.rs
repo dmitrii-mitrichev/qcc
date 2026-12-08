@@ -104,7 +104,7 @@ impl<B: Backend> Store<B> {
         Ok(())
     }
 
-    pub fn entries(&self) -> impl Iterator<Item = &Entry> {
+    pub fn entries(&self) -> impl Iterator<Item = &Entry> + Clone {
         self.entries.values()
     }
 

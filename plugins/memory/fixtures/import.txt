@@ -1,0 +1,29 @@
+## claude-code, dry run
+Would import 5 entries from claude-code: 1 to user, 4 to github.com/o/app. Left out 9: repeated in the agent's memory (5); has no frontmatter (2); about a temporary folder: a live check, not a project (1); no session of this project says which folder it is (1).
+
+## claude-code
+Imported 5 entries from claude-code: 1 to user, 4 to github.com/o/app. Left out 9: repeated in the agent's memory (5); has no frontmatter (2); about a temporary folder: a live check, not a project (1); no session of this project says which folder it is (1). Imported entries start with low confidence. `qcc memory undo ev_1` takes it back.
+
+## claude-code again
+Nothing new to import from claude-code. Left out 14: imported before (5); repeated in the agent's memory (5); has no frontmatter (2); about a temporary folder: a live check, not a project (1); no session of this project says which folder it is (1).
+
+## codex
+Imported 5 entries from codex: 1 to user, 4 to github.com/o/app. Left out 4: about a temporary folder: a live check, not a project (2); about a folder that is gone (1); the group names no folder (applies_to: cwd=) (1). Imported entries start with low confidence. `qcc memory undo ev_2` takes it back.
+
+## codex after a retraction
+Nothing new to import from codex. Left out 9: imported before (5); about a temporary folder: a live check, not a project (2); about a folder that is gone (1); the group names no folder (applies_to: cwd=) (1).
+
+## codex, one item changed
+Imported 1 entry from codex: 1 to github.com/o/app. 1 entry replaces what an earlier import brought: the item changed since. Left out 8: imported before (4); about a temporary folder: a live check, not a project (2); about a folder that is gone (1); the group names no folder (applies_to: cwd=) (1). Imported entries start with low confidence. `qcc memory undo ev_4` takes it back.
+
+## what the app's project sees
+- [mem_…] fact: No description
+- [mem_…] fact: The app deploys to the staging host first, then to production by tag
+- [mem_…] fact: `./scripts/check.sh --all` is the same check CI runs.
+- [mem_…] preference: Answer in short sentences, without lists unless asked
+- [mem_…] preference: The user wants the full check run before any commit, not just the changed crate's tests.
+- [mem_…] preference: When a job is flaky, the user asked to find the cause rather than add retries -> look at timing and shared state first.
+- [mem_…] reference: Load metrics are on the team's Grafana board "app / overview"
+- [mem_…] preference: Commit messages in English, in the imperative.
+- [mem_…] preference: The user writes Rust and prefers explanations in Russian
+

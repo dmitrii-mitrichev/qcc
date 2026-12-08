@@ -24,7 +24,11 @@ qcc memory show mem_k3f9q2a1b0
 qcc memory index               # what a session here starts with
 qcc memory log                 # what changed, newest first
 qcc memory undo ev_12
+qcc memory import claude-code --dry-run   # what taking over Claude Code's memory would bring
 ```
+
+In the app, the **Memory** screen (the book icon in the sidebar) shows the same memory: see
+[The Memory screen](#the-memory-screen).
 
 ## Entries
 
@@ -118,6 +122,69 @@ how recent they are, and the project's own come before the user's general ones.
 Every change is an event in the journal: who made it (the thread), when, and the entry before and
 after. An undo is an event too, so nothing is lost.
 
+## The Memory screen
+
+The plugin adds a **Memory** screen to the app, with four tabs:
+
+- **Entries.** Whose entries to look at: the user's or one project's, with how many each has.
+  A filter (active, needing attention, retracted or replaced, all) and a search over titles and
+  text. The table shows each entry's kind, title, source (the agent and its thread), when it last
+  changed and its status. A click opens the entry: what it says, where it came from, a link to
+  the thread that saved it, and its history with **Undo** on each change. From there an entry can
+  be edited (title, text, why, kind, confidence, tags), confirmed, retracted with a reason or
+  restored.
+- **Journal.** The latest changes to all of memory, each with **Undo**.
+- **Import.** Takes over an agent's own memory, after a preview: see [Importing](#importing).
+- **Settings.** What the settings below are set to, with a button to the plugin's settings.
+
+Above the tabs, a counter shows how many entries **need attention**: suspect ones and active ones
+that contradict another. **Show them** lists them.
+
+The screen changes memory the way the commands do: every change is an event in the journal, made
+by no thread.
+
+## Importing
+
+Agents that keep a memory of their own can hand it over, so switching to this memory does not
+start from nothing. Claude Code and Codex can:
+
+```sh
+qcc memory import claude-code --dry-run   # what would come in, and what would not and why
+qcc memory import claude-code
+qcc memory import codex
+```
+
+The **Import** tab of the screen does the same: a preview button per agent, a table of what goes
+where and what is left out, then **Import N entries**.
+
+What is read, without a model, as the files say it:
+
+- **Claude Code**: the files under `~/.claude/projects/*/memory/` with a frontmatter (`name`,
+  `description`, `type`), except the `MEMORY.md` index. `type: user` and `feedback` become
+  preferences, `project` a fact, `reference` a reference; a `**Why:**` line becomes the entry's
+  why. The project is the folder the sessions next to the memory ran in (`cwd` in their logs);
+  `type: user` entries go to the user.
+- **Codex**: the items under `User preferences` and `Reusable knowledge` of each task group in
+  `~/.codex/memories/MEMORY.md`, as preferences and facts of the project in the group's
+  `applies_to: cwd=`. A preference whose folder is gone goes to the user. `memory_summary.md`, the rollout summaries and the
+  `Failures and how to do differently` sections are not imported.
+
+Left out, and listed with the reason:
+
+- items about a temporary folder (`/tmp`, macOS's `/var/folders`, …): live checks, not projects;
+- items whose folder is gone, or whose folder nothing says;
+- items repeated in the agent's memory (the same file reached through two project folders);
+- items that look like a credential;
+- items imported before, and items whose text is already in memory.
+
+So importing again brings only what is new. An entry retracted after an import does not come
+back. If an item changed in the agent's memory since, the new text replaces the entry an earlier
+import made of it; if that entry changed in qcc too, both are kept, marked as contradicting.
+
+Imported entries start with `low` confidence, their source names the agent and the item's file.
+An import is an event in the journal (one per 40 entries), so `qcc memory undo ev_<n>` takes it
+back.
+
 ## Settings
 
 In the plugin's card in the app, or with `qcc plugin set memory …`:
@@ -126,6 +193,11 @@ In the plugin's card in the app, or with `qcc plugin set memory …`:
 | --- | --- | --- |
 | `native-memory` | `off` | `off`: agents that can turn their own memory off do so while this plugin is on; `keep`: they keep it too |
 | `budget` | `2000` | the index's size, in tokens |
+| `consolidators` | Claude Code `haiku`, then Codex `gpt-6-luna` at `high` effort | an ordered list of agent, model and effort for tidying memory up; **not used yet** |
+
+The consolidators are for a later release: a light model that once a day merges duplicates,
+replaces what went stale and checks what is flagged, taking the first agent of the list that is
+available. The list is kept and shown, nothing runs it yet.
 
 What "off" means for each agent:
 
@@ -149,7 +221,8 @@ In the plugin's key-value store, `<data>/plugin-data/memory/kv/`. The plugin is 
 
 - `log/<n>`: segments of the event journal;
 - `m/<id>`: the entries as they stand;
-- `meta`: the next event's number.
+- `meta`: the next event's number;
+- `threads`: which agent each recent thread runs, so an entry's source can name it.
 
 An event is written before the entries it changes, and loading replays the journal past what the
 entries took in, so a stop between the two writes loses nothing. Search runs in the plugin's
