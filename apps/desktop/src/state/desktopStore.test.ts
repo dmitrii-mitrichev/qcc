@@ -29,6 +29,7 @@ function fakeDaemon(initial: DesktopSettings = {}) {
     "automation.list": () => ({ automations: [] }),
     "provider.limits": () => ({ limits: [], errors: [] }),
     "secret.list": () => ({ backend: { kind: "file" }, secrets: [] }),
+    "mcp.status": () => ({ servers: {} }),
     "desktop.get": () => ({ settings }),
     "desktop.publish": () => ({}),
   };

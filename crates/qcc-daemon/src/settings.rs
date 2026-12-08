@@ -64,6 +64,11 @@ pub(crate) fn check(settings: &Settings) -> Result<(), String> {
             ));
         }
         match &server.transport {
+            McpTransport::Stdio { .. } if server.oauth.is_some() => {
+                return Err(format!(
+                    "the MCP server {name} is a program: only HTTP servers sign in"
+                ));
+            }
             McpTransport::Stdio { command, env, .. } => {
                 if command.trim().is_empty() {
                     return Err(format!("the MCP server {name} has no command"));
@@ -83,6 +88,12 @@ pub(crate) fn check(settings: &Settings) -> Result<(), String> {
                     header.is_empty() || !header.chars().all(|c| c.is_ascii_graphic() && c != ':')
                 }) {
                     return Err(format!("{header:?} is not a header name (MCP server {name})"));
+                }
+                if let Some(secret) =
+                    server.oauth.as_ref().and_then(|oauth| oauth.client_secret.as_deref())
+                {
+                    qcc_domain::check_secret_name(secret)
+                        .map_err(|error| format!("{error} (MCP server {name})"))?;
                 }
             }
         }
@@ -153,7 +164,7 @@ mod tests {
             let mut settings = Settings::default();
             settings
                 .mcp_servers
-                .insert(name.into(), McpServerSettings { transport, disabled: false });
+                .insert(name.into(), McpServerSettings { transport, oauth: None, disabled: false });
             check(&settings)
         };
         let stdio = |command: &str, env: &[&str]| McpTransport::Stdio {

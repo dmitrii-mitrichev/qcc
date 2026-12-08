@@ -207,6 +207,18 @@ pub(crate) struct Vault {
     worker: mpsc::Sender<Job>,
 }
 
+/// Submits jobs to the secrets worker, in order with the core's own.
+#[derive(Clone)]
+pub(crate) struct Submitter(mpsc::Sender<Job>);
+
+impl Submitter {
+    pub(crate) fn submit(&self, job: Job) {
+        if self.0.send(job).is_err() {
+            tracing::error!("the secrets worker is gone");
+        }
+    }
+}
+
 /// Values that sat in the file while the keyring was away, to move into it.
 pub(crate) struct Migration(FileStore);
 
@@ -276,9 +288,12 @@ impl Vault {
 
     /// Run `job` on the worker, after every job submitted before it.
     pub(crate) fn submit(&self, job: Job) {
-        if self.worker.send(job).is_err() {
-            tracing::error!("the secrets worker is gone");
-        }
+        self.submitter().submit(job);
+    }
+
+    /// A handle that submits jobs from outside the core.
+    pub(crate) fn submitter(&self) -> Submitter {
+        Submitter(self.worker.clone())
     }
 
     pub(crate) fn find(&self, scope: &qcc_domain::SecretScope, name: &str) -> Option<&SecretInfo> {

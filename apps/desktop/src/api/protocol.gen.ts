@@ -911,8 +911,100 @@ export type LineComment = {
 	author?: CommentAuthor | null,
 };
 
+export type McpAuthState = 
+/**  The daemon holds a token it can use or refresh. */
+"signed-in" | 
+/**  Never signed in, or signed out. */
+"signed-out" | 
+/**  The token ran out and could not be refreshed: sign in again. */
+"expired";
+
+export type McpAuthStatus = {
+	state: McpAuthState,
+	/**
+	 *  When the access token runs out, in ms since the epoch. The daemon refreshes
+	 *  it before then on its own.
+	 */
+	expires_at?: number | null,
+	/**  Why the last sign-in or refresh failed. */
+	error?: string | null,
+};
+
+/**
+ *  Notification to connections that watch threads: signing in to an MCP server
+ *  changed. Carries every server's state.
+ */
+export type McpAuthUpdatedNotification = {
+	subscription: number,
+	servers: { [key in string]: McpAuthStatus },
+};
+
+export type McpEndpointParams = {
+	name: string,
+	/**  The thread asking, whose own proxy token is given. */
+	thread_id?: ThreadId | null,
+};
+
+export type McpEndpointResult = {
+	url: string,
+	headers: { [key in string]: string },
+};
+
+export type McpLoginFinishParams = {
+	login_id: string,
+	response?: string | null,
+};
+
+export type McpLoginParams = {
+	name: string,
+};
+
+export type McpLoginResult = {
+	login_id: string,
+	authorization_url: string,
+	redirect_uri: string,
+};
+
+export type McpLogoutParams = {
+	name: string,
+};
+
+/**
+ *  How the daemon signs in to an MCP server that wants OAuth. Every field may be
+ *  left out: the client is then registered dynamically and asks for the scopes the
+ *  server names.
+ */
+export type McpOAuth = {
+	/**
+	 *  A client registered by hand with the server's authorization server, for one
+	 *  that does not register clients dynamically.
+	 */
+	client_id?: string | null,
+	/**
+	 *  The name of a global qcc secret that holds the client's secret, for a
+	 *  confidential client.
+	 */
+	client_secret?: string | null,
+	/**  The scopes to ask for, separated by spaces. */
+	scopes?: string | null,
+};
+
+export type McpProbeParams = {
+	url: string,
+	headers?: { [key in string]: string },
+};
+
+export type McpProbeResult = {
+	oauth: boolean,
+};
+
 export type McpServerSettings = {
 	transport: McpTransport,
+	/**
+	 *  The daemon signs in to this HTTP server with OAuth and agents reach it through
+	 *  the daemon's proxy, which adds the token. Absent: agents reach it directly.
+	 */
+	oauth?: McpOAuth | null,
 	/**  Kept in the settings but given to no session. */
 	disabled?: boolean,
 };
@@ -933,6 +1025,16 @@ export type McpState = "starting" | "ready" | "failed" |
 "needs-auth" | 
 /**  Turned off for this session. */
 "disabled";
+
+export type McpStatusResult = {
+	/**  By server name; only servers with `oauth` set. */
+	servers: { [key in string]: McpAuthStatus },
+	/**
+	 *  Where the authorization server sends the browser back: the daemon's own
+	 *  listener on the loopback interface. Absent while it does not listen.
+	 */
+	redirect_uri?: string | null,
+};
 
 /**  How an agent reaches an MCP server. */
 export type McpTransport = { type: "stdio"; command: string; args?: string[]; env?: { [key in string]: string } } | 
@@ -2718,6 +2820,12 @@ export type Methods = {
 	"secret.reveal": { params: SecretRevealParams; result: SecretRevealResult },
 	"secret.ask": { params: SecretAskParams; result: SecretAskResult },
 	"secret.answer": { params: SecretAnswerParams; result: Empty },
+	"mcp.status": { params: Empty; result: McpStatusResult },
+	"mcp.probe": { params: McpProbeParams; result: McpProbeResult },
+	"mcp.login": { params: McpLoginParams; result: McpLoginResult },
+	"mcp.login_finish": { params: McpLoginFinishParams; result: Empty },
+	"mcp.logout": { params: McpLogoutParams; result: Empty },
+	"mcp.endpoint": { params: McpEndpointParams; result: McpEndpointResult },
 	"plugin.list": { params: Empty; result: PluginListResult },
 	"plugin.enable": { params: PluginEnableParams; result: PluginResult },
 	"plugin.disable": { params: PluginDisableParams; result: PluginResult },
@@ -2751,6 +2859,7 @@ export type Notifications = {
 	"automations.updated": AutomationsUpdatedNotification,
 	"comments.updated": CommentsUpdatedNotification,
 	"secrets.updated": SecretsUpdatedNotification,
+	"mcp.auth_updated": McpAuthUpdatedNotification,
 	"desktop.updated": DesktopUpdatedNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,

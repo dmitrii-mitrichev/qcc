@@ -96,6 +96,12 @@ fn generate() -> String {
         .method::<SecretReveal>()
         .method::<SecretAsk>()
         .method::<SecretAnswer>()
+        .method::<McpStatus>()
+        .method::<McpProbe>()
+        .method::<McpLogin>()
+        .method::<McpLoginFinish>()
+        .method::<McpLogout>()
+        .method::<McpEndpoint>()
         .method::<PluginList>()
         .method::<PluginEnable>()
         .method::<PluginDisable>()
@@ -127,6 +133,7 @@ fn generate() -> String {
         .register::<AutomationsUpdatedNotification>()
         .register::<CommentsUpdatedNotification>()
         .register::<SecretsUpdatedNotification>()
+        .register::<McpAuthUpdatedNotification>()
         .register::<DesktopUpdatedNotification>()
         .register::<PluginsUpdatedNotification>()
         .register::<LimitsUpdatedNotification>()
@@ -154,6 +161,7 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{COMMENTS_UPDATED}\": CommentsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{MCP_AUTH_UPDATED}\": McpAuthUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));

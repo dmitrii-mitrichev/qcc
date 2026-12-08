@@ -11,7 +11,7 @@ import {
   transportSummary,
 } from "../../state/mcp";
 import { agentMark, providerName } from "../../state/selectors";
-import { useApp } from "../../state/store";
+import { store, useApp } from "../../state/store";
 import { AgentMarkView } from "../../ui/kit/AgentMark";
 import {
   AlertDialog,
@@ -36,6 +36,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 import { openMcpDetails, openMcpServer } from "./open";
+import { McpAuthBadge, McpSignInButton, McpSignInDialog, useMcpAuth } from "./McpSignIn";
 import { MCP_ROW_BUTTON, McpOverallBadge, McpRows, McpServerIcon, removeMcpServer, setMcpEnabled, useMcpEntries } from "./parts";
 
 const counterTone: Record<McpFilter, string> = {
@@ -225,6 +226,7 @@ function ServerRow({ entry }: { entry: McpEntry }) {
   const plugins = useApp((state) => state.allPlugins);
   const off = entry.state === "disabled";
   const sources = entry.providers.map((id) => agentMark(plugins, id));
+  const auth = useMcpAuth(name);
 
   return (
     <li className="flex items-center gap-item pr-2">
@@ -240,6 +242,8 @@ function ServerRow({ entry }: { entry: McpEntry }) {
           <span className={cn("truncate font-mono text-sm font-medium", off && "text-muted-foreground")}>{name}</span>
           <span className="flex min-w-0 items-center gap-1 text-meta text-muted-foreground">
             <McpOverallBadge state={entry.state} />
+            {/* "Needs sign-in" and the button say it already for a server never signed in. */}
+            {auth && auth.state !== "signed-out" && <McpAuthBadge status={auth} className="narrow:hidden" />}
             {entry.threads > 0 && <span className="truncate">· {entry.threads === 1 ? "1 thread" : `${entry.threads} threads`}</span>}
           </span>
         </span>
@@ -255,6 +259,7 @@ function ServerRow({ entry }: { entry: McpEntry }) {
       </button>
       {server && (
         <>
+          {auth && auth.state !== "signed-in" && <McpSignInButton name={name} />}
           <Switch
             aria-label={`Give agents ${name}`}
             title={off ? "Off: kept, but no thread gets it" : "On: every thread gets it"}
@@ -270,6 +275,8 @@ function ServerRow({ entry }: { entry: McpEntry }) {
 
 function RowMenu({ name, edit }: { name: string; edit: () => void }) {
   const [confirm, setConfirm] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const auth = useMcpAuth(name);
   return (
     <>
       <DropdownMenu>
@@ -279,6 +286,12 @@ function RowMenu({ name, edit }: { name: string; edit: () => void }) {
         <DropdownMenuContent align="end" className="w-44">
           <DropdownMenuItem onClick={() => openMcpDetails(name)}>Details</DropdownMenuItem>
           <DropdownMenuItem onClick={edit}>Edit…</DropdownMenuItem>
+          {auth &&
+            (auth.state === "signed-in" ? (
+              <DropdownMenuItem onClick={() => void store().mcpLogout(name)}>Sign out</DropdownMenuItem>
+            ) : (
+              <DropdownMenuItem onClick={() => setSigningIn(true)}>Sign in…</DropdownMenuItem>
+            ))}
           <DropdownMenuSeparator />
           <DropdownMenuItem variant="destructive" onClick={() => setConfirm(true)}>
             Remove…
@@ -302,6 +315,7 @@ function RowMenu({ name, edit }: { name: string; edit: () => void }) {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      {signingIn && <McpSignInDialog name={name} close={() => setSigningIn(false)} />}
     </>
   );
 }

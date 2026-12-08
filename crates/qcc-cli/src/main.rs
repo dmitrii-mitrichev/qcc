@@ -8,6 +8,7 @@ mod automation;
 mod comment;
 mod desktop;
 mod mcp;
+mod mcp_connect;
 mod progress;
 mod project;
 #[cfg(test)]

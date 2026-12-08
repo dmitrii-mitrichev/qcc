@@ -34,6 +34,7 @@ impl Core {
         })?;
         self.programs.set(next.programs.iter().map(|(name, path)| (name.clone(), path.into())));
         self.settings = next;
+        self.mcp_sync();
         // Another program may offer other models.
         self.models.clear();
         let changed: Vec<String> = self
@@ -49,6 +50,7 @@ impl Core {
         for (id, servers) in mcp_before {
             self.mcp_changed(&id, &servers);
         }
+        self.mcp_statuses_everywhere();
         Ok(self.settings_result())
     }
 

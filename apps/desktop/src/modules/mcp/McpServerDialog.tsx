@@ -7,6 +7,7 @@ import { EnvEditor } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
@@ -28,8 +29,14 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
   const save = async () => {
     if (problem || "problem" in built) return;
     setSaving(true);
+    let server = built;
+    // A new HTTP server that answers 401 wants a token: qcc signs in to it.
+    if (!original && built.transport.type === "http" && !built.oauth) {
+      const { url, headers } = built.transport;
+      if (await store().mcpProbe(url, headers ?? {})) server = { ...built, oauth: {} };
+    }
     const saved = await store().changeSettings((settings) =>
-      original ? renamedMcpServer(settings, original, name, built) : withMcpServer(settings, name, built),
+      original ? renamedMcpServer(settings, original, name, server) : withMcpServer(settings, name, server),
     );
     setSaving(false);
     if (saved) close();
@@ -112,6 +119,20 @@ export function McpServerDialog(props: { close: () => void; name?: string; serve
                     className="font-mono text-xs"
                   />
                   <FieldDescription>A streamable HTTP endpoint.</FieldDescription>
+                </Field>
+                <Field orientation="horizontal">
+                  <Switch
+                    id="mcp-oauth"
+                    checked={draft.oauth !== null}
+                    onCheckedChange={(on) => update({ oauth: on ? (server?.oauth ?? {}) : null })}
+                  />
+                  <FieldLabel htmlFor="mcp-oauth" className="flex-col items-start gap-0.5 font-normal">
+                    Sign in with OAuth
+                    <FieldDescription>
+                      qcc signs in once and agents reach the server through qcc. A new server that asks for a token gets this
+                      on its own.
+                    </FieldDescription>
+                  </FieldLabel>
                 </Field>
                 <Field>
                   <FieldLabel>Headers</FieldLabel>

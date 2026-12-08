@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::stdio::{ProbeParser, Probes, Sessions, exit_reason};
 
-use bridge::{Bridge, Config, Prompt};
+use bridge::{Bridge, Config, McpStdioBridge, Prompt};
 use catalog::{Catalog, Fs, Location, Place};
 
 struct Agent {
@@ -219,6 +219,7 @@ impl Provider for AcpProvider {
             env: env.clone(),
             cwd: Some(start.cwd.clone()),
         })?;
+        let mcp_stdio = mcp_stdio_bridge(&env);
         self.envs.insert(start.thread.clone(), env);
         let (bridge, handshake) = Bridge::new(Config {
             agent: self.agent.name,
@@ -231,6 +232,7 @@ impl Provider for AcpProvider {
             // ACP has no extra directories: the agent is told of them instead.
             context,
             mcp_servers: start.mcp_servers,
+            mcp_stdio,
             compact_command: self.agent.compact_command,
             untitled_prefix: self.agent.untitled_prefix,
             models: self.models.clone(),
@@ -434,6 +436,22 @@ impl AcpProvider {
 }
 
 /// A fresh random password, as hex.
+/// `qcc mcp connect` for an agent that takes only stdio MCP servers, from the variables
+/// qcc gives every session: the CLI (`QCC_BIN`, else `qcc` on the `PATH`), the daemon's
+/// socket and the thread. `None` without a socket to reach.
+fn mcp_stdio_bridge(env: &[(String, String)]) -> Option<McpStdioBridge> {
+    let value = |name: &str| env.iter().rev().find(|(set, _)| set == name).map(|(_, v)| v.clone());
+    let socket = value("QCC_SOCKET")?;
+    let mut bridge_env = vec![("QCC_SOCKET".to_owned(), socket)];
+    if let Some(thread) = value("QCC_THREAD_ID") {
+        bridge_env.push(("QCC_THREAD_ID".to_owned(), thread));
+    }
+    Some(McpStdioBridge {
+        program: value("QCC_BIN").unwrap_or_else(|| "qcc".to_owned()),
+        env: bridge_env,
+    })
+}
+
 fn password() -> Result<String, String> {
     let mut bytes = [0u8; 24];
     getrandom::fill(&mut bytes)

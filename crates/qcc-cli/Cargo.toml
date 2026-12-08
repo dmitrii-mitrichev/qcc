@@ -25,9 +25,15 @@ qrcode = { version = "0.14", default-features = false }
 rpassword = "7"
 serde.workspace = true
 serde_json.workspace = true
-tokio = { workspace = true, features = ["rt", "macros", "time"] }
+tokio = { workspace = true, features = ["rt", "macros", "time", "net", "io-std", "io-util"] }
+# `qcc mcp connect`: streamable HTTP to the daemon's MCP proxy, plain HTTP on 127.0.0.1.
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 
 [dev-dependencies]
+# A fake MCP server that signs in with OAuth.
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "form", "query"] }
 base64.workspace = true
 # A device of the remote gateway in the tests.
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }

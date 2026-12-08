@@ -1,11 +1,9 @@
-use std::collections::BTreeMap;
-
 use qcc_domain::{
     Delta, EnvironmentState, EventPayload, McpServer, PermissionMode, ProviderCapabilities,
     ProviderId, Role, ThreadId, UserInput,
 };
 use qcc_plugin_host::{Outcome, PluginError, PluginRequest, ProviderRequest, SessionStart};
-use qcc_protocol::methods::{Empty, McpServerSettings};
+use qcc_protocol::methods::Empty;
 use qcc_protocol::paths;
 
 use super::{Action, Command, Core, Responder, now_ms};
@@ -69,7 +67,7 @@ impl Core {
             self.commit(events);
         }
         let extra_dirs = self.extra_dirs(&thread);
-        let mcp_servers = mcp_servers_for(&self.settings.mcp_servers, &thread.mcp_disabled);
+        let mcp_servers = self.thread_mcp(id);
         let resume = thread.provider_session.filter(|_| capabilities.resume);
         let resumed = resume.is_some();
         // A fork's first session is made from the session it was forked from.
@@ -108,13 +106,6 @@ impl Core {
             let result = plugin.call(request).await;
             let _ = commands.send(Command::SessionStartFinished { thread, resumed, result });
         });
-    }
-
-    pub(super) fn thread_mcp(&self, id: &ThreadId) -> Vec<McpServer> {
-        self.supervisor
-            .thread(id)
-            .map(|thread| mcp_servers_for(&self.settings.mcp_servers, &thread.mcp_disabled))
-            .unwrap_or_default()
     }
 
     /// The thread's qcc MCP servers were `before` and may be other now: bring its
@@ -274,6 +265,7 @@ impl Core {
                     self.commit(events);
                 }
                 self.apply_deltas(&id, session.buffered);
+                self.mcp_statuses(&id);
                 self.push_stale_mcp(&id);
                 if session.compact_after_start {
                     self.call_provider(&id, Action::Compact, None, |thread| {
@@ -451,18 +443,26 @@ impl Core {
         }
     }
 
-    fn apply_deltas(&mut self, id: &ThreadId, deltas: Vec<Delta>) {
+    pub(super) fn apply_deltas(&mut self, id: &ThreadId, deltas: Vec<Delta>) {
         if deltas.is_empty() {
             return;
         }
         let Ok(engine) = self.supervisor.engine(id) else {
             return;
         };
+        // A new conversation forgets every server's status, qcc's own among them, and
+        // an agent that drops a server qcc took away drops the status qcc put there.
+        let reset = deltas
+            .iter()
+            .any(|delta| matches!(delta, Delta::SessionReset | Delta::McpRemoved { .. }));
         let events = engine.apply_deltas(deltas, now_ms());
         for violation in engine.take_violations() {
             tracing::warn!(thread = %id, %violation, "bridge broke the delta grammar");
         }
         self.commit(events);
+        if reset {
+            self.mcp_statuses(id);
+        }
     }
 
     pub(super) fn session_failed(&mut self, id: &ThreadId, message: String) {
@@ -494,19 +494,6 @@ impl Core {
             }
         }
     }
-}
-
-/// The qcc MCP servers a thread's session gets: those on in the settings that the
-/// thread does not keep off. The agent's own servers are its configuration's.
-fn mcp_servers_for(
-    settings: &BTreeMap<String, McpServerSettings>,
-    disabled: &[String],
-) -> Vec<McpServer> {
-    settings
-        .iter()
-        .filter(|(name, server)| !server.disabled && !disabled.contains(name))
-        .map(|(name, server)| McpServer { name: name.clone(), transport: server.transport.clone() })
-        .collect()
 }
 
 /// The mode a session starts in. A thread may keep a mode its provider no longer

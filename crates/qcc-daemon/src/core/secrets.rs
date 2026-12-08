@@ -42,6 +42,11 @@ impl KnownValues {
     fn redactor(&self) -> Redactor {
         Redactor::new(self.0.values().cloned())
     }
+
+    /// The value of a global secret.
+    pub(super) fn global(&self, name: &str) -> Option<String> {
+        self.0.get(&SecretScope::Global.key(name)).map(|(_, value)| value.clone())
+    }
 }
 
 fn invalid(message: impl Into<String>) -> RpcError {
@@ -102,6 +107,7 @@ impl Core {
             |core, values| {
                 core.secret_values.0.extend(values);
                 core.secrets_redact();
+                core.mcp_sync();
             },
         );
     }
@@ -112,6 +118,7 @@ impl Core {
 
     fn secrets_changed(&mut self) {
         self.secrets_redact();
+        self.mcp_sync();
         let backend = self.vault.backend.clone();
         let secrets = self.vault.secrets.clone();
         self.watchers.retain(|watcher| {

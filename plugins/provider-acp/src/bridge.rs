@@ -138,6 +138,8 @@ pub struct Config {
     pub context: Option<String>,
     /// Added to those of the agent's own configuration.
     pub mcp_servers: Vec<McpServer>,
+    /// How an agent that takes only stdio servers reaches an HTTP one. `None`: it does not.
+    pub mcp_stdio: Option<McpStdioBridge>,
     /// The prompt that makes the agent compact its context; `None`: it cannot.
     pub compact_command: Option<&'static str>,
     /// How the titles of sessions the agent has not named yet start (`New session - <date>`):
@@ -149,6 +151,15 @@ pub struct Config {
     /// a prompt's `usage`: the session's total is then read some other way, which the bridge asks
     /// for with [`Bridge::take_usage_read`].
     pub last_request_usage_before: Option<u64>,
+}
+
+/// `qcc mcp connect <server>`: the HTTP server through the daemon, over stdio.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct McpStdioBridge {
+    /// The `qcc` CLI.
+    pub program: String,
+    /// What `qcc` needs to find the daemon and the thread.
+    pub env: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -229,6 +240,7 @@ pub struct Bridge {
     context: Option<String>,
     /// qcc's MCP servers, added to the agent's own with every session request.
     mcp_servers: Vec<McpServer>,
+    mcp_stdio: Option<McpStdioBridge>,
     /// `mcpServers` as the agent takes them, once it said what it supports.
     mcp_param: Value,
     compact_command: Option<&'static str>,
@@ -483,6 +495,7 @@ impl Bridge {
             mode,
             context,
             mcp_servers,
+            mcp_stdio,
             compact_command,
             untitled_prefix,
             models,
@@ -524,6 +537,7 @@ impl Bridge {
             context_used: None,
             context,
             mcp_servers,
+            mcp_stdio,
             mcp_param: json!([]),
             compact_command,
             compaction: None,
@@ -862,7 +876,8 @@ impl Bridge {
     }
 
     /// `mcpServers` for the session requests. An agent that does not say it takes
-    /// HTTP servers gets only the stdio ones, which every ACP agent must take.
+    /// HTTP servers gets them as stdio ones, which every ACP agent must take:
+    /// `qcc mcp connect` carries them over to the daemon's proxy.
     fn session_mcp_servers(&self, http: bool, deltas: &mut Vec<Delta>) -> Value {
         let pairs = |pairs: &[(String, String)]| -> Vec<Value> {
             pairs.iter().map(|(name, value)| json!({"name": name, "value": value})).collect()
@@ -882,10 +897,18 @@ impl Bridge {
                     "url": http_server.url,
                     "headers": pairs(&http_server.headers),
                 })),
-                McpTransport::Http(_) => deltas.push(Delta::ProviderWarning(format!(
-                    "the agent does not take HTTP MCP servers; {} is left out",
-                    server.name
-                ))),
+                McpTransport::Http(_) => match &self.mcp_stdio {
+                    Some(bridge) => servers.push(json!({
+                        "name": server.name,
+                        "command": bridge.program,
+                        "args": ["mcp", "connect", server.name],
+                        "env": pairs(&bridge.env),
+                    })),
+                    None => deltas.push(Delta::ProviderWarning(format!(
+                        "the agent does not take HTTP MCP servers; {} is left out",
+                        server.name
+                    ))),
+                },
             }
         }
         Value::Array(servers)
@@ -1926,6 +1949,20 @@ mod tests {
         let new = bridge.on_line(INIT);
         assert_eq!(request(&new.writes[0])["params"]["mcpServers"], json!([docs]));
         assert!(matches!(&new.deltas[..], [Delta::ProviderWarning(w)] if w.contains("web")));
+
+        // With the qcc CLI at hand, it reaches the HTTP one through the daemon.
+        let mcp_stdio = McpStdioBridge {
+            program: "/opt/qcc/qcc".into(),
+            env: vec![("QCC_SOCKET".into(), "/run/qcc.sock".into())],
+        };
+        let config_with =
+            Config { mcp_servers: servers.clone(), mcp_stdio: Some(mcp_stdio), ..config() };
+        let (mut bridge, _) = Bridge::new(config_with);
+        let new = bridge.on_line(INIT);
+        let bridged = json!({"name": "web", "command": "/opt/qcc/qcc", "args": ["mcp", "connect", "web"],
+                             "env": [{"name": "QCC_SOCKET", "value": "/run/qcc.sock"}]});
+        assert_eq!(request(&new.writes[0])["params"]["mcpServers"], json!([docs, bridged]));
+        assert!(new.deltas.is_empty());
 
         // One that takes HTTP gets both, on a resumed session too.
         let init = r#"{"jsonrpc":"2.0","id":1,"result":{"agentCapabilities":{"sessionCapabilities":{"resume":{}},"mcpCapabilities":{"http":true}}}}"#;

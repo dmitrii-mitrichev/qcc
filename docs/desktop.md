@@ -773,6 +773,16 @@ in this thread (and the transport of a qcc server), opening the same details; sw
 qcc servers turn them off in this thread only (and let go of an agent's own server it turned off
 earlier). The gear and **Manage MCP servers** open this screen.
 
+An HTTP server that signs in with OAuth (see
+[Servers that sign in with OAuth](agents.md#servers-that-sign-in-with-oauth)) shows whether qcc is
+signed in to it: "Signed in", "Not signed in" or "Sign-in expired", in its row, in its details
+(with the reason a refresh failed) and, while a thread waits for it, in the thread's panel. **Sign
+in** (in the row, the row's menu, the details and the thread's panel) opens the server's sign-in
+page in the browser and waits for the browser to come back to the daemon; then every thread gets the
+server. When the browser runs on another computer, the dialog takes the address the browser ended
+on instead. **Sign out** forgets the tokens. Adding an HTTP server asks it whether it signs in and
+switches "Sign in with OAuth" on when it does; the switch is in the server's form.
+
 ### Skills
 
 The "Skills" screen (also from the palette) lists every skill in folding groups: "qcc" first, the

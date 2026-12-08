@@ -7,6 +7,7 @@
 
 mod core;
 mod handover;
+mod mcp;
 mod paths;
 mod plugins;
 mod projects;
@@ -77,6 +78,11 @@ impl Config {
     /// The secrets' index (names, scopes, times) and, without a keyring, their values.
     pub fn secrets_dir(&self) -> PathBuf {
         self.data_dir.join("secrets")
+    }
+
+    /// The port the MCP proxy listened on last.
+    pub fn mcp_proxy(&self) -> PathBuf {
+        self.data_dir.join("mcp-proxy.json")
     }
 
     /// Remote access: whether it is on, where it listens, the paired devices.

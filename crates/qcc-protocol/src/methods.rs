@@ -1492,6 +1492,141 @@ pub struct SecretsUpdatedNotification {
     pub secrets: Vec<SecretInfo>,
 }
 
+// ----- MCP sign-in -----------------------------------------------------------------
+//
+// Tokens never travel: the daemon keeps them and its proxy adds them to what agents
+// send. Only `mcp.endpoint` hands out something that grants access: the proxy's own
+// token for one caller.
+
+method!(
+    /// How signing in stands for each MCP server that signs in with OAuth.
+    McpStatus, "mcp.status", Empty => McpStatusResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpStatusResult {
+    /// By server name; only servers with `oauth` set.
+    pub servers: BTreeMap<String, McpAuthStatus>,
+    /// Where the authorization server sends the browser back: the daemon's own
+    /// listener on the loopback interface. Absent while it does not listen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub redirect_uri: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpAuthStatus {
+    pub state: McpAuthState,
+    /// When the access token runs out, in ms since the epoch. The daemon refreshes
+    /// it before then on its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<u64>,
+    /// Why the last sign-in or refresh failed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "kebab-case")]
+pub enum McpAuthState {
+    /// The daemon holds a token it can use or refresh.
+    SignedIn,
+    /// Never signed in, or signed out.
+    SignedOut,
+    /// The token ran out and could not be refreshed: sign in again.
+    Expired,
+}
+
+method!(
+    /// Whether an HTTP MCP server wants OAuth: it answers an unauthenticated
+    /// request with 401. Nothing is saved.
+    McpProbe, "mcp.probe", McpProbeParams => McpProbeResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpProbeParams {
+    pub url: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub headers: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpProbeResult {
+    pub oauth: bool,
+}
+
+method!(
+    /// Begin signing in to an HTTP MCP server: discover its authorization server,
+    /// register a client if needed, and return the page the user opens. A server
+    /// without `oauth` gets it. Finish with `mcp.login_finish`.
+    McpLogin, "mcp.login", McpLoginParams => McpLoginResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpLoginParams {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpLoginResult {
+    pub login_id: String,
+    pub authorization_url: String,
+    pub redirect_uri: String,
+}
+
+method!(
+    /// Finish a sign-in. With `response` (the URL the browser was sent back to, or
+    /// just the code), the daemon takes the code from it; without, it waits for the
+    /// browser to come back to its listener. Answers once the tokens are stored.
+    McpLoginFinish, "mcp.login_finish", McpLoginFinishParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpLoginFinishParams {
+    pub login_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub response: Option<String>,
+}
+
+method!(
+    /// Forget the tokens of an MCP server. Sessions lose it until the next sign-in.
+    McpLogout, "mcp.logout", McpLogoutParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpLogoutParams {
+    pub name: String,
+}
+
+method!(
+    /// Where to reach an HTTP MCP server through the daemon's proxy, and the header
+    /// that lets the caller in: what `qcc mcp connect` bridges stdio to.
+    McpEndpoint, "mcp.endpoint", McpEndpointParams => McpEndpointResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpEndpointParams {
+    pub name: String,
+    /// The thread asking, whose own proxy token is given.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread_id: Option<ThreadId>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpEndpointResult {
+    pub url: String,
+    pub headers: BTreeMap<String, String>,
+}
+
+pub const MCP_AUTH_UPDATED: &str = "mcp.auth_updated";
+
+/// Notification to connections that watch threads: signing in to an MCP server
+/// changed. Carries every server's state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpAuthUpdatedNotification {
+    pub subscription: u64,
+    pub servers: BTreeMap<String, McpAuthStatus>,
+}
+
 // ----- plugins ----------------------------------------------------------------------
 
 method!(
@@ -1863,9 +1998,31 @@ pub struct SkillSettings {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct McpServerSettings {
     pub transport: McpTransport,
+    /// The daemon signs in to this HTTP server with OAuth and agents reach it through
+    /// the daemon's proxy, which adds the token. Absent: agents reach it directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub oauth: Option<McpOAuth>,
     /// Kept in the settings but given to no session.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub disabled: bool,
+}
+
+/// How the daemon signs in to an MCP server that wants OAuth. Every field may be
+/// left out: the client is then registered dynamically and asks for the scopes the
+/// server names.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct McpOAuth {
+    /// A client registered by hand with the server's authorization server, for one
+    /// that does not register clients dynamically.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_id: Option<String>,
+    /// The name of a global qcc secret that holds the client's secret, for a
+    /// confidential client.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub client_secret: Option<String>,
+    /// The scopes to ask for, separated by spaces.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

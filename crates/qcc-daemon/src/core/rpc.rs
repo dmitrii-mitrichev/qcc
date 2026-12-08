@@ -6,8 +6,9 @@ use qcc_protocol::methods::{
     AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow, AutomationRuns,
     AutomationSetEnabled, AutomationUpdate, CommandList, CommandRun, CommentAdd, CommentDelete,
     CommentList, CommentResolve, DaemonStatus, DaemonStatusResult, DesktopGet, DesktopPublish,
-    DesktopSet, Empty, InteractionResolve, PluginDisable, PluginEnable, PluginList, ProjectCreate,
-    ProjectDelete, ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
+    DesktopSet, Empty, InteractionResolve, McpEndpoint, McpLogin, McpLoginFinish, McpLogout,
+    McpProbe, McpStatus, PluginDisable, PluginEnable, PluginList, ProjectCreate, ProjectDelete,
+    ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
     SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, SkillRead, ThreadArchive,
     ThreadAttachment, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
@@ -324,6 +325,27 @@ impl Core {
                 Ok(p) => self.secret_delete(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
+            McpStatus::NAME => responder.reply(Ok(self.mcp.status())),
+            McpProbe::NAME => match params::<McpProbe>(raw) {
+                Ok(p) => self.mcp_probe(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            McpLogin::NAME => match params::<McpLogin>(raw) {
+                Ok(p) => self.mcp_login(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            McpLoginFinish::NAME => match params::<McpLoginFinish>(raw) {
+                Ok(p) => self.mcp_login_finish(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            McpLogout::NAME => {
+                let result = params::<McpLogout>(raw).and_then(|p| self.mcp_logout(p));
+                responder.reply(result);
+            }
+            McpEndpoint::NAME => {
+                let result = params::<McpEndpoint>(raw).and_then(|p| self.mcp_endpoint(p));
+                responder.reply(result);
+            }
             SecretReveal::NAME => match params::<SecretReveal>(raw) {
                 Ok(p) => self.secret_reveal(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
