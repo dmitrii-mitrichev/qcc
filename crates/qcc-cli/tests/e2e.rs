@@ -514,7 +514,9 @@ fn mcp_servers_set_up_in_qcc_reach_new_sessions() {
     let added = daemon.qcc(&["mcp", "add", "docs", "--env", "TOKEN=t", "--", "npx", "-y", "docs"]);
     assert!(added.ok, "{}", added.stderr);
     let url = "https://example.com/mcp";
-    assert!(daemon.qcc(&["mcp", "add", "web", "--url", url, "--header", "X-Key=k"]).ok);
+    let added =
+        daemon.qcc(&["mcp", "add", "web", "--url", url, "--header", "X-Key=k", "--no-oauth"]);
+    assert!(added.ok, "{}", added.stderr);
     let listed = daemon.qcc(&["mcp", "list"]).stdout;
     assert!(listed.contains("docs") && listed.contains("npx -y docs"), "{listed}");
     let listed = daemon.qcc(&["mcp", "list", "--json"]).json();
@@ -4928,5 +4930,198 @@ mod remote {
         assert!(!gone.ok);
         assert!(gone.stderr.contains("no single device"), "{}", gone.stderr);
         daemon.stop();
+    }
+}
+
+/// An HTTP MCP server that wants OAuth: qcc signs in once and agents reach it
+/// through the daemon's proxy.
+mod mcp_oauth {
+    use std::collections::BTreeMap;
+    use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+    use std::process::{Command, Stdio};
+    use std::sync::{Arc, Mutex};
+
+    use axum::Router;
+    use axum::extract::{Query, Request, State};
+    use axum::http::{StatusCode, header};
+    use axum::response::{IntoResponse, Redirect, Response};
+    use axum::routing::{any, get, post};
+    use serde_json::json;
+
+    use super::Daemon;
+
+    #[derive(Default)]
+    struct Fake {
+        base: String,
+        /// The bodies of the MCP requests that came with the token it issued.
+        served: Vec<String>,
+    }
+
+    type Shared = Arc<Mutex<Fake>>;
+
+    async fn mcp(State(fake): State<Shared>, request: Request) -> Response {
+        let authorized = request.headers().get(header::AUTHORIZATION)
+            == Some(&"Bearer upstream-token".parse().unwrap());
+        if !authorized {
+            let base = fake.lock().unwrap().base.clone();
+            let challenge = format!(
+                r#"Bearer resource_metadata="{base}/.well-known/oauth-protected-resource/mcp""#
+            );
+            return (StatusCode::UNAUTHORIZED, [(header::WWW_AUTHENTICATE, challenge)])
+                .into_response();
+        }
+        let body = axum::body::to_bytes(request.into_body(), 1 << 20).await.unwrap();
+        let body = String::from_utf8(body.to_vec()).unwrap();
+        fake.lock().unwrap().served.push(body.clone());
+        let request: serde_json::Value = serde_json::from_str(&body).unwrap();
+        let answer = json!({"jsonrpc": "2.0", "id": request["id"], "result": {"tools": []}});
+        (
+            [
+                (header::CONTENT_TYPE, "application/json"),
+                (header::HeaderName::from_static("mcp-session-id"), "s-1"),
+            ],
+            answer.to_string(),
+        )
+            .into_response()
+    }
+
+    async fn serve() -> (String, Shared) {
+        let fake = Shared::default();
+        let app = Router::new()
+            .route("/mcp", any(mcp))
+            .route(
+                "/.well-known/oauth-protected-resource/mcp",
+                get(|State(fake): State<Shared>| async move {
+                    let base = fake.lock().unwrap().base.clone();
+                    axum::Json(
+                        json!({"resource": format!("{base}/mcp"), "authorization_servers": [base]}),
+                    )
+                }),
+            )
+            .route(
+                "/.well-known/oauth-authorization-server",
+                get(|State(fake): State<Shared>| async move {
+                    let base = fake.lock().unwrap().base.clone();
+                    axum::Json(json!({
+                        "issuer": base,
+                        "authorization_endpoint": format!("{base}/authorize"),
+                        "token_endpoint": format!("{base}/token"),
+                        "registration_endpoint": format!("{base}/register"),
+                        "code_challenge_methods_supported": ["S256"],
+                    }))
+                }),
+            )
+            .route("/register", post(|| async { axum::Json(json!({"client_id": "qcc-client"})) }))
+            .route(
+                "/authorize",
+                get(|Query(query): Query<BTreeMap<String, String>>| async move {
+                    let back =
+                        format!("{}?code=c-1&state={}", query["redirect_uri"], query["state"]);
+                    Redirect::to(&back)
+                }),
+            )
+            .route(
+                "/token",
+                post(|axum::Form(form): axum::Form<BTreeMap<String, String>>| async move {
+                    assert_eq!(form["code"], "c-1");
+                    axum::Json(json!({
+                        "access_token": "upstream-token",
+                        "token_type": "Bearer",
+                        "expires_in": 3600,
+                    }))
+                }),
+            )
+            .with_state(fake.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        fake.lock().unwrap().base = base.clone();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        (base, fake)
+    }
+
+    /// Where a plain GET is redirected to: what a browser would end on.
+    fn location(url: &str) -> String {
+        let rest = url.strip_prefix("http://").unwrap();
+        let (address, path) = rest.split_once('/').unwrap();
+        let mut stream = std::net::TcpStream::connect(address).unwrap();
+        write!(stream, "GET /{path} HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n")
+            .unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer
+            .lines()
+            .find_map(|line| line.strip_prefix("location: ").or(line.strip_prefix("Location: ")))
+            .unwrap_or_else(|| panic!("no redirect in {answer}"))
+            .trim()
+            .to_owned()
+    }
+
+    #[test]
+    fn a_server_that_signs_in_reaches_agents_through_the_proxy() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let (base, fake) = runtime.block_on(serve());
+        let dir = tempfile::tempdir().unwrap();
+        let daemon = Daemon::start(dir.path());
+        let told = |id: &str| {
+            let waited = daemon.qcc(&["thread", "wait", id, "--json"]).json();
+            waited["threads"][0]["last_message"].as_str().unwrap().to_owned()
+        };
+
+        let url = format!("{base}/mcp");
+        let added = daemon.qcc(&["mcp", "add", "linear", "--url", &url]);
+        assert!(added.ok, "{}", added.stderr);
+        assert!(added.stdout.contains("qcc mcp login linear"), "{}", added.stdout);
+        let listed = daemon.qcc(&["mcp", "list", "--json"]).json();
+        assert_eq!(listed["linear"]["oauth"], json!({}));
+        assert_eq!(listed["linear"]["auth"]["state"], "signed-out");
+        assert!(daemon.qcc(&["mcp", "list"]).stdout.contains("needs login"));
+
+        // Not signed in: the agent does not get the server, the thread says why.
+        let before = daemon.spawn("/mcp");
+        assert_eq!(told(&before), "no MCP servers");
+        daemon.mcp_servers_become(&before, &["linear needs-auth"]);
+        let shown = daemon.thread(&before)["mcp_servers"][0]["error"].clone();
+        assert!(shown.as_str().unwrap().contains("qcc mcp login linear"), "{shown}");
+
+        // The browser is elsewhere: the address it ends on is pasted.
+        let mut login = Command::new(env!("CARGO_BIN_EXE_qcc"))
+            .arg("--socket")
+            .arg(&daemon.socket)
+            .args(["mcp", "login", "linear", "--paste"])
+            .env_remove("QCC_THREAD_ID")
+            .env_remove("QCC_SOCKET")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = BufReader::new(login.stderr.take().unwrap());
+        let page = loop {
+            let mut line = String::new();
+            assert!(stderr.read_line(&mut line).unwrap() > 0, "qcc mcp login printed no page");
+            if let Some(page) = line.trim().strip_prefix(&format!("{base}/authorize")) {
+                break format!("{base}/authorize{page}");
+            }
+        };
+        let back = location(&page);
+        assert!(back.contains("/oauth/callback?code=c-1"), "{back}");
+        writeln!(login.stdin.take().unwrap(), "{back}").unwrap();
+        let finished = login.wait_with_output().unwrap();
+        assert!(finished.status.success());
+        assert!(String::from_utf8_lossy(&finished.stdout).contains("signed in to linear"));
+        let listed = daemon.qcc(&["mcp", "list", "--json"]).json();
+        assert_eq!(listed["linear"]["auth"]["state"], "signed-in");
+
+        // The running session gets the server; a new one gets it from the start, at
+        // the proxy's address.
+        daemon.mcp_servers_become(&before, &["linear ready"]);
+        let after = daemon.spawn("/mcp");
+        let line = told(&after);
+        let proxied = line.strip_prefix("linear http ").unwrap_or_else(|| panic!("{line}"));
+        assert!(proxied.starts_with("http://127.0.0.1:") && proxied.ends_with("/mcp/linear"));
+        let _ = fake;
+
+        assert!(daemon.qcc(&["mcp", "logout", "linear"]).ok);
+        daemon.mcp_servers_become(&after, &["linear needs-auth"]);
     }
 }

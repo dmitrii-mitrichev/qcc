@@ -1107,15 +1107,17 @@ qcc remote revoke [OPTIONS] <DEVICE>
 
 MCP servers every agent session gets on top of those of the agent's own configuration.
 
-- [`qcc mcp list`](#qcc-mcp-list) — The MCP servers qcc gives agents, and whether each is on.
+- [`qcc mcp list`](#qcc-mcp-list) — The MCP servers qcc gives agents, whether each is on, and whether qcc is signed in to those that sign in.
 - [`qcc mcp add`](#qcc-mcp-add) — Add an MCP server, or replace the one of that name. Either a program the agent starts (`qcc mcp add docs -- npx -y docs-mcp`) or an HTTP server (`qcc mcp add docs --url https://…/mcp`). Sessions started from now on get it.
 - [`qcc mcp remove`](#qcc-mcp-remove) — Remove an MCP server.
 - [`qcc mcp enable`](#qcc-mcp-enable) — Give agents a server that was turned off.
 - [`qcc mcp disable`](#qcc-mcp-disable) — Keep a server in the settings but give it to no session.
+- [`qcc mcp login`](#qcc-mcp-login) — Sign in to an HTTP server with OAuth: opens the authorization page in the browser and waits for it to come back to the daemon. Sessions get the server once signed in, running ones too where the agent allows.
+- [`qcc mcp logout`](#qcc-mcp-logout) — Forget the tokens of an HTTP server. Sessions lose it until the next login.
 
 ### qcc mcp list
 
-The MCP servers qcc gives agents, and whether each is on.
+The MCP servers qcc gives agents, whether each is on, and whether qcc is signed in to those that sign in.
 
 ```sh
 qcc mcp list [OPTIONS]
@@ -1123,7 +1125,7 @@ qcc mcp list [OPTIONS]
 
 ### qcc mcp add
 
-Add an MCP server, or replace the one of that name. Either a program the agent starts (`qcc mcp add docs -- npx -y docs-mcp`) or an HTTP server (`qcc mcp add docs --url https://…/mcp`). Sessions started from now on get it.
+Add an MCP server, or replace the one of that name. Either a program the agent starts (`qcc mcp add docs -- npx -y docs-mcp`) or an HTTP server (`qcc mcp add docs --url https://…/mcp`). Sessions started from now on get it. An HTTP server that answers with 401 signs in with OAuth: qcc signs in to it once (`qcc mcp login`) and agents reach it through the daemon, which adds the token. `--oauth` and `--no-oauth` decide without asking the server.
 
 ```sh
 qcc mcp add [OPTIONS] <NAME> [-- <COMMAND>...]
@@ -1132,6 +1134,11 @@ qcc mcp add [OPTIONS] <NAME> [-- <COMMAND>...]
 - `<NAME>` — Letters, digits, `_` and `-`.
 - `--url <URL>` — The server's streamable HTTP endpoint.
 - `--header <NAME=VALUE>` — A header the agent sends to an HTTP server: NAME=VALUE. Repeatable.
+- `--oauth` — Sign in to the HTTP server with OAuth, whatever it answers now.
+- `--no-oauth` — Give agents the HTTP server as it is, without asking whether it signs in.
+- `--client-id <CLIENT_ID>` — A client registered by hand with the server's authorization server, for one that does not register clients itself. Implies --oauth.
+- `--client-secret-from <SECRET>` — The global qcc secret that holds the client's secret, for a confidential client (`qcc secret set NAME --global`).
+- `--scopes <SCOPES>` — The scopes to ask for, separated by spaces, instead of those the server names. Implies --oauth.
 - `--env <NAME=VALUE>` — A variable the server program sees: NAME=VALUE. Repeatable.
 - `<COMMAND>` — The program to start and its arguments, after `--`.
 
@@ -1161,6 +1168,28 @@ Keep a server in the settings but give it to no session.
 
 ```sh
 qcc mcp disable [OPTIONS] <NAME>
+```
+
+- `<NAME>`
+
+### qcc mcp login
+
+Sign in to an HTTP server with OAuth: opens the authorization page in the browser and waits for it to come back to the daemon. Sessions get the server once signed in, running ones too where the agent allows. The browser comes back to the daemon's own address on 127.0.0.1. When the browser runs on another machine than the daemon, use --paste and paste the address the browser ends on (the page will not load, which is fine).
+
+```sh
+qcc mcp login [OPTIONS] <NAME>
+```
+
+- `<NAME>`
+- `--paste` — Print the page instead of opening it, and read the address the browser was sent back to (or just the code) from stdin.
+- `--no-browser` — Print the page instead of opening it; still wait for the browser.
+
+### qcc mcp logout
+
+Forget the tokens of an HTTP server. Sessions lose it until the next login.
+
+```sh
+qcc mcp logout [OPTIONS] <NAME>
 ```
 
 - `<NAME>`
