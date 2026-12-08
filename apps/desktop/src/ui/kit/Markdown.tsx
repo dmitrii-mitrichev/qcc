@@ -7,7 +7,9 @@ import { native } from "../../api/platform";
 import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
+import { htmlBlockOpensAsPreview, isHtmlBlock } from "../../state/htmlPreview";
 import { FileLink, useFileRef } from "./FileLinks";
+import { HtmlBlock } from "./HtmlPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
 import { ThreadRef } from "./ThreadRef";
 
@@ -92,12 +94,17 @@ const components: Components = {
   img({ alt, src }) {
     return <span className="md-image">[image: {alt || src}]</span>;
   },
-  // A ```mermaid block is drawn as its diagram; the `pre` around it goes away so the
-  // figure is not shown as code.
+  // A ```mermaid block is drawn as its diagram and an ```html one as its page in a
+  // sandboxed frame; the `pre` around them goes away so the figure is not shown as code.
   pre({ children, node }) {
     const code = node?.children[0];
-    if (code?.type === "element" && code.tagName === "code" && isMermaid(code.properties?.className)) {
-      return <>{children}</>;
+    if (code?.type === "element" && code.tagName === "code") {
+      const className = code.properties?.className;
+      if (isMermaid(className)) return <>{children}</>;
+      if (isHtmlBlock(className)) {
+        const source = textOf(code).replace(/\n$/, "");
+        return <HtmlBlock source={source} preview={htmlBlockOpensAsPreview(source, code.data?.meta)} />;
+      }
     }
     return (
       <pre>
@@ -137,6 +144,12 @@ function withSoftBreaks(text: string): ReactNode {
       {part}
     </Fragment>
   ));
+}
+
+/** The plugins may have cut the code's text into spans (thread ids). */
+function textOf(node: { type: string; value?: unknown; children?: readonly unknown[] }): string {
+  if (node.type === "text" && typeof node.value === "string") return node.value;
+  return (node.children ?? []).map((child) => textOf(child as Parameters<typeof textOf>[0])).join("");
 }
 
 function isMermaid(className: unknown): boolean {

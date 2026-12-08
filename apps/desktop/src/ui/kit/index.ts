@@ -1,6 +1,7 @@
 // Modules draw with these shared pieces, so everything in the window looks like one app.
 export { type DiffAddon, DiffStat, DiffView, diffDocument, diffDocumentId } from "./DiffView";
 export { Markdown } from "./Markdown";
+export { HtmlPreview } from "./HtmlPreview";
 export { FILE_TAB, FileBase, FileLink, OpenFileButton, ThreadFiles, openFile, useFileRef, useThreadFile } from "./FileLinks";
 export { CommandTrace, DataTrace, ItemTrace, ReasoningTrace, ToolTrace } from "./AgentTrace";
 export { StatusBadge, StatusDot, StatusMark } from "./StatusMark";
