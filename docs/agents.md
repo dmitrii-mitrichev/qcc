@@ -8,6 +8,7 @@ qcc has no agent loop of its own. Real agent CLIs do the work, each through a pr
 | `claude-code` | `claude -p`, stream-json          | Claude Code 2.1.325, 2.1.332 |
 | `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4, 2.0.32      |
 | `codex`       | `codex app-server`                | codex-cli 0.166.0            |
+| `agy`         | `agy acp` (shared ACP bridge)      | Antigravity CLI 1.5.27       |
 | `echo`        | test agent, example plugin        | —                            |
 
 `echo` is not a real agent. It repeats the text it receives, and on commands (`/slow`, `/ask`,
@@ -23,7 +24,7 @@ qcc asks the agent itself for the list of models instead of keeping its own: Cla
 `codex app-server`, opencode answers `opencode models --verbose` (1.x) or
 `opencode api --standalone GET /api/model` (2.x, which has no `--verbose`; `--standalone` keeps it
 from starting opencode's background service and leaving it running). Which one, qcc learns from
-`opencode --version`, run before each listing. The request costs nothing: no message is sent to the
+`opencode --version`, run before each listing. Antigravity answers `agy models`, whose effort-suffixed entries are grouped by base model. The request costs nothing: no message is sent to the
 agent, and the process exits right after the answer (or after 20 s). The daemon remembers the
 answer until `--refresh`.
 
@@ -60,7 +61,7 @@ Effort is how deeply the model thinks. Each model has its own levels, and the ag
 itself: Claude Code reports `supportedEffortLevels` in the same `initialize` answer (passed with
 the `--effort` flag); Codex reports `supportedReasoningEfforts` and `defaultReasoningEffort` in
 `model/list` (passed as `model_reasoning_effort`); opencode lists a model's `variants` in its
-model listing (set through the session's `thought_level` option over ACP, after the model). opencode does not say which level is its default. Without an effort the agent works at its
+model listing (set through the session's `thought_level` option over ACP, after the model); Antigravity groups the effort levels from `agy models` and sets `thought_level` over ACP too. opencode does not say which level is its default. Without an effort the agent works at its
 default level; a level the agent does not offer for the model is reported as a warning in the
 thread and the turn goes on at the agent's own level.
 
@@ -140,7 +141,7 @@ qcc plugin set provider-echo greeting      # restore the default
 
 Servers configured in qcc are given to every new session of any agent, **in addition to** the
 ones named in the agent's own configuration (`~/.claude.json`, `~/.codex/config.toml`, the opencode
-config). qcc manages only its own servers: it turns them on and off for all agents and for a
+config, `~/.gemini/config/mcp_config.json`). qcc manages only its own servers: it turns them on and off for all agents and for a
 single thread (see [below](#turning-a-server-off-in-one-thread)). Servers from the agent's config
 are shown with their status, but qcc does not toggle them; that is done in the agent itself.
 
@@ -303,7 +304,7 @@ qcc thread mcp <id> --on docs
 
 A server kept off is not given to the agent at all. The switch reaches a running session the same
 way a change of the settings does (see [above](#changes-reach-running-sessions)): Claude Code drops
-or connects the server at once, Codex and opencode get the change in the session that continues
+or connects the server at once, Codex, opencode and Antigravity get the change in the session that continues
 after the current turn.
 
 ## Permission mode
@@ -375,6 +376,7 @@ only when it can enforce it, not just tell the agent:
   in the sandbox. The sandbox also keeps `qcc` from reaching the daemon's socket, so a Codex
   session in this mode reads changes with git and cannot save to [memory](memory.md).
 - **opencode** does not offer `read-only`.
+- **Antigravity (`agy`)** offers `ask` (`default` mode), `accept-edits` (`accept-edits` mode via ACP `configOptions`) and `full` (`--dangerously-skip-permissions`, plus auto-approval in the bridge). It does not offer `read-only` or `auto`.
 
 Known limits: a command that looks may still take an option that writes (`git diff
 --output=<file>`); Claude Code's allow rules match by prefix and cannot tell. Requests addressed to the user arrive in the timeline and are closed with
@@ -442,6 +444,7 @@ list of each thread:
 | Claude Code | its task tools (`TaskCreate`, `TaskUpdate`, `TaskList`), or `TodoWrite` |
 | Codex       | its plan (`update_plan`, `turn/plan/updated`)      |
 | opencode    | its `todowrite` tool, before 2.0 (2.0 has none; any ACP agent's `plan` updates too) |
+| Antigravity | ACP `plan` updates                                 |
 | echo        | `/todo [x] done; [~] in progress; to do` sets one  |
 
 Each entry is to do, in progress or done. An entry in progress may also say what it is doing
@@ -581,6 +584,7 @@ that point (tool calls and their output included), not a retelling:
 | Claude Code | any turn                | `--resume <session> --resume-session-at <message> --fork-session` |
 | Codex       | any turn                | `thread/fork` with `lastTurnId`                                  |
 | opencode    | only its latest turn    | ACP `session/fork`, which copies the whole session               |
+| Antigravity | only its latest turn    | ACP `session/fork`, which copies the whole session               |
 
 Only the conversation is forked: the files are as they are now. A fork works in the thread's own
 directory, or in a new worktree from the current commit there (`--env git-worktree`); a thread
@@ -674,7 +678,7 @@ what was spent in it no longer counts.
 Along with a message, qcc can tell the agent a few facts the user did not write: what the message
 is about (`--about <thread-id>`: "the user is looking at thread X, its title, agent and state"), or
 what has changed since the session started. The bridge passes the notes the way its agent accepts
-them; Claude Code, Codex and opencode receive them as a `<qcc-notes>` block before the text. Notes
+them; Claude Code, Codex, opencode and Antigravity receive them as a `<qcc-notes>` block before the text. Notes
 are stored in the timeline with the message and are shown under it, both in the app and in
 `qcc thread show`.
 
@@ -731,7 +735,7 @@ its skills only inside a session, so qcc reads its folders the way its documenta
 `.opencode/skills` (and `skill/`), `.agents/skills`, `.claude/skills` in the working directory (not
 in the folders above it, which opencode also reads) and `~/.config/opencode/skills` (and `skill/`),
 `~/.agents/skills`, `~/.claude/skills`. opencode's own skills (`customize-opencode` in 1.x,
-`opencode` and `report` in 2.0) are not listed. Turning these skills on and off is up to the
+`opencode` and `report` in 2.0) are not listed. Antigravity's skills are read from `.agents/skills` and `.agent/skills` in the working directory and `~/.agents/skills` and `~/.gemini/config/skills`. Turning these skills on and off is up to the
 agent's own configuration.
 
 Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or
@@ -766,6 +770,9 @@ the skills:
   `command/`), `~/.config/opencode/commands` and the `commands` table of `opencode.json`, read from
   disk like its skills. In ACP it runs a prompt that starts with a command or a skill's name as
   that command or with that skill, so the message goes first in the prompt.
+- **Antigravity (`agy`)**: while the thread's session runs, what the session itself lists via
+  `available_commands_update`; without a session, its built-in commands (`/goal`, `/compact`,
+  `/schedule`, `/browser`, `/plan`, `/grill-me`, `/teamwork`, `/learn`, `/boost`).
 - **Codex** runs no commands from a message (its own are part of its terminal UI), so none are
   listed. A skill is still written `/name`: the bridge sends a message that starts with the name of
   one of Codex's skills as Codex's own skill mention, `$name` with the skill's file, and asks Codex
