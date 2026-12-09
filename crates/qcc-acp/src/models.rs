@@ -49,6 +49,8 @@ pub enum Format {
     Lines,
     /// One JSON object whose `data` has a [`ApiModel`] per model.
     Api,
+    /// `<id>\t<name>` lines (`agy models`), grouping effort-suffixed variants into one model.
+    TabSeparated,
 }
 
 /// A command that lists the models, and how it prints them.
@@ -69,6 +71,7 @@ pub fn probe(format: Format, agent: &'static str, table: ModelTable) -> Box<dyn 
     match format {
         Format::Lines => Box::new(ModelsProbe::new(agent, table)),
         Format::Api => Box::new(ApiModelsProbe { agent, table, output: String::new() }),
+        Format::TabSeparated => Box::new(TabModelsProbe::new(agent)),
     }
 }
 
@@ -225,6 +228,95 @@ impl ProbeParser for ApiModelsProbe {
         }
         *self.table.borrow_mut() = traits;
         Ok(Outcome::Models(models))
+    }
+}
+
+const EFFORT_SUFFIXES: &[(&str, &str, &str)] = &[
+    ("-none", " (None)", "none"),
+    ("-low", " (Low)", "low"),
+    ("-medium", " (Medium)", "medium"),
+    ("-high", " (High)", "high"),
+    ("-xhigh", " (XHigh)", "xhigh"),
+    ("-xhigh", " (Extra)", "xhigh"),
+    ("-max", " (Max)", "max"),
+];
+
+fn effort_rank(effort: &str) -> usize {
+    match effort {
+        "none" => 0,
+        "low" => 1,
+        "medium" => 2,
+        "high" => 3,
+        "xhigh" => 4,
+        "max" => 5,
+        _ => 6,
+    }
+}
+
+fn split_effort<'a>(id: &'a str, name: &'a str) -> (&'a str, &'a str, Option<&'static str>) {
+    for &(id_suffix, name_suffix, effort) in EFFORT_SUFFIXES {
+        if let (Some(base_id), Some(base_name)) =
+            (id.strip_suffix(id_suffix), name.strip_suffix(name_suffix))
+            && !base_id.is_empty()
+            && !base_name.is_empty()
+        {
+            return (base_id, base_name, Some(effort));
+        }
+    }
+    (id, name, None)
+}
+
+/// Parser for `<id>\t<name>` model listings such as `agy models`, collapsing effort-suffixed
+/// entries (`gemini-4-neon-high\tGemini 4 Neon (High)`) into a single model with `efforts`.
+pub struct TabModelsProbe {
+    agent: &'static str,
+    models: Vec<ModelInfo>,
+    index: HashMap<String, usize>,
+}
+
+impl TabModelsProbe {
+    pub fn new(agent: &'static str) -> Self {
+        Self { agent, models: Vec::new(), index: HashMap::new() }
+    }
+}
+
+impl ProbeParser for TabModelsProbe {
+    fn on_line(&mut self, line: &str) -> Option<Result<Outcome, String>> {
+        let (raw_id, raw_name) = line.trim_end().split_once('\t')?;
+        let id = raw_id.trim();
+        let name = raw_name.trim();
+        if id.is_empty() || id.contains(char::is_whitespace) || name.is_empty() {
+            return None;
+        }
+        let (base_id, base_name, effort) = split_effort(id, name);
+        let at = *self.index.entry(base_id.to_owned()).or_insert_with(|| {
+            let idx = self.models.len();
+            self.models.push(ModelInfo {
+                id: base_id.to_owned(),
+                name: base_name.to_owned(),
+                description: None,
+                is_default: false,
+                efforts: Vec::new(),
+                default_effort: None,
+            });
+            idx
+        });
+        if let Some(effort) = effort {
+            let efforts = &mut self.models[at].efforts;
+            if !efforts.iter().any(|known| known == effort) {
+                efforts.push(effort.to_owned());
+                efforts.sort_by_key(|e| effort_rank(e));
+            }
+        }
+        None
+    }
+
+    fn exited(&mut self, code: Option<i32>, stderr: Option<&str>) -> Result<Outcome, String> {
+        if code == Some(0) {
+            Ok(Outcome::Models(std::mem::take(&mut self.models)))
+        } else {
+            Err(exit_reason(self.agent, code, stderr))
+        }
     }
 }
 
@@ -424,5 +516,63 @@ zai-coding-plan/glm-5.4
             Err("opencode exited with code 1: not logged in".into())
         );
         assert_eq!(table.borrow().len(), 1, "a failed listing keeps what the last one found");
+    }
+
+    #[test]
+    fn tab_separated_listing_groups_effort_variants_and_keeps_distinct_models() {
+        let output = "\
+gemini-4-neon-high\tGemini 4 Neon (High)
+gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)
+gemini-4-neon-medium\tGemini 4 Neon (Medium)
+gemini-4-neon-low\tGemini 4 Neon (Low)
+gemini-pro-orchestrator-neon\tOrchestrator (Neon)
+gemini-pro-orchestrator\tOrchestrator (Carbon)
+claude-opus-5-5-low\tClaude Opus 5.5 (Low)
+claude-opus-5-5-high\tClaude Opus 5.5 (High)
+";
+        let mut parser = probe(Format::TabSeparated, "agy", ModelTable::default());
+        for line in output.lines() {
+            assert!(parser.on_line(line).is_none());
+        }
+        let Ok(Outcome::Models(models)) = parser.exited(Some(0), None) else {
+            panic!("expected models");
+        };
+        assert_eq!(
+            models,
+            vec![
+                ModelInfo {
+                    id: "gemini-4-neon".into(),
+                    name: "Gemini 4 Neon".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: vec!["low".into(), "medium".into(), "high".into(), "xhigh".into()],
+                    default_effort: None,
+                },
+                ModelInfo {
+                    id: "gemini-pro-orchestrator-neon".into(),
+                    name: "Orchestrator (Neon)".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: Vec::new(),
+                    default_effort: None,
+                },
+                ModelInfo {
+                    id: "gemini-pro-orchestrator".into(),
+                    name: "Orchestrator (Carbon)".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: Vec::new(),
+                    default_effort: None,
+                },
+                ModelInfo {
+                    id: "claude-opus-5-5".into(),
+                    name: "Claude Opus 5.5".into(),
+                    description: None,
+                    is_default: false,
+                    efforts: vec!["low".into(), "high".into()],
+                    default_effort: None,
+                },
+            ]
+        );
     }
 }
