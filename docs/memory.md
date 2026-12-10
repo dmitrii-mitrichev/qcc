@@ -126,7 +126,9 @@ after. An undo is an event too, so nothing is lost.
 
 The plugin adds a **Memory** screen to the app, with four tabs:
 
-- **Entries.** Whose entries to look at: the user's or one project's, with how many each has.
+- **Entries.** Whose entries to look at: all of memory (the default, with a column saying whose
+  each entry is), the user's or one project's, with how many each has. If the chosen place has
+  none, the screen says how many are elsewhere and offers to show all of memory.
   A filter (active, needing attention, retracted or replaced, all) and a search over titles and
   text. The table shows each entry's kind, title, source (the agent and its thread), when it last
   changed and its status. A click opens the entry: what it says, where it came from, a link to
@@ -135,6 +137,7 @@ The plugin adds a **Memory** screen to the app, with four tabs:
   restored.
 - **Journal.** The latest changes to all of memory, each with **Undo**.
 - **Import.** Takes over an agent's own memory, after a preview: see [Importing](#importing).
+  When it is done, **Show the imported entries** opens them in Entries.
 - **Settings.** What the settings below are set to, with a button to the plugin's settings.
 
 Above the tabs, a counter shows how many entries **need attention**: suspect ones and active ones
@@ -183,7 +186,8 @@ import made of it; if that entry changed in qcc too, both are kept, marked as co
 
 Imported entries start with `low` confidence, their source names the agent and the item's file.
 An import is an event in the journal (one per 40 entries), so `qcc memory undo ev_<n>` takes it
-back.
+back. Entries taken back this way do not count as imported or retracted: the next import brings
+those items again.
 
 ## Settings
 

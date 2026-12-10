@@ -17,6 +17,9 @@ pub const VIEW: &str = "memory";
 const ROWS: usize = 200;
 const JOURNAL_ROWS: usize = 60;
 const USER: &str = "user";
+/// The scope of the whole memory: the user's entries and every project's. Not a
+/// project key, which is a host path or `path:/…`.
+const ALL: &str = "*";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
@@ -68,7 +71,7 @@ pub enum ImportState {
 #[derive(Debug, Clone)]
 pub struct Screen {
     pub tab: Tab,
-    /// `user` or a project's key.
+    /// [`ALL`], `user` or a project's key.
     pub scope: String,
     pub show: Show,
     pub query: String,
@@ -83,7 +86,7 @@ impl Default for Screen {
     fn default() -> Self {
         Self {
             tab: Tab::Entries,
-            scope: USER.to_owned(),
+            scope: ALL.to_owned(),
             show: Show::Active,
             query: String::new(),
             selected: None,
@@ -117,6 +120,9 @@ pub fn needs_attention(entry: &Entry) -> bool {
 }
 
 fn in_scope(entry: &Entry, scope: &str) -> bool {
+    if scope == ALL {
+        return true;
+    }
     match entry.scope {
         Scope::User => scope == USER,
         Scope::Project => entry.project.as_deref() == Some(scope),
@@ -153,8 +159,18 @@ pub fn act<B: Backend>(
             Ok(None)
         }
         "scope" => {
-            screen.scope = if value.is_empty() { USER.to_owned() } else { value.to_owned() };
+            screen.scope = if value.is_empty() { ALL.to_owned() } else { value.to_owned() };
             screen.selected = None;
+            Ok(None)
+        }
+        "show-imported" => {
+            screen.tab = Tab::Entries;
+            screen.scope = ALL.to_owned();
+            screen.show = Show::Active;
+            screen.query.clear();
+            screen.selected = None;
+            screen.mode = Mode::Read;
+            screen.import = ImportState::Idle;
             Ok(None)
         }
         "show" => {
@@ -319,11 +335,14 @@ pub fn render<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Context
     ui::stack(header)
 }
 
-/// `user` and every project with entries, each with how many it holds.
+/// The whole memory, `user` and every project with entries, each with how many
+/// active entries it holds.
 fn scopes<B: Backend>(memory: &Memory<B>, current: &str) -> Vec<(String, String)> {
     let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     counts.insert(USER.to_owned(), 0);
-    counts.entry(current.to_owned()).or_default();
+    if current != ALL {
+        counts.entry(current.to_owned()).or_default();
+    }
     for entry in memory.entries().filter(|entry| entry.is_active()) {
         let key = match entry.scope {
             Scope::User => USER.to_owned(),
@@ -336,7 +355,8 @@ fn scopes<B: Backend>(memory: &Memory<B>, current: &str) -> Vec<(String, String)
             counts.entry(project.clone()).or_default();
         }
     }
-    let mut scopes: Vec<(String, String)> = Vec::new();
+    let total: usize = counts.values().sum();
+    let mut scopes = vec![(ALL.to_owned(), format!("All: the user and every project ({total})"))];
     let user = counts.remove(USER).unwrap_or(0);
     scopes.push((USER.to_owned(), format!("The user, everywhere ({user})")));
     for (key, count) in counts {
@@ -389,32 +409,34 @@ fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>) -> Vec<Node> {
         listed.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
     }
     if listed.is_empty() {
-        let empty = if screen.query.is_empty() {
-            "Nothing here yet. Agents save entries as they work, or import what they kept in \
-             their own memory (the Import tab)."
-        } else {
-            "Nothing matches."
-        };
-        nodes.push(ui::text(empty).tone(Tone::Muted));
+        nodes.extend(nothing_listed(screen, memory, in_view.len()));
         return nodes;
     }
     let more = listed.len().saturating_sub(ROWS);
     listed.truncate(ROWS);
     let ids: Vec<String> = listed.iter().map(|entry| entry.id.clone()).collect();
+    let whole = screen.scope == ALL;
     let rows: Vec<Vec<String>> = listed
         .iter()
         .map(|entry| {
-            vec![
-                entry.kind.name().to_owned(),
-                shorten(&entry.title, 140),
+            let mut row = vec![entry.kind.name().to_owned(), shorten(&entry.title, 140)];
+            if whole {
+                row.push(whose(entry));
+            }
+            row.extend([
                 source_line(entry),
                 date(entry.updated_at)[..10].to_owned(),
                 status_line(entry),
-            ]
+            ]);
+            row
         })
         .collect();
-    let mut table =
-        ui::table(["Kind", "Title", "Source", "Changed", "Status"], rows).on_row("open", ids);
+    let mut columns = vec!["Kind", "Title"];
+    if whole {
+        columns.push("Whose");
+    }
+    columns.extend(["Source", "Changed", "Status"]);
+    let mut table = ui::table(columns, rows).on_row("open", ids);
     if let Some(selected) = &screen.selected {
         table = table.selected(selected);
     }
@@ -423,6 +445,46 @@ fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>) -> Vec<Node> {
         nodes.push(ui::text(format!("… {more} more; search to narrow them.")).tone(Tone::Muted));
     }
     nodes
+}
+
+/// Why the list is empty, and where the entries are if they are elsewhere.
+/// `in_scope` is how many entries the chosen scope holds, whatever their status.
+fn nothing_listed<B: Backend>(screen: &Screen, memory: &Memory<B>, in_scope: usize) -> Vec<Node> {
+    if !screen.query.is_empty() {
+        return vec![ui::text("Nothing matches.").tone(Tone::Muted)];
+    }
+    let total = memory.entries().count();
+    if total == 0 {
+        return vec![
+            ui::text(
+                "Nothing here yet. Agents save entries as they work, or import what they kept \
+                 in their own memory (the Import tab).",
+            )
+            .tone(Tone::Muted),
+        ];
+    }
+    if in_scope > 0 {
+        return vec![
+            ui::text("None of the entries here is shown with this filter.").tone(Tone::Muted),
+        ];
+    }
+    let elsewhere = memory.entries().filter(|entry| shown(entry, screen.show)).count();
+    let whose = if screen.scope == USER { "the user" } else { screen.scope.as_str() };
+    vec![ui::row([
+        ui::text(format!(
+            "Nothing is kept for {whose} yet; {elsewhere} of {total} entries are in other places."
+        ))
+        .tone(Tone::Muted),
+        ui::button("Show all memory", "scope").value(ALL),
+    ])]
+}
+
+/// The user, or the project an entry belongs to.
+fn whose(entry: &Entry) -> String {
+    match entry.scope {
+        Scope::User => USER.to_owned(),
+        Scope::Project => entry.project.clone().unwrap_or_default(),
+    }
 }
 
 fn status_line(entry: &Entry) -> String {
@@ -620,7 +682,7 @@ fn import_tab(screen: &Screen, context: &Context) -> Vec<Node> {
         "Bring in what agents kept in their own memory before qcc kept it for them: Claude \
          Code's `~/.claude/projects/*/memory` and Codex's `~/.codex/memories/MEMORY.md`. You see \
          what goes where before anything is saved. Import as often as you like: what was \
-         imported or retracted before is left out.",
+         imported or retracted before is left out, unless its import was undone.",
     )];
     if context.importers.is_empty() {
         nodes.push(
@@ -637,7 +699,12 @@ fn import_tab(screen: &Screen, context: &Context) -> Vec<Node> {
             nodes.push(ui::text(format!("Reading {provider}'s memory…")).tone(Tone::Muted));
         }
         ImportState::Failed { message } => nodes.push(ui::text(message).tone(Tone::Danger)),
-        ImportState::Done { message } => nodes.push(ui::text(message).tone(Tone::Success)),
+        ImportState::Done { message } => {
+            nodes.push(ui::text(message).tone(Tone::Success));
+            nodes.push(ui::row([
+                ui::button("Show the imported entries", "show-imported").primary()
+            ]));
+        }
         ImportState::Ready { plan, .. } => nodes.extend(preview(plan)),
     }
     nodes
@@ -713,4 +780,101 @@ fn settings_tab(context: &Context) -> Vec<Node> {
         .tone(Tone::Muted),
         ui::settings("Change them in Settings"),
     ]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::import::Target;
+    use crate::store::{MemoryBackend, Store};
+
+    const NOW: u64 = 1_765_000_000_000;
+
+    fn memory() -> Memory<MemoryBackend> {
+        Memory::new(Store::load(MemoryBackend::default()).unwrap())
+    }
+
+    fn context() -> Context {
+        Context {
+            importers: vec![("claude-code".into(), "Claude Code".into())],
+            keep_native: false,
+            budget: 1500,
+            consolidators: Vec::new(),
+        }
+    }
+
+    /// Imports one fact into project `p`, the way the Import tab does.
+    fn import_into_project(memory: &mut Memory<MemoryBackend>) {
+        let candidate = Candidate {
+            origin: "p/memory/deploy.md".into(),
+            kind: Kind::Fact,
+            title: "Deploys go through Ansible".into(),
+            body: String::new(),
+            why: None,
+            tags: Vec::new(),
+            created_at: None,
+            session: None,
+            target: Ok(Target::Project("github.com/o/p".into())),
+        };
+        let plan = memory.plan_import("claude-code", vec![candidate], Vec::new());
+        memory.import(&Caller { now: NOW, ..Caller::default() }, &plan).unwrap();
+    }
+
+    fn shown(screen: &Screen, memory: &Memory<MemoryBackend>) -> String {
+        render(screen, memory, &context()).to_json()
+    }
+
+    #[test]
+    fn the_entries_of_every_project_show_by_default() {
+        let mut memory = memory();
+        import_into_project(&mut memory);
+        let page = shown(&Screen::default(), &memory);
+        assert!(page.contains("All: the user and every project (1)"), "{page}");
+        assert!(page.contains("Deploys go through Ansible"), "{page}");
+        assert!(page.contains("github.com/o/p"), "{page}");
+        assert!(!page.contains("Nothing here yet"), "{page}");
+    }
+
+    #[test]
+    fn an_empty_scope_points_to_the_others_rather_than_to_an_import() {
+        let mut memory = memory();
+        import_into_project(&mut memory);
+        let mut screen = Screen::default();
+        act(&mut screen, &mut memory, NOW, "scope", Some(USER));
+        let page = shown(&screen, &memory);
+        assert!(page.contains("Nothing is kept for the user yet; 1 of 1 entries"), "{page}");
+        assert!(page.contains("Show all memory"), "{page}");
+        assert!(!page.contains("Import tab"), "{page}");
+        act(&mut screen, &mut memory, NOW, "scope", Some(ALL));
+        assert!(shown(&screen, &memory).contains("Deploys go through Ansible"));
+    }
+
+    #[test]
+    fn an_empty_memory_suggests_an_import() {
+        let memory = memory();
+        let page = shown(&Screen::default(), &memory);
+        assert!(page.contains("Nothing here yet") && page.contains("Import tab"), "{page}");
+    }
+
+    #[test]
+    fn a_finished_import_leads_to_its_entries() {
+        let mut memory = memory();
+        import_into_project(&mut memory);
+        let mut screen = Screen {
+            tab: Tab::Import,
+            scope: USER.into(),
+            query: "nothing like it".into(),
+            import: ImportState::Done { message: "Imported 1 entry from claude-code.".into() },
+            ..Screen::default()
+        };
+        let page = shown(&screen, &memory);
+        assert!(page.contains("show-imported"), "{page}");
+        assert_eq!(act(&mut screen, &mut memory, NOW, "show-imported", None), None);
+        assert_eq!(
+            (screen.tab, screen.scope.as_str(), screen.show),
+            (Tab::Entries, ALL, Show::Active)
+        );
+        assert!(screen.query.is_empty());
+        assert!(shown(&screen, &memory).contains("Deploys go through Ansible"));
+    }
 }
