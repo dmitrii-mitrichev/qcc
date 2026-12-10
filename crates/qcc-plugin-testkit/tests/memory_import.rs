@@ -141,3 +141,22 @@ fn imports_add_once_and_follow_their_sources() {
     step("what the app's project sees", listed);
     assert_golden_text(repo("plugins/memory/fixtures/import.txt"), &log);
 }
+
+#[test]
+fn an_undone_import_can_be_made_again() {
+    let bench = bench();
+    let first = import(&bench, "claude-code", report("claude-code"), false);
+    assert!(first.starts_with("Imported 5 entries"), "{first}");
+    let undone = run(&bench, "undo", &[("event", "ev_1")]);
+    assert!(undone.starts_with("Undid ev_1"), "{undone}");
+    assert_eq!(run(&bench, "list", &[]), "No entries.");
+
+    let again = import(&bench, "claude-code", report("claude-code"), false);
+    assert!(again.starts_with("Imported 5 entries"), "{again}");
+    assert!(!again.contains("imported before"), "{again}");
+    assert_eq!(
+        run(&bench, "list", &[]).lines().count(),
+        5,
+        "the user's one and the project's four"
+    );
+}

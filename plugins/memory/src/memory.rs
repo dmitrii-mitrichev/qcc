@@ -129,7 +129,28 @@ impl<B: Backend> Memory<B> {
         candidates: Vec<Candidate>,
         skipped: Vec<Skipped>,
     ) -> Plan {
-        import::plan(provider, self.store.entries(), candidates, skipped, fit_import)
+        let entries = self.store.entries().filter(|entry| !self.is_withdrawn_import(entry));
+        import::plan(provider, entries, candidates, skipped, fit_import)
+    }
+
+    /// Whether `entry` is retracted only because the import that made it was
+    /// undone. Such an entry says nothing about the item, so it neither counts as
+    /// imported before nor keeps the item out the way a retraction by hand does.
+    fn is_withdrawn_import(&self, entry: &Entry) -> bool {
+        if entry.status != Status::Retracted {
+            return false;
+        }
+        let Some(Action::Undone(undone)) = self.store.event(entry.seq).map(|event| event.action)
+        else {
+            return false;
+        };
+        self.store.event(undone).is_some_and(|event| {
+            event.action == Action::Imported
+                && event
+                    .changes
+                    .iter()
+                    .any(|change| change.after.id == entry.id && change.before.is_none())
+        })
     }
 
     /// Add what `plan` says: one event per batch of entries, so that a large
@@ -1242,6 +1263,71 @@ mod tests {
         let refused = memory.save(&nowhere, new(Scope::Project, Kind::Fact, "x y z")).unwrap_err();
         assert!(refused.contains("--project"), "{refused}");
         memory.save(&nowhere, new(Scope::User, Kind::Fact, "x y z")).unwrap();
+    }
+
+    fn imported_item(origin: &str, title: &str) -> Candidate {
+        Candidate {
+            origin: origin.into(),
+            kind: Kind::Fact,
+            title: title.into(),
+            body: String::new(),
+            why: None,
+            tags: Vec::new(),
+            created_at: None,
+            session: None,
+            target: Ok(import::Target::Project("p".into())),
+        }
+    }
+
+    fn import_items(memory: &mut Memory<MemoryBackend>) -> Plan {
+        let items = vec![
+            imported_item("a.md", "Deploys go through Ansible"),
+            imported_item("b.md", "Metrics are on Grafana"),
+        ];
+        memory.plan_import("claude-code", items, Vec::new())
+    }
+
+    #[test]
+    fn an_undone_import_can_be_imported_again() {
+        let mut memory = memory();
+        let user = Caller { now: NOW, ..Caller::default() };
+        let plan = import_items(&mut memory);
+        assert_eq!(plan.add.len(), 2);
+        memory.import(&user, &plan).unwrap();
+        assert!(import_items(&mut memory).add.is_empty(), "imported before");
+
+        memory.undo(&user, 1).unwrap();
+        let again = import_items(&mut memory);
+        assert_eq!(again.add.len(), 2, "{}", again.summary(false));
+        assert!(again.add.iter().all(|planned| planned.link == Link::New));
+        memory.import(&user, &again).unwrap();
+        let active = memory.store.entries().filter(|entry| entry.is_active()).count();
+        assert_eq!(active, 2);
+    }
+
+    #[test]
+    fn a_retraction_by_hand_keeps_an_imported_item_out() {
+        let mut memory = memory();
+        let user = Caller { now: NOW, ..Caller::default() };
+        let plan = import_items(&mut memory);
+        memory.import(&user, &plan).unwrap();
+        let ansible = memory
+            .store
+            .entries()
+            .find(|entry| entry.title.starts_with("Deploys"))
+            .unwrap()
+            .id
+            .clone();
+        memory.retract(&user, &ansible, "moved to Nomad").unwrap();
+        let again = import_items(&mut memory);
+        assert!(again.add.is_empty(), "{}", again.summary(false));
+        assert!(again.skipped.iter().any(|s| s.reason.contains("retracted")), "{again:?}");
+
+        // Undoing the import of an entry that changed since is refused, and an undo
+        // of the retraction makes it an import like any other.
+        memory.undo(&user, 1).unwrap_err();
+        memory.undo(&user, 2).unwrap();
+        assert!(import_items(&mut memory).add.is_empty());
     }
 
     #[test]
