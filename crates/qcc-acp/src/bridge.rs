@@ -1034,57 +1034,82 @@ impl Bridge {
         deltas.push(Delta::SessionTitle(title.to_owned()));
     }
 
-    /// Asks for the chosen effort through the session's `thought_level` option. Whether a request
-    /// went out.
-    fn set_effort(&mut self, output: &mut Output) -> bool {
-        let (Some(effort), Some(session)) = (&self.effort, &self.session) else { return false };
+    /// Selects `value` in the session's `select` config option of `category`, warning when the
+    /// option is absent or does not offer `value`. When `skip_if_current` is true and the option's
+    /// `currentValue` already matches `value`, no request is sent. Returns whether a request went
+    /// out.
+    fn set_select_option(
+        &mut self,
+        category: &str,
+        value: &str,
+        call: Call,
+        skip_if_current: bool,
+        warnings: (impl FnOnce() -> String, impl FnOnce() -> String),
+        output: &mut Output,
+    ) -> bool {
+        let Some(session) = &self.session else { return false };
         let option = self.config_options.as_array().into_iter().flatten().find(|option| {
-            str_field(option, "category") == "thought_level"
-                && str_field(option, "type") == "select"
+            str_field(option, "category") == category && str_field(option, "type") == "select"
         });
         let Some(option) = option else {
-            output.deltas.push(Delta::ProviderWarning(format!(
-                "the agent offers no effort levels for this model; effort {effort} is not applied"
-            )));
+            output.deltas.push(Delta::ProviderWarning(warnings.0()));
             return false;
         };
-        if !select_values(&option["options"]).contains(&effort.as_str()) {
-            output.deltas.push(Delta::ProviderWarning(format!(
-                "the agent does not offer effort {effort} for this model; it keeps its own"
-            )));
+        if skip_if_current && str_field(option, "currentValue") == value {
+            return false;
+        }
+        if !select_values(&option["options"]).contains(&value) {
+            output.deltas.push(Delta::ProviderWarning(warnings.1()));
             return false;
         }
         let params =
-            json!({"sessionId": session, "configId": str_field(option, "id"), "value": effort});
-        output.writes.push(self.peer.request("session/set_config_option", params, Call::SetEffort));
+            json!({"sessionId": session, "configId": str_field(option, "id"), "value": value});
+        output.writes.push(self.peer.request("session/set_config_option", params, call));
         true
     }
 
-    /// Asks for the chosen session mode through the session's `mode` option. Whether a request
+    /// Asks for the chosen effort through the session's `thought_level` option. Whether a request
     /// went out.
+    fn set_effort(&mut self, output: &mut Output) -> bool {
+        let Some(effort) = self.effort.clone() else { return false };
+        self.set_select_option(
+            "thought_level",
+            &effort,
+            Call::SetEffort,
+            false,
+            (
+                || {
+                    format!(
+                        "the agent offers no effort levels for this model; effort {effort} is not applied"
+                    )
+                },
+                || {
+                    format!(
+                        "the agent does not offer effort {effort} for this model; it keeps its own"
+                    )
+                },
+            ),
+            output,
+        )
+    }
+
+    /// Asks for the chosen session mode through the session's `mode` option. On a fresh session,
+    /// skips the round trip when the option is already at the requested mode; on a resumed or
+    /// forked session, always sends it because the session may have been left in another mode.
+    /// Whether a request went out.
     fn set_mode(&mut self, output: &mut Output) -> bool {
-        let (Some(mode), Some(session)) = (self.session_mode, &self.session) else {
-            return false;
-        };
-        let option = self.config_options.as_array().into_iter().flatten().find(|option| {
-            str_field(option, "category") == "mode" && str_field(option, "type") == "select"
-        });
-        let Some(option) = option else {
-            output.deltas.push(Delta::ProviderWarning(format!(
-                "the agent offers no mode option; {mode} is not applied"
-            )));
-            return false;
-        };
-        if !select_values(&option["options"]).contains(&mode) {
-            output.deltas.push(Delta::ProviderWarning(format!(
-                "the agent does not offer mode {mode}; it keeps its own"
-            )));
-            return false;
-        }
-        let params =
-            json!({"sessionId": session, "configId": str_field(option, "id"), "value": mode});
-        output.writes.push(self.peer.request("session/set_config_option", params, Call::SetMode));
-        true
+        let Some(mode) = self.session_mode else { return false };
+        self.set_select_option(
+            "mode",
+            mode,
+            Call::SetMode,
+            self.fresh,
+            (
+                || format!("the agent offers no mode option; {mode} is not applied"),
+                || format!("the agent does not offer mode {mode}; it keeps its own"),
+            ),
+            output,
+        )
     }
 
     /// The agent sends the whole list with every change: the last one is what holds.
@@ -1481,7 +1506,7 @@ fn commands(listed: &Value) -> Vec<AgentCommand> {
         .flatten()
         .filter_map(|command| {
             let name = command.get("name")?.as_str()?.trim_start_matches('/');
-            if name.is_empty() || !seen.insert(name.to_owned()) {
+            if name.is_empty() || !seen.insert(name) {
                 return None;
             }
             Some(AgentCommand {
@@ -2771,5 +2796,206 @@ mod tests {
                 exit_code: Some(0),
             })
         );
+    }
+
+    #[test]
+    fn session_mode_is_set_directly_when_model_and_effort_are_unset() {
+        let options = json!([
+            {"id": "mode", "category": "mode", "type": "select", "currentValue": "default",
+             "options": [{"value": "default"}, {"value": "accept-edits"}]},
+        ]);
+        let (mut bridge, _) =
+            Bridge::new(Config { session_mode: Some("accept-edits"), ..config() });
+        bridge.prompt("go");
+        bridge.on_line(INIT);
+        let ready = bridge.on_line(
+            &json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s", "configOptions": options}})
+                .to_string(),
+        );
+        assert!(bridge.configuring);
+        assert_eq!(methods(&ready), ["session/set_config_option"]);
+        assert_eq!(
+            params(&ready.writes[0]),
+            json!({"sessionId": "s", "configId": "mode", "value": "accept-edits"})
+        );
+        assert_eq!(ready.deltas, [Delta::SessionIdentity("s".into())]);
+
+        let mode_set = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#);
+        assert!(!bridge.configuring);
+        assert_eq!(methods(&mode_set), ["session/prompt"]);
+        assert_eq!(mode_set.deltas, [Delta::TurnOpen]);
+    }
+
+    #[test]
+    fn a_missing_unsupported_or_refused_session_mode_warns_and_still_prompts() {
+        let start = |mode: &'static str| {
+            let (mut bridge, _) = Bridge::new(Config { session_mode: Some(mode), ..config() });
+            bridge.prompt("go");
+            bridge.on_line(INIT);
+            bridge
+        };
+
+        // Missing `mode` option.
+        let mut bridge = start("accept-edits");
+        let ready = bridge
+            .on_line(r#"{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[]}}"#);
+        assert!(!bridge.configuring);
+        assert_eq!(methods(&ready), ["session/prompt"]);
+        assert_eq!(
+            ready.deltas,
+            [
+                Delta::SessionIdentity("s".into()),
+                Delta::ProviderWarning(
+                    "the agent offers no mode option; accept-edits is not applied".into()
+                ),
+                Delta::TurnOpen,
+            ]
+        );
+
+        // `mode` option does not offer the requested value.
+        let mut bridge = start("accept-edits");
+        let options = json!([
+            {"id": "mode", "category": "mode", "type": "select", "currentValue": "default",
+             "options": [{"value": "default"}, {"value": "plan"}]},
+        ]);
+        let ready = bridge.on_line(
+            &json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s", "configOptions": options}})
+                .to_string(),
+        );
+        assert!(!bridge.configuring);
+        assert_eq!(methods(&ready), ["session/prompt"]);
+        assert_eq!(
+            ready.deltas,
+            [
+                Delta::SessionIdentity("s".into()),
+                Delta::ProviderWarning(
+                    "the agent does not offer mode accept-edits; it keeps its own".into()
+                ),
+                Delta::TurnOpen,
+            ]
+        );
+
+        // `Call::SetMode` returns an RPC error.
+        let mut bridge = start("accept-edits");
+        let options = json!([
+            {"id": "mode", "category": "mode", "type": "select", "currentValue": "default",
+             "options": [{"value": "default"}, {"value": "accept-edits"}]},
+        ]);
+        let ready = bridge.on_line(
+            &json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s", "configOptions": options}})
+                .to_string(),
+        );
+        assert!(bridge.configuring);
+        assert_eq!(methods(&ready), ["session/set_config_option"]);
+        let refused = bridge
+            .on_line(r#"{"jsonrpc":"2.0","id":3,"error":{"code":-32602,"message":"mode denied"}}"#);
+        assert!(!bridge.configuring);
+        assert_eq!(methods(&refused), ["session/prompt"]);
+        assert_eq!(
+            refused.deltas,
+            [
+                Delta::ProviderWarning("could not set the permission mode: mode denied".into()),
+                Delta::TurnOpen,
+            ]
+        );
+    }
+
+    #[test]
+    fn commands_deduplicates_leading_slashes_and_skips_empty_names() {
+        let listed = json!([
+            {"name": "/plan", "description": "first"},
+            {"name": "plan", "description": "duplicate"},
+            {"name": "", "description": "empty"},
+            {"name": "/", "description": "slash only"},
+            {"name": "///", "description": "slashes only"},
+            {"name": "review", "description": "review changes"},
+        ]);
+        let parsed = commands(&listed);
+        assert_eq!(
+            parsed,
+            vec![
+                AgentCommand {
+                    name: "plan".into(),
+                    description: "first".into(),
+                    argument_hint: None,
+                    source: None,
+                },
+                AgentCommand {
+                    name: "review".into(),
+                    description: "review changes".into(),
+                    argument_hint: None,
+                    source: None,
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn reversed_start_end_lines_and_pascal_case_content_diff() {
+        let mut read = Tool::default();
+        read.merge(&json!({"kind": "read", "title": "File a.rs", "status": "completed",
+            "rawInput": {"Path": "/work/a.rs", "StartLine": 20, "EndLine": 10}}));
+        assert_eq!(
+            read.shape(),
+            ItemShape::FileRead(FileReadItem {
+                path: "/work/a.rs".into(),
+                start_line: Some(20),
+                line_count: None,
+            })
+        );
+
+        let mut write = Tool::default();
+        write.merge(&json!({"kind": "edit", "title": "Write c.rs", "status": "pending",
+            "rawInput": {"Path": "/work/c.rs", "Content": "line 1\nline 2"}}));
+        assert_eq!(
+            write.shape(),
+            ItemShape::FileChange(FileChangeItem {
+                path: "/work/c.rs".into(),
+                diff: Some("+line 1\n+line 2".into()),
+            })
+        );
+    }
+
+    #[test]
+    fn session_mode_skips_when_already_current_on_new_session_but_sends_on_resume() {
+        let options = json!([
+            {"id": "mode", "category": "mode", "type": "select", "currentValue": "default",
+             "options": [{"value": "default"}, {"value": "accept-edits"}]},
+        ]);
+
+        // New session: already at `default`, so no `session/set_config_option` is sent.
+        let (mut bridge, _) = Bridge::new(Config { session_mode: Some("default"), ..config() });
+        bridge.prompt("go");
+        bridge.on_line(INIT);
+        let ready = bridge.on_line(
+            &json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s", "configOptions": options}})
+                .to_string(),
+        );
+        assert!(!bridge.configuring);
+        assert_eq!(methods(&ready), ["session/prompt"]);
+        assert_eq!(ready.deltas, [Delta::SessionIdentity("s".into()), Delta::TurnOpen]);
+
+        // Resumed session: still sends `session/set_config_option` even when `currentValue`
+        // matches, because the resumed session may have been left in another mode.
+        let (mut bridge, _) = Bridge::new(Config {
+            resume: Some("old".into()),
+            session_mode: Some("default"),
+            ..config()
+        });
+        bridge.prompt("go");
+        bridge.on_line(INIT);
+        let resumed = bridge.on_line(
+            &json!({"jsonrpc": "2.0", "id": 2, "result": {"configOptions": options}}).to_string(),
+        );
+        assert!(bridge.configuring);
+        assert_eq!(methods(&resumed), ["session/set_config_option"]);
+        assert_eq!(
+            params(&resumed.writes[0]),
+            json!({"sessionId": "old", "configId": "mode", "value": "default"})
+        );
+        let mode_set = bridge.on_line(r#"{"jsonrpc":"2.0","id":3,"result":{}}"#);
+        assert!(!bridge.configuring);
+        assert_eq!(methods(&mode_set), ["session/prompt"]);
+        assert_eq!(mode_set.deltas, [Delta::TurnOpen]);
     }
 }

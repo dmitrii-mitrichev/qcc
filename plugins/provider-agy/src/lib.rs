@@ -1,6 +1,6 @@
 //! Agent Client Protocol provider for local Antigravity CLI (`agy acp`).
 
-use qcc_acp::{Acp, Agent, Catalog, Format, Location, ModelsListing, Place};
+use qcc_acp::{Acp, Agent, Catalog, EffortSuffix, Format, Location, ModelsListing, Place};
 use qcc_plugin_sdk::prelude::*;
 
 /// Where `agy` looks for skills on disk without starting a session, and its built-in slash
@@ -47,8 +47,20 @@ fn session_mode(mode: PermissionMode) -> Option<&'static str> {
     }
 }
 
+/// Effort-suffixed variants printed by `agy models`, mirroring `agy 1.5.27`. Any new or unknown
+/// suffix is left untouched and will show up as a separate model until added here.
+const EFFORT_SUFFIXES: &[EffortSuffix] = &[
+    EffortSuffix { id: "-none", name: " (None)", effort: "none" },
+    EffortSuffix { id: "-low", name: " (Low)", effort: "low" },
+    EffortSuffix { id: "-medium", name: " (Medium)", effort: "medium" },
+    EffortSuffix { id: "-high", name: " (High)", effort: "high" },
+    EffortSuffix { id: "-xhigh", name: " (XHigh)", effort: "xhigh" },
+    EffortSuffix { id: "-xhigh", name: " (Extra)", effort: "xhigh" },
+    EffortSuffix { id: "-max", name: " (Max)", effort: "max" },
+];
+
 fn models_listing(_major: Option<u64>) -> ModelsListing {
-    ModelsListing { args: &["models"], format: Format::TabSeparated }
+    ModelsListing { args: &["models"], format: Format::TabSeparated(EFFORT_SUFFIXES) }
 }
 
 const AGENTS: &[Agent] = &[Agent {

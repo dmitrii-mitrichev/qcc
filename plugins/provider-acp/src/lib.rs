@@ -2,8 +2,6 @@
 
 pub mod opencode;
 
-pub use qcc_acp::{bridge, catalog, models};
-
 use qcc_acp::{Acp, Agent, Catalog, Location, Place, SessionUsage};
 use qcc_plugin_sdk::prelude::*;
 

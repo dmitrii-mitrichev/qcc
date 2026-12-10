@@ -12,7 +12,7 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 qcc-acp.workspace = true
-qcc-plugin-sdk = { workspace = true, features = ["jsonrpc"] }
+qcc-plugin-sdk.workspace = true
 
 [dev-dependencies]
 qcc-domain.workspace = true

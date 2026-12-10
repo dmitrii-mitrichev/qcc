@@ -9,5 +9,5 @@ pub mod models;
 pub mod provider;
 
 pub use catalog::{Catalog, Fs, Location, Place};
-pub use models::{Format, ModelsListing};
-pub use provider::{Acp, Agent, PermissionEnv, SessionUsage};
+pub use models::{EffortSuffix, Format, ModelsListing};
+pub use provider::{Acp, Agent, ExtraArgs, PermissionEnv, SessionUsage};

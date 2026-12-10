@@ -152,7 +152,7 @@ impl Acp {
     }
 }
 
-pub struct AcpProvider {
+struct AcpProvider {
     agent: &'static Agent,
     sessions: Sessions<Bridge>,
     probes: Probes,
