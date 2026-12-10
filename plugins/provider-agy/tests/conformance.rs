@@ -166,6 +166,34 @@ fn resume_applies_accept_edits_mode() {
 }
 
 #[test]
+fn fork_session() {
+    let (mut harness, processes) = replay(&["fork"]);
+    harness.set_model(Some("gemini-4-carbon"));
+    harness.set_effort(Some("low"));
+    harness
+        .fork(
+            "be301813-34b9-49bc-bf5c-a6d1db62f919",
+            "",
+            Some("What was the codeword? Reply with just the word."),
+        )
+        .unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "fork");
+    assert_eq!(harness.agent_messages(), ["mango"]);
+    assert_eq!(
+        harness.thread().provider_session.as_deref(),
+        Some("0d917eda-ce83-4f37-9379-1f59fd48a29a")
+    );
+
+    let sent = processes.stdin_messages();
+    assert!(sent.iter().any(|m| {
+        m["method"] == "session/fork"
+            && m["params"]["sessionId"] == "be301813-34b9-49bc-bf5c-a6d1db62f919"
+    }));
+    assert_eq!(processes.unused_scripts(), 0);
+}
+
+#[test]
 fn full_permission_mode_passes_dangerously_skip_permissions() {
     let processes = ScriptedProcesses::new([vec![
         ScriptStep::AwaitStdin,
