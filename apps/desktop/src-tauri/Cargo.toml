@@ -35,3 +35,8 @@ ureq.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# The same glib as the one under Tauri; only for `setenv`, which the workspace's
+# `unsafe_code = "forbid"` rules out through std.
+glib = "0.18"

@@ -159,8 +159,8 @@ case "$command" in
     # The app starts the qccd that sits next to its own binary.
     build
     cd apps/desktop
-    # `0` asks for the DMA-BUF renderer (see flake.nix); WebKit takes any value
-    # of the variable as "disabled", so it has to go.
+    # WebKit takes any value of WEBKIT_DISABLE_DMABUF_RENDERER as "disabled", `0`
+    # included, so `0` means "unset it".
     if [[ "${WEBKIT_DISABLE_DMABUF_RENDERER:-}" == 0 ]]; then
       unset WEBKIT_DISABLE_DMABUF_RENDERER
     fi
@@ -219,9 +219,6 @@ case "$command" in
       echo '#!/usr/bin/env bash'
       echo '# Written by ./dev app: opens the installed qcc app.'
       printf 'export XDG_DATA_DIRS=%q\n' "${XDG_DATA_DIRS:-}"
-      if [[ -n "${WEBKIT_DISABLE_DMABUF_RENDERER:-}" ]]; then
-        printf 'export WEBKIT_DISABLE_DMABUF_RENDERER=%q\n' "$WEBKIT_DISABLE_DMABUF_RENDERER"
-      fi
       echo 'unset QCC_DATA_DIR QCC_SOCKET QCC_THREAD_ID'
       printf 'exec %q "$@"\n' "$APP_DIR/qcc-desktop"
     } >"$APP_DIR/.qcc-app.new"

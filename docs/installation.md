@@ -140,8 +140,6 @@ In a flake of your own (NixOS or Home Manager):
 change the tag to update. The packages first appear in the release after 0.4.0; older tags have
 none.
 
-The app wrapper turns off WebKit's DMA-BUF renderer, which leaves the window blank with some
-drivers (NVIDIA in particular); `WEBKIT_DISABLE_DMABUF_RENDERER=0 qcc-desktop` turns it back on.
 The app starts the `qccd` from its own package when no daemon is running, and that daemon hands
 agents the `qcc` next to it, so `PATH` does not matter. qcc has no updater of its own: a Nix
 install is updated only through Nix.

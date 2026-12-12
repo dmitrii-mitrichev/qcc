@@ -4039,6 +4039,7 @@ name = "qcc-desktop"
 version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
+ "glib",
  "notify-rust",
  "qcc-client",
  "qcc-protocol",

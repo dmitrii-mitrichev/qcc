@@ -295,7 +295,23 @@ async fn keep_connected(app: AppHandle, daemon: Arc<Daemon>) {
     }
 }
 
+/// With explicit sync on, the NVIDIA driver makes WebKitGTK's DMA-BUF renderer fail on Wayland
+/// (`Error 71 (Protocol error)`, a blank window), and the usual cure, disabling that renderer,
+/// moves all of WebKit's drawing to the CPU. The driver alone reads this variable, so it does
+/// nothing on other GPUs. The web process inherits it from this one.
+#[cfg(target_os = "linux")]
+fn keep_gpu_rendering_on_nvidia() {
+    const VAR: &str = "__NV_DISABLE_EXPLICIT_SYNC";
+    if std::env::var_os(VAR).is_none() {
+        // Called first thing in `main`, before GTK or any thread of ours exists; glib's `setenv`
+        // is the safe call, as `std::env::set_var` is unsafe and the workspace forbids unsafe code.
+        let _ = glib::setenv(VAR, "1", false);
+    }
+}
+
 fn main() {
+    #[cfg(target_os = "linux")]
+    keep_gpu_rendering_on_nvidia();
     let daemon = Arc::new(Daemon {
         socket: paths::default_socket(),
         client: Mutex::new(None),

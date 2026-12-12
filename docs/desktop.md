@@ -22,9 +22,10 @@ shell, suitable for a launcher). The CLI of the working daemon is `~/.local/lib/
 Released builds (`.deb`, AppImage, `.dmg` with `qccd` and `qcc` inside) are described in
 [Installation](installation.md#installing-a-release).
 
-By default WebKitGTK starts without the DMA-BUF renderer: with some drivers (NVIDIA) the window
-stays blank with it. If scrolling is slow, try turning it on:
-`WEBKIT_DISABLE_DMABUF_RENDERER=0 ./dev desktop`.
+WebKitGTK renders on the GPU. On NVIDIA with Wayland, explicit sync of the driver blanks the
+window, so the app sets `__NV_DISABLE_EXPLICIT_SYNC=1` unless you set it yourself. If the window
+still comes up blank, `WEBKIT_DISABLE_DMABUF_RENDERER=1` makes WebKit draw on the CPU (slower
+scrolling), and `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` keeps the GPU for compositing only.
 
 ## What it shows
 
