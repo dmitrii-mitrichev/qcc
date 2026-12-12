@@ -373,9 +373,13 @@ fn proposed_diff(name: &str, input: &Value) -> Option<String> {
 
 /// The patch Claude Code reports next to the tool result, with line numbers and context.
 fn applied_diff(tool_use_result: &Value) -> Option<String> {
-    let hunks = tool_use_result.get("structuredPatch")?.as_array()?;
+    hunks_diff(tool_use_result.get("structuredPatch")?)
+}
+
+/// Hunks in the form Claude Code reports them, as a unified diff without file headers.
+fn hunks_diff(hunks: &Value) -> Option<String> {
     let mut lines = Vec::new();
-    for hunk in hunks {
+    for hunk in hunks.as_array()? {
         let number = |name: &str| hunk.get(name).and_then(Value::as_u64).unwrap_or(0);
         lines.push(format!(
             "@@ -{},{} +{},{} @@",
@@ -387,6 +391,20 @@ fn applied_diff(tool_use_result: &Value) -> Option<String> {
         lines.extend(hunk["lines"].as_array()?.iter().filter_map(Value::as_str).map(str::to_owned));
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+/// The files a Bash command changed, which Claude Code reports next to its result; the
+/// command itself says nothing of them.
+fn bash_edits(tool_use_result: &Value) -> Vec<FileChangeItem> {
+    let files = tool_use_result["bashEditDiff"]["files"].as_array();
+    files
+        .into_iter()
+        .flatten()
+        .filter_map(|file| {
+            let path = file.get("filePath")?.as_str()?;
+            Some(FileChangeItem { path: path.to_owned(), diff: hunks_diff(&file["hunks"]) })
+        })
+        .collect()
 }
 
 impl Bridge {
@@ -705,12 +723,22 @@ impl Bridge {
         {
             change.diff = Some(applied);
         }
+        let edits = if name == "Bash" { bash_edits(details) } else { Vec::new() };
         deltas.push(Delta::ItemClose(ItemClose {
             parent: parent.map(ItemKey::Provider),
             key: ItemKey::Provider(id.to_owned()),
             shape,
             status,
         }));
+        // After the command's close: its item is what they hang from.
+        for (index, change) in edits.into_iter().enumerate() {
+            deltas.push(Delta::ItemClose(ItemClose {
+                parent: Some(ItemKey::Provider(id.to_owned())),
+                key: ItemKey::Provider(format!("{id}:edit:{index}")),
+                shape: ItemShape::FileChange(change),
+                status,
+            }));
+        }
     }
 
     fn control_request(&mut self, message: &Value, output: &mut Output) {
@@ -1594,6 +1622,73 @@ mod tests {
         // A new file has no hunks; the proposed diff stands.
         assert_eq!(applied_diff(&json!({"structuredPatch": []})), None);
         assert_eq!(applied_diff(&json!("Error: declined")), None);
+    }
+
+    #[test]
+    fn a_bash_command_shows_the_files_it_changed_under_it() {
+        let mut bridge = Bridge::new(Some("s".into()));
+        bridge.prompt_message(&qcc_plugin_sdk::message("go", &[], &[], true));
+        let call = json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [
+            {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "sed -i s/a/b/ x y"}}]}});
+        bridge.on_line(&call.to_string());
+        let details = json!({
+            "stdout": " 2 files changed", "stderr": "", "interrupted": false,
+            "bashEditDiff": {"files": [
+                {"filePath": "/w/GeoClient.java", "hunks": [
+                    {"oldStart": 1, "oldLines": 3, "newStart": 1, "newLines": 2,
+                     "lines": [" package p;", "-import a.Error;", " import b.Location;"]}]},
+                {"filePath": "/w/Impl.java", "hunks": [
+                    {"oldStart": 6, "oldLines": 2, "newStart": 6, "newLines": 2,
+                     "lines": [" import c;", "-import d;", "+import e;"]},
+                    {"oldStart": 38, "oldLines": 1, "newStart": 38, "newLines": 1,
+                     "lines": ["-    old();", "+    new();"]}]}]}});
+        let result = json!({"type": "user", "parent_tool_use_id": null, "tool_use_result": details,
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}});
+        let output = bridge.on_line(&result.to_string());
+        let [Delta::ItemClose(command), Delta::ItemClose(first), Delta::ItemClose(second)] =
+            &output.deltas[..]
+        else {
+            panic!("expected the command and two files: {:?}", output.deltas);
+        };
+        assert_eq!(command.key, ItemKey::Provider("b1".into()));
+        assert!(matches!(command.shape, ItemShape::Command(_)));
+        for (close, path, diff) in [
+            (
+                first,
+                "/w/GeoClient.java",
+                "@@ -1,3 +1,2 @@\n package p;\n-import a.Error;\n import b.Location;",
+            ),
+            (
+                second,
+                "/w/Impl.java",
+                "@@ -6,2 +6,2 @@\n import c;\n-import d;\n+import e;\n@@ -38,1 +38,1 @@\n-    old();\n+    new();",
+            ),
+        ] {
+            assert_eq!(close.parent, Some(ItemKey::Provider("b1".into())));
+            assert_eq!(close.status, ItemStatus::Completed);
+            assert_eq!(
+                close.shape,
+                ItemShape::FileChange(FileChangeItem {
+                    path: path.into(),
+                    diff: Some(diff.into())
+                })
+            );
+        }
+        assert_ne!(first.key, second.key);
+    }
+
+    #[test]
+    fn a_bash_command_without_a_reported_diff_has_no_files_under_it() {
+        let mut bridge = Bridge::new(Some("s".into()));
+        bridge.prompt_message(&qcc_plugin_sdk::message("go", &[], &[], true));
+        let call = json!({"type": "assistant", "parent_tool_use_id": null, "message": {"content": [
+            {"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "ls"}}]}});
+        bridge.on_line(&call.to_string());
+        let result = json!({"type": "user", "parent_tool_use_id": null,
+            "tool_use_result": {"stdout": "a", "stderr": ""},
+            "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": "a"}]}});
+        let output = bridge.on_line(&result.to_string());
+        assert!(matches!(&output.deltas[..], [Delta::ItemClose(_)]));
     }
 
     #[test]

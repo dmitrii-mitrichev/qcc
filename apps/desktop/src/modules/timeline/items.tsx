@@ -16,12 +16,14 @@ import {
   Markdown,
   OpenFileButton,
   ReasoningTrace,
+  RememberedScope,
   StatusMark,
   ToolTrace,
   useThreadFile,
 } from "../../ui/kit";
 import type { ItemRendererProps } from "../../ui/registry";
 import { TraceCode } from "@/components/ui/trace";
+import { ItemView } from "./ItemView";
 import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
 import { SubAgentTrace } from "./SubAgent";
@@ -139,7 +141,15 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           exitCode={item.exit_code}
           status={item.status}
           timing={timing}
-        />
+        >
+          {steps?.length
+            ? steps.map((entry) => (
+                <RememberedScope key={entry.key} name={entry.key}>
+                  <ItemView entry={entry} thread={thread} />
+                </RememberedScope>
+              ))
+            : null}
+        </CommandTrace>
       );
     case "fileChange": {
       const files = item.diff ? parseDiff(item.diff, item.path) : [];

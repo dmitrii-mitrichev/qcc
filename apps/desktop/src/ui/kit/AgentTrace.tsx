@@ -159,6 +159,8 @@ export function CommandTrace(props: {
   exitCode?: number | null;
   status: ItemStatus;
   timing?: Timing;
+  /** What the command did, shown under its output: the files it changed. */
+  children?: ReactNode;
 }) {
   const failed = props.exitCode !== undefined && props.exitCode !== null && props.exitCode !== 0;
   const verb = props.status === "pending" ? "Running" : "Ran";
@@ -180,9 +182,12 @@ export function CommandTrace(props: {
       status={props.status}
       failed={failed}
       timing={props.timing}
-      open={props.status === "pending" && !!props.output}
+      open={(props.status === "pending" && !!props.output) || !!props.children}
     >
-      {props.output ? <Code name="output" text={props.output} language="ansi" failed={failed} /> : null}
+      <div className="flex min-w-0 flex-col gap-2">
+        {props.output ? <Code name="output" text={props.output} language="ansi" failed={failed} /> : null}
+        {props.children}
+      </div>
     </ItemTrace>
   );
 }
