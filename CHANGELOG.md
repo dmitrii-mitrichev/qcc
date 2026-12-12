@@ -4,6 +4,29 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.9.0] - 2026-12-12
+
+Protocol version 31, plugin API 0.14, the same as 0.8.0: the daemon, the CLI, the app and the plugins
+of that release work with this one. qcc now runs Antigravity.
+
+### Added
+
+- Antigravity (`agy`) as an agent: the bundled `provider-agy` plugin runs the local Antigravity CLI
+  over ACP, with sessions, forks, models, commands and skills. See [Agents](docs/agents.md).
+- Claude Code: the files a Bash command changed are shown under the command in the thread.
+
+### Changed
+
+- The Memory screen shows all of memory by default, and an import leads to its entries.
+- The code ACP agents share (the bridge, model and version probes, the skill and command catalog)
+  moved into one crate, `qcc-acp`, used by the opencode and Antigravity providers.
+
+### Fixed
+
+- Memory: items of an import that was undone are no longer kept out of the next import.
+- The app keeps WebKit on the GPU under NVIDIA: it turns off the driver's explicit sync instead of
+  the DMA-BUF renderer.
+
 ## [0.8.0] - 2026-12-08
 
 Protocol version 31, plugin API 0.14: a daemon, the CLI and the app of 0.7.0 do not talk to those of
