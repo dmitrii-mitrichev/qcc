@@ -31,6 +31,7 @@ import { threadMenuModule } from "./thread-menu";
 import { timelineModule } from "./timeline";
 import { todosModule } from "./todos";
 import { updatesModule } from "./updates";
+import { voiceInputModule } from "./voice-input";
 import { waitsModule } from "./waits";
 
 export const builtinModules: UiModule[] = [
@@ -44,6 +45,7 @@ export const builtinModules: UiModule[] = [
   lineageModule,
   forkModule,
   threadControlsModule,
+  voiceInputModule,
   threadMenuModule,
   threadListModule,
   openInEditorModule,

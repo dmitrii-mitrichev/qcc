@@ -40,3 +40,5 @@ tempfile.workspace = true
 # The same glib as the one under Tauri; only for `setenv`, which the workspace's
 # `unsafe_code = "forbid"` rules out through std.
 glib = "0.18"
+# The webview under Tauri, for its settings: WebKitGTK's mock microphone in debug builds.
+webkit2gtk = "2"

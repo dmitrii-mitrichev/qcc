@@ -126,6 +126,13 @@
             pkgs.atk
             pkgs.librsvg
             pkgs.openssl
+            # Voice input records through GStreamer in WebKitGTK: the same plugins as the
+            # package (nix/desktop.nix). GStreamer's setup hook puts them on
+            # GST_PLUGIN_SYSTEM_PATH_1_0.
+            pkgs.gst_all_1.gstreamer
+            pkgs.gst_all_1.gst-plugins-base
+            pkgs.gst_all_1.gst-plugins-good
+            pkgs.gst_all_1.gst-plugins-bad
           ];
         in
         {

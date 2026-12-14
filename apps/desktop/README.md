@@ -168,6 +168,7 @@ works as a screen, a tab or a panel tab.
 | How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run | `ui.itemMenuItem` | `modules/fork` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
+| Text put into a thread's composer: at the end (`changeComposer`, the caret after it) or at the caret (`insertIntoComposer`); kept in the thread's draft while no composer is drawn | `state/composerInput.ts` | `modules/timeline/QuoteSelection.tsx`, `modules/voice-input` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
@@ -571,6 +572,33 @@ thresholds are in `state/durations.ts`); the last reply of an ended turn also ge
 List it in `src/modules/index.ts` and it is part of the app. `ui.deactivate(id)` takes
 out everything the module registered; activating the same id again replaces it, which
 is how contributions that arrive at runtime stay current.
+
+### Voice input
+
+`modules/voice-input` is the **Voice input** block (`voice-input`), a `chip` in `thread.composer`
+before the agent's chips. It shows only when the page can record (`navigator.mediaDevices` and a
+`MediaRecorder` type out of `VOICE_MIME_TYPES`: webm/opus, then mp4) and the daemon has a ready
+transcriber: `plugin.list` says whether some enabled plugin has the `transcription` permission,
+and only then `voice.status` is asked, again when the plugins change and when the window gets the
+focus, at most every 10 s (`status.ts`); readiness is never kept longer, as an agent's sign-in
+changes without qcc knowing. `recorder.ts` holds the one recording (32 kbit/s, at most three
+minutes) and sends it base64 to `voice.transcribe`; the phases and their moves, the shortcut's
+keys, the format choice and the error sentences are `state/voiceInput.ts`, with tests. The text
+goes in through `insertIntoComposer`, so the module never reaches into the timeline's composer.
+The shortcut (Ctrl+Shift+Space: held, it records until let go; tapped, it toggles) and Escape are
+caught on the window in the capture phase while the chip is drawn, which is for the shown thread
+only. Leaving the thread mid-recording ends it, and the text lands in that thread's draft.
+
+The window grants the page the microphone (`allow_microphone` in `src-tauri/src/main.rs`; nothing
+else is granted, and plugins' iframes, of another origin, stay off it). On Linux WebKitGTK records
+and encodes through GStreamer: the dev shell and the Nix package carry `gst-plugins-base`, `-good`
+and `-bad` (MediaRecorder runs `uritranscodebin` from bad); without them `MediaRecorder` offers no
+type and the chip stays away, or with some missing a recording cannot be finished and says so after
+5 s. To try it on a virtual display, a debug build started with `QCC_MOCK_MICROPHONE=1` records
+WebKit's mock device (a tone) instead of a microphone; the `provider-echo` plugin with its
+`transcribe` setting on (`qcc plugin set provider-echo transcribe true`) turns any recording into
+`heard <n> bytes of <type>` without a service. Keep the real audio server out of reach there
+(`PULSE_SERVER=unix:/nonexistent`): without the mock, WebKit may still open a device through ALSA.
 
 ## In a browser
 

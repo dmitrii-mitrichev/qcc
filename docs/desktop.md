@@ -248,6 +248,24 @@ as a markdown quote (`> ` before every line) after whatever is typed there, a bl
 and leaves the caret under the quote. The button goes away with the selection, on scrolling, on
 Escape or on a click elsewhere.
 
+**Voice input.** The microphone button beside the paperclip dictates into the composer: click it,
+talk, and click it again (the button shows how long it has been recording), or hold
+**Ctrl+Shift+Space** (Cmd+Shift+Space on macOS) while you talk and let go; a short tap of the
+shortcut starts a recording and a second tap ends it. Escape drops the recording. While the
+recording is turned into text the button spins; the text then goes in at the cursor, replacing
+any selection, and nothing is sent by itself. A recording stops by itself after three minutes.
+What went wrong (no microphone, access refused, no speech heard, the sign-in rejected) is said in
+a few words beside the button. The recording is turned into text by a plugin with the
+`transcription` permission: the bundled **Codex voice input** sends it to OpenAI through your Codex
+sign-in (`~/.codex/auth.json`: a ChatGPT sign-in or an API key), the way Codex's own voice input
+does, so it shows only while you are signed in to Codex (`codex login`) and the session has not
+expired. OpenAI may keep the recording for a while on its side. Turning the plugin off in the
+settings takes voice input away. The button is not shown where the page cannot record: in the
+browser app over plain HTTP (browsers give the microphone only to HTTPS and `localhost`; see
+[Remote access](remote-access.md)), or on Linux without the GStreamer plugins WebKitGTK records
+with (base, good and bad; the Nix package and the `.deb` bring them). Like the other chips, the
+button is a block (**Voice input**) the layout can move or hide.
+
 **Notes** are for reading a long reply and saving up remarks and questions while you read, rather
 than writing one reply at the end. The note button under a reply (beside copy) leaves a note on the
 whole reply; **Note** beside **Reply** over a selection leaves one on the selected passage. A note

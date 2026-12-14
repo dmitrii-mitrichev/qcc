@@ -19,6 +19,7 @@
   glib-networking,
   librsvg,
   openssl,
+  gst_all_1,
   qcc,
   src,
   version,
@@ -66,6 +67,14 @@ rustPlatform.buildRustPackage (finalAttrs: {
     glib-networking
     librsvg
     openssl
+    # Voice input: WebKitGTK records the microphone and encodes (MediaRecorder) through
+    # GStreamer, and finds no device at all without these. wrapGAppsHook3 puts them on
+    # GST_PLUGIN_SYSTEM_PATH_1_0. base: appsink, encodebin, opus; good: pulsesrc (PipeWire
+    # serves it too), webm and mp4 muxers; bad: uritranscodebin, which MediaRecorder runs.
+    gst_all_1.gstreamer
+    gst_all_1.gst-plugins-base
+    gst_all_1.gst-plugins-good
+    gst_all_1.gst-plugins-bad
   ];
 
   doCheck = false;

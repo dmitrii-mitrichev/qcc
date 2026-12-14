@@ -10,7 +10,7 @@ import { CompletionList, useCompletion } from "../../ui/kit/Completion";
 import { type ThreadContext, useUi } from "../../ui/registry";
 import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
-import { listenComposer, readDraft, saveDraft } from "./composerInput";
+import { insertAt, listenComposer, readDraft, saveDraft } from "../../state/composerInput";
 import { composeMessage } from "../../state/notes";
 import { clearNotes, useThreadNotes } from "./threadNotes";
 import { ComposerNotes } from "./Notes";
@@ -92,23 +92,37 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
 
   useEffect(() => input.current?.focus(), []);
 
-  // Text inserted from the timeline (a quote) goes at the end, and so does the caret.
-  const caretToEnd = useRef(false);
+  // Text another module puts in (a quote) goes at the end, and so does the caret; inserted text
+  // (what was dictated) goes in at the caret, which stays right after it.
+  const caretTo = useRef<number | "end" | null>(null);
   useEffect(
     () =>
-      listenComposer(thread.id, (change) => {
-        caretToEnd.current = true;
-        setText(change);
+      listenComposer(thread.id, (edit) => {
+        if (edit.kind === "change") {
+          caretTo.current = "end";
+          setText(edit.change);
+          return;
+        }
+        const element = input.current;
+        setText((current) => {
+          const start = element?.selectionStart ?? current.length;
+          const end = element?.selectionEnd ?? current.length;
+          const placed = insertAt(current, start, end, edit.text);
+          caretTo.current = placed.caret;
+          return placed.text;
+        });
       }),
     [thread.id],
   );
   useEffect(() => {
     const element = input.current;
-    if (!caretToEnd.current || !element) return;
-    caretToEnd.current = false;
+    const target = caretTo.current;
+    if (target === null || !element) return;
+    caretTo.current = null;
     element.focus();
-    element.setSelectionRange(text.length, text.length);
-    element.scrollTop = element.scrollHeight;
+    const caret = target === "end" ? text.length : target;
+    element.setSelectionRange(caret, caret);
+    if (target === "end") element.scrollTop = element.scrollHeight;
   }, [text]);
 
   const send = async (mode: SendMode) => {

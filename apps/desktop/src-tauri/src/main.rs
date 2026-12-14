@@ -22,6 +22,7 @@ use qcc_protocol::{PROTOCOL_VERSION, paths};
 use serde::Serialize;
 use serde_json::Value;
 use tauri::http::{Response, StatusCode, header};
+use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, Emitter, Manager, State};
 
 const NOT_CONNECTED: i32 = -1;
@@ -309,6 +310,35 @@ fn keep_gpu_rendering_on_nvidia() {
     }
 }
 
+/// Voice input records in the page. WebKitGTK asks the embedder and, unanswered, refuses; it never
+/// asks the user itself. Plugins' views live in iframes of another origin, which the permissions
+/// policy keeps off the microphone, so only the app's own page gets it. Nothing else is granted.
+fn allow_microphone<R: tauri::Runtime>(
+    _: tauri::Webview<R>,
+    kind: PermissionKind,
+) -> PermissionResponse {
+    match kind {
+        PermissionKind::Microphone => PermissionResponse::Allow,
+        _ => PermissionResponse::Default,
+    }
+}
+
+/// `QCC_MOCK_MICROPHONE=1` in a debug build: WebKitGTK's mock capture devices, which record a
+/// tone, so voice input can be tried on a virtual display without touching a real microphone.
+#[cfg(all(target_os = "linux", debug_assertions))]
+fn mock_microphone(app: &tauri::App) {
+    if std::env::var_os("QCC_MOCK_MICROPHONE").is_none() {
+        return;
+    }
+    let Some(window) = app.get_webview_window("main") else { return };
+    let _ = window.with_webview(|webview| {
+        use webkit2gtk::{SettingsExt, WebViewExt};
+        if let Some(settings) = webview.inner().settings() {
+            settings.set_enable_mock_capture_devices(true);
+        }
+    });
+}
+
 fn main() {
     #[cfg(target_os = "linux")]
     keep_gpu_rendering_on_nvidia();
@@ -329,7 +359,10 @@ fn main() {
                 responder.respond(serve_asset(&daemon, &plugin, &path).await);
             });
         })
+        .on_permission_request(allow_microphone)
         .setup(move |app| {
+            #[cfg(all(target_os = "linux", debug_assertions))]
+            mock_microphone(app);
             tauri::async_runtime::spawn(keep_connected(app.handle().clone(), daemon));
             Ok(())
         })

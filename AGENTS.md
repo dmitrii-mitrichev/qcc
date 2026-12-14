@@ -170,7 +170,8 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vit
     по умолчанию разрешает всё — это не обязательно баг моста;
   - внутри сессий Codex `PATH` пересобирается login-шеллом, поэтому агентам передаётся `QCC_BIN`.
 - **GUI** проверяйте на виртуальном дисплее, а не на экране пользователя: `Xvfb :99`,
-  `DISPLAY=:99 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1`,
+  `DISPLAY=:99 GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 WEBKIT_DISABLE_COMPOSITING_MODE=1
+  WEBKIT_DISABLE_DMABUF_RENDERER=1` (без последней окно остаётся пустым),
   `WAYLAND_DISPLAY` снят, свой `QCC_DATA_DIR`. Скриншоты и ввод — `imagemagick`/`xdotool` через
   `nix shell` с ревизией nixpkgs из `flake.lock`.
 
