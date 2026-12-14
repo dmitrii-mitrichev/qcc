@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 use qcc_plugin_sdk::ui::{self, Node, Tone};
 
 use crate::import::{Candidate, Link, Plan, Skipped};
-use crate::memory::{Caller, Edit, Memory, action_name, date, shorten};
-use crate::model::{Confidence, Entry, Event, Kind, Scope, Status};
+use crate::memory::{Caller, Edit, Memory, NewEntry, Relation, date, shorten};
+use crate::model::{Action, Confidence, Entry, Event, Kind, Scope, Status};
 use crate::store::Backend;
 
 pub const VIEW: &str = "memory";
@@ -43,6 +43,8 @@ pub enum Mode {
     Read,
     Edit,
     Retract,
+    /// Writing a new entry, in place of an open one.
+    Add,
 }
 
 /// What the screen shows of an import.
@@ -205,6 +207,23 @@ pub fn act<B: Backend>(
             screen.mode = Mode::Read;
             Ok(None)
         }
+        "add" => {
+            screen.tab = Tab::Entries;
+            screen.selected = None;
+            screen.mode = Mode::Add;
+            Ok(None)
+        }
+        "add-save" => new_from(value).and_then(|(project, new)| {
+            let caller = Caller { project, ..caller.clone() };
+            match memory.save(&caller, new) {
+                Ok(answer) => {
+                    screen.mode = Mode::Read;
+                    screen.selected = answer.data["entry"]["id"].as_str().map(str::to_owned);
+                    Ok(Some(answer.message))
+                }
+                Err(error) => Err(refused_as_alike(&error).unwrap_or(error)),
+            }
+        }),
         "edit" => {
             screen.mode = Mode::Edit;
             Ok(None)
@@ -272,6 +291,51 @@ pub fn act<B: Backend>(
     None
 }
 
+/// A new entry from the add form's fields, as JSON, with the project it goes to.
+fn new_from(value: &str) -> Result<(Option<String>, NewEntry), String> {
+    let fields: BTreeMap<String, String> =
+        serde_json::from_str(value).map_err(|error| format!("cannot read the form: {error}"))?;
+    let get = |name: &str| fields.get(name).map(|value| value.trim()).unwrap_or("");
+    if get("title").is_empty() {
+        return Err("give it a title".into());
+    }
+    let whose = get("whose");
+    let (scope, project) = match whose {
+        "" | USER => (Scope::User, None),
+        key => (Scope::Project, Some(key.to_owned())),
+    };
+    let relation = if get("alike") == "new" { Relation::New } else { Relation::Unsaid };
+    let new = NewEntry {
+        scope,
+        kind: Kind::parse(get("kind"))?,
+        title: get("title").to_owned(),
+        body: get("body").to_owned(),
+        why: Some(get("why").to_owned()).filter(|why| !why.is_empty()),
+        tags: get("tags")
+            .split(',')
+            .map(str::trim)
+            .filter(|tag| !tag.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        refs: Vec::new(),
+        confidence: Confidence::Medium,
+        relation,
+    };
+    Ok((project, new))
+}
+
+/// The refusal of a save that resembles kept entries, said for this screen rather
+/// than for the CLI it names.
+fn refused_as_alike(error: &str) -> Option<String> {
+    let rest = error.strip_prefix("not saved: the memory already holds something alike:\n")?;
+    let alike: Vec<&str> = rest.lines().filter_map(|line| line.strip_prefix("- ")).collect();
+    Some(format!(
+        "Not saved: memory already holds something alike ({}). Edit that entry instead, or \
+         save this one as a new entry.",
+        alike.join("; ")
+    ))
+}
+
 /// An edit from the form's fields, as JSON.
 fn edit_from(value: &str) -> Result<Edit, String> {
     let fields: BTreeMap<String, String> =
@@ -291,48 +355,88 @@ fn edit_from(value: &str) -> Result<Edit, String> {
 }
 
 pub fn render<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Context) -> Node {
-    let total = memory.entries().filter(|entry| entry.is_active()).count();
-    let attention = memory.entries().filter(|entry| needs_attention(entry)).count();
-    let mut header = vec![ui::heading("Memory")];
-    let mut summary = vec![
-        ui::text(format!("One memory for every agent qcc runs: {total} active entries."))
-            .tone(Tone::Muted),
+    let mut nodes = vec![
+        ui::row([
+            ui::stack([
+                ui::heading("Memory"),
+                ui::text("Shared across all agents qcc runs").tone(Tone::Muted),
+            ]),
+            ui::spacer(),
+            ui::button("Add memory", "add").icon("plus").primary(),
+        ]),
+        ui::tabs(
+            [
+                ("entries", "Entries".to_owned()),
+                ("journal", "Journal".to_owned()),
+                ("import", "Import".to_owned()),
+                ("settings", "Settings".to_owned()),
+            ],
+            match screen.tab {
+                Tab::Entries => "entries",
+                Tab::Journal => "journal",
+                Tab::Import => "import",
+                Tab::Settings => "settings",
+            },
+            "tab",
+        ),
     ];
-    if attention > 0 {
-        summary.push(ui::badge(format!("{attention} need attention")).tone(Tone::Warning));
-        summary.push(ui::button("Show them", "attention").ghost());
-    }
-    header.push(ui::row(summary));
-    header.push(ui::tabs(
-        [
-            ("entries", "Entries".to_owned()),
-            ("journal", "Journal".to_owned()),
-            ("import", "Import".to_owned()),
-            ("settings", "Settings".to_owned()),
-        ],
-        match screen.tab {
-            Tab::Entries => "entries",
-            Tab::Journal => "journal",
-            Tab::Import => "import",
-            Tab::Settings => "settings",
-        },
-        "tab",
-    ));
     if let Some((error, message)) = &screen.notice {
         let tone = if *error { Tone::Danger } else { Tone::Success };
-        header.push(ui::row([
+        nodes.push(ui::row([
             ui::text(message).tone(tone),
+            ui::spacer(),
             ui::button("Dismiss", "dismiss").ghost(),
         ]));
     }
-    let body = match screen.tab {
-        Tab::Entries => entries_tab(screen, memory),
+    nodes.extend(match screen.tab {
+        Tab::Entries => entries_tab(screen, memory, context),
         Tab::Journal => journal_tab(memory),
         Tab::Import => import_tab(screen, context),
         Tab::Settings => settings_tab(context),
-    };
-    header.extend(body);
-    ui::stack(header)
+    });
+    ui::stack(nodes)
+}
+
+/// The user's entries, then each project's, as group titles: a project by the last
+/// part of its key, unless another project's ends the same.
+struct Places {
+    names: BTreeMap<String, String>,
+}
+
+impl Places {
+    fn of<'a>(keys: impl IntoIterator<Item = &'a str>) -> Self {
+        let keys: Vec<&str> = keys.into_iter().collect();
+        let short = |key: &str| {
+            key.trim_start_matches("path:")
+                .trim_end_matches('/')
+                .rsplit('/')
+                .next()
+                .unwrap_or(key)
+                .to_owned()
+        };
+        let names = keys
+            .iter()
+            .map(|key| {
+                let name = short(key);
+                let clash = keys.iter().filter(|other| short(other) == name).count() > 1;
+                ((*key).to_owned(), if clash { (*key).to_owned() } else { name })
+            })
+            .collect();
+        Self { names }
+    }
+
+    fn name<'a>(&'a self, key: &'a str) -> &'a str {
+        if key == USER { "Global" } else { self.names.get(key).map_or(key, String::as_str) }
+    }
+}
+
+/// Every project memory knows of, by key.
+fn projects<B: Backend>(memory: &Memory<B>) -> Vec<String> {
+    let mut keys: Vec<String> =
+        memory.entries().filter_map(|entry| entry.project.clone()).collect();
+    keys.sort();
+    keys.dedup();
+    keys
 }
 
 /// The whole memory, `user` and every project with entries, each with how many
@@ -343,34 +447,40 @@ fn scopes<B: Backend>(memory: &Memory<B>, current: &str) -> Vec<(String, String)
     if current != ALL {
         counts.entry(current.to_owned()).or_default();
     }
-    for entry in memory.entries().filter(|entry| entry.is_active()) {
-        let key = match entry.scope {
-            Scope::User => USER.to_owned(),
-            Scope::Project => entry.project.clone().unwrap_or_default(),
-        };
-        *counts.entry(key).or_default() += 1;
+    for project in projects(memory) {
+        counts.entry(project).or_default();
     }
-    for entry in memory.entries() {
-        if let Some(project) = &entry.project {
-            counts.entry(project.clone()).or_default();
-        }
+    for entry in memory.entries().filter(|entry| entry.is_active()) {
+        *counts.entry(whose(entry)).or_default() += 1;
     }
     let total: usize = counts.values().sum();
-    let mut scopes = vec![(ALL.to_owned(), format!("All: the user and every project ({total})"))];
+    let mut scopes = vec![(ALL.to_owned(), format!("All projects ({total})"))];
     let user = counts.remove(USER).unwrap_or(0);
-    scopes.push((USER.to_owned(), format!("The user, everywhere ({user})")));
+    scopes.push((USER.to_owned(), format!("Global: the user's ({user})")));
     for (key, count) in counts {
         scopes.push((key.clone(), format!("{key} ({count})")));
     }
     scopes
 }
 
-fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>) -> Vec<Node> {
+fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Context) -> Vec<Node> {
+    let total = memory.entries().filter(|entry| entry.is_active()).count();
+    let attention = memory.entries().filter(|entry| needs_attention(entry)).count();
+    let mut summary =
+        vec![ui::text(plural(total, "active entry", "active entries")).tone(Tone::Muted)];
+    if attention > 0 {
+        summary.push(ui::button(format!("{attention} need attention"), "attention").ghost());
+    }
+    summary.push(ui::spacer());
+    if let Some(last) = memory.events().last() {
+        summary.push(ui::time(last.at).label("Last updated"));
+    }
+
     let in_view: Vec<&Entry> =
         memory.entries().filter(|entry| in_scope(entry, &screen.scope)).collect();
     let count = |show: Show| in_view.iter().filter(|entry| shown(entry, show)).count();
-    let mut nodes = vec![ui::row([
-        ui::select("Whose", scopes(memory, &screen.scope), &screen.scope, "scope"),
+    let filters = ui::row([
+        ui::select("Project", scopes(memory, &screen.scope), &screen.scope, "scope"),
         ui::select(
             "Show",
             [
@@ -387,19 +497,23 @@ fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>) -> Vec<Node> {
             },
             "show",
         ),
-    ])];
-    let mut search_row =
-        vec![ui::input("Search titles and text", "Search", "search").value(&screen.query)];
-    if !screen.query.is_empty() {
-        search_row.push(ui::button("Clear", "clear-search").ghost());
-    }
-    nodes.push(ui::row(search_row));
+    ]);
+    let search = ui::input("Search memory…", "Search", "search").value(&screen.query).search();
 
-    if let Some(entry) = screen.selected.as_deref().and_then(|id| memory.get(id)) {
-        nodes.extend(entry_detail(screen, memory, entry));
-        nodes.push(ui::divider());
-    }
+    let master = ui::stack(entry_groups(screen, memory, &in_view));
+    let (label, detail) =
+        match (screen.mode, screen.selected.as_deref().and_then(|id| memory.get(id))) {
+            (Mode::Add, _) => ("New memory", Some(add_form(memory))),
+            (_, Some(entry)) => {
+                ("Memory entry", Some(entry_detail(screen, memory, context, entry)))
+            }
+            _ => ("Memory entry", None),
+        };
+    vec![ui::row(summary), filters, search, ui::split(master, detail, "close").label(label)]
+}
 
+/// The entries shown, the user's group first, then each project's.
+fn entry_groups<B: Backend>(screen: &Screen, memory: &Memory<B>, in_view: &[&Entry]) -> Vec<Node> {
     let mut listed: Vec<&Entry> =
         in_view.iter().copied().filter(|entry| shown(entry, screen.show)).collect();
     if !screen.query.trim().is_empty() {
@@ -409,42 +523,46 @@ fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>) -> Vec<Node> {
         listed.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then(a.id.cmp(&b.id)));
     }
     if listed.is_empty() {
-        nodes.extend(nothing_listed(screen, memory, in_view.len()));
-        return nodes;
+        return nothing_listed(screen, memory, in_view.len());
     }
     let more = listed.len().saturating_sub(ROWS);
     listed.truncate(ROWS);
-    let ids: Vec<String> = listed.iter().map(|entry| entry.id.clone()).collect();
-    let whole = screen.scope == ALL;
-    let rows: Vec<Vec<String>> = listed
+
+    let mut groups: BTreeMap<(bool, String), Vec<&Entry>> = BTreeMap::new();
+    for entry in &listed {
+        groups.entry((entry.project.is_some(), whose(entry))).or_default().push(entry);
+    }
+    let places = Places::of(groups.keys().map(|(_, key)| key.as_str()));
+    let mut nodes: Vec<Node> = groups
         .iter()
-        .map(|entry| {
-            let mut row = vec![entry.kind.name().to_owned(), shorten(&entry.title, 140)];
-            if whole {
-                row.push(whose(entry));
+        .map(|((project, key), entries)| {
+            let mut list = ui::list(entries.iter().map(|entry| entry_item(entry)));
+            if let Some(selected) = &screen.selected {
+                list = list.selected(selected);
             }
-            row.extend([
-                source_line(entry),
-                date(entry.updated_at)[..10].to_owned(),
-                status_line(entry),
-            ]);
-            row
+            ui::group(places.name(key), [list])
+                .icon(if *project { "folder" } else { "globe" })
+                .count(entries.len().to_string())
         })
         .collect();
-    let mut columns = vec!["Kind", "Title"];
-    if whole {
-        columns.push("Whose");
-    }
-    columns.extend(["Source", "Changed", "Status"]);
-    let mut table = ui::table(columns, rows).on_row("open", ids);
-    if let Some(selected) = &screen.selected {
-        table = table.selected(selected);
-    }
-    nodes.push(table);
     if more > 0 {
         nodes.push(ui::text(format!("… {more} more; search to narrow them.")).tone(Tone::Muted));
     }
     nodes
+}
+
+fn entry_item(entry: &Entry) -> Node {
+    let mut meta = vec![ui::badge(kind_label(entry.kind))];
+    if needs_attention(entry) {
+        meta.push(ui::badge(status_label(entry)).tone(Tone::Warning));
+    } else if !entry.is_active() {
+        meta.push(ui::badge(status_label(entry)));
+    }
+    let item = ui::item(shorten(&entry.title, 140))
+        .meta(meta)
+        .at(entry.updated_at)
+        .on_click("open", &entry.id);
+    if entry.is_active() || entry.status == Status::Suspect { item } else { item.dimmed() }
 }
 
 /// Why the list is empty, and where the entries are if they are elsewhere.
@@ -487,25 +605,43 @@ fn whose(entry: &Entry) -> String {
     }
 }
 
-fn status_line(entry: &Entry) -> String {
-    let mut status = entry.status.name().to_owned();
-    if entry.is_active() && !entry.links.contradicts.is_empty() {
-        status = "contradicts".to_owned();
-    }
-    format!("{status}, {}", entry.confidence.name())
+fn plural(count: usize, one: &str, many: &str) -> String {
+    if count == 1 { format!("1 {one}") } else { format!("{count} {many}") }
 }
 
-/// Who wrote it: the thread and its agent, or the agent's memory it came from.
-fn source_line(entry: &Entry) -> String {
-    let source = &entry.source;
-    match (&source.import, &source.provider, &source.thread) {
-        (Some(_), Some(provider), _) => format!("imported from {provider}"),
-        (_, Some(provider), Some(thread)) => format!("{provider}, {}", short_thread(thread)),
-        (_, None, Some(thread)) => short_thread(thread),
-        (_, Some(provider), None) => provider.clone(),
-        // Saved outside any thread: through the CLI or this screen.
-        _ => "by hand".to_owned(),
+fn capitalized(name: &str) -> String {
+    let mut chars = name.chars();
+    chars.next().map_or(String::new(), |first| first.to_uppercase().chain(chars).collect())
+}
+
+fn kind_label(kind: Kind) -> String {
+    capitalized(kind.name())
+}
+
+fn status_label(entry: &Entry) -> String {
+    if entry.is_active() && !entry.links.contradicts.is_empty() {
+        return "Contradicts another".to_owned();
     }
+    capitalized(entry.status.name())
+}
+
+fn status_tone(entry: &Entry) -> Tone {
+    if needs_attention(entry) {
+        Tone::Warning
+    } else if entry.is_active() {
+        Tone::Success
+    } else {
+        Tone::Muted
+    }
+}
+
+/// The agent a provider id names, as the Import tab lists it.
+fn agent_name<'a>(context: &'a Context, provider: &'a str) -> &'a str {
+    context
+        .importers
+        .iter()
+        .find(|(id, _)| id == provider)
+        .map_or(provider, |(_, name)| name.as_str())
 }
 
 fn short_thread(thread: &str) -> String {
@@ -513,62 +649,26 @@ fn short_thread(thread: &str) -> String {
     format!("thr_{}…", &id[..id.len().min(8)])
 }
 
-fn entry_detail<B: Backend>(screen: &Screen, memory: &Memory<B>, entry: &Entry) -> Vec<Node> {
-    let mut nodes = vec![ui::row([
+fn entry_detail<B: Backend>(
+    screen: &Screen,
+    memory: &Memory<B>,
+    context: &Context,
+    entry: &Entry,
+) -> Node {
+    let key = whose(entry);
+    let places = Places::of([key.as_str()]);
+    let mut nodes = vec![
         ui::heading(&entry.title),
-        ui::badge(entry.kind.name()),
-        ui::badge(status_line(entry)).tone(if needs_attention(entry) {
-            Tone::Warning
-        } else if entry.is_active() {
-            Tone::Success
-        } else {
-            Tone::Muted
-        }),
-    ])];
-    let mut facts: Vec<(String, String)> = vec![("Entry".into(), entry.id.clone())];
-    facts.push((
-        "Whose".into(),
-        entry.project.clone().unwrap_or_else(|| "the user, in every project".into()),
-    ));
-    facts.push(("Source".into(), source_line(entry)));
-    if let Some(import) = &entry.source.import {
-        facts.push(("Imported from".into(), import.origin.clone()));
-    }
-    if let Some(session) = &entry.source.session {
-        facts.push(("Agent's session".into(), session.clone()));
-    }
-    facts.push(("Saved".into(), date(entry.created_at)));
-    if entry.updated_at != entry.created_at {
-        facts.push(("Changed".into(), date(entry.updated_at)));
-    }
-    if entry.confirmations > 0 {
-        facts.push(("Confirmed".into(), format!("{} times", entry.confirmations)));
-    }
-    if entry.uses > 0 {
-        facts.push(("Read".into(), format!("{} times", entry.uses)));
-    }
-    if !entry.tags.is_empty() {
-        facts.push(("Tags".into(), entry.tags.join(", ")));
-    }
-    if !entry.refs.is_empty() {
-        facts.push(("Refers to".into(), entry.refs.join(", ")));
-    }
-    if let Some(reason) = &entry.reason {
-        facts.push(("Retracted because".into(), reason.clone()));
-    }
-    if let Some(by) = &entry.links.superseded_by {
-        facts.push(("Replaced by".into(), by.clone()));
-    }
-    if !entry.links.supersedes.is_empty() {
-        facts.push(("Replaces".into(), entry.links.supersedes.join(", ")));
-    }
-    if !entry.links.contradicts.is_empty() {
-        facts.push(("Contradicts".into(), entry.links.contradicts.join(", ")));
-    }
-    nodes.push(ui::key_values(facts));
-    if let Some(thread) = &entry.source.thread {
-        nodes.push(ui::link("Open the thread that saved it", thread, None, None));
-    }
+        ui::row([
+            ui::text(places.name(&key))
+                .icon(if entry.project.is_some() { "folder" } else { "globe" })
+                .tone(Tone::Muted),
+            ui::badge(kind_label(entry.kind)),
+            ui::spacer(),
+            ui::status(status_label(entry)).tone(status_tone(entry)),
+        ]),
+        ui::divider(),
+    ];
 
     match screen.mode {
         Mode::Edit => {
@@ -598,58 +698,236 @@ fn entry_detail<B: Backend>(screen: &Screen, memory: &Memory<B>, entry: &Entry) 
                 ],
             ));
             nodes.push(ui::row([ui::button("Cancel", "cancel").ghost()]));
+            return ui::stack(nodes);
         }
         Mode::Retract => {
             nodes.push(ui::text("Why is it wrong? The reason stays in the journal."));
             nodes.push(ui::input("It no longer holds because…", "Retract", "retract"));
             nodes.push(ui::row([ui::button("Cancel", "cancel").ghost()]));
+            return ui::stack(nodes);
         }
-        Mode::Read => {
-            if !entry.body.is_empty() {
-                nodes.push(ui::markdown(&entry.body));
-            }
-            if let Some(why) = &entry.why {
-                nodes.push(ui::markdown(format!("**Why:** {why}")));
-            }
-            let mut buttons = vec![ui::button("Edit", "edit")];
-            if entry.is_active() || entry.status == Status::Suspect {
-                buttons.push(ui::button("Confirm", "confirm").value(&entry.id));
-                buttons.push(ui::button("Retract", "ask-retract").danger());
-            } else {
-                buttons.push(ui::button("Restore", "restore").value(&entry.id).primary());
-            }
-            buttons.push(ui::button("Close", "close").ghost());
-            nodes.push(ui::row(buttons));
-        }
+        Mode::Read | Mode::Add => {}
     }
+
+    let mut content =
+        vec![ui::markdown(if entry.body.is_empty() { &entry.title } else { &entry.body })];
+    if let Some(why) = &entry.why {
+        content.push(ui::markdown(format!("**Why:** {why}")));
+    }
+    nodes.push(ui::section("Content", [ui::card(content)]));
+    nodes.push(ui::section("Source", source(context, entry)));
+
+    let mut facts: Vec<(String, String)> =
+        vec![("Last updated".into(), format!("{} UTC", date(entry.updated_at)))];
+    if entry.updated_at != entry.created_at {
+        facts.push(("Saved".into(), format!("{} UTC", date(entry.created_at))));
+    }
+    facts.push((
+        "Scope".into(),
+        entry.project.clone().unwrap_or_else(|| "the user, in every project".into()),
+    ));
+    facts.push(("Confidence".into(), entry.confidence.name().into()));
+    if entry.confirmations > 0 {
+        facts.push(("Confirmed".into(), format!("{} times", entry.confirmations)));
+    }
+    if entry.uses > 0 {
+        facts.push(("Read".into(), format!("{} times", entry.uses)));
+    }
+    if !entry.tags.is_empty() {
+        facts.push(("Tags".into(), entry.tags.join(", ")));
+    }
+    if !entry.refs.is_empty() {
+        facts.push(("Refers to".into(), entry.refs.join(", ")));
+    }
+    if let Some(reason) = &entry.reason {
+        facts.push(("Retracted because".into(), reason.clone()));
+    }
+    if let Some(by) = &entry.links.superseded_by {
+        facts.push(("Replaced by".into(), by.clone()));
+    }
+    if !entry.links.supersedes.is_empty() {
+        facts.push(("Replaces".into(), entry.links.supersedes.join(", ")));
+    }
+    if !entry.links.contradicts.is_empty() {
+        facts.push(("Contradicts".into(), entry.links.contradicts.join(", ")));
+    }
+    facts.push(("Entry".into(), entry.id.clone()));
+    nodes.push(ui::key_values(facts));
+
+    let mut buttons = vec![ui::button("Edit", "edit").icon("pencil")];
+    if entry.is_active() || entry.status == Status::Suspect {
+        buttons.push(ui::button("Confirm", "confirm").value(&entry.id).icon("check"));
+        buttons.push(ui::spacer());
+        buttons.push(ui::button("Retract", "ask-retract").icon("trash-2").ghost());
+    } else {
+        buttons
+            .push(ui::button("Restore", "restore").value(&entry.id).icon("rotate-ccw").primary());
+    }
+    nodes.push(ui::row(buttons));
+
     let history: Vec<&Event> = memory.history(&entry.id);
     if !history.is_empty() {
-        nodes.push(ui::text("History").tone(Tone::Muted));
-        nodes.extend(history.iter().rev().map(|event| event_row(memory, event)));
+        let events = history.iter().rev().map(|event| event_node(memory, event, false));
+        nodes.push(
+            ui::group("History", [ui::timeline(events)])
+                .icon("history")
+                .count(history.len().to_string())
+                .collapsed(),
+        );
+    }
+    ui::stack(nodes)
+}
+
+/// Who wrote it: the thread that saved it, the agent's memory it came from, or
+/// the user.
+fn source(context: &Context, entry: &Entry) -> Vec<Node> {
+    let source = &entry.source;
+    let mut nodes = Vec::new();
+    match (&source.import, &source.provider, &source.thread) {
+        (Some(import), provider, _) => {
+            let from = provider.as_deref().map_or("an agent", |id| agent_name(context, id));
+            nodes.push(ui::text(format!("Imported from {from}'s own memory")).tone(Tone::Muted));
+            nodes.push(ui::code(&import.origin));
+        }
+        (None, provider, Some(thread)) => {
+            let by = provider
+                .as_deref()
+                .map_or("an agent".to_owned(), |id| agent_name(context, id).to_owned());
+            nodes.push(ui::text(format!("Saved by {by}")).tone(Tone::Muted));
+            nodes.push(ui::link(short_thread(thread), thread, None, None).chip());
+        }
+        (None, Some(provider), None) => {
+            nodes.push(
+                ui::text(format!("Saved by {}", agent_name(context, provider))).tone(Tone::Muted),
+            );
+        }
+        // Saved outside any thread: through the CLI or this screen.
+        (None, None, None) => nodes.push(ui::text("Saved by hand").tone(Tone::Muted)),
+    }
+    if let Some(session) = &source.session {
+        nodes.push(ui::text(format!("Agent's session {session}")).tone(Tone::Muted));
     }
     nodes
 }
 
-fn event_row<B: Backend>(memory: &Memory<B>, event: &Event) -> Node {
-    let by = match &event.thread {
-        Some(thread) => format!(" by {}", short_thread(thread)),
-        None => String::new(),
-    };
-    let reason = event.reason.as_deref().map_or(String::new(), |reason| format!(" ({reason})"));
-    let what = match event.changes.as_slice() {
-        [one] => shorten(&one.after.title, 90),
-        many => format!("{} entries", many.len()),
-    };
-    let mut row = vec![
-        ui::badge(format!("ev_{}", event.seq)),
-        ui::text(format!("{} · {}{by}{reason}: {what}", date(event.at), action_name(event.action))),
-    ];
-    if memory.is_undone(event.seq) {
-        row.push(ui::badge("undone").tone(Tone::Muted));
-    } else if !matches!(event.action, crate::model::Action::Undone(_)) {
-        row.push(ui::button("Undo", "undo").value(event.seq.to_string()).ghost());
+fn add_form<B: Backend>(memory: &Memory<B>) -> Node {
+    let mut whose = vec![(USER.to_owned(), "Global: every project".to_owned())];
+    whose.extend(projects(memory).into_iter().map(|key| (key.clone(), key)));
+    ui::stack([
+        ui::text(
+            "What agents should know from now on. Agents see the title in the index every \
+             session starts with, and read the text when it matters.",
+        )
+        .tone(Tone::Muted),
+        ui::form(
+            "add",
+            "Save",
+            "add-save",
+            [
+                ui::field("title", "Title", "").placeholder("One line: what to remember"),
+                ui::field("body", "Text", "").multiline(),
+                ui::field("why", "Why", "")
+                    .multiline()
+                    .placeholder("How it is known, or why it matters"),
+                ui::row([
+                    ui::choice_field("whose", "Whose", whose, USER),
+                    ui::choice_field(
+                        "kind",
+                        "Kind",
+                        Kind::NAMES[..4].iter().map(|name| (*name, *name)),
+                        Kind::Preference.name(),
+                    ),
+                ]),
+                ui::field("tags", "Tags, comma-separated", ""),
+                ui::choice_field(
+                    "alike",
+                    "If memory holds something alike",
+                    [("check", "Do not save; show what"), ("new", "Save it as a new entry")],
+                    "check",
+                ),
+            ],
+        ),
+        ui::row([ui::button("Cancel", "cancel").ghost()]),
+    ])
+}
+
+/// What an event did, as the journal shows it: a label, an icon and a tone.
+fn event_look(action: Action) -> (&'static str, &'static str, Option<Tone>) {
+    match action {
+        Action::Saved => ("Saved", "plus", Some(Tone::Success)),
+        Action::Updated => ("Updated", "pencil", Some(Tone::Warning)),
+        Action::Confirmed => ("Confirmed", "check", Some(Tone::Success)),
+        Action::Retracted => ("Retracted", "trash-2", Some(Tone::Danger)),
+        Action::Restored => ("Restored", "rotate-ccw", None),
+        Action::Undone(_) => ("Undo", "undo-2", None),
+        Action::Imported => ("Imported", "download", None),
     }
-    ui::row(row)
+}
+
+/// One event of the journal or of an entry's history; `places` badges the
+/// scopes it touched.
+fn event_node<B: Backend>(memory: &Memory<B>, event: &Event, places: bool) -> Node {
+    let (label, icon, tone) = event_look(event.action);
+    let mut content = Vec::new();
+    match event.changes.as_slice() {
+        [] => {}
+        [one] => match (&one.before, event.action) {
+            (Some(before), Action::Updated) if before.text() != one.after.text() => {
+                content.push(ui::text(shorten(&one.after.title, 140)));
+                content.push(ui::diff(before.text(), one.after.text()));
+            }
+            _ => content.push(ui::text(shorten(&one.after.title, 140))),
+        },
+        many => {
+            content.push(
+                ui::text(plural(many.len(), "memory entry", "memory entries")).tone(Tone::Muted),
+            );
+        }
+    }
+    if let Some(reason) = &event.reason {
+        content.push(ui::text(format!("Because: {reason}")).tone(Tone::Muted));
+    }
+    let mut details = vec![ui::text(format!("ev_{} · {} UTC", event.seq, date(event.at)))];
+    if let Action::Undone(seq) = event.action {
+        details.push(ui::text(format!("Took back ev_{seq}")));
+    }
+    if let Some(thread) = &event.thread {
+        details.push(ui::row([
+            ui::text("By").tone(Tone::Muted),
+            ui::link(short_thread(thread), thread, None, None).chip(),
+        ]));
+    }
+    if event.changes.len() > 1 {
+        details.extend(event.changes.iter().take(ROWS).map(|change| {
+            ui::text(format!("{} · {}", change.after.id, shorten(&change.after.title, 100)))
+        }));
+    } else if let Some(change) = event.changes.first() {
+        details.push(ui::text(format!("Entry {}", change.after.id)));
+    }
+
+    let undone = memory.is_undone(event.seq);
+    let actions = if undone {
+        vec![ui::text("Undone").tone(Tone::Muted)]
+    } else if matches!(event.action, Action::Undone(_)) {
+        Vec::new()
+    } else {
+        vec![ui::button("Undo", "undo").value(event.seq.to_string()).icon("undo-2").ghost()]
+    };
+
+    let mut node =
+        ui::event(label, content).icon(icon).at(event.at).details(details).actions(actions);
+    if let Some(tone) = tone {
+        node = node.tone(tone);
+    }
+    if places {
+        let mut keys: Vec<String> =
+            event.changes.iter().map(|change| whose(&change.after)).collect();
+        keys.sort();
+        keys.dedup();
+        let names = Places::of(keys.iter().map(String::as_str));
+        node = node.meta(keys.iter().take(3).map(|key| ui::badge(names.name(key))));
+    }
+    if undone { node.dimmed() } else { node }
 }
 
 fn journal_tab<B: Backend>(memory: &Memory<B>) -> Vec<Node> {
@@ -659,12 +937,14 @@ fn journal_tab<B: Backend>(memory: &Memory<B>) -> Vec<Node> {
     }
     let mut nodes = vec![
         ui::text(
-            "Every change, newest first. An undo is a change too; it works while the entries \
-         did not change since.",
+            "Every change to memory, newest first. An undo is a change too; it works while the \
+             entries did not change since.",
         )
         .tone(Tone::Muted),
+        ui::timeline(
+            events.iter().rev().take(JOURNAL_ROWS).map(|event| event_node(memory, event, true)),
+        ),
     ];
-    nodes.extend(events.iter().rev().take(JOURNAL_ROWS).map(|event| event_row(memory, event)));
     if events.len() > JOURNAL_ROWS {
         nodes.push(
             ui::text(format!(
@@ -678,25 +958,28 @@ fn journal_tab<B: Backend>(memory: &Memory<B>) -> Vec<Node> {
 }
 
 fn import_tab(screen: &Screen, context: &Context) -> Vec<Node> {
-    let mut nodes = vec![ui::markdown(
-        "Bring in what agents kept in their own memory before qcc kept it for them: Claude \
-         Code's `~/.claude/projects/*/memory` and Codex's `~/.codex/memories/MEMORY.md`. You see \
-         what goes where before anything is saved. Import as often as you like: what was \
-         imported or retracted before is left out, unless its import was undone.",
-    )];
+    let mut nodes = vec![
+        ui::text("Bring what agents kept in their own memory into qcc's shared memory."),
+        ui::text(
+            "You see what goes where before anything is saved. Import as often as you like: \
+             what was imported or retracted before is left out, unless its import was undone.",
+        )
+        .tone(Tone::Muted),
+    ];
     if context.importers.is_empty() {
         nodes.push(
             ui::text("No agent that qcc runs can read its memory for an import.").tone(Tone::Muted),
         );
     } else {
-        nodes.push(ui::row(context.importers.iter().map(|(id, name)| {
-            ui::button(format!("Preview import from {name}"), "import-preview").value(id)
+        nodes.push(ui::list(context.importers.iter().map(|(id, name)| {
+            ui::item(name).agent(id).description(import_source(id)).on_click("import-preview", id)
         })));
     }
     match &screen.import {
         ImportState::Idle => {}
         ImportState::Reading { provider } => {
-            nodes.push(ui::text(format!("Reading {provider}'s memory…")).tone(Tone::Muted));
+            let name = agent_name(context, provider);
+            nodes.push(ui::text(format!("Reading {name}'s memory…")).tone(Tone::Muted));
         }
         ImportState::Failed { message } => nodes.push(ui::text(message).tone(Tone::Danger)),
         ImportState::Done { message } => {
@@ -705,58 +988,109 @@ fn import_tab(screen: &Screen, context: &Context) -> Vec<Node> {
                 ui::button("Show the imported entries", "show-imported").primary()
             ]));
         }
-        ImportState::Ready { plan, .. } => nodes.extend(preview(plan)),
+        ImportState::Ready { plan, .. } => nodes.extend(preview(plan, context)),
     }
     nodes
 }
 
-fn preview(plan: &Plan) -> Vec<Node> {
-    let mut nodes = vec![ui::divider(), ui::text(plan.summary(false))];
-    if !plan.add.is_empty() {
+/// Where an agent keeps the memory an import reads.
+fn import_source(provider: &str) -> String {
+    match provider {
+        "claude-code" => "Import its memory: ~/.claude/projects/*/memory".to_owned(),
+        "codex" => "Import its memory: ~/.codex/memories/MEMORY.md".to_owned(),
+        _ => "Import existing agent memory".to_owned(),
+    }
+}
+
+fn preview(plan: &Plan, context: &Context) -> Vec<Node> {
+    let new = plan.add.iter().filter(|planned| planned.link == Link::New).count();
+    let linked = plan.add.len() - new;
+    let line = |label: &str, count: usize, tone: Option<Tone>| {
+        let mut number = ui::text(count.to_string());
+        if let Some(tone) = tone.filter(|_| count > 0) {
+            number = number.tone(tone);
+        }
+        ui::row([ui::text(label), ui::spacer(), number])
+    };
+    let name = agent_name(context, &plan.provider);
+    let mut nodes = vec![
+        ui::divider(),
+        ui::section(
+            format!("Import preview: {name}"),
+            [
+                ui::card([
+                    line("New entries", new, Some(Tone::Success)),
+                    line("Replace or contradict kept entries", linked, Some(Tone::Warning)),
+                    line("Left out: imported before, duplicates, gone", plan.skipped.len(), None),
+                    ui::divider(),
+                    line("To import", plan.add.len(), None),
+                ]),
+                ui::text(plan.summary(false)).tone(Tone::Muted),
+            ],
+        ),
+    ];
+    if plan.add.is_empty() {
+        nodes.push(ui::row([ui::button("Close", "import-cancel")]));
+    } else {
         nodes.push(ui::row([
-            ui::button(format!("Import {} entries", plan.add.len()), "import-apply").primary(),
+            ui::button(
+                format!("Import {}", plural(plan.add.len(), "entry", "entries")),
+                "import-apply",
+            )
+            .icon("download")
+            .primary(),
             ui::button("Cancel", "import-cancel").ghost(),
         ]));
-        let rows = plan.add.iter().take(ROWS).map(|planned| {
-            let note = match &planned.link {
-                Link::New => String::new(),
-                Link::Supersedes(id) => format!("replaces {id}"),
-                Link::Contradicts(id) => format!("contradicts {id}"),
-            };
-            vec![
-                planned.candidate.kind.name().to_owned(),
-                shorten(&planned.candidate.title, 120),
-                planned.project.clone().unwrap_or_else(|| "user".into()),
-                note,
-            ]
+        let places =
+            Places::of(plan.add.iter().map(|planned| planned.project.as_deref().unwrap_or(USER)));
+        let items = plan.add.iter().take(ROWS).map(|planned| {
+            let place = planned.project.as_deref().unwrap_or(USER);
+            let mut meta =
+                vec![ui::badge(kind_label(planned.candidate.kind)), ui::badge(places.name(place))];
+            match &planned.link {
+                Link::New => {}
+                Link::Supersedes(id) => {
+                    meta.push(ui::badge(format!("replaces {id}")).tone(Tone::Warning))
+                }
+                Link::Contradicts(id) => {
+                    meta.push(ui::badge(format!("contradicts {id}")).tone(Tone::Warning));
+                }
+            }
+            ui::item(shorten(&planned.candidate.title, 120)).meta(meta)
         });
-        nodes.push(ui::text("What goes where").tone(Tone::Muted));
-        nodes.push(ui::table(["Kind", "Title", "Goes to", "Note"], rows));
-    } else {
-        nodes.push(ui::row([ui::button("Close", "import-cancel")]));
+        nodes.push(
+            ui::group("What goes where", [ui::list(items)]).count(plan.add.len().to_string()),
+        );
     }
     if !plan.skipped.is_empty() {
-        nodes.push(ui::text(format!("Left out ({})", plan.skipped.len())).tone(Tone::Muted));
-        let rows = plan.skipped.iter().take(ROWS).map(|skipped| {
-            vec![
-                skipped.title.as_deref().map(|t| shorten(t, 90)).unwrap_or_default(),
-                skipped.reason.clone(),
-                skipped.origin.clone(),
-            ]
+        let items = plan.skipped.iter().take(ROWS).map(|skipped| {
+            ui::item(
+                skipped
+                    .title
+                    .as_deref()
+                    .map(|t| shorten(t, 90))
+                    .unwrap_or_else(|| skipped.origin.clone()),
+            )
+            .description(format!("{} · {}", skipped.reason, skipped.origin))
+            .dimmed()
         });
-        nodes.push(ui::table(["Title", "Why", "Where"], rows));
+        nodes.push(
+            ui::group("Left out", [ui::list(items)])
+                .count(plan.skipped.len().to_string())
+                .collapsed(),
+        );
     }
     nodes
 }
 
 fn settings_tab(context: &Context) -> Vec<Node> {
-    let native = if context.keep_native {
-        "keep: agents keep their own memory too"
+    let (native, native_value) = if context.keep_native {
+        ("Agents keep their own memory too, beside this one.", "Keep")
     } else {
-        "off: agents use only this memory"
+        ("Agents use only this memory; their own is switched off.", "Off")
     };
     let consolidators = if context.consolidators.is_empty() {
-        "none".to_owned()
+        "None chosen".to_owned()
     } else {
         context
             .consolidators
@@ -767,17 +1101,22 @@ fn settings_tab(context: &Context) -> Vec<Node> {
             .join("; ")
     };
     vec![
-        ui::key_values([
-            ("Agents' own memory", native.to_owned()),
-            ("Index size", format!("{} tokens", context.budget)),
-            ("Consolidators, in order", consolidators),
-        ]),
-        ui::text(
-            "The consolidator is a light model that will tidy memory up once a day: merge \
-             duplicates, replace what went stale, check what is flagged. It does not run yet; \
-             the list only says which model it will take first.",
-        )
-        .tone(Tone::Muted),
+        ui::section(
+            "Control",
+            [ui::list([
+                ui::item("Agents' own memory").description(native).trailing(native_value),
+                ui::item("Index size")
+                    .description("How much of memory every session starts with.")
+                    .trailing(format!("{} tokens", context.budget)),
+                ui::item("Consolidators, in order")
+                    .description(format!(
+                        "{consolidators}. A light model that will tidy memory up once a day: \
+                         merge duplicates, replace what went stale, check what is flagged. It \
+                         does not run yet."
+                    ))
+                    .trailing(context.consolidators.len().to_string()),
+            ])],
+        ),
         ui::settings("Change them in Settings"),
     ]
 }
@@ -829,7 +1168,7 @@ mod tests {
         let mut memory = memory();
         import_into_project(&mut memory);
         let page = shown(&Screen::default(), &memory);
-        assert!(page.contains("All: the user and every project (1)"), "{page}");
+        assert!(page.contains("All projects (1)"), "{page}");
         assert!(page.contains("Deploys go through Ansible"), "{page}");
         assert!(page.contains("github.com/o/p"), "{page}");
         assert!(!page.contains("Nothing here yet"), "{page}");
@@ -876,5 +1215,226 @@ mod tests {
         );
         assert!(screen.query.is_empty());
         assert!(shown(&screen, &memory).contains("Deploys go through Ansible"));
+    }
+
+    /// Every node of `kind` in a tree, wherever it hangs.
+    fn find(tree: &serde_json::Value, kind: &str) -> Vec<serde_json::Value> {
+        let mut found = Vec::new();
+        match tree {
+            serde_json::Value::Object(map) => {
+                if map.get("type").and_then(|t| t.as_str()) == Some(kind) {
+                    found.push(tree.clone());
+                }
+                for value in map.values() {
+                    found.extend(find(value, kind));
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    found.extend(find(item, kind));
+                }
+            }
+            _ => {}
+        }
+        found
+    }
+
+    fn tree(screen: &Screen, memory: &Memory<MemoryBackend>) -> serde_json::Value {
+        render(screen, memory, &context()).to_value()
+    }
+
+    fn save_user_preference(memory: &mut Memory<MemoryBackend>, title: &str) -> String {
+        let new = NewEntry {
+            scope: Scope::User,
+            kind: Kind::Preference,
+            title: title.into(),
+            body: String::new(),
+            why: None,
+            tags: Vec::new(),
+            refs: Vec::new(),
+            confidence: Confidence::Medium,
+            relation: Relation::New,
+        };
+        let caller = Caller {
+            now: NOW,
+            thread: Some("thr_01a24b7a37657292b2f2d8fc7e7ae1fe".into()),
+            provider: Some("claude-code".into()),
+            ..Caller::default()
+        };
+        let answer = memory.save(&caller, new).unwrap();
+        answer.data["entry"]["id"].as_str().unwrap().to_owned()
+    }
+
+    #[test]
+    fn entries_are_grouped_by_whose_the_user_first() {
+        let mut memory = memory();
+        import_into_project(&mut memory);
+        save_user_preference(&mut memory, "Delegate routine work to cheaper models");
+        let groups = find(&tree(&Screen::default(), &memory), "group");
+        let titles: Vec<&str> = groups.iter().map(|g| g["title"].as_str().unwrap()).collect();
+        assert_eq!(titles, ["Global", "p"]);
+        assert_eq!(
+            (groups[0]["icon"].as_str(), groups[0]["count"].as_str()),
+            (Some("globe"), Some("1"))
+        );
+        assert_eq!(groups[1]["icon"], "folder");
+        let items = find(&groups[0], "item");
+        assert_eq!(items[0]["title"], "Delegate routine work to cheaper models");
+        assert_eq!(items[0]["meta"][0]["text"], "Preference");
+        assert_eq!(
+            (items[0]["action"].as_str(), items[0]["at"].as_u64()),
+            (Some("open"), Some(NOW))
+        );
+    }
+
+    #[test]
+    fn an_open_entry_is_the_detail_of_the_split_with_the_thread_that_saved_it() {
+        let mut memory = memory();
+        let id = save_user_preference(&mut memory, "Small tasks: do them yourself");
+        let mut screen = Screen::default();
+        act(&mut screen, &mut memory, NOW, "open", Some(&id));
+        let page = tree(&screen, &memory);
+        let split = &find(&page, "split")[0];
+        assert_eq!(
+            (split["close"].as_str(), split["label"].as_str()),
+            (Some("close"), Some("Memory entry"))
+        );
+        assert_eq!(find(split, "list")[0]["selected"], id.as_str());
+        let detail = &split["detail"];
+        assert_eq!(find(detail, "heading")[0]["text"], "Small tasks: do them yourself");
+        assert_eq!(find(detail, "status")[0]["text"], "Active");
+        let chip = &find(detail, "link")[0];
+        assert_eq!(
+            (chip["thread"].as_str(), chip["chip"].as_bool()),
+            (Some("thr_01a24b7a37657292b2f2d8fc7e7ae1fe"), Some(true))
+        );
+        assert!(detail.to_string().contains("Saved by Claude Code"), "{detail}");
+
+        act(&mut screen, &mut memory, NOW, "close", None);
+        assert!(find(&tree(&screen, &memory), "split")[0].get("detail").is_none());
+    }
+
+    #[test]
+    fn the_journal_is_a_timeline_where_an_update_shows_its_diff_and_an_undone_event_recedes() {
+        let mut memory = memory();
+        let id = save_user_preference(&mut memory, "Delegate routine work to other agents");
+        let mut screen = Screen { selected: Some(id.clone()), ..Screen::default() };
+        let form = r#"{"title":"Delegate routine work to cheaper models"}"#;
+        act(&mut screen, &mut memory, NOW + 1, "save", Some(form));
+        act(&mut screen, &mut memory, NOW + 2, "undo", Some("2"));
+        assert_eq!(
+            screen.notice.as_ref().map(|(error, _)| *error),
+            Some(false),
+            "{:?}",
+            screen.notice
+        );
+        act(&mut screen, &mut memory, NOW, "tab", Some("journal"));
+        let events = find(&tree(&screen, &memory), "event");
+        let labels: Vec<&str> = events.iter().map(|e| e["label"].as_str().unwrap()).collect();
+        assert_eq!(labels, ["Undo", "Updated", "Saved"]);
+        assert_eq!(events[1]["dimmed"], true);
+        assert_eq!(events[1]["actions"][0]["text"], "Undone");
+        let diff = &find(&events[1], "diff")[0];
+        assert!(
+            diff["before"].as_str().unwrap().starts_with("Delegate routine work to other agents")
+        );
+        assert!(
+            diff["after"].as_str().unwrap().starts_with("Delegate routine work to cheaper models")
+        );
+        assert_eq!(events[1]["meta"][0]["text"], "Global");
+        let undo = &find(&events[2], "button")[0];
+        assert_eq!((undo["action"].as_str(), undo["value"].as_str()), (Some("undo"), Some("1")));
+        assert!(events[0].get("actions").is_some_and(|a| a.as_array().unwrap().is_empty()));
+        assert!(
+            find(&events[2], "text")
+                .iter()
+                .any(|t| t["text"].as_str().unwrap().starts_with("ev_1 "))
+        );
+    }
+
+    #[test]
+    fn add_memory_saves_an_entry_and_opens_it() {
+        let mut memory = memory();
+        import_into_project(&mut memory);
+        let mut screen = Screen::default();
+        act(&mut screen, &mut memory, NOW, "add", None);
+        let split = find(&tree(&screen, &memory), "split").remove(0);
+        assert_eq!(split["label"], "New memory");
+        let whose =
+            &find(&split["detail"], "field").into_iter().find(|f| f["name"] == "whose").unwrap();
+        assert!(whose.to_string().contains("github.com/o/p"), "{whose}");
+
+        act(&mut screen, &mut memory, NOW, "add-save", Some(r#"{"title":" "}"#));
+        assert_eq!(screen.notice, Some((true, "give it a title".to_owned())));
+        let form = r#"{"title":"Run phases back to back","body":"","why":"","whose":"github.com/o/p","kind":"preference","tags":"flow","alike":"check"}"#;
+        act(&mut screen, &mut memory, NOW, "add-save", Some(form));
+        let id = screen.selected.clone().expect("the new entry is open");
+        let entry = memory.get(&id).unwrap();
+        assert_eq!(
+            (entry.project.as_deref(), entry.kind, entry.tags.as_slice()),
+            (Some("github.com/o/p"), Kind::Preference, ["flow".to_owned()].as_slice())
+        );
+        assert_eq!(screen.mode, Mode::Read);
+
+        act(&mut screen, &mut memory, NOW, "add", None);
+        act(&mut screen, &mut memory, NOW, "add-save", Some(form));
+        let (error, message) = screen.notice.clone().unwrap();
+        assert!(
+            error && message.starts_with("Not saved: memory already holds something alike"),
+            "{message}"
+        );
+        assert_eq!(screen.mode, Mode::Add);
+    }
+
+    #[test]
+    fn the_import_tab_offers_agents_and_counts_what_a_plan_does() {
+        let memory = memory();
+        let candidate = Candidate {
+            origin: "p/memory/deploy.md".into(),
+            kind: Kind::Fact,
+            title: "Deploys go through Ansible".into(),
+            body: String::new(),
+            why: None,
+            tags: Vec::new(),
+            created_at: None,
+            session: None,
+            target: Ok(Target::Project("github.com/o/p".into())),
+        };
+        let skipped = vec![Skipped { origin: "x.md".into(), title: None, reason: "empty".into() }];
+        let plan = memory.plan_import("claude-code", vec![candidate], skipped.clone());
+        let screen = Screen {
+            tab: Tab::Import,
+            import: ImportState::Ready { candidates: Vec::new(), skipped, plan },
+            ..Screen::default()
+        };
+        let page = tree(&screen, &memory);
+        let agent = &find(&page, "item")[0];
+        assert_eq!(
+            (agent["agent"].as_str(), agent["action"].as_str(), agent["value"].as_str()),
+            (Some("claude-code"), Some("import-preview"), Some("claude-code"))
+        );
+        let card = &find(&page, "card")[0];
+        let numbers: Vec<String> = find(card, "row")
+            .iter()
+            .map(|row| row["children"][2]["text"].as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(numbers, ["1", "0", "1", "1"]);
+        assert!(
+            find(&page, "button")
+                .iter()
+                .any(|b| b["action"] == "import-apply" && b["label"] == "Import 1 entry")
+        );
+        let left_out = find(&page, "group").into_iter().find(|g| g["title"] == "Left out").unwrap();
+        assert_eq!(left_out["collapsed"], true);
+    }
+
+    #[test]
+    fn settings_show_the_values_the_plugin_has() {
+        let screen = Screen { tab: Tab::Settings, ..Screen::default() };
+        let page = tree(&screen, &memory());
+        let items = find(&page, "item");
+        let trailing: Vec<&str> = items.iter().map(|i| i["trailing"].as_str().unwrap()).collect();
+        assert_eq!(trailing, ["Off", "1500 tokens", "0"]);
+        assert_eq!(find(&page, "settings").len(), 1);
     }
 }

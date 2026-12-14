@@ -126,22 +126,27 @@ after. An undo is an event too, so nothing is lost.
 
 The plugin adds a **Memory** screen to the app, with four tabs:
 
-- **Entries.** Whose entries to look at: all of memory (the default, with a column saying whose
-  each entry is), the user's or one project's, with how many each has. If the chosen place has
-  none, the screen says how many are elsewhere and offers to show all of memory.
-  A filter (active, needing attention, retracted or replaced, all) and a search over titles and
-  text. The table shows each entry's kind, title, source (the agent and its thread), when it last
-  changed and its status. A click opens the entry: what it says, where it came from, a link to
-  the thread that saved it, and its history with **Undo** on each change. From there an entry can
-  be edited (title, text, why, kind, confidence, tags), confirmed, retracted with a reason or
-  restored.
-- **Journal.** The latest changes to all of memory, each with **Undo**.
-- **Import.** Takes over an agent's own memory, after a preview: see [Importing](#importing).
-  When it is done, **Show the imported entries** opens them in Entries.
+- **Entries.** The entries in groups that fold: **Global** (the user's, in every project) first,
+  then one group per project, each with how many it lists. Above them, how many entries are
+  active, when memory last changed, how many **need attention** (suspect ones and active ones that
+  contradict another; a click lists them), which project to look at (all of memory by default),
+  a filter (active, needing attention, retracted or replaced, all) and a search over titles and
+  text. If the chosen place has none, the screen says how many are elsewhere and offers to show all
+  of memory. A row shows an entry's title, kind and the day it last changed; retracted and
+  replaced ones are dimmed. A click opens the entry beside the list (on a phone, as a screen of its
+  own with a way back): what it says, whose it is and its status, where it came from with a chip
+  of the thread that saved it, and its history with **Undo** on each change. From there an entry
+  can be edited (title, text, why, kind, confidence, tags), confirmed, retracted with a reason or
+  restored. **Add memory** writes a new entry by hand, the user's or a project's; one that
+  resembles a kept entry is not saved unless asked to be.
+- **Journal.** The latest changes to all of memory, newest first under a heading per day: what
+  happened, to whose entries, the entry it changed (an edit shows the text before and after), and
+  **Undo**. An undone change stays, dimmed. Event numbers, entry ids and the thread that made a
+  change are under **Details**.
+- **Import.** Takes over an agent's own memory, after a preview that counts the new entries, those
+  that replace or contradict kept ones and what is left out: see [Importing](#importing). When it
+  is done, **Show the imported entries** opens them in Entries.
 - **Settings.** What the settings below are set to, with a button to the plugin's settings.
-
-Above the tabs, a counter shows how many entries **need attention**: suspect ones and active ones
-that contradict another. **Show them** lists them.
 
 The screen changes memory the way the commands do: every change is an event in the journal, made
 by no thread.
