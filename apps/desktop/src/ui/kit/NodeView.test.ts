@@ -114,7 +114,7 @@ const split = (detail?: unknown) => ({
 describe("plugin splits", () => {
   it("show the list and the detail side by side, the detail closing with its action", () => {
     const { container, onAction } = show(split({ type: "text", text: "The entry" }));
-    expect(container.querySelector("[data-slot=pn-split] aside")?.textContent).toContain("The entry");
+    expect(container.querySelector("[data-slot=pn-split][data-detail] aside")?.textContent).toContain("The entry");
     expect(container.textContent).toContain("Memory");
     expect(container.querySelectorAll("[data-slot=pn-item]")).toHaveLength(3);
     click(container.querySelector("button[aria-label=Close]"));

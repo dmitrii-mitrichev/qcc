@@ -57,7 +57,7 @@ function InputNode({ node, act, busy }: { node: Fields; act: NodeAction; busy: b
     return (
       <form
         role="search"
-        className="w-full max-w-3xl"
+        className="w-full"
         onSubmit={(event) => {
           event.preventDefault();
           act(action, text);
@@ -281,9 +281,9 @@ function ItemNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; de
       {open ? (
         <button
           type="button"
+          data-slot="pn-item-button"
           className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 py-2.5 text-left focus-visible:outline-none"
           aria-current={selected || undefined}
-          disabled={drawing.busy}
         >
           <ItemText title={title} description={description} meta={meta} />
         </button>
@@ -351,10 +351,15 @@ function DetailHeader({ node, drawing, narrow }: { node: Fields; drawing: Drawin
 function SplitNode({ node, drawing, depth, narrow }: { node: Fields; drawing: Drawing; depth: number; narrow: boolean }) {
   const detail = node.detail;
   const master = draw(node.master, drawing, depth + 1);
-  if (typeof detail !== "object" || detail === null) return <div className="min-w-0">{master}</div>;
+  if (typeof detail !== "object" || detail === null)
+    return (
+      <div className="min-w-0" data-slot="pn-split">
+        {master}
+      </div>
+    );
   if (narrow) return <SplitDetail node={node} drawing={drawing} depth={depth} narrow />;
   return (
-    <div className="flex min-w-0 items-start gap-5" data-slot="pn-split">
+    <div className="flex min-w-0 items-start gap-5" data-slot="pn-split" data-detail>
       <div className="min-w-0 flex-1">{master}</div>
       <aside
         aria-label={str(node.label)}
@@ -375,14 +380,20 @@ function SplitDetail({ node, drawing, depth, narrow }: { node: Fields; drawing: 
   );
 }
 
+function DetailsTrigger({ summary, open }: { summary: string; open: boolean }) {
+  return (
+    <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-0.5 self-start text-meta text-muted-foreground hover:text-foreground">
+      {summary}
+      <ChevronRightIcon aria-hidden className={cn("size-3.5", open && "rotate-90")} />
+    </CollapsibleTrigger>
+  );
+}
+
 function DetailsNode({ summary, children }: { summary: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col gap-1.5">
-      <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-0.5 self-start text-meta text-muted-foreground hover:text-foreground">
-        {summary}
-        <ChevronRightIcon aria-hidden className={cn("size-3.5", open && "rotate-90")} />
-      </CollapsibleTrigger>
+      <DetailsTrigger summary={summary} open={open} />
       <CollapsibleContent className="flex flex-col gap-1.5 text-meta">{children}</CollapsibleContent>
     </Collapsible>
   );
@@ -426,6 +437,7 @@ function DayHeading({ text }: { text: string }) {
 }
 
 function EventNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+  const [open, setOpen] = useState(false);
   const at = timeOf(node.at);
   const details = nodes(node.details, drawing, depth);
   const actions = nodes(node.actions, { ...drawing, small: true }, depth);
@@ -448,10 +460,14 @@ function EventNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; d
         </div>
         <div className="flex min-w-0 flex-col gap-1.5 text-sm">{nodes(node.children, drawing, depth)}</div>
         {(details.length > 0 || actions.length > 0) && (
-          <div className="flex min-w-0 items-start gap-2">
-            <div className="min-w-0 flex-1">{details.length > 0 && <DetailsNode summary="Details">{details}</DetailsNode>}</div>
-            {actions.length > 0 && <div className="flex flex-none items-center gap-1">{actions}</div>}
-          </div>
+          <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col gap-1.5">
+            <div className="flex min-h-6 min-w-0 items-center gap-2">
+              {details.length > 0 && <DetailsTrigger summary="Details" open={open} />}
+              <span className="flex-1" />
+              {actions.length > 0 && <div className="flex flex-none items-center gap-1 text-meta">{actions}</div>}
+            </div>
+            {details.length > 0 && <CollapsibleContent className="flex flex-col gap-1.5 text-meta">{details}</CollapsibleContent>}
+          </Collapsible>
         )}
       </div>
     </>
