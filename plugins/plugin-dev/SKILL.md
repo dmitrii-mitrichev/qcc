@@ -252,19 +252,24 @@ Each line: what, how in the SDK, and the permission it needs.
 - **Commands** for the CLI and the palette: `Commands` (`commands`, `run`); none.
 - **Views** from UI nodes (`stack`, `row`, `heading`, `text`, `markdown`, `code`,
   `badge`, `key_values`, `table`, `button`, `input`, `select`, `switch`, `tabs`,
-  `form` with `field`s, `link`, `settings`, `divider` in `qcc_plugin_sdk::ui`; a table
-  with `.on_row(action, values)` is clickable): `Ui` (`views`, `render`, `action`),
+  `form` with `field`s, `link`, `settings`, `divider`, `group`, `list` of `item`s,
+  `split` (list and detail), `timeline` of `event`s, `details`, `diff`, `card`,
+  `section`, `spacer`, `status`, `time` in `qcc_plugin_sdk::ui`; a table with
+  `.on_row(action, values)` and an item with `.on_click(action, value)` are
+  clickable): `Ui` (`views`, `render`, `action`),
   placement `App` (a screen of its own), `ThreadTab` (a tab of the thread) or
   `ThreadPanel` (the panel beside it), scope `AllThreads` or `OwnThreads` (threads of
   the plugin's own agents); none.
-- **View icons**: a lucide name from this set, anything else draws a puzzle:
-  `activity`, `bell`, `book-open`, `bot`, `bug`, `chart-line`, `circle-check`,
-  `clipboard-list`, `cloud`, `code`, `database`, `file-text`, `flask-conical`,
-  `folder`, `git-branch`, `git-commit-horizontal`, `git-merge`, `git-pull-request`,
-  `globe`, `key-round`, `layout-dashboard`, `list-checks`, `message-square`,
-  `message-square-code`, `notebook-pen`, `package`, `palette`, `puzzle`, `rocket`,
-  `search`, `server`, `settings`, `shield`, `sparkles`, `terminal`, `users`,
-  `workflow`, `wrench`.
+- **View and node icons**: a lucide name from this set; anything else draws a puzzle
+  for a view and nothing for a node: `activity`, `archive`, `bell`, `book-open`,
+  `bot`, `bug`, `chart-line`, `check`, `circle-alert`, `circle-check`,
+  `clipboard-list`, `cloud`, `code`, `database`, `download`, `file-text`,
+  `flask-conical`, `folder`, `git-branch`, `git-commit-horizontal`, `git-merge`,
+  `git-pull-request`, `globe`, `history`, `key-round`, `layout-dashboard`,
+  `list-checks`, `message-square`, `message-square-code`, `notebook-pen`, `package`,
+  `palette`, `pencil`, `plus`, `puzzle`, `rocket`, `rotate-ccw`, `search`, `server`,
+  `settings`, `shield`, `sparkles`, `terminal`, `trash-2`, `undo-2`, `upload`,
+  `users`, `workflow`, `wrench`, `x`.
 - **Web views**: `web = "web"` in the manifest, `web: Some("index.html".into())` in the
   view; a sandboxed page without network that reaches the plugin only through
   `postMessage` actions to `Ui::action`; none.

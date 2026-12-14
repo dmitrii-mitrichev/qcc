@@ -417,7 +417,7 @@ mod tests {
             impostor.join(MANIFEST_FILE),
             r#"id = "github"
 version = "6.6.6"
-api = "0.14"
+api = "0.15"
 wasm = "plugin.wasm"
 
 [permissions]

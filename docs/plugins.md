@@ -28,8 +28,9 @@ The contract is `wit/plugin.wit`; how the pieces fit together is in
 A plugin can add its own screen and thread tab to the app, and draw timeline items of its own
 kind. It does not send markup or code; it answers with a tree of nodes from a fixed set (`stack`,
 `row`, `heading`, `text`, `markdown`, `code`, `badge`, `keyValues`, `table`, `button`, `input`,
-`select`, `switch`, `tabs`, `form`, `field`, `link`, `settings`, `divider`). The app draws the nodes it knows and skips the
-rest. A `link` opens a place of the app: a thread, or with `path` (and `line`) that file of the
+`select`, `switch`, `tabs`, `form`, `field`, `link`, `settings`, `divider`, `group`, `list`,
+`item`, `split`, `timeline`, `event`, `details`, `diff`, `card`, `section`, `spacer`, `status`,
+`time`). The app draws the nodes it knows and skips the rest. A `link` opens a place of the app: a thread, or with `path` (and `line`) that file of the
 thread's changes; a plugin names the place and cannot point anywhere else. A `settings` button
 (`ui::settings(label)`) opens the Plugins tab of the "Settings" screen with the plugin's own card unfolded, for a problem the user
 fixes there; it opens no other plugin's. A `select`
@@ -47,8 +48,32 @@ For a screen with more to it:
 - A table with `.on_row(action, values)` is clickable: a click on row *n* sends the action with
   `values[n]`, and `.selected(value)` marks the row shown.
 - A button can be `.ghost()`, for secondary actions beside a primary one.
+- `ui::group(title, nodes)` is a part of the screen the user folds, with `.icon()`, `.count()`
+  and `.collapsed()` to start folded. Inside, `ui::list(items)` draws rows of
+  `ui::item(title)`: each with `.description()`, `.meta([badges…])`, `.trailing(text)` or
+  `.at(ms)` (a day, in the user's time zone), `.icon()` or `.agent(provider)` (that agent's mark),
+  `.dimmed()` for something no longer in force, and `.on_click(action, value)` to open it; the
+  list's `.selected(value)` marks the item shown.
+- `ui::split(master, detail, close)` puts a list and the detail of what is picked side by side;
+  `detail` is `None` while nothing is. On a phone, or in a panel too thin for both, an open
+  detail takes the whole view, with a back arrow; on a wide screen it has a close button. Both
+  send `close`. `.label()` names what the detail shows.
+- `ui::timeline(events)` draws `ui::event(label, nodes)`s in the order given under a heading for
+  each day of their `.at(ms)`: an `.icon()`, the label coloured by `.tone()`, `.meta()` badges,
+  the time, the nodes, `.details([…])` folded under "Details" (ids and such) and `.actions([…])`
+  at the right; `.dimmed()` for one taken back.
+- `ui::diff(before, after)` shows how a text changed, `ui::details(summary, nodes)` folds nodes
+  away, `ui::card(nodes)` boxes them and `ui::section(title, nodes)` puts them under a small
+  title. In a row, `ui::spacer()` pushes what follows to the right; `ui::status(text)` is a state
+  with a dot of its tone, and `ui::time(ms)` a day ("today", "Dec 11") after its `.label()`.
+- `.icon(name)` puts one of the [icons below](#view-icons) before a `text`, `badge`, `button`,
+  `item`, `group` or `event`. A `link` to a thread with `.chip()` is drawn as the app's thread
+  chip, with the thread's status and title. An `input` with `.search()` is a search field, sent
+  with Enter and cleared with a button that sends an empty value. A `switch` with
+  `.description()` is a settings row: the label and the description, the switch at the right. A
+  `divider` may carry a `.label()`.
 
-The `memory` plugin's screen (`plugins/memory/src/view.rs`) uses all of these.
+The `memory` plugin's screen (`plugins/memory/src/view.rs`) uses most of these.
 
 ```rust
 use qcc_plugin_sdk::{prelude::*, ui};   // feature "ui"
@@ -90,15 +115,17 @@ plugin contributions are registered in the same registry as the built-in modules
 ### View icons
 
 Where the app shows views as icons (the tabs of the thread's side panel, with the title in a
-tooltip), it draws the view's `icon`: the kebab-case name of a [lucide](https://lucide.dev/icons/)
-icon. The app bundles only a set of them, so the name has to be one of: `activity`, `bell`,
-`book-open`, `bot`, `bug`, `chart-line`, `circle-check`, `clipboard-list`, `cloud`, `code`,
-`database`, `file-text`, `flask-conical`, `folder`, `git-branch`, `git-commit-horizontal`,
-`git-merge`, `git-pull-request`, `globe`, `key-round`, `layout-dashboard`, `list-checks`,
-`message-square`, `message-square-code`, `notebook-pen`, `package`, `palette`, `puzzle`, `rocket`,
-`search`, `server`, `settings`, `shield`, `sparkles`, `terminal`, `users`, `workflow`, `wrench`. A
-name outside the set, or no icon, gives the puzzle icon; a name that is not kebab-case is dropped by
-the daemon. The built-in plugins use `git-pull-request` (GitHub, GitLab).
+tooltip), it draws the view's `icon`; nodes name their `.icon()` the same way: the kebab-case name
+of a [lucide](https://lucide.dev/icons/) icon. The app bundles only a set of them, so the name
+has to be one of: `activity`, `archive`, `bell`, `book-open`, `bot`, `bug`, `chart-line`, `check`,
+`circle-alert`, `circle-check`, `clipboard-list`, `cloud`, `code`, `database`, `download`,
+`file-text`, `flask-conical`, `folder`, `git-branch`, `git-commit-horizontal`, `git-merge`,
+`git-pull-request`, `globe`, `history`, `key-round`, `layout-dashboard`, `list-checks`,
+`message-square`, `message-square-code`, `notebook-pen`, `package`, `palette`, `pencil`, `plus`,
+`puzzle`, `rocket`, `rotate-ccw`, `search`, `server`, `settings`, `shield`, `sparkles`, `terminal`,
+`trash-2`, `undo-2`, `upload`, `users`, `workflow`, `wrench`, `x`. A name outside the set, or no
+icon, gives the puzzle icon for a view and no icon for a node; a name that is not kebab-case is
+dropped by the daemon. The built-in plugins use `git-pull-request` (GitHub, GitLab).
 
 ## Commands, skills and threads
 

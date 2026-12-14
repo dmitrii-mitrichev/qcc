@@ -3,16 +3,20 @@
 
 import {
   ActivityIcon,
+  ArchiveIcon,
   BellIcon,
   BookOpenIcon,
   BotIcon,
   BugIcon,
   ChartLineIcon,
+  CheckIcon,
+  CircleAlertIcon,
   CircleCheckIcon,
   ClipboardListIcon,
   CloudIcon,
   CodeIcon,
   DatabaseIcon,
+  DownloadIcon,
   FileTextIcon,
   FlaskConicalIcon,
   FolderIcon,
@@ -21,6 +25,7 @@ import {
   GitMergeIcon,
   GitPullRequestIcon,
   GlobeIcon,
+  HistoryIcon,
   KeyRoundIcon,
   LayoutDashboardIcon,
   ListChecksIcon,
@@ -30,17 +35,24 @@ import {
   NotebookPenIcon,
   PackageIcon,
   PaletteIcon,
+  PencilIcon,
+  PlusIcon,
   PuzzleIcon,
   RocketIcon,
+  RotateCcwIcon,
   SearchIcon,
   ServerIcon,
   SettingsIcon,
   ShieldIcon,
   SparklesIcon,
   TerminalIcon,
+  Trash2Icon,
+  Undo2Icon,
+  UploadIcon,
   UsersIcon,
   WorkflowIcon,
   WrenchIcon,
+  XIcon,
 } from "lucide-react";
 
 export const DEFAULT_VIEW_ICON: LucideIcon = PuzzleIcon;
@@ -48,16 +60,20 @@ export const DEFAULT_VIEW_ICON: LucideIcon = PuzzleIcon;
 /** By lucide's kebab-case name. */
 export const VIEW_ICONS: Readonly<Record<string, LucideIcon>> = {
   activity: ActivityIcon,
+  archive: ArchiveIcon,
   bell: BellIcon,
   "book-open": BookOpenIcon,
   bot: BotIcon,
   bug: BugIcon,
   "chart-line": ChartLineIcon,
+  check: CheckIcon,
+  "circle-alert": CircleAlertIcon,
   "circle-check": CircleCheckIcon,
   "clipboard-list": ClipboardListIcon,
   cloud: CloudIcon,
   code: CodeIcon,
   database: DatabaseIcon,
+  download: DownloadIcon,
   "file-text": FileTextIcon,
   "flask-conical": FlaskConicalIcon,
   folder: FolderIcon,
@@ -66,6 +82,7 @@ export const VIEW_ICONS: Readonly<Record<string, LucideIcon>> = {
   "git-merge": GitMergeIcon,
   "git-pull-request": GitPullRequestIcon,
   globe: GlobeIcon,
+  history: HistoryIcon,
   "key-round": KeyRoundIcon,
   "layout-dashboard": LayoutDashboardIcon,
   "list-checks": ListChecksIcon,
@@ -74,18 +91,30 @@ export const VIEW_ICONS: Readonly<Record<string, LucideIcon>> = {
   "notebook-pen": NotebookPenIcon,
   package: PackageIcon,
   palette: PaletteIcon,
+  pencil: PencilIcon,
+  plus: PlusIcon,
   puzzle: PuzzleIcon,
   rocket: RocketIcon,
+  "rotate-ccw": RotateCcwIcon,
   search: SearchIcon,
   server: ServerIcon,
   settings: SettingsIcon,
   shield: ShieldIcon,
   sparkles: SparklesIcon,
   terminal: TerminalIcon,
+  "trash-2": Trash2Icon,
+  "undo-2": Undo2Icon,
+  upload: UploadIcon,
   users: UsersIcon,
   workflow: WorkflowIcon,
   wrench: WrenchIcon,
+  x: XIcon,
 };
+
+/** An icon a node names, or none for a name outside the set. */
+export function nodeIcon(name: unknown): LucideIcon | null {
+  return (typeof name === "string" && Object.hasOwn(VIEW_ICONS, name) && VIEW_ICONS[name]) || null;
+}
 
 /** An unknown name, or none, gives the default icon. */
 export function viewIcon(name: string | null | undefined): LucideIcon {

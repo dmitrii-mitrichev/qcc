@@ -2,16 +2,26 @@
 // of an unknown type, or with fields of the wrong shape, is not drawn at all, so
 // nothing a plugin sends can put markup or code of its own on screen.
 
-import { SettingsIcon } from "lucide-react";
-import { type ReactNode, createContext, useContext, useState } from "react";
+import { ArrowLeftIcon, ChevronDownIcon, ChevronRightIcon, SearchIcon, SettingsIcon, XIcon } from "lucide-react";
+import { type ReactNode, createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 
-import { store } from "../../state/store";
+import { useMediaQuery } from "../../hooks/use-media-query";
+import { nodeIcon } from "../../modules/plugin-ui/icons";
+import { NARROW } from "../../state/layout";
+import { byDay, dayHeading, dayLabel, diffLines, openSplit, timeOf, timeOfDay } from "../../state/pluginNodes";
+import { agentMark } from "../../state/selectors";
+import { store, useApp } from "../../state/store";
+import { useNow } from "../../util/useNow";
 import { ui } from "../registry";
+import { AgentMarkView } from "./AgentMark";
 import { Choice } from "./Choice";
 import { Markdown } from "./Markdown";
+import { ThreadRef } from "./ThreadRef";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
 import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
@@ -38,6 +48,48 @@ function InputNode({ node, act, busy }: { node: Fields; act: NodeAction; busy: b
   const [text, setText] = useState(initial ?? "");
   const action = str(node.action);
   if (!action) return null;
+  if (node.search === true) {
+    const label = str(node.placeholder) ?? "Search";
+    const clear = () => {
+      setText("");
+      act(action, "");
+    };
+    return (
+      <form
+        role="search"
+        className="w-full max-w-3xl"
+        onSubmit={(event) => {
+          event.preventDefault();
+          act(action, text);
+        }}
+      >
+        <InputGroup className="h-9 narrow:h-11">
+          <InputGroupAddon>
+            <SearchIcon />
+          </InputGroupAddon>
+          <InputGroupInput
+            aria-label={label}
+            placeholder={label}
+            value={text}
+            onChange={(event) => setText(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && text) {
+                event.preventDefault();
+                clear();
+              }
+            }}
+          />
+          {text && (
+            <InputGroupAddon align="inline-end">
+              <InputGroupButton size="icon-xs" aria-label="Clear the search" disabled={busy} onClick={clear}>
+                <XIcon />
+              </InputGroupButton>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+      </form>
+    );
+  }
   return (
     <form
       className="pn-input"
@@ -147,7 +199,304 @@ function FieldNode({ node }: { node: Fields }) {
   );
 }
 
-type Drawing = { act: NodeAction; busy: boolean; plugin?: string };
+type Drawing = {
+  act: NodeAction;
+  busy: boolean;
+  plugin?: string;
+  /** Inside the small print of an item or an event: badges and buttons are drawn smaller. */
+  small?: boolean;
+  /** The value of the item a `list` marks as shown. */
+  selected?: string;
+  /** Too narrow for a `split` to show its list and detail side by side. */
+  narrow?: boolean;
+};
+
+/** The icon a node names, drawn at the size of the text around it. */
+function NodeIcon({ name, className }: { name: unknown; className?: string }) {
+  const Icon = nodeIcon(name);
+  return Icon ? <Icon aria-hidden className={cn("size-[1.1em] flex-none", className)} /> : null;
+}
+
+const TONE_TEXT: Record<string, string> = {
+  muted: "text-muted-foreground",
+  success: "text-success",
+  warning: "text-primary",
+  danger: "text-destructive",
+};
+
+const toneText = (value: unknown): string | undefined => (typeof value === "string" ? TONE_TEXT[value] : undefined);
+
+function nodes(value: unknown, drawing: Drawing, depth: number): ReactNode[] {
+  return Array.isArray(value) ? value.map((child, index) => draw(child, drawing, depth + 1, index)) : [];
+}
+
+function GroupNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+  const [open, setOpen] = useState(node.collapsed !== true);
+  const title = str(node.title) ?? "";
+  const count = str(node.count);
+  const Chevron = open ? ChevronDownIcon : ChevronRightIcon;
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="flex flex-col gap-1.5" data-slot="pn-group">
+      <CollapsibleTrigger className="flex min-h-9 min-w-0 cursor-pointer items-center gap-2 self-start rounded-md pr-2 text-left narrow:min-h-11">
+        <Chevron aria-hidden className="size-4 flex-none text-muted-foreground" />
+        <NodeIcon name={node.icon} className="text-muted-foreground" />
+        <span className="truncate text-sm font-semibold">{title}</span>
+        {count && <span className="flex-none text-meta text-muted-foreground tabular-nums">{count}</span>}
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-2">{nodes(node.children, drawing, depth)}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function ItemNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+  const now = useNow(60_000);
+  const plugins = useApp((state) => state.plugins);
+  const action = str(node.action);
+  const value = str(node.value);
+  const open = action ? () => drawing.act(action, value) : undefined;
+  const selected = value !== undefined && value === drawing.selected;
+  const title = str(node.title) ?? "";
+  const description = str(node.description);
+  const at = timeOf(node.at);
+  const trailing = str(node.trailing) ?? (at === null ? undefined : dayLabel(at, now));
+  const agent = str(node.agent);
+  const meta = nodes(node.meta, { ...drawing, small: true }, depth);
+  return (
+    <li
+      data-slot="pn-item"
+      data-selected={selected || undefined}
+      className={cn(
+        "flex min-h-touch items-center gap-item pr-3 pl-3",
+        open && "cursor-pointer transition-colors duration-(--motion-fast) hover:bg-muted/50",
+        selected && "bg-muted hover:bg-muted",
+        node.dimmed === true && "opacity-60",
+      )}
+      onClick={drawing.busy ? undefined : open}
+    >
+      {agent ? (
+        <AgentMarkView mark={agentMark(plugins, agent)} className="text-muted-foreground" />
+      ) : (
+        <NodeIcon name={node.icon} className="text-muted-foreground" />
+      )}
+      {open ? (
+        <button
+          type="button"
+          className="flex min-w-0 flex-1 cursor-pointer flex-col gap-1 py-2.5 text-left focus-visible:outline-none"
+          aria-current={selected || undefined}
+          disabled={drawing.busy}
+        >
+          <ItemText title={title} description={description} meta={meta} />
+        </button>
+      ) : (
+        <div className="flex min-w-0 flex-1 flex-col gap-1 py-2.5">
+          <ItemText title={title} description={description} meta={meta} />
+        </div>
+      )}
+      {trailing && (
+        <span className="flex-none text-meta text-muted-foreground tabular-nums" title={at === null ? undefined : new Date(at).toLocaleString()}>
+          {trailing}
+        </span>
+      )}
+      {open && <ChevronRightIcon aria-hidden className="size-4 flex-none text-faint" />}
+    </li>
+  );
+}
+
+function ItemText({ title, description, meta }: { title: string; description?: string; meta: ReactNode[] }) {
+  return (
+    <>
+      <span className="text-sm font-medium [overflow-wrap:anywhere]">{title}</span>
+      {description && <span className="text-meta text-muted-foreground [overflow-wrap:anywhere]">{description}</span>}
+      {meta.length > 0 && <span className="flex flex-wrap items-center gap-1.5">{meta}</span>}
+    </>
+  );
+}
+
+/** Below this width a `split` shows its list or its detail, not both. */
+const SPLIT_MIN = 640;
+
+function useWidth() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => entry && setWidth(entry.contentRect.width));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, width };
+}
+
+function DetailHeader({ node, drawing, narrow }: { node: Fields; drawing: Drawing; narrow: boolean }) {
+  const close = str(node.close);
+  const label = str(node.label);
+  return (
+    <header className="flex min-h-9 items-center gap-2">
+      {narrow && close && (
+        <Button variant="ghost" size="icon-sm" className="-ml-1.5" aria-label="Back" onClick={() => drawing.act(close)}>
+          <ArrowLeftIcon />
+        </Button>
+      )}
+      <span className="min-w-0 flex-1 truncate text-meta text-muted-foreground">{label}</span>
+      {!narrow && close && (
+        <Button variant="ghost" size="icon-sm" aria-label="Close" title="Close" onClick={() => drawing.act(close)}>
+          <XIcon />
+        </Button>
+      )}
+    </header>
+  );
+}
+
+function SplitNode({ node, drawing, depth, narrow }: { node: Fields; drawing: Drawing; depth: number; narrow: boolean }) {
+  const detail = node.detail;
+  const master = draw(node.master, drawing, depth + 1);
+  if (typeof detail !== "object" || detail === null) return <div className="min-w-0">{master}</div>;
+  if (narrow) return <SplitDetail node={node} drawing={drawing} depth={depth} narrow />;
+  return (
+    <div className="flex min-w-0 items-start gap-5" data-slot="pn-split">
+      <div className="min-w-0 flex-1">{master}</div>
+      <aside
+        aria-label={str(node.label)}
+        className="sticky top-0 flex max-h-[calc(100dvh-5rem)] w-[min(440px,45%)] flex-none flex-col gap-3 overflow-y-auto rounded-card border bg-card px-4 pt-2 pb-4"
+      >
+        <SplitDetail node={node} drawing={drawing} depth={depth} narrow={false} />
+      </aside>
+    </div>
+  );
+}
+
+function SplitDetail({ node, drawing, depth, narrow }: { node: Fields; drawing: Drawing; depth: number; narrow: boolean }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-slot="pn-detail">
+      <DetailHeader node={node} drawing={drawing} narrow={narrow} />
+      {draw(node.detail, drawing, depth + 1)}
+    </div>
+  );
+}
+
+function DetailsNode({ summary, children }: { summary: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col gap-1.5">
+      <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-0.5 self-start text-meta text-muted-foreground hover:text-foreground">
+        {summary}
+        <ChevronRightIcon aria-hidden className={cn("size-3.5", open && "rotate-90")} />
+      </CollapsibleTrigger>
+      <CollapsibleContent className="flex flex-col gap-1.5 text-meta">{children}</CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+function TimelineNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+  const now = useNow(60_000);
+  const children = Array.isArray(node.children) ? node.children : [];
+  const days = byDay(
+    children.map((child, index) => ({ child, index })),
+    ({ child }) => (typeof child === "object" && child !== null ? timeOf((child as Fields).at) : null),
+  );
+  return (
+    <div className="flex min-w-0 flex-col gap-3" data-slot="pn-timeline">
+      {days.map(({ day, items }) => (
+        <section key={`${day ?? "none"}:${items[0]?.index ?? 0}`} className="flex flex-col">
+          {day !== null && <DayHeading text={dayHeading(day, now)} />}
+          <ol className="flex flex-col">
+            {items.map(({ child, index }, position) => (
+              <li key={index} className="relative flex gap-3 pb-3">
+                {position < items.length - 1 && (
+                  <span aria-hidden className="absolute top-7 bottom-0 left-3 w-px -translate-x-1/2 bg-border" />
+                )}
+                {draw(child, drawing, depth + 1)}
+              </li>
+            ))}
+          </ol>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+function DayHeading({ text }: { text: string }) {
+  return (
+    <div className="flex items-center gap-2 pb-2 text-meta text-muted-foreground">
+      <span className="flex-none">{text}</span>
+      <span aria-hidden className="h-px flex-1 bg-border" />
+    </div>
+  );
+}
+
+function EventNode({ node, drawing, depth }: { node: Fields; drawing: Drawing; depth: number }) {
+  const at = timeOf(node.at);
+  const details = nodes(node.details, drawing, depth);
+  const actions = nodes(node.actions, { ...drawing, small: true }, depth);
+  const color = toneText(node.tone);
+  return (
+    <>
+      <span className={cn("relative z-[1] flex size-6 flex-none items-center justify-center rounded-full border bg-card", color)}>
+        <NodeIcon name={node.icon} className="size-3.5" />
+      </span>
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-1", node.dimmed === true && "opacity-55")}>
+        <div className="flex min-h-6 min-w-0 flex-wrap items-center gap-1.5">
+          <span className={cn("text-meta font-medium", color)}>{str(node.label)}</span>
+          {nodes(node.meta, { ...drawing, small: true }, depth)}
+          <span className="flex-1" />
+          {at !== null && (
+            <time className="text-meta text-muted-foreground tabular-nums" dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>
+              {timeOfDay(at)}
+            </time>
+          )}
+        </div>
+        <div className="flex min-w-0 flex-col gap-1.5 text-sm">{nodes(node.children, drawing, depth)}</div>
+        {(details.length > 0 || actions.length > 0) && (
+          <div className="flex min-w-0 items-start gap-2">
+            <div className="min-w-0 flex-1">{details.length > 0 && <DetailsNode summary="Details">{details}</DetailsNode>}</div>
+            {actions.length > 0 && <div className="flex flex-none items-center gap-1">{actions}</div>}
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+function DiffNode({ node }: { node: Fields }) {
+  const lines = diffLines(str(node.before) ?? "", str(node.after) ?? "");
+  return (
+    <div className="flex min-w-0 flex-col overflow-hidden rounded-md border text-sm" data-slot="pn-diff">
+      {lines.map((line, index) => (
+        <div
+          key={index}
+          className={cn(
+            "flex gap-2 px-2.5 py-1 whitespace-pre-wrap [overflow-wrap:anywhere]",
+            line.kind === "removed" && "bg-danger-muted text-destructive",
+            line.kind === "added" && "bg-success-muted text-success",
+            line.kind === "same" && "text-muted-foreground",
+          )}
+        >
+          <span aria-hidden className="w-2 flex-none select-none">
+            {line.kind === "removed" ? "−" : line.kind === "added" ? "+" : ""}
+          </span>
+          <span className="sr-only">{line.kind === "removed" ? "Removed: " : line.kind === "added" ? "Added: " : ""}</span>
+          <span className="min-w-0 flex-1">{line.text || " "}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function TimeNode({ node }: { node: Fields }) {
+  const now = useNow(60_000);
+  const at = timeOf(node.at);
+  if (at === null) return null;
+  const label = str(node.label);
+  const day = dayLabel(at, now);
+  // "Last updated today", but "Last updated Dec 11".
+  const shown = label ? `${label} ${/^(Today|Yesterday)$/.test(day) ? day.toLowerCase() : day}` : day;
+  return (
+    <time className="text-meta text-muted-foreground" dateTime={new Date(at).toISOString()} title={new Date(at).toLocaleString()}>
+      {shown}
+    </time>
+  );
+}
 
 function draw(value: unknown, drawing: Drawing, depth: number, key?: number): ReactNode {
   if (typeof value !== "object" || value === null || Array.isArray(value) || depth > MAX_DEPTH) return null;
@@ -177,7 +526,8 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       );
     case "text":
       return (
-        <p key={key} className={`pn-text${tone(node.tone)}`}>
+        <p key={key} className={cn(`pn-text${tone(node.tone)}`, node.icon !== undefined && "flex items-center gap-1.5")}>
+          <NodeIcon name={node.icon} />
           {str(node.text)}
         </p>
       );
@@ -190,13 +540,80 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
         </pre>
       );
     case "badge":
+      if (drawing.small)
+        return (
+          <span
+            key={key}
+            className={cn(
+              "inline-flex max-w-48 flex-none items-center gap-1 truncate rounded-sm bg-muted px-1.5 text-meta leading-5 text-muted-foreground",
+              toneText(node.tone) !== TONE_TEXT.muted && toneText(node.tone),
+            )}
+          >
+            <NodeIcon name={node.icon} />
+            {str(node.text)}
+          </span>
+        );
       return (
-        <span key={key} className={`tag${tone(node.tone)}`}>
+        <span key={key} className={cn(`tag${tone(node.tone)}`, node.icon !== undefined && "inline-flex items-center gap-1")}>
+          <NodeIcon name={node.icon} />
           {str(node.text)}
         </span>
       );
-    case "divider":
-      return <hr key={key} className="pn-divider" />;
+    case "divider": {
+      const label = str(node.label);
+      if (!label) return <hr key={key} className="pn-divider" />;
+      return <DayHeading key={key} text={label} />;
+    }
+    case "group":
+      return <GroupNode key={`${key ?? 0}:${str(node.title) ?? ""}`} node={node} drawing={drawing} depth={depth} />;
+    case "list": {
+      const items = { ...drawing, selected: str(node.selected) };
+      return (
+        <ul key={key} className="flex min-w-0 flex-col divide-y overflow-hidden rounded-card border bg-card" data-slot="pn-list">
+          {nodes(node.children, items, depth)}
+        </ul>
+      );
+    }
+    case "item":
+      return <ItemNode key={key} node={node} drawing={drawing} depth={depth} />;
+    case "split":
+      return <SplitNode key={key} node={node} drawing={drawing} depth={depth} narrow={drawing.narrow ?? false} />;
+    case "details":
+      return (
+        <DetailsNode key={key} summary={str(node.summary) ?? "Details"}>
+          {children()}
+        </DetailsNode>
+      );
+    case "timeline":
+      return <TimelineNode key={key} node={node} drawing={drawing} depth={depth} />;
+    case "event":
+      return <EventNode key={key} node={node} drawing={drawing} depth={depth} />;
+    case "diff":
+      return <DiffNode key={key} node={node} />;
+    case "card":
+      return (
+        <div key={key} className="flex min-w-0 flex-col gap-2 rounded-card border bg-card px-3 py-2.5">
+          {children()}
+        </div>
+      );
+    case "section":
+      return (
+        <section key={key} className="flex min-w-0 flex-col gap-2">
+          <h4 className="text-meta font-semibold tracking-wide text-muted-foreground uppercase">{str(node.title)}</h4>
+          {children()}
+        </section>
+      );
+    case "spacer":
+      return <span key={key} aria-hidden className="flex-1" />;
+    case "status":
+      return (
+        <span key={key} className={cn("inline-flex items-center gap-1.5 text-meta", toneText(node.tone) ?? "text-muted-foreground")}>
+          <span aria-hidden className="size-2 rounded-full bg-current" />
+          <span className={node.tone === undefined ? undefined : "text-foreground"}>{str(node.text)}</span>
+        </span>
+      );
+    case "time":
+      return <TimeNode key={key} node={node} />;
     case "keyValues":
       return (
         <dl key={key} className="pn-kv">
@@ -289,7 +706,14 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       const variant =
         node.style === "primary" ? "default" : node.style === "danger" ? "destructive" : node.style === "ghost" ? "ghost" : "outline";
       return (
-        <Button key={key} variant={variant} disabled={busy} onClick={() => act(action, str(node.value))}>
+        <Button
+          key={key}
+          variant={variant}
+          size={drawing.small ? "xs" : "default"}
+          disabled={busy}
+          onClick={() => act(action, str(node.value))}
+        >
+          <NodeIcon name={node.icon} />
           {str(node.label) ?? action}
         </Button>
       );
@@ -324,15 +748,21 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       const path = str(node.path);
       const line = typeof node.line === "number" && Number.isInteger(node.line) && node.line > 0 ? node.line : null;
       const label = str(node.label) ?? (path ? (line ? `${path}:${line}` : path) : "Open");
-      return (
+      const plain = (
         <Button
           key={key}
           variant="link"
-          className="h-auto p-0 font-normal whitespace-normal underline-offset-2"
+          className="h-auto self-start p-0 font-normal whitespace-normal underline-offset-2"
           onClick={() => openLink(thread, path, line)}
         >
           {label}
         </Button>
+      );
+      if (node.chip !== true || path) return plain;
+      return (
+        <span key={key} className="flex min-w-0">
+          <ThreadRef id={thread} variant="chip" unknown={plain} />
+        </span>
       );
     }
     case "settings": {
@@ -350,6 +780,22 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       const action = str(node.action);
       if (!action) return null;
       const label = str(node.label);
+      const description = str(node.description);
+      if (description !== undefined)
+        return (
+          <label key={key} className="flex min-h-touch items-center gap-3 text-sm">
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {label && <span className="font-medium">{label}</span>}
+              <span className="text-meta text-muted-foreground">{description}</span>
+            </span>
+            <Switch
+              aria-label={label}
+              checked={node.checked === true}
+              disabled={busy}
+              onCheckedChange={(checked) => act(action, checked ? "true" : "false")}
+            />
+          </label>
+        );
       return (
         <label key={key} className="flex items-center gap-2 text-sm">
           <Switch
@@ -369,9 +815,22 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
 
 const noAction: NodeAction = () => {};
 
-/** A tree of UI nodes. `onAction` receives what buttons and inputs send. */
-/** `plugin` is the plugin that drew the tree: a `settings` node opens its settings. */
+/**
+ * A tree of UI nodes. `onAction` receives what buttons and inputs send; `plugin` is the plugin
+ * that drew the tree: a `settings` node opens its settings.
+ *
+ * On a phone, or in a panel too thin for a list beside a detail, a `split` with a detail open
+ * takes the whole view, as a screen of its own with a way back.
+ */
 export function NodeView(props: { tree: unknown; onAction?: NodeAction; busy?: boolean; plugin?: string }) {
-  const drawing = { act: props.onAction ?? noAction, busy: props.busy ?? false, plugin: props.plugin };
-  return <div className="pn">{draw(props.tree, drawing, 0)}</div>;
+  const phone = useMediaQuery(NARROW);
+  const { ref, width } = useWidth();
+  const narrow = phone || (width !== null && width < SPLIT_MIN);
+  const drawing: Drawing = { act: props.onAction ?? noAction, busy: props.busy ?? false, plugin: props.plugin, narrow };
+  const split = narrow ? openSplit(props.tree, MAX_DEPTH) : null;
+  return (
+    <div className="pn" ref={ref}>
+      {split ? <SplitDetail node={split} drawing={drawing} depth={0} narrow /> : draw(props.tree, drawing, 0)}
+    </div>
+  );
 }

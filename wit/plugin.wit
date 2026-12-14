@@ -11,7 +11,7 @@
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`).
-package qcc:plugin@0.14.0;
+package qcc:plugin@0.15.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1391,7 +1391,9 @@ interface types {
     /// A tree of UI nodes, as JSON. A node is an object with a `type` out of a
     /// fixed set (`stack`, `row`, `heading`, `text`, `markdown`, `code`, `badge`,
     /// `keyValues`, `table`, `button`, `input`, `select`, `switch`, `tabs`, `form`,
-    /// `field`, `link`, `settings`, `divider`; listed in the plugin guide); the app
+    /// `field`, `link`, `settings`, `divider`, `group`, `list`, `item`, `split`,
+    /// `timeline`, `event`, `details`, `diff`, `card`, `section`, `spacer`,
+    /// `status`, `time`; listed in the plugin guide); the app
     /// draws what it knows and skips the rest, so a plugin cannot put anything else
     /// on screen.
     ui-tree(string),

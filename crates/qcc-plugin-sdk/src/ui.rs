@@ -91,7 +91,8 @@ impl Node {
         self.with("action", action.into()).with("values", values)
     }
 
-    /// Mark the row of a `table` whose value is `value` as the one shown.
+    /// Mark the row of a `table`, or the `item` of a `list`, whose value is `value`
+    /// as the one shown.
     pub fn selected(self, value: impl Into<String>) -> Self {
         self.with("selected", value.into())
     }
@@ -104,6 +105,89 @@ impl Node {
     /// A hint shown in an empty form `field`.
     pub fn placeholder(self, placeholder: impl Into<String>) -> Self {
         self.with("placeholder", placeholder.into())
+    }
+
+    /// An icon before a `text`, `badge`, `button`, `item`, `group` or `event`: the
+    /// kebab-case name of one of the lucide icons the app bundles (the plugin guide
+    /// lists them). An unknown name draws no icon.
+    pub fn icon(self, name: impl Into<String>) -> Self {
+        self.with("icon", name.into())
+    }
+
+    /// A second, quieter line of an `item` or a `switch`.
+    pub fn description(self, text: impl Into<String>) -> Self {
+        self.with("description", text.into())
+    }
+
+    /// Small nodes beside the title of an `item` or an `event`: badges, mostly.
+    pub fn meta(self, nodes: impl IntoIterator<Item = Node>) -> Self {
+        self.with("meta", children(nodes))
+    }
+
+    /// Text at the right end of an `item` or an `event`.
+    pub fn trailing(self, text: impl Into<String>) -> Self {
+        self.with("trailing", text.into())
+    }
+
+    /// When an `item` or an `event` happened, in milliseconds since the Unix epoch.
+    /// The app shows it in the user's time zone: an item's day at its right end
+    /// (unless it has `trailing`), an event's time of day, under a heading for its
+    /// day in a `timeline`.
+    pub fn at(self, ms: u64) -> Self {
+        self.with("at", ms)
+    }
+
+    /// Make an `item` or an `event` recede: something no longer in force.
+    pub fn dimmed(self) -> Self {
+        self.with("dimmed", true)
+    }
+
+    /// Make an `item` open something: a click sends `action` with `value`.
+    pub fn on_click(self, action: impl Into<String>, value: impl Into<String>) -> Self {
+        self.with("action", action.into()).with("value", value.into())
+    }
+
+    /// How many a `group` holds, beside its title.
+    pub fn count(self, count: impl Into<String>) -> Self {
+        self.with("count", count.into())
+    }
+
+    /// Start a `group` folded; the user unfolds it.
+    pub fn collapsed(self) -> Self {
+        self.with("collapsed", true)
+    }
+
+    /// Draw a `link` to a thread as the app's thread chip: the thread's status and
+    /// title. A thread the app does not know is drawn as the plain link.
+    pub fn chip(self) -> Self {
+        self.with("chip", true)
+    }
+
+    /// Make an `input` a search field: no button, submitted with Enter, and a clear
+    /// button that sends the action with an empty value.
+    pub fn search(self) -> Self {
+        self.with("search", true)
+    }
+
+    /// Text in a `divider`, over the detail of a `split`, or before a `time`.
+    pub fn label(self, text: impl Into<String>) -> Self {
+        self.with("label", text.into())
+    }
+
+    /// What an `event` keeps folded under "Details": ids and the like.
+    pub fn details(self, nodes: impl IntoIterator<Item = Node>) -> Self {
+        self.with("details", children(nodes))
+    }
+
+    /// Buttons at the right end of an `event`'s last line.
+    pub fn actions(self, nodes: impl IntoIterator<Item = Node>) -> Self {
+        self.with("actions", children(nodes))
+    }
+
+    /// The mark of an agent before an `item`, by its provider id, as the app draws
+    /// it elsewhere.
+    pub fn agent(self, provider: impl Into<String>) -> Self {
+        self.with("agent", provider.into())
     }
 
     pub fn to_value(&self) -> Value {
@@ -300,6 +384,87 @@ pub fn switch(label: impl Into<String>, on: bool, action: impl Into<String>) -> 
     Node::new("switch", json!({ "label": label.into(), "checked": on, "action": action.into() }))
 }
 
+/// A part of a view under a title that the user folds and unfolds: `.icon()`,
+/// `.count()`, `.collapsed()`.
+pub fn group(title: impl Into<String>, nodes: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("group", json!({ "title": title.into(), "children": children(nodes) }))
+}
+
+/// Rows of `item`s, one under another; `.selected(value)` marks the item with
+/// that value as the one shown.
+pub fn list(items: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("list", json!({ "children": children(items) }))
+}
+
+/// A row of a `list`: a title with `.description()`, `.meta()` badges,
+/// `.trailing()` text or an `.at()` date, `.icon()` or `.agent()`, `.dimmed()`, and
+/// `.on_click(action, value)` to open something.
+pub fn item(title: impl Into<String>) -> Node {
+    Node::new("item", json!({ "title": title.into() }))
+}
+
+/// A list and the detail of what is picked in it, side by side. On a narrow
+/// screen (a phone, a thin panel) the detail takes the whole view while it is
+/// open. The detail has a close button, a back arrow on a narrow screen, that
+/// sends `close`; `.label()` names what the detail shows.
+pub fn split(master: Node, detail: Option<Node>, close: impl Into<String>) -> Node {
+    let mut node = Node::new("split", json!({ "master": master.0, "close": close.into() }));
+    if let Some(detail) = detail {
+        node = node.with("detail", Value::Object(detail.0));
+    }
+    node
+}
+
+/// Text as it was and as it is now, the lines that changed marked.
+pub fn diff(before: impl Into<String>, after: impl Into<String>) -> Node {
+    Node::new("diff", json!({ "before": before.into(), "after": after.into() }))
+}
+
+/// Nodes folded under `summary` until the user unfolds them.
+pub fn details(summary: impl Into<String>, nodes: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("details", json!({ "summary": summary.into(), "children": children(nodes) }))
+}
+
+/// `event`s in the order given, newest first as a rule, under a heading for each
+/// day of their `.at()`.
+pub fn timeline(events: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("timeline", json!({ "children": children(events) }))
+}
+
+/// One thing that happened, in a `timeline`: `label` says what (coloured by
+/// `.tone()`), with `.icon()`, `.meta()` badges, `.at()` time, `nodes` as its
+/// content, `.details()` folded and `.actions()` at the right; `.dimmed()` for
+/// one taken back.
+pub fn event(label: impl Into<String>, nodes: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("event", json!({ "label": label.into(), "children": children(nodes) }))
+}
+
+/// Nodes in a box of their own.
+pub fn card(nodes: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("card", json!({ "children": children(nodes) }))
+}
+
+/// Nodes under a small title, for parts of a settings page or a preview.
+pub fn section(title: impl Into<String>, nodes: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("section", json!({ "title": title.into(), "children": children(nodes) }))
+}
+
+/// Room that pushes the nodes after it in a `row` to its right end.
+pub fn spacer() -> Node {
+    Node::new("spacer", json!({}))
+}
+
+/// A state, with a dot of its `.tone()`: "Active", "Failed".
+pub fn status(text: impl Into<String>) -> Node {
+    Node::new("status", json!({ "text": text.into() }))
+}
+
+/// A moment, in milliseconds since the Unix epoch, shown in the user's time zone
+/// as a day ("today", "Dec 11"); after `.label()` if one is given.
+pub fn time(ms: u64) -> Node {
+    Node::new("time", json!({ "at": ms }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -347,5 +512,99 @@ mod tests {
                 ],
             })
         );
+    }
+
+    #[test]
+    fn lists_splits_and_timelines_serialize_to_tagged_objects() {
+        let row = item("Port 8080")
+            .description("from the README")
+            .meta([badge("fact")])
+            .icon("folder")
+            .at(1_000)
+            .dimmed()
+            .on_click("open", "m1");
+        let tree = split(
+            stack([
+                input("Search", "Search", "search").search(),
+                group("qcc", [list([row]).selected("m1")]).icon("folder").count("1").collapsed(),
+            ]),
+            Some(card([diff("a", "b"), link("Saved by", "thr_1", None, None).chip()])),
+            "close",
+        )
+        .label("Memory entry");
+        assert_eq!(
+            tree.to_value(),
+            json!({
+                "type": "split",
+                "close": "close",
+                "label": "Memory entry",
+                "master": { "type": "stack", "children": [
+                    { "type": "input", "placeholder": "Search", "submit": "Search",
+                      "action": "search", "search": true },
+                    { "type": "group", "title": "qcc", "icon": "folder", "count": "1",
+                      "collapsed": true, "children": [
+                        { "type": "list", "selected": "m1", "children": [
+                            { "type": "item", "title": "Port 8080", "description": "from the README",
+                              "meta": [{ "type": "badge", "text": "fact" }], "icon": "folder",
+                              "at": 1000, "dimmed": true, "action": "open", "value": "m1" },
+                        ]},
+                    ]},
+                ]},
+                "detail": { "type": "card", "children": [
+                    { "type": "diff", "before": "a", "after": "b" },
+                    { "type": "link", "label": "Saved by", "thread": "thr_1", "chip": true },
+                ]},
+            })
+        );
+        assert!(split(text("list"), None, "close").to_value().get("detail").is_none());
+
+        let tree = timeline([event("Saved", [text("Port 8080")])
+            .icon("plus")
+            .tone(Tone::Success)
+            .meta([badge("qcc")])
+            .at(2_000)
+            .details([text("ev_1")])
+            .actions([button("Undo", "undo").value("1").ghost()])]);
+        assert_eq!(
+            tree.to_value(),
+            json!({ "type": "timeline", "children": [
+                { "type": "event", "label": "Saved", "icon": "plus", "tone": "success",
+                  "meta": [{ "type": "badge", "text": "qcc" }], "at": 2000,
+                  "children": [{ "type": "text", "text": "Port 8080" }],
+                  "details": [{ "type": "text", "text": "ev_1" }],
+                  "actions": [{ "type": "button", "label": "Undo", "action": "undo",
+                                "value": "1", "style": "ghost" }] },
+            ]})
+        );
+        assert_eq!(
+            row_with_spacer().to_value(),
+            json!({ "type": "row", "children": [
+                { "type": "status", "text": "Active", "tone": "success" },
+                { "type": "spacer" },
+                { "type": "time", "at": 5, "label": "Last updated" },
+                { "type": "section", "title": "Data", "children": [
+                    { "type": "details", "summary": "More", "children": [] },
+                    { "type": "divider", "label": "Today" },
+                    { "type": "switch", "label": "On", "checked": false, "action": "on",
+                      "description": "Turns it on" },
+                ]},
+            ]})
+        );
+    }
+
+    fn row_with_spacer() -> Node {
+        row([
+            status("Active").tone(Tone::Success),
+            spacer(),
+            time(5).label("Last updated"),
+            section(
+                "Data",
+                [
+                    details("More", []),
+                    divider().label("Today"),
+                    switch("On", false, "on").description("Turns it on"),
+                ],
+            ),
+        ])
     }
 }

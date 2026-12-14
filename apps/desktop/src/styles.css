@@ -739,6 +739,11 @@ kbd {
   margin: 0 auto 12px;
 }
 
+/* A list with its detail beside it needs the room of both. */
+.plugin-view > .pn:has([data-slot="pn-split"]) {
+  max-width: 1280px;
+}
+
 .plugin-item {
   border: 1px solid var(--border);
   border-radius: 7px;
