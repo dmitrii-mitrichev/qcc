@@ -200,3 +200,38 @@ describe("plugin nodes", () => {
     expect(onAction).toHaveBeenCalledWith("search", "");
   });
 });
+
+describe("plugin widths", () => {
+  const header = {
+    type: "stack",
+    wide: true,
+    children: [
+      { type: "heading", text: "Memory", description: "Shared across all agents" },
+      { type: "button", label: "Add memory", action: "add", icon: "plus", compact: true },
+      { type: "column", children: [{ type: "text", text: "Every change" }] },
+    ],
+  };
+
+  it("mark a wide view, keep a column at reading width and give a heading its line under it", () => {
+    const { container } = show(header);
+    expect(container.querySelector(".pn")?.hasAttribute("data-wide")).toBe(true);
+    expect(container.querySelector(".max-w-3xl")?.textContent).toBe("Every change");
+    expect(container.querySelector("hgroup")?.textContent).toBe("MemoryShared across all agents");
+    expect(container.querySelector("button")?.textContent).toBe("Add memory");
+  });
+
+  it("leave a compact button only its icon on a narrow screen, named by its label", () => {
+    narrow = true;
+    const { container, onAction } = show(header);
+    const button = container.querySelector("button[aria-label='Add memory']");
+    expect(button?.textContent).toBe("");
+    expect(button?.querySelector("svg")).not.toBeNull();
+    click(button);
+    expect(onAction).toHaveBeenCalledWith("add", undefined);
+  });
+
+  it("keep a split's list at reading width while nothing is open", () => {
+    const { container } = show(split());
+    expect(container.querySelector("[data-slot=pn-split]")?.classList.contains("max-w-3xl")).toBe(true);
+  });
+});

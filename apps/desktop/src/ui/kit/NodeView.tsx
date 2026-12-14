@@ -312,6 +312,12 @@ function ItemText({ title, description, meta }: { title: string; description?: s
   );
 }
 
+/**
+ * The reading width of a `column`, which a `split`'s list keeps too while nothing is open:
+ * pages with and without a detail line up.
+ */
+const COLUMN = "pn-stack w-full max-w-3xl";
+
 /** Below this width a `split` shows its list or its detail, not both. */
 const SPLIT_MIN = 640;
 
@@ -353,7 +359,7 @@ function SplitNode({ node, drawing, depth, narrow }: { node: Fields; drawing: Dr
   const master = draw(node.master, drawing, depth + 1);
   if (typeof detail !== "object" || detail === null)
     return (
-      <div className="min-w-0" data-slot="pn-split">
+      <div className={COLUMN} data-slot="pn-split">
         {master}
       </div>
     );
@@ -380,9 +386,11 @@ function SplitDetail({ node, drawing, depth, narrow }: { node: Fields; drawing: 
   );
 }
 
-function DetailsTrigger({ summary, open }: { summary: string; open: boolean }) {
+function DetailsTrigger({ summary, open, className }: { summary: string; open: boolean; className?: string }) {
   return (
-    <CollapsibleTrigger className="inline-flex cursor-pointer items-center gap-0.5 self-start text-meta text-muted-foreground hover:text-foreground">
+    <CollapsibleTrigger
+      className={cn("inline-flex cursor-pointer items-center gap-0.5 text-meta text-muted-foreground hover:text-foreground", className)}
+    >
       {summary}
       <ChevronRightIcon aria-hidden className={cn("size-3.5", open && "rotate-90")} />
     </CollapsibleTrigger>
@@ -393,7 +401,7 @@ function DetailsNode({ summary, children }: { summary: string; children: ReactNo
   const [open, setOpen] = useState(false);
   return (
     <Collapsible open={open} onOpenChange={setOpen} className="flex min-w-0 flex-col gap-1.5">
-      <DetailsTrigger summary={summary} open={open} />
+      <DetailsTrigger summary={summary} open={open} className="self-start" />
       <CollapsibleContent className="flex flex-col gap-1.5 text-meta">{children}</CollapsibleContent>
     </Collapsible>
   );
@@ -534,11 +542,26 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
           {children()}
         </div>
       );
-    case "heading":
+    case "heading": {
+      const description = str(node.description);
+      if (description === undefined)
+        return (
+          <h3 key={key} className="pn-heading">
+            {str(node.text)}
+          </h3>
+        );
       return (
-        <h3 key={key} className="pn-heading">
-          {str(node.text)}
-        </h3>
+        <hgroup key={key} className="flex min-w-0 flex-col gap-0.5">
+          <h3 className="text-lg font-semibold">{str(node.text)}</h3>
+          <p className="text-sm text-muted-foreground">{description}</p>
+        </hgroup>
+      );
+    }
+    case "column":
+      return (
+        <div key={key} className={COLUMN}>
+          {children()}
+        </div>
       );
     case "text":
       return (
@@ -721,6 +744,21 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
       if (!action) return null;
       const variant =
         node.style === "primary" ? "default" : node.style === "danger" ? "destructive" : node.style === "ghost" ? "ghost" : "outline";
+      const label = str(node.label) ?? action;
+      if (node.compact === true && drawing.narrow && nodeIcon(node.icon))
+        return (
+          <Button
+            key={key}
+            variant={variant}
+            size="icon"
+            aria-label={label}
+            title={label}
+            disabled={busy}
+            onClick={() => act(action, str(node.value))}
+          >
+            <NodeIcon name={node.icon} />
+          </Button>
+        );
       return (
         <Button
           key={key}
@@ -831,6 +869,9 @@ function draw(value: unknown, drawing: Drawing, depth: number, key?: number): Re
 
 const noAction: NodeAction = () => {};
 
+const isWide = (tree: unknown): boolean =>
+  typeof tree === "object" && tree !== null && (tree as Fields).wide === true;
+
 /**
  * A tree of UI nodes. `onAction` receives what buttons and inputs send; `plugin` is the plugin
  * that drew the tree: a `settings` node opens its settings.
@@ -845,7 +886,7 @@ export function NodeView(props: { tree: unknown; onAction?: NodeAction; busy?: b
   const drawing: Drawing = { act: props.onAction ?? noAction, busy: props.busy ?? false, plugin: props.plugin, narrow };
   const split = narrow ? openSplit(props.tree, MAX_DEPTH) : null;
   return (
-    <div className="pn" ref={ref}>
+    <div className="pn" ref={ref} data-wide={(isWide(props.tree) && !split) || undefined}>
       {split ? <SplitDetail node={split} drawing={drawing} depth={0} narrow /> : draw(props.tree, drawing, 0)}
     </div>
   );

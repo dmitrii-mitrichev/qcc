@@ -114,7 +114,7 @@ impl Node {
         self.with("icon", name.into())
     }
 
-    /// A second, quieter line of an `item` or a `switch`.
+    /// A second, quieter line of a `heading`, an `item` or a `switch`.
     pub fn description(self, text: impl Into<String>) -> Self {
         self.with("description", text.into())
     }
@@ -182,6 +182,19 @@ impl Node {
     /// Buttons at the right end of an `event`'s last line.
     pub fn actions(self, nodes: impl IntoIterator<Item = Node>) -> Self {
         self.with("actions", children(nodes))
+    }
+
+    /// Give the root of a view the room of a screen rather than a column of
+    /// reading width: for a screen with a list beside its detail. Every state of
+    /// the view should set it alike, or the view changes width as it changes.
+    pub fn wide(self) -> Self {
+        self.with("wide", true)
+    }
+
+    /// Show only the icon of a `button` on a narrow screen; its label becomes the
+    /// button's name for screen readers and its tooltip.
+    pub fn compact(self) -> Self {
+        self.with("compact", true)
     }
 
     /// The mark of an agent before an `item`, by its provider id, as the app draws
@@ -382,6 +395,13 @@ pub fn choice_field<V: Into<String>, L: Into<String>>(
 /// An on/off switch: `action` arrives with `"true"` or `"false"`, what it is now.
 pub fn switch(label: impl Into<String>, on: bool, action: impl Into<String>) -> Node {
     Node::new("switch", json!({ "label": label.into(), "checked": on, "action": action.into() }))
+}
+
+/// Nodes one under another in a column of reading width, at the left of a `wide`
+/// view: the content of a page that has no list beside a detail, lined up with
+/// the list of one that has.
+pub fn column(nodes: impl IntoIterator<Item = Node>) -> Node {
+    Node::new("column", json!({ "children": children(nodes) }))
 }
 
 /// A part of a view under a title that the user folds and unfolds: `.icon()`,
@@ -587,6 +607,24 @@ mod tests {
                     { "type": "divider", "label": "Today" },
                     { "type": "switch", "label": "On", "checked": false, "action": "on",
                       "description": "Turns it on" },
+                ]},
+            ]})
+        );
+    }
+
+    #[test]
+    fn widths_serialize_to_flags() {
+        assert_eq!(
+            stack([
+                heading("Memory").description("Shared"),
+                column([button("Add", "add").compact()])
+            ])
+            .wide()
+            .to_value(),
+            json!({ "type": "stack", "wide": true, "children": [
+                { "type": "heading", "text": "Memory", "description": "Shared" },
+                { "type": "column", "children": [
+                    { "type": "button", "label": "Add", "action": "add", "compact": true },
                 ]},
             ]})
         );

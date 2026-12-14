@@ -731,6 +731,8 @@ kbd {
 
 .plugin-view {
   padding: 16px 24px 24px;
+  /* A tab long enough to scroll must not move the header of one that is not. */
+  scrollbar-gutter: stable;
 }
 
 .plugin-view > .pn,
@@ -739,8 +741,10 @@ kbd {
   margin: 0 auto 12px;
 }
 
-/* A list with its detail beside it needs the room of both. */
-.plugin-view > .pn:has([data-slot="pn-split"]) {
+/* A list with its detail beside it needs the room of both; a view that has one in some
+   states asks for the room in all of them (`wide`), so it keeps its width. */
+.plugin-view > .pn:has([data-slot="pn-split"][data-detail]),
+.plugin-view > .pn[data-wide] {
   max-width: 1200px;
 }
 

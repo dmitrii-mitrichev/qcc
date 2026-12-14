@@ -1391,7 +1391,7 @@ interface types {
     /// A tree of UI nodes, as JSON. A node is an object with a `type` out of a
     /// fixed set (`stack`, `row`, `heading`, `text`, `markdown`, `code`, `badge`,
     /// `keyValues`, `table`, `button`, `input`, `select`, `switch`, `tabs`, `form`,
-    /// `field`, `link`, `settings`, `divider`, `group`, `list`, `item`, `split`,
+    /// `field`, `link`, `settings`, `divider`, `group`, `list`, `item`, `split`, `column`,
     /// `timeline`, `event`, `details`, `diff`, `card`, `section`, `spacer`,
     /// `status`, `time`; listed in the plugin guide); the app
     /// draws what it knows and skips the rest, so a plugin cannot put anything else

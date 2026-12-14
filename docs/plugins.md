@@ -29,8 +29,8 @@ A plugin can add its own screen and thread tab to the app, and draw timeline ite
 kind. It does not send markup or code; it answers with a tree of nodes from a fixed set (`stack`,
 `row`, `heading`, `text`, `markdown`, `code`, `badge`, `keyValues`, `table`, `button`, `input`,
 `select`, `switch`, `tabs`, `form`, `field`, `link`, `settings`, `divider`, `group`, `list`,
-`item`, `split`, `timeline`, `event`, `details`, `diff`, `card`, `section`, `spacer`, `status`,
-`time`). The app draws the nodes it knows and skips the rest. A `link` opens a place of the app: a thread, or with `path` (and `line`) that file of the
+`item`, `split`, `column`, `timeline`, `event`, `details`, `diff`, `card`, `section`, `spacer`,
+`status`, `time`). The app draws the nodes it knows and skips the rest. A `link` opens a place of the app: a thread, or with `path` (and `line`) that file of the
 thread's changes; a plugin names the place and cannot point anywhere else. A `settings` button
 (`ui::settings(label)`) opens the Plugins tab of the "Settings" screen with the plugin's own card unfolded, for a problem the user
 fixes there; it opens no other plugin's. A `select`
@@ -58,6 +58,13 @@ For a screen with more to it:
   `detail` is `None` while nothing is. On a phone, or in a panel too thin for both, an open
   detail takes the whole view, with a back arrow; on a wide screen it has a close button. Both
   send `close`. `.label()` names what the detail shows.
+- A view is a column of reading width. A screen with a list beside its detail marks its root
+  `.wide()` to take the room of both, and should do so in every state, so that it does not
+  change width as the user moves between its tabs; there, `ui::column(nodes)` keeps the content
+  of a page without a detail at reading width on the left, lined up with the list of a split
+  (which keeps that width too while nothing is open). A `heading` with `.description()` is a
+  screen's title with a line under it, and a button with `.compact()` shows only its icon on a
+  narrow screen.
 - `ui::timeline(events)` draws `ui::event(label, nodes)`s in the order given under a heading for
   each day of their `.at(ms)`: an `.icon()`, the label coloured by `.tone()`, `.meta()` badges,
   the time, the nodes, `.details([…])` folded under "Details" (ids and such) and `.actions([…])`

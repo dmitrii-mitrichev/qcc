@@ -253,8 +253,9 @@ Each line: what, how in the SDK, and the permission it needs.
 - **Views** from UI nodes (`stack`, `row`, `heading`, `text`, `markdown`, `code`,
   `badge`, `key_values`, `table`, `button`, `input`, `select`, `switch`, `tabs`,
   `form` with `field`s, `link`, `settings`, `divider`, `group`, `list` of `item`s,
-  `split` (list and detail), `timeline` of `event`s, `details`, `diff`, `card`,
-  `section`, `spacer`, `status`, `time` in `qcc_plugin_sdk::ui`; a table with
+  `split` (list and detail; the root `.wide()`), `column`, `timeline` of `event`s,
+  `details`, `diff`, `card`, `section`, `spacer`, `status`, `time` in
+  `qcc_plugin_sdk::ui`; a table with
   `.on_row(action, values)` and an item with `.on_click(action, value)` are
   clickable): `Ui` (`views`, `render`, `action`),
   placement `App` (a screen of its own), `ThreadTab` (a tab of the thread) or
