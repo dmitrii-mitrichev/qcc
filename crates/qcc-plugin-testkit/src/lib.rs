@@ -35,6 +35,7 @@ pub use bench::home_folder;
 pub use bench::{Bench, BenchBuilder, Daemon, Network};
 pub use qcc_plugin_host::{
     HttpReply, HttpRequest, PluginRequest, SecretValue, ThreadSummary, ThreadsAnswer, ThreadsCall,
+    TranscriberStatus, TranscriptionRequest,
 };
 pub use scripted::{ScriptStep, ScriptedProcesses, message_key, script_from_recording};
 

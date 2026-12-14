@@ -24,7 +24,8 @@ pub use actor::{PluginError, PluginHandle};
 pub use api::{
     Contribution, EnvironmentRequest, FileRoot, KeyOf, NewComment, Notification, Outcome,
     PluginRequest, ProviderRequest, SecretValue, SessionOpening, SessionStart, SettledThread,
-    SpawnThread, ThreadChange, ThreadSummary, ThreadsAnswer, ThreadsCall, UiRequest,
+    SpawnThread, ThreadChange, ThreadSummary, ThreadsAnswer, ThreadsCall, TranscriberStatus,
+    TranscriptionRequest, UiRequest,
 };
 pub use host::{LoadError, PluginHost};
 pub use manifest::{API_VERSION, MANIFEST_FILE, Manifest, ManifestError, valid_name};

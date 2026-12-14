@@ -57,6 +57,42 @@ pub struct SessionOpening {
     pub native_memory: NativeMemory,
 }
 
+/// What a plugin with the `transcription` permission is asked.
+#[derive(Clone, PartialEq, Eq)]
+pub enum TranscriptionRequest {
+    /// Answered with [`Outcome::TranscriberStatus`].
+    Status,
+    /// Answered with [`Outcome::Transcript`].
+    Transcribe {
+        audio: Vec<u8>,
+        /// Parameters included: `audio/webm;codecs=opus`.
+        mime: String,
+        hint: Option<String>,
+    },
+}
+
+impl std::fmt::Debug for TranscriptionRequest {
+    // The user's voice does not belong in a log.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Status => f.write_str("Status"),
+            Self::Transcribe { audio, mime, .. } => f
+                .debug_struct("Transcribe")
+                .field("bytes", &audio.len())
+                .field("mime", mime)
+                .finish_non_exhaustive(),
+        }
+    }
+}
+
+/// Whether a plugin can turn speech into text now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TranscriberStatus {
+    Ready,
+    /// Why not, in a sentence for the user.
+    Unavailable(String),
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProviderRequest {
     Start(Box<SessionStart>),
@@ -199,6 +235,8 @@ pub enum PluginRequest {
     /// Answered with [`Outcome::SessionContext`]; only for plugins with the
     /// `session_context` permission.
     SessionOpening(Box<SessionOpening>),
+    /// Only for plugins with the `transcription` permission.
+    Transcription(TranscriptionRequest),
     /// A watched thread settled. Nobody waits for the answer; see
     /// [`crate::PluginHandle::post`].
     ThreadSettled(Box<SettledThread>),
@@ -500,4 +538,7 @@ pub enum Outcome {
         replaces_memory: bool,
     },
     NativeMemory(NativeMemoryReport),
+    TranscriberStatus(TranscriberStatus),
+    /// The text of a recording; empty when nothing was said.
+    Transcript(String),
 }

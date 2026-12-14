@@ -327,6 +327,27 @@ plugin keeps [memory](memory.md):
   provider reads the files through `files` with `home-files`, so the user sees which folders it
   may read. The `memory` plugin uses it for `qcc memory import`.
 
+## Turning speech into text
+
+A plugin with the `transcription` permission turns the desktop app's voice input into text
+(`Plugin::transcriber`, the `Transcriber` trait). `Transcriber::status` says whether it can now:
+`TranscriberStatus::Ready`, or `Unavailable` with a sentence that tells the user what to do ("Run
+`codex login`"). It is asked whenever the app may offer voice input, so it answers from what is at
+hand (a file, a setting), not over the network. `Transcriber::transcribe` gets a
+`TranscribeRequest` (the recording's bytes, its media type such as `audio/webm;codecs=opus` or
+`audio/mp4`, and an optional hint of words to expect) and answers with the text, usually
+`Reply::Later` and then `Outcome::Transcript` through `completions::complete`; an empty text means
+nothing was said. The recording is the user's voice: keep it only as long as the request takes and
+never log it. The daemon asks every such plugin, in the order of their ids, and uses the first
+ready one (`voice.status`, `voice.transcribe`); a recording over 8 MiB is refused before any plugin
+sees it. The host refuses both requests to a plugin without the permission.
+
+The bundled `codex-transcribe` plugin is the example: it reads Codex's sign-in file with
+`files` and `home-files = [".codex/auth.json"]` (the permission names the one file; it holds a
+token, which the plugin never logs, keeps or refreshes) and sends the recording with `http` to
+`https://chatgpt.com` or `https://api.openai.com`. `provider-echo` stands in for a transcriber when
+its `transcribe` setting is on, for tests.
+
 ## Settings
 
 `Plugin::settings` declares the plugin's settings (`SettingField` with `SettingKind`), and

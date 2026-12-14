@@ -19,7 +19,7 @@ use qcc_protocol::methods::{
     ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
     ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
     UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
-    UsageHistoryResult, UsageTools, UsageToolsResult,
+    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -386,6 +386,11 @@ impl Core {
             },
             ProviderRateLimits::NAME => match params::<ProviderRateLimits>(raw) {
                 Ok(p) => self.provider_limits(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            VoiceStatus::NAME => self.voice_status(responder),
+            VoiceTranscribe::NAME => match params::<VoiceTranscribe>(raw) {
+                Ok(p) => self.voice_transcribe(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             CommandList::NAME => responder.reply(Ok(self.command_list())),

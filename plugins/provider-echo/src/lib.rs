@@ -48,6 +48,10 @@
 //! or URL contains `fail` is reported failed, any other ready at once; servers can change
 //! in a running session (`mcp-live`). Usage limits asked without a session: 5-hour 10%,
 //! weekly 20%.
+//!
+//! With its `transcribe` setting on it also stands in for voice input (permission
+//! `transcription`): a recording becomes `heard <n> bytes of <mime>`, or the hint
+//! when one is given, so voice input can be tried without a service.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -1187,9 +1191,37 @@ impl Ui for Echo {
     }
 }
 
+impl Transcriber for Echo {
+    fn status(&mut self) -> Result<TranscriberStatus, String> {
+        let on = self.settings.iter().any(|(id, value)| id == "transcribe" && value == "true");
+        Ok(if on {
+            TranscriberStatus::Ready
+        } else {
+            TranscriberStatus::Unavailable(
+                "The echo agent turns speech into text only with its Voice input setting on."
+                    .into(),
+            )
+        })
+    }
+
+    fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String> {
+        if let TranscriberStatus::Unavailable(why) = self.status()? {
+            return Err(why);
+        }
+        Ok(Reply::Now(match request.hint {
+            Some(hint) => hint,
+            None => format!("heard {} bytes of {}", request.audio.len(), request.mime),
+        }))
+    }
+}
+
 impl Plugin for Echo {
     fn providers(&mut self) -> Vec<&mut dyn Provider> {
         vec![self]
+    }
+
+    fn transcriber(&mut self) -> Option<&mut dyn Transcriber> {
+        Some(self)
     }
 
     /// One of each kind a client draws differently.
@@ -1204,6 +1236,7 @@ impl Plugin for Echo {
         vec![
             field("greeting", "Greeting", SettingKind::Text, Some("hello")),
             field("loud", "Loud", SettingKind::Flag, Some("false")),
+            field("transcribe", "Voice input", SettingKind::Flag, Some("false")),
             field(
                 "voice",
                 "Voice",

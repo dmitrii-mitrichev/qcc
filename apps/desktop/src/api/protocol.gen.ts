@@ -1246,6 +1246,8 @@ export type PluginPermissions = {
 	project_keys?: boolean,
 	/**  Reads what agents keep in their own memory, through their providers. */
 	read_native_memory?: boolean,
+	/**  Turns speech into text for voice input: hears the user's recordings. */
+	transcription?: boolean,
 	/**  Executables the plugin may run. */
 	process: string[],
 	/**  Folders of the user's home whose files it reads, relative to the home. */
@@ -2808,6 +2810,34 @@ export type UsageToolsResult = {
 
 export type Value = null | boolean | number | string | Value[] | { [key in string]: Value };
 
+export type VoiceStatusResult = {
+	ready: boolean,
+	/**  The plugin that would turn speech into text: the first one ready. */
+	transcriber?: VoiceTranscriber | null,
+	/**  Why voice input cannot be used, when not ready, in a sentence for the user. */
+	reason?: string | null,
+};
+
+export type VoiceTranscribeParams = {
+	/**  The recording, base64-encoded; at most [`MAX_VOICE_AUDIO_BYTES`] decoded. */
+	audio: string,
+	/**  Its media type as the recorder gave it: `audio/webm;codecs=opus`, `audio/mp4`. */
+	mime: string,
+	/**  Words the speaker is likely to use (names, terms), to help the recognizer. */
+	hint?: string | null,
+};
+
+export type VoiceTranscribeResult = {
+	/**  Empty when nothing was said. */
+	text: string,
+	transcriber: VoiceTranscriber,
+};
+
+export type VoiceTranscriber = {
+	plugin: string,
+	name: string,
+};
+
 export type WaitKind = "command" | 
 /**  A watch on a command's output or a condition; the agent hears of each event. */
 "monitor" | "agent" | 
@@ -2899,6 +2929,8 @@ export type Methods = {
 	"provider.models": { params: ProviderModelsParams; result: ProviderModelsResult },
 	"provider.skills": { params: ProviderSkillsParams; result: ProviderSkillsResult },
 	"provider.limits": { params: ProviderLimitsParams; result: ProviderLimitsResult },
+	"voice.status": { params: Empty; result: VoiceStatusResult },
+	"voice.transcribe": { params: VoiceTranscribeParams; result: VoiceTranscribeResult },
 	"settings.get": { params: Empty; result: SettingsResult },
 	"settings.set": { params: SettingsSetParams; result: SettingsResult },
 	"desktop.get": { params: DesktopGetParams; result: DesktopResult },

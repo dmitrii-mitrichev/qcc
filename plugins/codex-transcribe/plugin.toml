@@ -1,0 +1,17 @@
+id = "codex-transcribe"
+name = "Codex voice input"
+description = "Turns what you say into the message box into text through your Codex sign-in: the recording goes to OpenAI, as it does from Codex itself."
+version = "0.1.0"
+api = "0.16"
+wasm = "plugin.wasm"
+
+[permissions]
+# The app's voice input sends the user's recordings here.
+transcription = true
+# Codex's sign-in, `~/.codex/auth.json`: its access token or API key, read for each
+# recording and never kept, logged or refreshed (Codex refreshes it itself).
+files = true
+home-files = [".codex/auth.json"]
+# Signed in with ChatGPT: chatgpt.com/backend-api/transcribe; with an API key:
+# api.openai.com/v1/audio/transcriptions.
+http = ["https://chatgpt.com", "https://api.openai.com"]

@@ -106,18 +106,18 @@ use types::{
     NativeMemoryRead, NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels,
     ProviderRequest, SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField,
     SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
-    TokenUsage, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest,
-    UiViewInfo,
+    TokenUsage, TranscribeRequest, TranscriberStatus, TranscriptionRequest, TurnBoundary,
+    TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
 pub mod prelude {
     pub use crate::types::*;
     pub use crate::{
-        Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Ui, add_usage, agent_memory,
-        attachments_note, boundary, boundary_at, comments, completions, deltas, files, http, kv,
-        log, message, notifications, option, process, project_keys, secrets, session_context,
-        skills_prompt, slash_command, threads, timers, views, with_notes,
+        Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Transcriber, Ui, add_usage,
+        agent_memory, attachments_note, boundary, boundary_at, comments, completions, deltas,
+        files, http, kv, log, message, notifications, option, process, project_keys, secrets,
+        session_context, skills_prompt, slash_command, threads, timers, views, with_notes,
     };
 }
 
@@ -347,6 +347,19 @@ pub trait Commands {
     fn run(&mut self, call: CommandCall) -> Result<Reply<CommandResult>, String>;
 }
 
+/// Turns speech into text for the app's voice input. Only a plugin with the
+/// `transcription` permission is asked.
+pub trait Transcriber {
+    /// Whether it can transcribe now. Asked whenever the app is about to offer voice
+    /// input: answer from what is at hand, not over the network.
+    fn status(&mut self) -> Result<TranscriberStatus, String>;
+
+    /// The text of a recording; empty when nothing was said. Answer a deferred call
+    /// with [`Outcome::Transcript`]. The recording is the user's voice: keep it only
+    /// as long as the request takes, and never log it.
+    fn transcribe(&mut self, request: TranscribeRequest) -> Result<Reply<String>, String>;
+}
+
 /// Shell commands a read-only session may run: they only look. Every bridge that
 /// enforces the read-only mode through the agent's own rules allows these, so a
 /// read-only thread can do the same whatever agent it runs on. Each is a prefix: its
@@ -558,6 +571,11 @@ pub trait Plugin: Default + 'static {
     }
 
     fn commands(&mut self) -> Option<&mut dyn Commands> {
+        None
+    }
+
+    /// Speech to text for the app's voice input; needs the `transcription` permission.
+    fn transcriber(&mut self) -> Option<&mut dyn Transcriber> {
         None
     }
 
@@ -853,6 +871,17 @@ pub mod __private {
             }
             Event::SessionOpening(opening) => {
                 plugin.on_session_opening(opening).map(Outcome::SessionContext)
+            }
+            Event::Transcription(request) => {
+                let transcriber = plugin.transcriber().ok_or("this plugin transcribes nothing")?;
+                match request {
+                    TranscriptionRequest::Status => {
+                        transcriber.status().map(Outcome::TranscriberStatus)
+                    }
+                    TranscriptionRequest::Transcribe(request) => {
+                        transcriber.transcribe(request).map(|r| reply(r, Outcome::Transcript))
+                    }
+                }
             }
         })
     }

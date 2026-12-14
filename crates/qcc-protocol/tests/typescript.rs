@@ -108,6 +108,8 @@ fn generate() -> String {
         .method::<ProviderModels>()
         .method::<ProviderSkills>()
         .method::<ProviderRateLimits>()
+        .method::<VoiceStatus>()
+        .method::<VoiceTranscribe>()
         .method::<SettingsGet>()
         .method::<SettingsSet>()
         .method::<DesktopGet>()

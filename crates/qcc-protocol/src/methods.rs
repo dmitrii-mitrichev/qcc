@@ -1754,6 +1754,9 @@ pub struct PluginPermissions {
     /// Reads what agents keep in their own memory, through their providers.
     #[serde(default)]
     pub read_native_memory: bool,
+    /// Turns speech into text for voice input: hears the user's recordings.
+    #[serde(default)]
+    pub transcription: bool,
     /// Executables the plugin may run.
     pub process: Vec<String>,
     /// Folders of the user's home whose files it reads, relative to the home.
@@ -1765,6 +1768,61 @@ pub struct PluginPermissions {
     /// Origins it sends HTTP requests to (`https://*`: any host over https).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub http: Vec<String>,
+}
+
+// ----- voice input ------------------------------------------------------------------
+
+/// The largest recording `voice.transcribe` takes, in bytes before base64: some
+/// minutes of speech at the bitrate a recorder for speech uses.
+pub const MAX_VOICE_AUDIO_BYTES: usize = 8 * 1024 * 1024;
+
+method!(
+    /// Whether voice input can be offered now: asks every plugin that turns speech
+    /// into text (permission `transcription`), each time, since what it depends on
+    /// (an agent's sign-in) changes without qcc knowing. Clients that see no such
+    /// plugin in `plugin.list` need not ask.
+    VoiceStatus, "voice.status", Empty => VoiceStatusResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceStatusResult {
+    pub ready: bool,
+    /// The plugin that would turn speech into text: the first one ready.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transcriber: Option<VoiceTranscriber>,
+    /// Why voice input cannot be used, when not ready, in a sentence for the user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceTranscriber {
+    pub plugin: String,
+    pub name: String,
+}
+
+method!(
+    /// Turn a recording into text through the first plugin ready to. The recording
+    /// is not kept; where the plugin sends it is its business (its description says).
+    VoiceTranscribe, "voice.transcribe", VoiceTranscribeParams => VoiceTranscribeResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceTranscribeParams {
+    /// The recording, base64-encoded; at most [`MAX_VOICE_AUDIO_BYTES`] decoded.
+    pub audio: String,
+    /// Its media type as the recorder gave it: `audio/webm;codecs=opus`, `audio/mp4`.
+    pub mime: String,
+    /// Words the speaker is likely to use (names, terms), to help the recognizer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hint: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct VoiceTranscribeResult {
+    /// Empty when nothing was said.
+    pub text: String,
+    pub transcriber: VoiceTranscriber,
 }
 
 // ----- skills -----------------------------------------------------------------------

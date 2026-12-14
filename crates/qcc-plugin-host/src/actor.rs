@@ -126,17 +126,16 @@ impl PluginHandle {
         self.send(request)?.await.map_err(|_| PluginError::Gone)?.map(convert::outcome)
     }
 
-    /// What starts every agent session is asked only of a plugin allowed to add to it.
+    /// What starts every agent session is asked only of a plugin allowed to add to it,
+    /// and the user's voice goes only to one allowed to hear it.
     fn check_call(&self, request: &PluginRequest) -> Result<(), PluginError> {
-        if matches!(request, PluginRequest::SessionOpening(_))
-            && !self.inner.permissions.session_context
-        {
-            return Err(PluginError::Rejected(format!(
-                "plugin {} lacks the session-context permission",
-                self.id()
-            )));
-        }
-        Ok(())
+        let permissions = &self.inner.permissions;
+        let needed = match request {
+            PluginRequest::SessionOpening(_) if !permissions.session_context => "session-context",
+            PluginRequest::Transcription(_) if !permissions.transcription => "transcription",
+            _ => return Ok(()),
+        };
+        Err(PluginError::Rejected(format!("plugin {} lacks the {needed} permission", self.id())))
     }
 
     /// Deliver an event nobody waits on, like process output: the plugin's answer is

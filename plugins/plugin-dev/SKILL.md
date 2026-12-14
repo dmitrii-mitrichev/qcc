@@ -293,6 +293,9 @@ Each line: what, how in the SDK, and the permission it needs.
 - **The agents' own memory**: `agent_memory::providers/read`, the answer to
   `on_native_memory_read`; `read-native-memory = true`. A provider offers it with
   the capability `read_native_memory` and `Provider::read_native_memory`.
+- **Speech to text** for the app's voice input: `Plugin::transcriber`, a `Transcriber`
+  that answers `status` (ready, or why not) and `transcribe` (audio bytes, mime, hint →
+  text, usually deferred); `transcription = true`.
 - **Threads**: create, read, message and watch threads, their diffs and changes,
   agents and models (`threads::…`, answers to `on_thread_settled`, `on_thread_diff`,
   `on_thread_changes`, `on_provider_models`); `threads = true`.

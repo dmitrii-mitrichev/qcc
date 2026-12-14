@@ -49,6 +49,7 @@ mod skills;
 mod thread_events;
 mod threads;
 mod toggle;
+mod voice;
 mod waits;
 
 /// Answers one request: on the connection it came from, or, for a step the daemon

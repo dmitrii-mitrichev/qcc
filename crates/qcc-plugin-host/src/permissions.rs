@@ -38,6 +38,9 @@ pub struct Permissions {
     /// Read what agents keep in their own memory, through their providers
     /// (`agent-memory`).
     pub read_native_memory: bool,
+    /// Turn speech into text for the app's voice input (`transcription` events):
+    /// the plugin hears the user's recordings.
+    pub transcription: bool,
     /// Executables the plugin may run, matched exactly against `spawn`'s `program`.
     pub process: Vec<String>,
     /// Names of the user's secrets the plugin may read: exact (`GITLAB_TOKEN`) or a
@@ -71,6 +74,7 @@ impl Permissions {
             native_memory: self.native_memory && other.native_memory,
             project_keys: self.project_keys && other.project_keys,
             read_native_memory: self.read_native_memory && other.read_native_memory,
+            transcription: self.transcription && other.transcription,
             process: self.process.iter().filter(|p| other.process.contains(p)).cloned().collect(),
             secrets: self.secrets.iter().filter(|s| other.secrets.contains(s)).cloned().collect(),
             http: self.http.iter().filter(|o| other.http.contains(o)).cloned().collect(),

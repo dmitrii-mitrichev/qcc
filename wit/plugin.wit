@@ -10,8 +10,9 @@
 /// Every import but `log`, `completions` and `views` is gated by a permission the
 /// plugin requests in its manifest, and so are the events about every thread
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
-/// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`).
-package qcc:plugin@0.15.0;
+/// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
+/// `transcription`: `transcription`).
+package qcc:plugin@0.16.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -1290,6 +1291,33 @@ interface types {
     answer: result<http-reply, string>,
   }
 
+  /// What a plugin that turns speech into text is asked (permission
+  /// `transcription`): the app's voice input sends the user's recordings through it.
+  variant transcription-request {
+    /// Whether it can turn speech into text now. Answered with
+    /// `transcriber-status`. Asked whenever the app is about to offer voice input,
+    /// so answer from what is at hand (a file, a setting), not over the network.
+    status,
+    /// Turn a recording into text. Answered with `transcript`, usually `deferred`.
+    transcribe(transcribe-request),
+  }
+
+  record transcribe-request {
+    /// The recording, as the app's recorder made it.
+    audio: list<u8>,
+    /// Its media type, parameters included: `audio/webm;codecs=opus`, `audio/mp4`.
+    mime: string,
+    /// Words the speaker is likely to use (names, terms), to help the recognizer.
+    hint: option<string>,
+  }
+
+  variant transcriber-status {
+    ready,
+    /// It cannot now: why, in a sentence that tells the user what to do about it
+    /// ("Run `codex login`").
+    unavailable(string),
+  }
+
   variant event {
     provider(provider-call),
     environment(environment-call),
@@ -1331,6 +1359,8 @@ interface types {
     /// What a provider read of its agent's memory, asked for with
     /// `agent-memory.read`.
     native-memory-read(native-memory-read),
+    /// Speech to turn into text (permission `transcription`).
+    transcription(transcription-request),
   }
 
   record model-info {
@@ -1402,6 +1432,10 @@ interface types {
     session-context(session-context),
     /// What the agent keeps in its own memory.
     native-memory(native-memory-report),
+    /// Whether the plugin can turn speech into text now.
+    transcriber-status(transcriber-status),
+    /// The text of a recording; empty when nothing was said.
+    transcript(string),
     /// The answer is not known yet: it will be given through `completions.complete`
     /// with this token, which the plugin picks. For work that waits on a process.
     deferred(u64),

@@ -886,6 +886,7 @@ fn plugins_and_daemon_are_listed() {
     assert_eq!(
         ids,
         [
+            "codex-transcribe",
             "desktop",
             "env-git-worktree",
             "github",
@@ -902,25 +903,25 @@ fn plugins_and_daemon_are_listed() {
             "secrets"
         ]
     );
-    assert_eq!(plugins["plugins"][1]["environments"][0]["id"], "git-worktree");
-    let github = &plugins["plugins"][2];
+    assert_eq!(plugins["plugins"][2]["environments"][0]["id"], "git-worktree");
+    let github = &plugins["plugins"][3];
     assert_eq!(github["permissions"]["secrets"], serde_json::json!(["GITHUB_*"]));
     assert_eq!(github["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
-    let gitlab = &plugins["plugins"][3];
+    let gitlab = &plugins["plugins"][4];
     assert_eq!(gitlab["permissions"]["secrets"], serde_json::json!(["GITLAB_*"]));
     assert_eq!(gitlab["permissions"]["http"], serde_json::json!(["https://*", "http://*"]));
-    let notify = &plugins["plugins"][5];
+    let notify = &plugins["plugins"][6];
     assert_eq!(notify["permissions"]["thread_events"], true);
     assert_eq!(notify["permissions"]["notifications"], true);
     assert_eq!(notify["permissions"]["threads"], false);
-    let orchestration = &plugins["plugins"][6];
+    let orchestration = &plugins["plugins"][7];
     assert_eq!(orchestration["permissions"]["threads"], true);
     assert_eq!(orchestration["skills"][0], "qcc-orchestration");
     assert_eq!(orchestration["commands"][0]["id"], "handoff");
-    let echo = &plugins["plugins"][12];
+    let echo = &plugins["plugins"][13];
     assert_eq!(echo["bundled"], true);
     assert_eq!(echo["example"], true);
-    assert!(plugins["plugins"][1].get("example").is_none());
+    assert!(plugins["plugins"][2].get("example").is_none());
     assert_eq!(echo["providers"][0]["id"], "echo");
     assert_eq!(echo["providers"][0]["capabilities"]["resume"], true);
     assert_eq!(echo["permissions"]["process"][0], "echo");
@@ -3078,7 +3079,7 @@ fn a_plugin_is_told_its_own_settings() {
         told["threads"][0]["last_message"].as_str().unwrap().to_owned()
     };
     // Unset, a setting is its default; one without a default is not told.
-    assert_eq!(ask(&daemon), "greeting=hello\nloud=false\ntoken=ECHO_TOKEN");
+    assert_eq!(ask(&daemon), "greeting=hello\nloud=false\ntranscribe=false\ntoken=ECHO_TOKEN");
     let shown = daemon.qcc(&["plugin", "settings", "provider-echo"]).stdout;
     assert!(shown.contains("greeting             hello  (default)"), "{shown}");
     assert!(shown.contains("calm | cheery"), "{shown}");
@@ -3100,7 +3101,7 @@ fn a_plugin_is_told_its_own_settings() {
     assert_eq!(
         ask(&daemon),
         format!(
-            "greeting=hi there\nloud=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN\n{servers}"
+            "greeting=hi there\nloud=false\ntranscribe=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN\n{servers}"
         )
     );
 
@@ -3124,7 +3125,7 @@ fn a_plugin_is_told_its_own_settings() {
     let daemon = Daemon::start(dir.path());
     assert_eq!(
         ask(&daemon),
-        "greeting=hello\nloud=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN"
+        "greeting=hello\nloud=false\ntranscribe=false\nvoice=calm\nagent=echo\ntoken=ECHO_TOKEN"
     );
 }
 
@@ -5345,4 +5346,55 @@ mod mcp_oauth {
         assert!(!refused.ok);
         assert!(refused.stderr.contains("qcc mcp login remote --paste"), "{}", refused.stderr);
     }
+}
+
+/// Voice input goes through the first plugin ready to turn speech into text; here
+/// the echo agent stands in for one.
+#[test]
+fn voice_input_goes_through_a_ready_transcriber() {
+    use qcc_client::Client;
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    // Codex's sign-in of whoever runs the tests is real, and so would be its requests.
+    let disabled = daemon.qcc(&["plugin", "disable", "codex-transcribe"]);
+    assert!(disabled.ok, "{}", disabled.stderr);
+    let shown = daemon.qcc(&["plugin", "list"]).stdout;
+    assert!(shown.contains("transcription"), "{shown}");
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let recording = json!({ "audio": "T1BVUw==", "mime": "audio/webm;codecs=opus" });
+    runtime.block_on(async {
+        let client = Client::connect(&daemon.socket).await.unwrap();
+        let status = client.call_raw("voice.status", json!({})).await.unwrap();
+        assert_eq!(status["ready"], false, "{status}");
+        assert!(status["reason"].as_str().unwrap().contains("Voice input setting"), "{status}");
+        let refused = client.call_raw("voice.transcribe", recording.clone()).await.unwrap_err();
+        assert!(refused.to_string().contains("Voice input setting"), "{refused}");
+    });
+
+    let set = daemon.qcc(&["plugin", "set", "provider-echo", "transcribe", "true"]);
+    assert!(set.ok, "{}", set.stderr);
+    runtime.block_on(async {
+        let client = Client::connect(&daemon.socket).await.unwrap();
+        let status = client.call_raw("voice.status", json!({})).await.unwrap();
+        assert_eq!(status["ready"], true, "{status}");
+        assert_eq!(status["transcriber"]["plugin"], "provider-echo");
+        let heard = client.call_raw("voice.transcribe", recording.clone()).await.unwrap();
+        assert_eq!(heard["text"], "heard 4 bytes of audio/webm;codecs=opus");
+        let hinted = json!({ "audio": "T1BVUw==", "mime": "audio/mp4", "hint": "cargo clippy" });
+        let heard = client.call_raw("voice.transcribe", hinted).await.unwrap();
+        assert_eq!(heard["text"], "cargo clippy");
+
+        let empty = json!({ "audio": "", "mime": "audio/webm" });
+        let refused = client.call_raw("voice.transcribe", empty).await.unwrap_err();
+        assert!(refused.to_string().contains("empty"), "{refused}");
+        // Over 8 MiB once decoded.
+        let long = "A".repeat(8 * 1024 * 1024 / 3 * 4 + 8);
+        let refused =
+            client.call_raw("voice.transcribe", json!({ "audio": long, "mime": "audio/webm" }));
+        assert!(refused.await.unwrap_err().to_string().contains("too long"));
+    });
+    daemon.stop();
 }

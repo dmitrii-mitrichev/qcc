@@ -2,7 +2,7 @@ id = "provider-echo"
 name = "Echo provider"
 description = "The test agent that repeats what it is sent, and the example of the plugin API."
 version = "0.1.0"
-api = "0.15"
+api = "0.16"
 wasm = "plugin.wasm"
 web = "web"
 # The test provider and the example of the plugin API; the app hides it by default.
@@ -17,3 +17,5 @@ process = ["echo"]
 secrets = ["ECHO_*"]
 # An example skill offered on request.
 skills = true
+# Stands in for voice input when its `transcribe` setting is on.
+transcription = true

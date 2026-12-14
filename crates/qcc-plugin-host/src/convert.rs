@@ -23,7 +23,7 @@ use qcc_domain::{is_icon_name, plausible_icon};
 use crate::api::{
     Contribution, EnvironmentRequest, NewComment, Notification, Outcome, PluginRequest,
     ProviderRequest, SessionOpening, SessionStart, SettledThread, SpawnThread, ThreadChange,
-    ThreadSummary, UiRequest,
+    ThreadSummary, TranscriberStatus, TranscriptionRequest, UiRequest,
 };
 use crate::bindings::qcc::plugin::comments as wit_comments;
 use crate::bindings::qcc::plugin::notifications as wit_notifications;
@@ -773,6 +773,11 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         wit::Outcome::NativeMemory(read) => {
             Outcome::NativeMemory(native_memory_from_wit_read(read))
         }
+        wit::Outcome::TranscriberStatus(status) => Outcome::TranscriberStatus(match status {
+            wit::TranscriberStatus::Ready => TranscriberStatus::Ready,
+            wit::TranscriberStatus::Unavailable(why) => TranscriberStatus::Unavailable(why),
+        }),
+        wit::Outcome::Transcript(text) => Outcome::Transcript(text),
         // The actor resolves deferred answers; one never leaves it.
         wit::Outcome::Deferred(_) => Outcome::Done,
     }
@@ -950,6 +955,12 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                 native_memory: native_memory_to_wit(native_memory),
             })
         }
+        PluginRequest::Transcription(request) => wit::Event::Transcription(match request {
+            TranscriptionRequest::Status => wit::TranscriptionRequest::Status,
+            TranscriptionRequest::Transcribe { audio, mime, hint } => {
+                wit::TranscriptionRequest::Transcribe(wit::TranscribeRequest { audio, mime, hint })
+            }
+        }),
         PluginRequest::Settings(values) => wit::Event::Settings(values),
         PluginRequest::TurnEnded { summary, status } => wit::Event::TurnEnded(wit::TurnEnded {
             thread: thread_info(*summary),
