@@ -357,12 +357,9 @@ fn edit_from(value: &str) -> Result<Edit, String> {
 pub fn render<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Context) -> Node {
     let mut nodes = vec![
         ui::row([
-            ui::stack([
-                ui::heading("Memory"),
-                ui::text("Shared across all agents qcc runs").tone(Tone::Muted),
-            ]),
+            ui::heading("Memory").description("Shared across all agents qcc runs"),
             ui::spacer(),
-            ui::button("Add memory", "add").icon("plus").primary(),
+            ui::button("Add memory", "add").icon("plus").primary().compact(),
         ]),
         ui::tabs(
             [
@@ -380,21 +377,33 @@ pub fn render<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Context
             "tab",
         ),
     ];
-    if let Some((error, message)) = &screen.notice {
-        let tone = if *error { Tone::Danger } else { Tone::Success };
-        nodes.push(ui::row([
-            ui::text(message).tone(tone),
-            ui::spacer(),
-            ui::button("Dismiss", "dismiss").ghost(),
-        ]));
-    }
-    nodes.extend(match screen.tab {
-        Tab::Entries => entries_tab(screen, memory, context),
-        Tab::Journal => journal_tab(memory),
-        Tab::Import => import_tab(screen, context),
-        Tab::Settings => settings_tab(context),
+    // The notice opens the tab's column, so that it lines up with what it is about.
+    let mut body: Vec<Node> = screen
+        .notice
+        .iter()
+        .map(|(error, message)| {
+            let tone = if *error { Tone::Danger } else { Tone::Success };
+            ui::row([
+                ui::text(message).tone(tone),
+                ui::spacer(),
+                ui::button("Dismiss", "dismiss").ghost(),
+            ])
+        })
+        .collect();
+    nodes.push(match screen.tab {
+        Tab::Entries => entries_tab(screen, memory, context, body),
+        tab => {
+            body.extend(match tab {
+                Tab::Journal => journal_tab(memory),
+                Tab::Import => import_tab(screen, context),
+                _ => settings_tab(context),
+            });
+            ui::column(body)
+        }
     });
-    ui::stack(nodes)
+    // Wide on every tab, not only the one with a detail beside its list: the header
+    // and the tabs stay where they are when the user switches.
+    ui::stack(nodes).wide()
 }
 
 /// The user's entries, then each project's, as group titles: a project by the last
@@ -463,7 +472,14 @@ fn scopes<B: Backend>(memory: &Memory<B>, current: &str) -> Vec<(String, String)
     scopes
 }
 
-fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Context) -> Vec<Node> {
+/// The entries' list with what is open beside it; `top` comes first in the list's
+/// column.
+fn entries_tab<B: Backend>(
+    screen: &Screen,
+    memory: &Memory<B>,
+    context: &Context,
+    top: Vec<Node>,
+) -> Node {
     let total = memory.entries().filter(|entry| entry.is_active()).count();
     let attention = memory.entries().filter(|entry| needs_attention(entry)).count();
     let mut summary =
@@ -500,7 +516,10 @@ fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Contex
     ]);
     let search = ui::input("Search memory…", "Search", "search").value(&screen.query).search();
 
-    let master = ui::stack(entry_groups(screen, memory, &in_view));
+    let mut master = top;
+    master.extend([ui::row(summary), filters, search]);
+    master.extend(entry_groups(screen, memory, &in_view));
+    let master = ui::stack(master);
     let (label, detail) =
         match (screen.mode, screen.selected.as_deref().and_then(|id| memory.get(id))) {
             (Mode::Add, _) => ("New memory", Some(add_form(memory))),
@@ -509,7 +528,7 @@ fn entries_tab<B: Backend>(screen: &Screen, memory: &Memory<B>, context: &Contex
             }
             _ => ("Memory entry", None),
         };
-    vec![ui::row(summary), filters, search, ui::split(master, detail, "close").label(label)]
+    ui::split(master, detail, "close").label(label)
 }
 
 /// The entries shown, the user's group first, then each project's.
@@ -941,8 +960,11 @@ fn journal_tab<B: Backend>(memory: &Memory<B>) -> Vec<Node> {
              entries did not change since.",
         )
         .tone(Tone::Muted),
-        ui::timeline(
-            events.iter().rev().take(JOURNAL_ROWS).map(|event| event_node(memory, event, true)),
+        ui::section(
+            "Changes",
+            [ui::timeline(
+                events.iter().rev().take(JOURNAL_ROWS).map(|event| event_node(memory, event, true)),
+            )],
         ),
     ];
     if events.len() > JOURNAL_ROWS {
@@ -959,22 +981,21 @@ fn journal_tab<B: Backend>(memory: &Memory<B>) -> Vec<Node> {
 
 fn import_tab(screen: &Screen, context: &Context) -> Vec<Node> {
     let mut nodes = vec![
-        ui::text("Bring what agents kept in their own memory into qcc's shared memory."),
         ui::text(
-            "You see what goes where before anything is saved. Import as often as you like: \
-             what was imported or retracted before is left out, unless its import was undone.",
+            "Bring what agents kept in their own memory into qcc's shared memory. You see what \
+             goes where before anything is saved; what was imported or retracted before is left \
+             out, unless its import was undone.",
         )
         .tone(Tone::Muted),
     ];
-    if context.importers.is_empty() {
-        nodes.push(
-            ui::text("No agent that qcc runs can read its memory for an import.").tone(Tone::Muted),
-        );
+    let sources = if context.importers.is_empty() {
+        ui::text("No agent that qcc runs can read its memory for an import.").tone(Tone::Muted)
     } else {
-        nodes.push(ui::list(context.importers.iter().map(|(id, name)| {
+        ui::list(context.importers.iter().map(|(id, name)| {
             ui::item(name).agent(id).description(import_source(id)).on_click("import-preview", id)
-        })));
-    }
+        }))
+    };
+    nodes.push(ui::section("Sources", [sources]));
     match &screen.import {
         ImportState::Idle => {}
         ImportState::Reading { provider } => {
@@ -1013,22 +1034,19 @@ fn preview(plan: &Plan, context: &Context) -> Vec<Node> {
         ui::row([ui::text(label), ui::spacer(), number])
     };
     let name = agent_name(context, &plan.provider);
-    let mut nodes = vec![
-        ui::divider(),
-        ui::section(
-            format!("Import preview: {name}"),
-            [
-                ui::card([
-                    line("New entries", new, Some(Tone::Success)),
-                    line("Replace or contradict kept entries", linked, Some(Tone::Warning)),
-                    line("Left out: imported before, duplicates, gone", plan.skipped.len(), None),
-                    ui::divider(),
-                    line("To import", plan.add.len(), None),
-                ]),
-                ui::text(plan.summary(false)).tone(Tone::Muted),
-            ],
-        ),
-    ];
+    let mut nodes = vec![ui::section(
+        format!("Import preview: {name}"),
+        [
+            ui::card([
+                line("New entries", new, Some(Tone::Success)),
+                line("Replace or contradict kept entries", linked, Some(Tone::Warning)),
+                line("Left out: imported before, duplicates, gone", plan.skipped.len(), None),
+                ui::divider(),
+                line("To import", plan.add.len(), None),
+            ]),
+            ui::text(plan.summary(false)).tone(Tone::Muted),
+        ],
+    )];
     if plan.add.is_empty() {
         nodes.push(ui::row([ui::button("Close", "import-cancel")]));
     } else {
@@ -1101,6 +1119,10 @@ fn settings_tab(context: &Context) -> Vec<Node> {
             .join("; ")
     };
     vec![
+        ui::text(
+            "What memory is set to for every agent. They are changed in the plugin's settings.",
+        )
+        .tone(Tone::Muted),
         ui::section(
             "Control",
             [ui::list([
@@ -1436,5 +1458,25 @@ mod tests {
         let trailing: Vec<&str> = items.iter().map(|i| i["trailing"].as_str().unwrap()).collect();
         assert_eq!(trailing, ["Off", "1500 tokens", "0"]);
         assert_eq!(find(&page, "settings").len(), 1);
+    }
+
+    #[test]
+    fn every_tab_is_as_wide_with_the_same_header_and_its_content_in_one_column() {
+        let mut memory = memory();
+        import_into_project(&mut memory);
+        let mut headers = Vec::new();
+        for tab in ["entries", "journal", "import", "settings"] {
+            let mut screen = Screen::default();
+            act(&mut screen, &mut memory, NOW, "tab", Some(tab));
+            let page = tree(&screen, &memory);
+            assert_eq!(page["wide"], true, "{tab}");
+            let children = page["children"].as_array().unwrap();
+            assert_eq!(children.len(), 3, "{tab}: header, tabs, content");
+            let content = children[2]["type"].as_str().unwrap();
+            assert_eq!(content, if tab == "entries" { "split" } else { "column" }, "{tab}");
+            headers.push(children[0].clone());
+        }
+        assert!(headers.windows(2).all(|pair| pair[0] == pair[1]));
+        assert_eq!(headers[0]["children"][2]["compact"], true);
     }
 }
