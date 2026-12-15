@@ -166,7 +166,7 @@ works as a screen, a tab or a panel tab.
 | A button on a project or folder in the sidebar, and an entry of its heading's right-click menu | `ui.groupAction` | `modules/new-thread`, `modules/projects`, `modules/thread-list` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
 | How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
-| An entry of the "…" menu under a reply, disabled with a reason when it cannot run | `ui.itemMenuItem` | `modules/fork` |
+| An entry of the "…" menu under a reply, disabled with a reason when it cannot run; with `button`, also a button beside the menu | `ui.itemMenuItem` | `modules/fork`, `modules/rewind` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
 | Text put into a thread's composer: at the end (`changeComposer`, the caret after it) or at the caret (`insertIntoComposer`); kept in the thread's draft while no composer is drawn | `state/composerInput.ts` | `modules/timeline/QuoteSelection.tsx`, `modules/voice-input` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
