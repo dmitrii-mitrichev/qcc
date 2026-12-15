@@ -67,8 +67,8 @@ pub use secret::{
 };
 pub use stats::{ToolBucket, ToolKind, ToolUse};
 pub use thread::{
-    ActivityKind, EnvironmentState, ForkOrigin, PendingInteraction, Role, Thread, ThreadActivity,
-    ThreadEnvironment, ThreadState, ThreadStatus, TranscriptEntry, TurnStatus,
+    ActivityKind, EnvironmentState, ForkOrigin, PendingInteraction, PendingResume, Role, Thread,
+    ThreadActivity, ThreadEnvironment, ThreadState, ThreadStatus, TranscriptEntry, TurnStatus,
 };
 pub use usage::{ThreadUsage, TokenUsage, UsageBucket, UsageSnapshot};
 pub use wait::{AgentWait, WaitKind, WaitReport};

@@ -42,6 +42,8 @@ fn generate() -> String {
         .method::<ThreadUnqueue>()
         .method::<ThreadAttachment>()
         .method::<ThreadSetMode>()
+        .method::<ThreadSetAutoResume>()
+        .method::<ThreadCancelResume>()
         .method::<ThreadSetMcp>()
         .method::<ThreadSetSkill>()
         .method::<ThreadReset>()

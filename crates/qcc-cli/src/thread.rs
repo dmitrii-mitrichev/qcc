@@ -7,14 +7,15 @@ use clap::Subcommand;
 use qcc_client::protocol::jsonrpc::codes;
 use qcc_client::protocol::methods::{
     Delivery, Empty, FileContent, MessageContext, NewAttachment, SendMode, SettingsGet, SkillList,
-    StopMode, ThreadArchiveParams, ThreadChanges, ThreadChangesParams, ThreadCompact,
-    ThreadCompactParams, ThreadDeliver, ThreadDeliverParams, ThreadDiff, ThreadDiffParams,
-    ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams,
-    ThreadList, ThreadListDir, ThreadListDirParams, ThreadListParams, ThreadPaths,
-    ThreadPathsParams, ThreadReadFile, ThreadReadFileParams, ThreadRename, ThreadRenameParams,
-    ThreadReset, ThreadResetParams, ThreadSearch, ThreadSearchParams, ThreadSend, ThreadSendParams,
-    ThreadSetAgent, ThreadSetAgentParams, ThreadSetMcp, ThreadSetMcpParams, ThreadSetMode,
-    ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
+    StopMode, ThreadArchiveParams, ThreadCancelResume, ThreadCancelResumeParams, ThreadChanges,
+    ThreadChangesParams, ThreadCompact, ThreadCompactParams, ThreadDeliver, ThreadDeliverParams,
+    ThreadDiff, ThreadDiffParams, ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams,
+    ThreadIsolate, ThreadIsolateParams, ThreadList, ThreadListDir, ThreadListDirParams,
+    ThreadListParams, ThreadPaths, ThreadPathsParams, ThreadReadFile, ThreadReadFileParams,
+    ThreadRename, ThreadRenameParams, ThreadReset, ThreadResetParams, ThreadSearch,
+    ThreadSearchParams, ThreadSend, ThreadSendParams, ThreadSetAgent, ThreadSetAgentParams,
+    ThreadSetAutoResume, ThreadSetAutoResumeParams, ThreadSetMcp, ThreadSetMcpParams,
+    ThreadSetMode, ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
     ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams,
     ThreadStop, ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
     ThreadUnqueueParams, ThreadWait, ThreadWaitParams,
@@ -173,6 +174,14 @@ pub(crate) enum ThreadCommand {
     /// Change a thread's permission mode: read-only, ask, accept-edits, auto, full,
     /// or `default` for the agent's own configuration.
     Mode { thread: String, mode: String },
+    /// Whether the thread goes on by itself once a usage limit that cut its turn off
+    /// starts over: `on`, `off`, or `default` for what `qcc settings
+    /// resume-after-limit` says. The thread then waits, and the wait shows in
+    /// `thread show`.
+    AutoResume { thread: String, state: String },
+    /// Call off a thread's wait for a usage limit to start over. The thread stays as
+    /// the limit left it until someone writes to it.
+    CancelResume { thread: String },
     /// The skills a thread's sessions get; with --on and --off, turn skills on or
     /// off for this thread alone. Off takes effect with its next session; on is told
     /// to a running session with the next message.
@@ -599,6 +608,35 @@ pub(crate) async fn run(
                 .call::<ThreadSetMode>(ThreadSetModeParams {
                     thread_id: ThreadId::new(thread),
                     permission_mode,
+                })
+                .await?;
+            if json {
+                print_json(&result)?;
+            }
+        }
+
+        ThreadCommand::AutoResume { thread, state } => {
+            let enabled = match state.as_str() {
+                "default" => None,
+                "on" => Some(true),
+                "off" => Some(false),
+                other => anyhow::bail!("{other:?} is not `on`, `off` or `default`"),
+            };
+            let result = client
+                .call::<ThreadSetAutoResume>(ThreadSetAutoResumeParams {
+                    thread_id: ThreadId::new(thread),
+                    enabled,
+                })
+                .await?;
+            if json {
+                print_json(&result)?;
+            }
+        }
+
+        ThreadCommand::CancelResume { thread } => {
+            let result = client
+                .call::<ThreadCancelResume>(ThreadCancelResumeParams {
+                    thread_id: ThreadId::new(thread),
                 })
                 .await?;
             if json {

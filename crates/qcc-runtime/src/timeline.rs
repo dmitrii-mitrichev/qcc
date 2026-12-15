@@ -202,6 +202,9 @@ impl Timeline {
             | EventPayload::EnvironmentFailed { .. }
             | EventPayload::EnvironmentRemoved
             | EventPayload::PermissionModeChanged { .. }
+            | EventPayload::ResumeScheduled { .. }
+            | EventPayload::ResumeCancelled
+            | EventPayload::AutoResumeChanged { .. }
             | EventPayload::AgentChanged { .. }
             | EventPayload::ProjectChanged { .. }
             | EventPayload::ParentChanged { .. }

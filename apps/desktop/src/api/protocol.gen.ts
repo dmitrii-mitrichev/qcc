@@ -668,6 +668,23 @@ export type EventPayload =
  *  replace the ones before. `None`: the agent did not say.
  */
 { type: "session/model"; model?: string | null; effort?: string | null } | { type: "thread/project"; project?: ProjectId | null } | { type: "thread/parent"; parent?: ThreadId | null } | 
+/**
+ *  The thread's last turn was cut off by an exhausted usage limit and goes on by
+ *  itself once the window starts over at `at` (milliseconds since the Unix epoch).
+ */
+{ type: "resume/scheduled"; at: number; 
+/**  The window that ran out, as its service names it (`5-hour`, `Weekly`). */
+window: string } | 
+/**
+ *  The user called off a scheduled resume. One that ends because the thread got
+ *  a message is not journaled apart from that message.
+ */
+{ type: "resume/cancelled" } | 
+/**
+ *  Whether this thread goes on by itself after a usage limit. Absent: as the
+ *  daemon's settings say.
+ */
+{ type: "thread/auto-resume"; enabled?: boolean | null } | 
 /**  Always the thread's last state change. */
 { type: "thread/archived" } | 
 /**  A thread that worked without an environment gets one. Preparing it follows. */
@@ -1161,6 +1178,14 @@ export type PathMatch = {
 export type PendingInteraction = {
 	id: InteractionId,
 	request: InteractionRequest,
+};
+
+/**  A thread that goes on by itself once a usage limit starts over. */
+export type PendingResume = {
+	/**  Milliseconds since the Unix epoch. */
+	at: number,
+	/**  The window that ran out, as its service names it. */
+	window: string,
 };
 
 /**
@@ -1828,6 +1853,11 @@ export type Settings = {
 	 *  `plugin.disable`, which start and stop them: `settings.set` keeps it as it is.
 	 */
 	disabled_plugins?: string[],
+	/**
+	 *  A thread whose turn a usage limit cut off goes on by itself once the limit
+	 *  starts over, unless it is set otherwise (`thread.set_auto_resume`).
+	 */
+	resume_after_limit?: boolean,
 };
 
 export type SettingsResult = {
@@ -1977,6 +2007,16 @@ export type Thread = {
 	project?: ProjectId | null,
 	/**  Absent: the agent's own configuration decides what it may do unasked. */
 	permission_mode?: PermissionMode | null,
+	/**
+	 *  Whether the thread goes on by itself after a usage limit cut a turn off.
+	 *  Absent: as the daemon's settings say.
+	 */
+	auto_resume?: boolean | null,
+	/**
+	 *  Set while the thread waits for a usage limit to start over. A new message,
+	 *  a reset or archiving ends the wait.
+	 */
+	pending_resume?: PendingResume | null,
 	title?: string | null,
 	/**
 	 *  The title was given in qcc (`thread/title`), by the user or whoever started
@@ -2131,6 +2171,10 @@ export type ThreadAttachmentResult = {
 	/**  Base64-encoded. */
 	data: string,
 	mime: string,
+};
+
+export type ThreadCancelResumeParams = {
+	thread_id: ThreadId,
 };
 
 export type ThreadChangesParams = {
@@ -2403,6 +2447,11 @@ export type ThreadSetAgentParams = {
 	model?: string | null,
 	/**  Absent: the agent's default effort. */
 	effort?: string | null,
+};
+
+export type ThreadSetAutoResumeParams = {
+	thread_id: ThreadId,
+	enabled?: boolean | null,
 };
 
 export type ThreadSetMcpParams = {
@@ -2863,6 +2912,8 @@ export type Methods = {
 	"thread.unqueue": { params: ThreadUnqueueParams; result: ThreadUnqueueResult },
 	"thread.attachment": { params: ThreadAttachmentParams; result: ThreadAttachmentResult },
 	"thread.set_mode": { params: ThreadSetModeParams; result: ThreadResult },
+	"thread.set_auto_resume": { params: ThreadSetAutoResumeParams; result: ThreadResult },
+	"thread.cancel_resume": { params: ThreadCancelResumeParams; result: ThreadResult },
 	"thread.set_mcp": { params: ThreadSetMcpParams; result: ThreadResult },
 	"thread.set_skill": { params: ThreadSetSkillParams; result: ThreadResult },
 	"thread.reset": { params: ThreadResetParams; result: ThreadResult },

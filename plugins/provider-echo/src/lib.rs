@@ -40,6 +40,8 @@
 //! | `/settings`          | lists the plugin's own settings as the daemon told them      |
 //! | `/context`           | reports a made-up breakdown of its context window            |
 //! | `/limits <percent>`  | reports its account's 5-hour window spent that much (`42`)   |
+//! | `/limit-hit <secs>`  | reports its 5-hour window exhausted, starting over in        |
+//! |                      | `<secs>` seconds, and the turn fails with a usage-limit error |
 //! | `/crash`             | the plugin traps                                             |
 //! | `/spin`              | a timer that restarts itself with no delay until interrupted |
 //! | `/history`           | lists the prompts of the session's turns so far              |
@@ -787,6 +789,14 @@ impl Echo {
                 out.push(Delta::RateLimits(limits));
                 out.push(completed());
             }
+            "/limit-hit" => {
+                let secs: u64 = rest.trim().parse().unwrap_or(60);
+                let mut window = limit_window("five_hour", "5-hour", 300, 100);
+                window.resets_at = Some(now_ms() + secs * 1_000);
+                let limits = RateLimits { plan: None, windows: vec![window], complete: false };
+                out.push(Delta::RateLimits(limits));
+                out.push(boundary(TurnStatus::Failed, Some("usage limit reached".to_owned())));
+            }
             "/memory" => {
                 let state = if session.native_memory { "on" } else { "off" };
                 let reply = format!("native memory {state}");
@@ -1094,11 +1104,15 @@ impl Provider for Echo {
     }
 }
 
-fn limit_window(id: &str, label: &str, minutes: u64, used: u32) -> LimitWindow {
-    let now = std::time::SystemTime::now()
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|elapsed| elapsed.as_millis() as u64)
-        .unwrap_or(0);
+        .unwrap_or(0)
+}
+
+fn limit_window(id: &str, label: &str, minutes: u64, used: u32) -> LimitWindow {
+    let now = now_ms();
     let status = match used {
         0..80 => LimitStatus::Allowed,
         80..100 => LimitStatus::Warning,

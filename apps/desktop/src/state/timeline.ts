@@ -223,6 +223,15 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     case "thread/permission-mode":
       notice("info", `Permission mode: ${event.permission_mode ?? "agent default"}`);
       break;
+    case "resume/scheduled":
+      notice("warning", `The ${event.window} usage limit ran out; the thread continues at ${new Date(event.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`);
+      break;
+    case "resume/cancelled":
+      notice("info", "Waiting for the usage limit was cancelled");
+      break;
+    case "thread/auto-resume":
+      notice("info", `Resume after a usage limit: ${event.enabled == null ? "as in the settings" : event.enabled ? "on" : "off"}`);
+      break;
     case "thread/agent":
       notice("info", `Agent: ${event.provider}${event.model ? `, model ${event.model}` : ", default model"}`);
       break;

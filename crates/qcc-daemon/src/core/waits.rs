@@ -17,7 +17,12 @@ impl Core {
             ThreadState::Archived
         } else if !thread.pending_interactions.is_empty() {
             ThreadState::Waiting
-        } else if held || archiving || engine.busy() || engine.has_queued_input() {
+        } else if held
+            || archiving
+            || engine.busy()
+            || engine.has_queued_input()
+            || thread.pending_resume.is_some()
+        {
             ThreadState::Working
         } else if thread.status == ThreadStatus::Failed {
             ThreadState::Failed

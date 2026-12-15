@@ -1184,6 +1184,16 @@ export class AppStore {
     if (result) this.mergeThreads([result.thread]);
   }
 
+  async setAutoResume(threadId: ThreadId, enabled: boolean | null) {
+    const result = await this.attempt(() => this.api.call("thread.set_auto_resume", { thread_id: threadId, enabled }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
+  async cancelResume(threadId: ThreadId) {
+    const result = await this.attempt(() => this.api.call("thread.cancel_resume", { thread_id: threadId }));
+    if (result) this.mergeThreads([result.thread]);
+  }
+
   async deliver(threadId: ThreadId, mode: DeliverMode): Promise<string | null> {
     const result = await this.attempt(() => this.api.call("thread.deliver", { thread_id: threadId, mode }));
     if (result) this.notify(result.message);

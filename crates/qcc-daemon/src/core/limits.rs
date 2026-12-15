@@ -113,6 +113,7 @@ impl Core {
             let params = LimitsUpdatedNotification { subscription, limits: limits.clone() };
             notify(&watcher.out, LIMITS_UPDATED, params)
         });
+        self.consider_resumes_of(&limits.provider);
     }
 
     fn limits_result(
