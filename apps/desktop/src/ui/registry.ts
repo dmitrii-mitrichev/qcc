@@ -2,7 +2,7 @@
 // built-in views register here exactly as a plugin's panel does, so nothing built in has a
 // private way in. Blocks give a default placement; which slot shows them is the layout's call.
 
-import { type ComponentType, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
 import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
@@ -253,6 +253,8 @@ export type ItemMenuItem = {
   /** Why it cannot run now, shown in the entry; null: it can. */
   blocker?: (context: ItemContext) => string | null;
   run: (context: ItemContext) => void;
+  /** Also shown as a button beside the menu, for what should be found without opening it. */
+  button?: { icon: ReactNode; label: string };
 };
 
 export type ItemRenderer = ComponentType<ItemRendererProps>;

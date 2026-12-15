@@ -33,6 +33,8 @@ export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
     case "notice":
     case "conversation":
       return TRACE;
+    case "rewind":
+      return 36;
     case "interaction":
       return entry.resolution ? 56 : 140;
     case "item": {

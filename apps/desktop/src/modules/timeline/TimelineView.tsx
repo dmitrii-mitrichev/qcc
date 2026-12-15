@@ -6,7 +6,15 @@ import type { Thread } from "../../api/protocol.gen";
 import { type Timing, turnTimings } from "../../state/durations";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
-import { type Entry, type Timeline, conversationStart, earlierConversations, forkedEntries } from "../../state/timeline";
+import {
+  type Entry,
+  type Timeline,
+  conversationStart,
+  earlierConversations,
+  forkedEntries,
+  rewoundEntries,
+} from "../../state/timeline";
+import { RewindMark } from "../rewind/RewindMark";
 import { type SpawnGroup, groupSpawns } from "../../state/subthreads";
 import { type TimelineRow, groupSteps } from "../../state/traceGroups";
 import {
@@ -81,12 +89,22 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
           <span className="h-px flex-1 bg-border" />
         </div>
       );
+    case "rewind":
+      // Drawn by the timeline, which knows what it folds.
+      return null;
   }
 });
 
-/** `source` is set on entries of the thread a fork came from, shown before the fork. */
+function rewoundTurns(timeline: Timeline, rewind: number): number {
+  return timeline.turns.ended.filter((turn) => turn.rewound === rewind).length;
+}
+
+/**
+ * `source` is set on entries of the thread a fork came from, shown before the fork; `rewound` on
+ * entries a rewind took out of the conversation, shown dimmed.
+ */
 type Row =
-  | { key: string; entry: TimelineRow | SpawnGroup; source?: Thread }
+  | { key: string; entry: TimelineRow | SpawnGroup; source?: Thread; rewound?: boolean }
   | { key: "earlier"; entry: null }
   | { key: "forked"; entry: null };
 
@@ -159,10 +177,32 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   const [shownFor, setShownFor] = useState<string | null>(null);
   const start = shownFor === thread.id ? 0 : conversationStart(timeline.entries);
   const earlier = earlierConversations(timeline.entries);
+  // What rewinds took out of the conversation is folded under their marks until shown.
+  const rewound = useMemo(() => rewoundEntries(timeline), [timeline]);
+  const [shownRewinds, setShownRewinds] = useState<{ thread: string; keys: ReadonlySet<string> }>({
+    thread: thread.id,
+    keys: new Set(),
+  });
+  const shown = shownRewinds.thread === thread.id ? shownRewinds.keys : new Set<string>();
+  const toggleRewind = useCallback(
+    (key: string) =>
+      setShownRewinds((current) => {
+        const keys = new Set(current.thread === thread.id ? current.keys : []);
+        if (keys.has(key)) keys.delete(key);
+        else keys.add(key);
+        return { thread: thread.id, keys };
+      }),
+    [thread.id],
+  );
   // Queued messages are shown above the composer instead.
   const entries = useMemo(
-    () => timeline.entries.slice(start).filter((entry) => !(entry.kind === "user" && entry.queued)),
-    [timeline.entries, start],
+    () =>
+      timeline.entries.slice(start).filter((entry) => {
+        if (entry.kind === "user" && entry.queued) return false;
+        const by = rewound.get(entry.key);
+        return by === undefined || shown.has(by);
+      }),
+    [timeline.entries, start, rewound, shown],
   );
   const [originFor, setOriginFor] = useState<string | null>(null);
   const originShown = originFor === thread.id;
@@ -179,7 +219,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
         live: timeline.turnOpen,
         apart: (entry) => noted.has(entry.key),
       }),
-    ).map((entry) => ({ key: entry.key, entry }));
+    ).map((entry) => ({ key: entry.key, entry, rewound: rewound.has(entry.key) || undefined }));
     const own: Row[] = start > 0 ? [{ key: "earlier", entry: null }, ...list] : list;
     if (!thread.forked_from) return own;
     const before: Row[] =
@@ -192,7 +232,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
           ).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
-  }, [entries, timeline.turnOpen, noted, start, thread.forked_from, originShown, origin]);
+  }, [entries, timeline.turnOpen, noted, start, thread.forked_from, originShown, origin, rewound]);
   // The fork's origin has its own turns.
   const { turns, stats } = timeline;
   const turnsHere = useMemo(() => turnTimings(turns, stats.turns), [turns, stats.turns]);
@@ -438,8 +478,24 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                                 flash === row.key && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
                               )}
                             >
-                              <div className={cn("flex min-w-0 flex-col", row.source && "opacity-75")}>
-                                {row.entry.kind === "subthreads" ? (
+                              <div
+                                className={cn(
+                                  "flex min-w-0 flex-col",
+                                  row.source && "opacity-75",
+                                  row.rewound && "opacity-50",
+                                )}
+                                title={row.rewound ? "Rewound: the agent no longer knows this" : undefined}
+                              >
+                                {row.entry.kind === "rewind" ? (
+                                  <RewindMark
+                                    thread={thread}
+                                    entry={row.entry}
+                                    turns={rewoundTurns(timeline, row.entry.seq)}
+                                    shown={shown.has(row.entry.key)}
+                                    toggle={() => toggleRewind(row.key)}
+                                    undoable={!row.source && timeline.undoableRewind === row.entry.seq}
+                                  />
+                                ) : row.entry.kind === "subthreads" ? (
                                   <SpawnGroupView group={row.entry} thread={row.source ?? thread} />
                                 ) : row.entry.kind === "steps" ? (
                                   <StepGroupTrace

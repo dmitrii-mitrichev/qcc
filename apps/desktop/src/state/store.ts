@@ -43,6 +43,9 @@ import type {
   Thread,
   ThreadEvent,
   ThreadForkParams,
+  ThreadRewindParams,
+  ThreadRewindResult,
+  RewindPreview,
   ThreadId,
   ThreadSpawnParams,
   ThreadUnqueueResult,
@@ -1014,6 +1017,26 @@ export class AppStore {
     this.mergeThreads([result.thread]);
     this.select(result.thread.id);
     return result.thread;
+  }
+
+  /** What a rewind would do; a refusal comes back as the preview's blocker. */
+  async rewindPreview(params: ThreadRewindParams): Promise<RewindPreview> {
+    try {
+      return await this.api.call("thread.rewind_preview", params);
+    } catch (error) {
+      return { number: 0, later_turns: 0, blocker: errorMessage(error), files: [] };
+    }
+  }
+
+  /** A refusal comes back to the asking dialog instead of the global error. */
+  async rewind(params: ThreadRewindParams): Promise<ThreadRewindResult | { error: string }> {
+    try {
+      const result = await this.api.call("thread.rewind", params);
+      this.mergeThreads([result.thread]);
+      return result;
+    } catch (error) {
+      return { error: errorMessage(error) };
+    }
   }
 
   /** Where the files as they stood after a turn would come from in a fork; null when nothing holds them. */

@@ -11,6 +11,7 @@ import {
   DiffView,
   Duration,
   FileLink,
+  ItemButtons,
   ItemMenu,
   ItemTrace,
   Markdown,
@@ -114,6 +115,11 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
                 <NoteButton
                   text={item.text}
                   className="size-5 opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100"
+                />
+                <ItemButtons
+                  item={item}
+                  thread={thread}
+                  className="opacity-0 transition-opacity group-hover/message:opacity-100 focus-visible:opacity-100"
                 />
                 <ItemMenu
                   item={item}

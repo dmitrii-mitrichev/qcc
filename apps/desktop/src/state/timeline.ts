@@ -8,10 +8,11 @@ import type {
   InteractionRequest,
   InteractionResolution,
   Item,
+  RestoredFiles,
   ThreadEvent,
   UsageSnapshot,
 } from "../api/protocol.gen";
-import { type Turns, applyTurns, emptyTurns } from "./fork";
+import { type Turns, applyTurns, emptyTurns, markRewound } from "./fork";
 import { type ThreadStats, applyStats, emptyStats } from "./stats";
 
 export type Entry =
@@ -42,9 +43,24 @@ export type Entry =
     }
   | { kind: "notice"; key: string; ts: number; level: "info" | "warning" | "error"; text: string }
   /** The user started the conversation afresh; what is above it is an earlier one. */
-  | { kind: "conversation"; key: string; ts: number };
+  | { kind: "conversation"; key: string; ts: number }
+  /**
+   * The user took the thread back to the end of turn `number`: the entries after `afterSeq`
+   * and before this one are what the agent no longer knows, unless the rewind was undone.
+   */
+  | {
+      kind: "rewind";
+      key: string;
+      ts: number;
+      seq: number;
+      number: number;
+      afterSeq: number;
+      files?: RestoredFiles;
+      undone: boolean;
+    };
 
 export type ItemEntry = Extract<Entry, { kind: "item" }>;
+export type RewindEntry = Extract<Entry, { kind: "rewind" }>;
 
 export type Timeline = {
   lastSeq: number;
@@ -58,6 +74,10 @@ export type Timeline = {
   steps: Readonly<Record<string, readonly ItemEntry[]>>;
   /** The call each step is under. */
   stepOf: Readonly<Record<string, string>>;
+  /** The sequence number each entry began at, by its key. */
+  seqOf: Readonly<Record<string, number>>;
+  /** The rewind that can still be undone: nothing has happened to the conversation since. */
+  undoableRewind?: number;
 };
 
 export const emptyTimeline: Timeline = {
@@ -68,6 +88,7 @@ export const emptyTimeline: Timeline = {
   turns: emptyTurns,
   steps: {},
   stepOf: {},
+  seqOf: {},
 };
 
 function replaceLast(
@@ -96,7 +117,7 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
   if (event.seq <= timeline.lastSeq) return timeline;
   const key = String(event.seq);
   const { ts } = event;
-  let { entries, turnOpen, usage, steps, stepOf } = timeline;
+  let { entries, turnOpen, usage, steps, stepOf, seqOf, undoableRewind } = timeline;
   /** `missing`: what to add when the step is not there. */
   const updateStep = (parent: string, id: string, update: (entry: ItemEntry) => ItemEntry, missing?: ItemEntry) => {
     const list = steps[parent] ?? [];
@@ -109,6 +130,7 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
   };
   const push = (entry: Entry) => {
     entries = [...entries, entry];
+    seqOf = { ...seqOf, [entry.key]: event.seq };
   };
   const notice = (level: "info" | "warning" | "error", text: string) =>
     push({ kind: "notice", key, ts, level, text });
@@ -148,6 +170,7 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
       break;
     case "turn/started":
       turnOpen = true;
+      undoableRewind = undefined;
       break;
     case "turn/completed":
       turnOpen = false;
@@ -205,7 +228,33 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     case "thread/reset":
       push({ kind: "conversation", key, ts });
       usage = undefined;
+      undoableRewind = undefined;
       break;
+    case "thread/rewound":
+      push({
+        kind: "rewind",
+        key,
+        ts,
+        seq: event.seq,
+        number: event.number,
+        afterSeq: event.turn_seq,
+        files: event.files ?? undefined,
+        undone: false,
+      });
+      undoableRewind = event.seq;
+      break;
+    case "thread/rewind-undone": {
+      const rewind = String(event.rewind_seq);
+      entries =
+        replaceLast(
+          entries,
+          (entry) => entry.kind === "rewind" && entry.key === rewind,
+          (entry) => ({ ...entry, undone: true }) as Entry,
+        ) ?? entries;
+      notice("info", event.files ? "The rewind was undone, and the files are back as they were before it" : "The rewind was undone");
+      undoableRewind = undefined;
+      break;
+    }
     case "interaction/requested":
       push({ kind: "interaction", key, ts, id: event.interaction_id, request: event.request });
       break;
@@ -238,12 +287,14 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
       notice("info", `Resume after a usage limit: ${event.enabled == null ? "as in the settings" : event.enabled ? "on" : "off"}`);
       break;
     case "thread/agent":
+      undoableRewind = undefined;
       notice("info", `Agent: ${event.provider}${event.model ? `, model ${event.model}` : ", default model"}`);
       break;
     case "thread/archived":
       notice("info", "Thread archived");
       break;
     case "environment/attached":
+      undoableRewind = undefined;
       notice("info", event.environment.carry_changes
         ? "Moving into a worktree, with the uncommitted changes…"
         : "Moving into a worktree…");
@@ -284,6 +335,8 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
     turns: applyTurns(timeline.turns, event),
     steps,
     stepOf,
+    seqOf,
+    undoableRewind,
   };
 }
 
@@ -325,4 +378,20 @@ export function earlierConversations(entries: readonly Entry[]): number {
 /** A fork's context: the origin's latest conversation up to the fork, without its queued messages. */
 export function forkedEntries(origin: Timeline): Entry[] {
   return origin.entries.slice(conversationStart(origin.entries)).filter((entry) => !(entry.kind === "user" && entry.queued));
+}
+
+/** The rewind that took each entry out of the conversation, by entry key; rewinds undone count for nothing. */
+export function rewoundEntries(timeline: Timeline): ReadonlyMap<string, string> {
+  const marks = new Map<string, number>();
+  const rewinds = timeline.entries.filter((entry): entry is RewindEntry => entry.kind === "rewind" && !entry.undone);
+  for (const rewind of rewinds) {
+    for (const entry of timeline.entries) {
+      const seq = timeline.seqOf[entry.key];
+      if (seq === undefined || entry.kind === "rewind") continue;
+      const mark = markRewound(seq, marks.get(entry.key), rewind.afterSeq, rewind.seq);
+      if (mark === undefined) marks.delete(entry.key);
+      else marks.set(entry.key, mark);
+    }
+  }
+  return new Map([...marks].map(([key, seq]) => [key, String(seq)]));
 }

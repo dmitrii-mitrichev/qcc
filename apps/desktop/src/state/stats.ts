@@ -169,6 +169,8 @@ export function activityOf(entries: readonly Entry[]): Activity {
 export function settledEdits(entries: readonly Entry[]): number {
   let count = 0;
   for (const entry of entries) {
+    // A rewind with the files rewrote them, and so did undoing it.
+    if (entry.kind === "rewind" && entry.files) count += entry.undone ? 2 : 1;
     if (entry.kind !== "item" || entry.item.status === "pending") continue;
     if (entry.item.type === "fileChange" || entry.item.type === "command") count += 1;
   }

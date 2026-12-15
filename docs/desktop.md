@@ -346,6 +346,17 @@ first message, then opens the fork. A fork has a button back to its thread in th
 timeline starts with a "Forked from …" line; **Show the conversation before** unfolds that
 thread's conversation up to the fork above the fork's own, dimmed.
 
+**Rewind here**, beside the same buttons, takes the thread itself back to that reply (see
+[Rewinding a thread](agents.md#rewinding-a-thread)); it is also in the **…** menu, greyed out
+with the reason when it cannot be done (a turn is running, the agent cannot go back, the reply is
+from an earlier conversation). The dialog says how many later turns the agent forgets and, when a
+checkpoint holds the files as they were after the reply, lists each file that would be
+overwritten, deleted or brought back, with **Put the files back too** (ticked when it can be); it
+reminds you that the files as they are now, your own edits included, are saved first, and that
+files git ignores are left alone. In the timeline a **Rewound to turn N** mark folds the turns the
+agent forgot (**Show the rewound turns** unfolds them, dimmed) and, until the next turn starts,
+offers **Undo rewind**, which confirms the same way.
+
 Over the composer stands the agent's **task list**, when it keeps one (see [Task
 list](agents.md#task-list)): a line with how many entries are done (`Tasks 3/7` and a bar) that
 unfolds into the whole list, the entry in progress highlighted and the ones done struck through.
