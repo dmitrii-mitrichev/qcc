@@ -1,75 +1,11 @@
-import {
-  AlarmClockIcon,
-  BotIcon,
-  CalendarClockIcon,
-  CogIcon,
-  HourglassIcon,
-  RadarIcon,
-  TerminalIcon,
-} from "lucide-react";
+import { HourglassIcon } from "lucide-react";
 
-import type { AgentWait, Thread, WaitKind } from "../../api/protocol.gen";
+import type { AgentWait, Thread } from "../../api/protocol.gen";
 import { kindName, tickMs, waitsBadgeText, waitsLine, waitsOf, whenText } from "../../state/waits";
-import type { ThreadContext } from "../../ui/registry";
 import { useNow } from "../../util/useNow";
-
-const ICONS: Record<WaitKind, typeof HourglassIcon> = {
-  command: TerminalIcon,
-  monitor: RadarIcon,
-  agent: BotIcon,
-  timer: AlarmClockIcon,
-  schedule: CalendarClockIcon,
-  other: CogIcon,
-};
 
 function useWaitClock(waits: readonly AgentWait[]): number {
   return useNow(tickMs(waits, Date.now()));
-}
-
-function WaitRow({ wait, now }: { wait: AgentWait; now: number }) {
-  const Icon = ICONS[wait.kind];
-  const when = whenText(wait, now);
-  return (
-    <li className="flex min-w-0 items-center gap-2 px-1.5 py-0.5 text-sm">
-      <Icon className="size-4 shrink-0 text-muted-foreground" aria-hidden />
-      <span className="shrink-0 text-muted-foreground">{kindName(wait.kind)}</span>
-      <span className="min-w-0 truncate" title={wait.label}>
-        {wait.label}
-      </span>
-      {when && <span className="ml-auto shrink-0 text-muted-foreground tabular-nums">{when}</span>}
-    </li>
-  );
-}
-
-export function WaitsPanel({ thread }: ThreadContext) {
-  const waits = waitsOf(thread);
-  const now = useWaitClock(waits);
-  return (
-    <div className="rounded-lg border bg-card">
-      <div className="flex min-w-0 items-center gap-2 px-3 pt-1.5 text-sm">
-        <HourglassIcon className="size-4 shrink-0 text-muted-foreground" />
-        <span className="font-medium">Waiting on</span>
-        <span className="min-w-0 truncate text-muted-foreground">
-          {thread.status === "active" ? "in the background" : "the agent comes back on its own"}
-        </span>
-      </div>
-      <ul className="flex max-h-40 flex-col overflow-y-auto px-1.5 pb-1.5 pt-0.5">
-        {waits.map((wait) => (
-          <WaitRow key={`${wait.kind}:${wait.id}`} wait={wait} now={now} />
-        ))}
-      </ul>
-    </div>
-  );
-}
-
-export function WaitsSummary({ thread }: ThreadContext) {
-  const waits = waitsOf(thread);
-  const now = useWaitClock(waits);
-  return (
-    <>
-      <HourglassIcon /> {waitsBadgeText(waits, now)}
-    </>
-  );
 }
 
 export function WaitsBadge({ thread }: { thread: Thread }) {

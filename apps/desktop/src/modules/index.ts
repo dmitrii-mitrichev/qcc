@@ -1,6 +1,7 @@
 // To add a feature, write a module that registers its contributions and list it here.
 
 import type { UiModule } from "../ui/registry";
+import { activityModule } from "./activity";
 import { automationsModule } from "./automations";
 import { changesModule } from "./changes";
 import { codeNavModule } from "./code-nav";
@@ -38,6 +39,7 @@ export const builtinModules: UiModule[] = [
   timelineModule,
   todosModule,
   waitsModule,
+  activityModule,
   tabsModule,
   changesModule,
   filesModule,

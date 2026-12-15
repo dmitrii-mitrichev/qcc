@@ -96,7 +96,7 @@ export function BlockStack({ slot, context }: { slot: SlotId; context: ThreadCon
   return (
     <div className="flex flex-col gap-1.5">
       {blocks.map((block) => (
-        <BlockMenu key={block.id} block={block} render={<div className="min-w-0" />}>
+        <BlockMenu key={block.id} block={block} render={<div className="min-w-0 empty:hidden" />}>
           <BlockContent block={block} context={context} />
         </BlockMenu>
       ))}

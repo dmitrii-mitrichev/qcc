@@ -239,11 +239,31 @@ and not one it finished in a turn that is over: `showsTodos`): `Tasks
 composer, its summary is the count. The same module puts the count on the thread's card and
 sidebar row (`ui.threadBadge`, drawn by `ThreadBadges` from `ui/badges.tsx`) and draws the
 `todos` timeline items, one per change of the list, folded to their count. The counting is
-in `state/todos.ts`. Under it `modules/waits` puts **Waiting on** (block `waits.list`), shown
-only while the agent waits on something in the background (`Thread.waits`): a row per wait with
-its kind, label and countdown. The module also puts an hourglass with the soonest countdown, or
-the count, on the thread's card and sidebar row. The wording and how often the clock ticks
-(`tickMs`: every second in the last two minutes, else every 15 s) are in `state/waits.ts`.
+in `state/todos.ts`. Last over the composer `modules/activity` puts the **background activity** bar (block
+`activity.bar`): one line for the most pressing thing the thread does in the background, folding
+out into all of them — threads being spawned or waited on (`qcc thread wait`, in the foreground or
+as a background command whose task id the agent's `Thread.waits` still lists), a thread started
+here that waits for the user, the worktree being made, the agent's own approvals and questions, and
+`Thread.waits` (background commands, monitors, timers). What shows, in which order, and for how
+long (a completed wait for `COMPLETED_SHOWN_MS`, a failed one until dismissed or the next user
+message) is decided in `state/subthreads.ts` (`backgroundActivities`), tested beside it. A block
+in this slot may render nothing once its moment passes; `BlockStack` then leaves no gap for it.
+`modules/waits` keeps the hourglass with the soonest countdown, or the count, on the thread's card
+and sidebar row; the wording and how often the clock ticks (`tickMs`: every second in the last two
+minutes, else every 15 s) are in `state/waits.ts`.
+
+Threads an agent starts through `qcc thread spawn` are drawn in the timeline as a **Subthreads**
+card (`modules/subthreads/SubthreadsTrace.tsx`) instead of the commands. Which threads a step
+started comes from the ids the command printed, kept only when the store knows a thread by that id
+whose `parent` (or `started_by`) is this thread; the command line only tells a spawn from other
+commands and, while it runs, how many threads it is about to create. Spawn steps in a row are one
+row of the timeline (`groupSpawns`, after `groupSteps`); a lone one drawn elsewhere (in a group of
+steps, a sub-agent's log) is a card of its own through the `command` renderer, which also draws
+`qcc thread wait` as a "Waiting for subthreads" line. A spawn that found no thread falls back to
+the plain command. The states, counts and segment colors are pure functions in
+`state/subthreads.ts`; the colors are the palette's `--progress-*` variables (`text-progress-done`,
+`bg-progress-running-segment`, …). The repository chip is `RepoChip` from `ui/kit`, shared with the
+sidebar rows.
 
 The `sidebar` slot is for what is worth having always in view whatever is open. By
 default `modules/limits` puts **Usage limits** there (block `limits.glance`): the

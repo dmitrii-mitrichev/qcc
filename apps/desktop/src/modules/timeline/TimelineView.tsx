@@ -7,6 +7,7 @@ import { type Timing, turnTimings } from "../../state/durations";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import { type Entry, type Timeline, conversationStart, earlierConversations, forkedEntries } from "../../state/timeline";
+import { type SpawnGroup, groupSpawns } from "../../state/subthreads";
 import { type TimelineRow, groupSteps } from "../../state/traceGroups";
 import {
   InteractionOutcome,
@@ -22,6 +23,7 @@ import { listenReveal, useThreadNotes } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
+import { SpawnGroupView } from "./SpawnGroup";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
@@ -81,7 +83,7 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
 
 /** `source` is set on entries of the thread a fork came from, shown before the fork. */
 type Row =
-  | { key: string; entry: TimelineRow; source?: Thread }
+  | { key: string; entry: TimelineRow | SpawnGroup; source?: Thread }
   | { key: "earlier"; entry: null }
   | { key: "forked"; entry: null };
 
@@ -169,18 +171,22 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     [notes, sent],
   );
   const rows = useMemo<Row[]>(() => {
-    const list: Row[] = groupSteps(entries, {
-      live: timeline.turnOpen,
-      apart: (entry) => noted.has(entry.key),
-    }).map((entry) => ({ key: entry.key, entry }));
+    const list: Row[] = groupSpawns(
+      groupSteps(entries, {
+        live: timeline.turnOpen,
+        apart: (entry) => noted.has(entry.key),
+      }),
+    ).map((entry) => ({ key: entry.key, entry }));
     const own: Row[] = start > 0 ? [{ key: "earlier", entry: null }, ...list] : list;
     if (!thread.forked_from) return own;
     const before: Row[] =
       originShown && origin
-        ? groupSteps(forkedEntries(origin.timeline), {
-            live: false,
-            apart: (entry) => noted.has(`origin:${entry.key}`),
-          }).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
+        ? groupSpawns(
+            groupSteps(forkedEntries(origin.timeline), {
+              live: false,
+              apart: (entry) => noted.has(`origin:${entry.key}`),
+            }),
+          ).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
   }, [entries, timeline.turnOpen, noted, start, thread.forked_from, originShown, origin]);
@@ -413,7 +419,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                   <div
                     key={virtual.key}
                     data-index={virtual.index}
-                    data-entry-key={row.entry && row.entry.kind !== "steps" ? row.key : undefined}
+                    data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
                     ref={virtualizer.measureElement}
                     className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
                     style={{ transform: `translateY(${virtual.start}px)` }}
@@ -430,7 +436,9 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                               )}
                             >
                               <div className={cn("flex min-w-0 flex-col", row.source && "opacity-75")}>
-                                {row.entry.kind === "steps" ? (
+                                {row.entry.kind === "subthreads" ? (
+                                  <SpawnGroupView group={row.entry} thread={row.source ?? thread} />
+                                ) : row.entry.kind === "steps" ? (
                                   <StepGroupTrace
                                     group={row.entry}
                                     step={(entry) => {

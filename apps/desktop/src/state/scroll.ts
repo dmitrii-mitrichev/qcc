@@ -1,6 +1,7 @@
 // Pure: the virtualized timeline view measures, these decide.
 
 import type { Entry } from "./timeline";
+import type { SpawnGroup } from "./subthreads";
 import type { TimelineRow } from "./traceGroups";
 
 const LINE = 24;
@@ -19,8 +20,10 @@ function textHeight(text: string): number {
  * Only entries out of view are guessed and each is measured once drawn; a closer guess
  * just moves the scrollbar less.
  */
-export function estimateEntryHeight(entry: TimelineRow): number {
+export function estimateEntryHeight(entry: TimelineRow | SpawnGroup): number {
   switch (entry.kind) {
+    case "subthreads":
+      return 78;
     case "steps":
       return entry.live ? TRACE * (entry.entries.length + 1) : TRACE;
     case "user":

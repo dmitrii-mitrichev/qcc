@@ -92,6 +92,12 @@
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --color-faint: var(--text-faint);
   --color-info: var(--blue);
+  --color-progress-running: var(--progress-running);
+  --color-progress-running-segment: var(--progress-running-segment);
+  --color-progress-done: var(--progress-done);
+  --color-progress-attention: var(--progress-attention);
+  --color-progress-failed: var(--progress-failed);
+  --color-progress-cancelled: var(--progress-cancelled);
 }
 
 /* A phone's screen: the same width as `NARROW` in `state/layout.ts`. */

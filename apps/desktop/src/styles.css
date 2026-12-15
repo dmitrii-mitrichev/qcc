@@ -35,6 +35,13 @@
   --series-3: #1baf7a;
   --series-4: #6250d6;
   --user-bg: #ece8df;
+  /* Progress of delegated work (subthreads, background tasks): a segment per task. */
+  --progress-running: #a85f0c;
+  --progress-running-segment: #c99251;
+  --progress-done: #2f8a4c;
+  --progress-attention: #2f6fc4;
+  --progress-failed: #c0453f;
+  --progress-cancelled: #9aa0ab;
   --shadow: 0 8px 30px rgb(0 0 0 / 0.14);
   --mono: ui-monospace, "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
@@ -67,6 +74,12 @@
     --series-3: #199e70;
     --series-4: #9085e9;
     --user-bg: #262a34;
+    --progress-running: #e8ae60;
+    --progress-running-segment: #ac8149;
+    --progress-done: #75b997;
+    --progress-attention: #82a9e5;
+    --progress-failed: #e27b7b;
+    --progress-cancelled: #656c77;
     --shadow: 0 8px 30px rgb(0 0 0 / 0.5);
   }
 }

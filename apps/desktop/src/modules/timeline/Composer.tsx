@@ -179,7 +179,9 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
         }}
       >
         {/* Blocks the layout pins over the message box (`thread.dock`). */}
-        <div className="mb-2 empty:hidden">
+        {/* A block may draw nothing when its moment passed (the activity bar after a wait):
+            the gap under the stack is there only while some block shows. */}
+        <div className="empty:hidden [&:has(>div>div:not(:empty))]:mb-1.5">
           <BlockStack slot="thread.dock" context={props.context} />
         </div>
         {queued.length > 0 && (

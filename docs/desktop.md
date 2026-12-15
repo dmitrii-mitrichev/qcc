@@ -163,6 +163,20 @@ Unfolding the line shows its log: the prompt it was given, each step drawn the w
 draws the thread's own (thinking, commands with their output, reads, edits with their diffs), and
 what it reported back. The log grows as the sub-agent works, unfolded or not.
 
+Threads the agent starts through qcc (`qcc thread spawn`, see
+[Orchestration](orchestration.md)) are a **Subthreads** card in the timeline instead of the
+commands that started them; several started one after another share one card. Folded, it says how
+many there are and how they are doing ("2 running · 1 completed", "1 needs approval · 2 running",
+"All agents finished", "2 completed · 1 failed"), how long the group has taken, and has a segment
+per thread colored by its state: amber while it works, blue while it waits for you, green once it
+completed, red if it failed, grey if it was stopped or never ran. While the spawn still runs it
+says "Creating 3 subthreads". Unfolded, each thread has a row with its title, agent and model, its
+repository chip, its state, its time and the last thing it did; a click opens it. **View all
+subthreads** leads to the Agents tab. The card follows the threads live. The agent's `qcc thread
+wait` is a line of its own, "Waiting for subthreads to finish" with an hourglass and the time, that
+unfolds into the command and what it printed; a wait the agent sent to the background stays
+"waiting" until the agent's background task ends.
+
 The chip beside the composer ("Agent and model", a block you can move like the others) shows the
 thread's agent and model (for a thread that left the model to the agent, the one its session said
 it took, see [the model a session runs](agents.md#models)) and opens a searchable list of models grouped by agent, the current one
@@ -328,10 +342,26 @@ also a "Updated the task list 3/7" line in the timeline that unfolds into the li
 Like any block it can be moved (right-click it): to the chips under the input field, say, where it
 shows only `3/7`.
 
-Under it, while the agent waits on something in the background, stands **Waiting on**: a line per
-wait with its kind (Command, Monitor, Sub-agent, Timer, Scheduled prompt), what it is, and when it
-fires ("fires in 4m", "gives up in 5m" for a monitor, "every minute, next in 30s"), counting down.
-It goes away when nothing is left. Moved to the chips, it shows the countdown or the count.
+Right over the composer stands the **background activity** line, while there is something to show:
+
+- threads the agent is starting ("Spawning 3 subthreads");
+- threads it waits on with `qcc thread wait` ("Waiting on 2 subthreads", a small segment per
+  thread, how many finished, `1/3`, and for how long). Threads that only work on their own, with
+  the agent not waiting on them, are not shown. When all of them completed it says so for a few
+  seconds and goes away; when one failed or was stopped it stays until you dismiss it (×) or send
+  the next message;
+- a thread started from here that waits for your answer ("1 subthread needs attention"), waited
+  on or not;
+- the thread's worktree being made ("Preparing worktree"), or a failure to make it;
+- the agent asking you something in the timeline ("Waiting for approval");
+- what the agent itself [waits on in the background](agents.md#background-waits): a command it left
+  running ("Running cargo build", with its time when the command is in the timeline), a monitor, a
+  sub-agent, a timer or a scheduled prompt, or "3 background tasks" for several.
+
+The most pressing one leads the line (a failure, then what waits for you, then work under way),
+and `+2` counts the others. A click unfolds the details of each: a row per thread (a click opens
+it), and per background task its kind, label and when it fires ("fires in 4m", "gives up in 5m" for
+a monitor, "every minute, next in 30s"). Moved to the chips, it shows the leading line.
 
 ### Mermaid
 

@@ -27,6 +27,8 @@ import { ItemView } from "./ItemView";
 import { NotedText } from "./NoteMarks";
 import { NoteButton } from "./Notes";
 import { SubAgentTrace } from "./SubAgent";
+import { isSpawnItem, isWaitItem } from "../../state/subthreads";
+import { SubthreadsTrace, SubthreadsWaitTrace } from "../subthreads/SubthreadsTrace";
 
 export const CORE_ITEM_TYPES = [
   "agentMessage",
@@ -133,8 +135,8 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
           </div>
         </ItemTrace>
       );
-    case "command":
-      return (
+    case "command": {
+      const plain = (
         <CommandTrace
           command={item.command}
           output={item.output}
@@ -151,6 +153,13 @@ export function CoreItem({ item, thread, timing, turn, steps }: ItemRendererProp
             : null}
         </CommandTrace>
       );
+      if (isSpawnItem(item)) {
+        const spawn = [{ item, ts: timing?.startedAt ?? 0, endTs: timing?.endedAt }];
+        return <SubthreadsTrace steps={spawn} thread={thread} fallback={plain} />;
+      }
+      if (isWaitItem(item)) return <SubthreadsWaitTrace item={item} thread={thread} timing={timing} />;
+      return plain;
+    }
     case "fileChange": {
       const files = item.diff ? parseDiff(item.diff, item.path) : [];
       const additions = files.reduce((sum, file) => sum + file.additions, 0);
