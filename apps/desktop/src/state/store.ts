@@ -46,6 +46,8 @@ import type {
   ThreadId,
   ThreadSpawnParams,
   ThreadUnqueueResult,
+  TurnFiles,
+  TurnId,
 } from "../api/protocol.gen";
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
@@ -1012,6 +1014,16 @@ export class AppStore {
     this.mergeThreads([result.thread]);
     this.select(result.thread.id);
     return result.thread;
+  }
+
+  /** Where the files as they stood after a turn would come from in a fork; null when nothing holds them. */
+  async turnFiles(threadId: ThreadId, turnId: TurnId): Promise<TurnFiles | null> {
+    try {
+      const { turns } = await this.api.call("thread.turns", { thread_id: threadId });
+      return turns.find((turn) => turn.turn_id === turnId)?.files ?? null;
+    } catch {
+      return null;
+    }
   }
 
   /** The source thread and its timeline up to the fork point. */

@@ -325,7 +325,9 @@ Beside the copy button of each turn's last reply, a **…** menu holds what can 
 reply; for now, **Fork the thread from here…** (see [Forking a
 thread](agents.md#forking-a-thread)). An entry that cannot be used is greyed out, and its tooltip
 says why (opencode forks only from its latest reply; a reply from before qcc could fork has no
-point to fork from). The dialog asks where the fork works — the same directory, or a new worktree,
+point to fork from). The dialog offers to restore the files as they were after the reply, when a
+checkpoint holds them (the fork then gets a new worktree; see [Going back to the files of a
+turn](agents.md#going-back-to-the-files-of-a-turn)), and asks where the fork works — the same directory, or a new worktree,
 the default for a thread that has one, with a word on what does not go along — and for an optional
 first message, then opens the fork. A fork has a button back to its thread in the header, and its
 timeline starts with a "Forked from …" line; **Show the conversation before** unfolds that
