@@ -74,7 +74,8 @@ worktrees](projects-and-worktrees.md).
 
 Inside a session qcc started, the agent has `qcc` (`$QCC_BIN`) and its own thread id
 (`$QCC_THREAD_ID`). A thread it spawns becomes its child, inherits its project, model and
-permission mode, and can be waited for:
+permission mode, and tells it when it finishes: qcc sends the parent a message with the child's
+answer, so the agent can end its turn meanwhile. When it needs the answer right away, it waits:
 
 ```sh
 qcc thread spawn --prompt 'fix the flaky test in tests/e2e.rs' --env git-worktree

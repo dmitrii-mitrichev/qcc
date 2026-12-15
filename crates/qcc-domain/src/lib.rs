@@ -38,7 +38,7 @@ pub use automation::{
 pub use comment::{CommentAuthor, DiffSide, LineComment};
 pub use context::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 pub use delta::{Compaction, Delta, ItemKey, TextChannel};
-pub use event::{EventPayload, ThreadEvent, UserInput};
+pub use event::{EventPayload, InputOrigin, ThreadEvent, UserInput};
 pub use fork::{TurnCheckpoint, TurnRecord, fork_blocker, turns};
 pub use ids::{
     AutomationId, CommentId, InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId,

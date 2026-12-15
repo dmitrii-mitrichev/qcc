@@ -690,6 +690,11 @@ window: string } |
  *  daemon's settings say.
  */
 { type: "thread/auto-resume"; enabled?: boolean | null } | 
+/**
+ *  Whether qcc tells the parent's agent when this thread finishes. Absent: as
+ *  the daemon's settings say.
+ */
+{ type: "thread/report-to-parent"; enabled?: boolean | null } | 
 /**  Always the thread's last state change. */
 { type: "thread/archived" } | 
 /**  A thread that worked without an environment gets one. Preparing it follows. */
@@ -711,9 +716,9 @@ notes?: string[]; attachments?: Attachment[];
 /**  Fed into the running turn instead of starting one. */
 steered?: boolean; 
 /**  The queued input this delivery takes off the queue. */
-queue_id?: string | null } | 
+queue_id?: string | null; origin?: InputOrigin | null } | 
 /**  A user message arrived while a turn was running and waits for it to end. */
-{ type: "input/queued"; queue_id: string; text: string; notes?: string[]; attachments?: Attachment[] } | 
+{ type: "input/queued"; queue_id: string; text: string; notes?: string[]; attachments?: Attachment[]; origin?: InputOrigin | null } | 
 /**
  *  A queued message was discarded before delivery: the thread was stopped, or the
  *  user took the message back.
@@ -795,6 +800,11 @@ export type ForkSupport = "none" |
  *  theme, so a project looks right in both.
  */
 export type IconColor = "brand" | "red" | "orange" | "yellow" | "green" | "teal" | "blue" | "violet" | "pink" | "gray";
+
+/**  Who wrote a message qcc sends to an agent on its own. */
+export type InputOrigin = 
+/**  qcc reports on threads this one started that finished, in this order. */
+{ kind: "children_finished"; threads: ThreadId[] };
 
 /**  Minted by the delta assembler for every `interaction.request`. */
 export type InteractionId = string;
@@ -1869,6 +1879,12 @@ export type Settings = {
 	 *  starts over, unless it is set otherwise (`thread.set_auto_resume`).
 	 */
 	resume_after_limit?: boolean,
+	/**
+	 *  Whether a thread an agent started tells that agent's thread when it finishes
+	 *  the work it was given, unless it is set otherwise when started. Absent: it
+	 *  does.
+	 */
+	report_children?: boolean | null,
 };
 
 export type SettingsResult = {
@@ -2023,6 +2039,11 @@ export type Thread = {
 	 *  Absent: as the daemon's settings say.
 	 */
 	auto_resume?: boolean | null,
+	/**
+	 *  Whether qcc tells the parent's agent when this thread finishes the work the
+	 *  parent gave it. Absent: as the daemon's settings say.
+	 */
+	report_to_parent?: boolean | null,
 	/**
 	 *  Set while the thread waits for a usage limit to start over. A new message,
 	 *  a reset or archiving ends the wait.
@@ -2452,6 +2473,12 @@ export type ThreadSendParams = {
 	context?: MessageContext[],
 	/**  Files attached to the message. The text may be empty when there are some. */
 	attachments?: NewAttachment[],
+	/**
+	 *  The thread whose agent sends the message. When it is the parent of
+	 *  `thread_id`, the parent is told once the thread finishes the work, as after
+	 *  it started the thread.
+	 */
+	from?: ThreadId | null,
 };
 
 export type ThreadSendResult = {
@@ -2561,6 +2588,11 @@ export type ThreadSpawnParams = {
 	started_by?: ThreadId | null,
 	/**  Kept out of clients' lists and overviews (`Thread::hidden`). */
 	hidden?: boolean,
+	/**
+	 *  Whether qcc tells the parent's agent when the thread finishes
+	 *  (`Thread::report_to_parent`). Absent: as the settings say.
+	 */
+	report_to_parent?: boolean | null,
 };
 
 export type ThreadStatParams = {
@@ -2650,8 +2682,13 @@ export type ThreadUsage = {
 
 export type ThreadWaitParams = {
 	thread_ids: ThreadId[],
-	/**  Return when any of them settles instead of all. */
+	/**  Return when any of them finishes instead of all. */
 	any?: boolean,
+	/**
+	 *  Count a thread as finished once no turn runs in it, even while its agent
+	 *  still waits on work in the background and will come back on its own.
+	 */
+	turn?: boolean,
 	/**
 	 *  Give up after this long and say so in `timed_out`. Absent: wait as long as
 	 *  it takes.

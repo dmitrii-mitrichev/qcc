@@ -183,6 +183,13 @@ wait` is a line of its own, "Waiting for subthreads to finish" with an hourglass
 unfolds into the command and what it printed; a wait the agent sent to the background stays
 "waiting" until the agent's background task ends.
 
+When subthreads finish while their agent is not waiting on them, qcc tells the agent with a
+message of its own (see [Orchestration: when a child finishes](orchestration.md#when-a-child-finishes)).
+The timeline shows it as a card, not as your message: "2 subthreads finished", "Sent to the agent
+by qcc, not by you", a row per thread with its state and time that opens it, and "What the agent
+was told" folded under them. The setting **Tell agents when their subthreads finish** (General)
+turns these messages off.
+
 The chip beside the composer ("Agent and model", a block you can move like the others) shows the
 thread's agent and model (for a thread that left the model to the agent, the one its session said
 it took, see [the model a session runs](agents.md#models)) and opens a searchable list of models grouped by agent, the current one

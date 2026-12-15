@@ -249,6 +249,8 @@ impl Core {
                         skills_disabled: spawn.skills_disabled,
                         started_by: None,
                         hidden: spawn.hidden,
+                        // The plugin follows its threads itself (`threads.watch`).
+                        report_to_parent: Some(false),
                     })
                     .map_err(|error| error.message)?;
                 summary(self, &result.thread.id)
@@ -260,6 +262,7 @@ impl Core {
                     delivery: SendMode::Queue,
                     context: Vec::new(),
                     attachments: Vec::new(),
+                    from: None,
                 })
                 .map(|_| ThreadsAnswer::Done)
                 .map_err(|error| error.message),
@@ -328,6 +331,7 @@ impl Core {
                     delivery: SendMode::Queue,
                     context: vec![MessageContext::Comments { comment_ids: ids }],
                     attachments: Vec::new(),
+                    from: None,
                 })
                 .map(|_| ThreadsAnswer::Done)
                 .map_err(|error| error.message),

@@ -31,6 +31,26 @@ impl Core {
         })
     }
 
+    /// Settled, with nothing that brings the agent back by itself
+    /// ([`ThreadState::is_done`]). A thread that does not exist is done.
+    pub(super) fn is_done(&self, id: &ThreadId) -> bool {
+        match (self.thread_state(id), self.supervisor.thread(id)) {
+            (Some(state), Some(thread)) => state.is_done(thread),
+            _ => true,
+        }
+    }
+
+    /// What a `thread.wait` waits for: the thread finished
+    /// ([`ThreadState::is_finished`]), or with `turn` only its turn ended. A thread
+    /// waiting for the user counts either way. One that does not exist counts too.
+    fn wait_over(&self, id: &ThreadId, turn: bool) -> bool {
+        match (self.thread_state(id), self.supervisor.thread(id)) {
+            (Some(state), Some(_)) if turn => state.is_settled() || state == ThreadState::Waiting,
+            (Some(state), Some(thread)) => state.is_finished(thread),
+            _ => true,
+        }
+    }
+
     pub(super) fn summary(&self, id: &ThreadId) -> Option<ThreadSummary> {
         let state = self.thread_state(id)?;
         let thread = self.supervisor.thread(id)?.clone();
@@ -53,7 +73,7 @@ impl Core {
         p: ThreadWaitParams,
         responder: Responder,
     ) {
-        let ThreadWaitParams { thread_ids, any, timeout_ms } = p;
+        let ThreadWaitParams { thread_ids, any, turn, timeout_ms } = p;
         if thread_ids.is_empty() {
             return responder.reply::<Empty>(Err(RpcError::new(
                 codes::INVALID_PARAMS,
@@ -65,7 +85,7 @@ impl Core {
         }
         self.next_waiter += 1;
         let id = self.next_waiter;
-        self.waiters.push(Waiter { id, connection, threads: thread_ids, any, responder });
+        self.waiters.push(Waiter { id, connection, threads: thread_ids, any, turn, responder });
         if let Some(timeout) = timeout_ms {
             let commands = self.commands.clone();
             tokio::spawn(async move {
@@ -85,6 +105,7 @@ impl Core {
                 continue;
             };
             let last_message = self.last_message(id);
+            self.child_reported(id, state, &thread);
             threads.push(WaitedThread { thread, state, last_message });
         }
         waiter.responder.reply(Ok(ThreadWaitResult { threads, timed_out }));
@@ -96,10 +117,10 @@ impl Core {
         }
         let mut index = 0;
         while index < self.waiters.len() {
-            let (threads, any) = (self.waiters[index].threads.clone(), self.waiters[index].any);
-            let mut settled =
-                threads.iter().map(|id| self.thread_state(id).is_none_or(ThreadState::is_settled));
-            let done = if any { settled.any(|s| s) } else { settled.all(|s| s) };
+            let Waiter { threads, any, turn, .. } = &self.waiters[index];
+            let (threads, any, turn) = (threads.clone(), *any, *turn);
+            let mut over = threads.iter().map(|id| self.wait_over(id, turn));
+            let done = if any { over.any(|o| o) } else { over.all(|o| o) };
             if done {
                 let waiter = self.waiters.remove(index);
                 self.answer_wait(waiter, false);
@@ -115,7 +136,7 @@ impl Core {
                 self.watches.remove(index);
                 continue;
             };
-            if !summary.state.is_settled() {
+            if !summary.state.is_done(&summary.thread) {
                 index += 1;
                 continue;
             }

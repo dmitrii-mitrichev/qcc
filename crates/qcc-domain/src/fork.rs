@@ -185,6 +185,7 @@ mod tests {
                 attachments: Vec::new(),
                 steered: false,
                 queue_id: None,
+                origin: None,
             })
             .push(EventPayload::TurnStarted { turn_id: turn_id.clone() })
             .push(EventPayload::ItemCompleted { turn_id: turn_id.clone(), item })
@@ -293,6 +294,7 @@ mod tests {
             attachments: Vec::new(),
             steered: false,
             queue_id: None,
+            origin: None,
         };
         journal.push(input("two")).push(saved("c1")).push(saved("c1b"));
         journal.push(EventPayload::TurnStarted { turn_id: TurnId::new("u2") });

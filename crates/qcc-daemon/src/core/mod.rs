@@ -33,6 +33,7 @@ mod archive;
 mod attachments;
 mod automations;
 mod checkpoints;
+mod children;
 mod comments;
 mod configuration;
 mod desktop;
@@ -297,6 +298,8 @@ struct Waiter {
     connection: u64,
     threads: Vec<ThreadId>,
     any: bool,
+    /// Over once the turns end, background work or not (`ThreadWaitParams::turn`).
+    turn: bool,
     responder: Responder,
 }
 
@@ -368,6 +371,7 @@ pub(crate) struct Core {
     waiters: Vec<Waiter>,
     next_waiter: u64,
     watches: Vec<Watch>,
+    child_reports: children::ChildReports,
     /// Turns that ended since plugins were last told, oldest first.
     turn_ends: Vec<(ThreadId, TurnStatus)>,
     /// Threads whose turn failed since the usage limits were last looked at.
@@ -533,6 +537,7 @@ impl Core {
             waiters: Vec::new(),
             next_waiter: 0,
             watches: Vec::new(),
+            child_reports: Default::default(),
             turn_ends: Vec::new(),
             failed_turns: Vec::new(),
             resume_slots: HashMap::new(),
@@ -589,6 +594,7 @@ impl Core {
             self.drain_queues();
             self.schedule_resumes();
             self.settle_waits();
+            self.report_children();
             self.announce_turn_ends();
             if !streamed {
                 self.report_thread_changes();

@@ -258,6 +258,7 @@ impl Core {
             skills_disabled: source.skills_disabled.clone(),
             started_by: None,
             hidden: false,
+            report_to_parent: None,
         };
         self.spawn_thread(params, SpawnOrigin::Fork(fork, title, checkpoint))
     }

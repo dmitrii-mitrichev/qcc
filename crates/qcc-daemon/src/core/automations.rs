@@ -346,10 +346,7 @@ impl Core {
             .filter(|thread| self.check_open(thread).is_ok())
             .filter(|_| automation.spec.thread_mode == AutomationThreadMode::Continue);
         let previous = self.previous_run(&automation);
-        let working = previous
-            .as_ref()
-            .and_then(|thread| self.thread_state(thread))
-            .is_some_and(|state| !state.is_settled());
+        let working = previous.as_ref().is_some_and(|thread| !self.is_done(thread));
         if working && automation.spec.overlap == AutomationOverlap::Skip {
             run.outcome = AutomationOutcome::Skipped;
             run.thread_id = previous.clone();
@@ -370,6 +367,7 @@ impl Core {
                     delivery: SendMode::Queue,
                     context: Vec::new(),
                     attachments: Vec::new(),
+                    from: None,
                 })
                 .map(|_| thread),
             None => self
@@ -393,6 +391,7 @@ impl Core {
                         skills_disabled: Vec::new(),
                         started_by: None,
                         hidden: false,
+                        report_to_parent: None,
                     },
                     SpawnOrigin::Automation(automation.id.clone(), spec.name.clone()),
                 )

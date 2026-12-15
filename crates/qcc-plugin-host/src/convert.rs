@@ -821,7 +821,7 @@ fn thread_input(thread: ThreadId, input: UserInput, images: bool) -> wit::Thread
 
 fn session_start(start: SessionStart, images: bool) -> wit::SessionStart {
     let (prompt, prompt_notes, prompt_attachments) = match start.prompt {
-        Some(UserInput { text, notes, attachments: files }) => {
+        Some(UserInput { text, notes, attachments: files, .. }) => {
             (Some(text), notes, attachments(files, images))
         }
         None => (None, Vec::new(), Vec::new()),

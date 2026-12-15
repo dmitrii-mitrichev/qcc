@@ -129,6 +129,13 @@ pub(crate) enum ThreadCommand {
         /// Keep the thread out of lists and overviews; it is reached by its id.
         #[arg(long)]
         hidden: bool,
+        /// Tell the parent's agent when the thread finishes, with a message qcc sends
+        /// it [default: `qcc settings report-children`, on unless set off].
+        #[arg(long, conflicts_with = "no_notify")]
+        notify: bool,
+        /// Do not tell the parent's agent when the thread finishes.
+        #[arg(long)]
+        no_notify: bool,
         /// Project id or name [default: the parent's, or the project whose folder
         /// holds --cwd].
         #[arg(long)]
@@ -299,15 +306,24 @@ pub(crate) enum ThreadCommand {
         #[arg(long)]
         release: bool,
     },
-    /// Wait until threads settle (idle, failed or archived) and print each one's
-    /// state and last message. Exit code 0: every last turn completed; 1: one failed
+    /// Wait until threads finish and print each one's state and last message. A
+    /// thread has finished when it is idle, failed or archived and its agent waits on
+    /// nothing in the background, or when it waits for the user to answer. Exit code
+    /// 0: every last turn completed (or the thread waits for the user); 1: one failed
     /// or was interrupted; 124: the timeout ran out first.
+    ///
+    /// Not needed just to hear back: a thread started with `qcc thread spawn` tells
+    /// its parent's agent when it finishes (see `--no-notify`).
     Wait {
         #[arg(required = true)]
         threads: Vec<String>,
-        /// Return when any of them settles.
+        /// Return when any of them finishes.
         #[arg(long)]
         any: bool,
+        /// Return once no turn runs, even while an agent still waits on work in the
+        /// background and will come back on its own.
+        #[arg(long)]
+        turn: bool,
         /// Give up after this many seconds.
         #[arg(long, value_name = "SECONDS")]
         timeout: Option<u64>,
@@ -485,6 +501,8 @@ pub(crate) async fn run(
             permission_mode,
             skills,
             without_skills,
+            notify,
+            no_notify,
             follow,
         } => {
             let project = match project {
@@ -548,6 +566,7 @@ pub(crate) async fn run(
                     skills_disabled: without_skills,
                     started_by,
                     hidden,
+                    report_to_parent: if no_notify { Some(false) } else { notify.then_some(true) },
                 })
                 .await?;
             if follow {
@@ -586,6 +605,7 @@ pub(crate) async fn run(
                         }))
                         .collect(),
                     attachments: attachments(attach)?,
+                    from: crate::secret::current_thread(),
                 })
                 .await?;
             if !json {
@@ -1104,11 +1124,12 @@ pub(crate) async fn run(
             }
         }
 
-        ThreadCommand::Wait { threads, any, timeout } => {
+        ThreadCommand::Wait { threads, any, turn, timeout } => {
             let result = client
                 .call::<ThreadWait>(ThreadWaitParams {
                     thread_ids: threads.into_iter().map(ThreadId::new).collect(),
                     any,
+                    turn,
                     timeout_ms: timeout.map(|seconds| seconds.saturating_mul(1000)),
                 })
                 .await?;
@@ -1124,7 +1145,7 @@ pub(crate) async fn run(
             }
             if result.timed_out {
                 if !json {
-                    eprintln!("qcc: timed out; the threads still working have not settled");
+                    eprintln!("qcc: timed out; the threads still working have not finished");
                 }
                 return Ok(ExitCode::from(TIMED_OUT));
             }

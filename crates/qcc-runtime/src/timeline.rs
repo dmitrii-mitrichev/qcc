@@ -175,11 +175,12 @@ impl Timeline {
                 }
                 Ok(())
             }
-            EventPayload::InputQueued { queue_id, text, notes, attachments } => {
+            EventPayload::InputQueued { queue_id, text, notes, attachments, origin } => {
                 let input = UserInput {
                     text: text.clone(),
                     notes: notes.clone(),
                     attachments: attachments.clone(),
+                    origin: origin.clone(),
                 };
                 self.queued.push((queue_id.clone(), input));
                 Ok(())
@@ -206,6 +207,7 @@ impl Timeline {
             | EventPayload::ResumeScheduled { .. }
             | EventPayload::ResumeCancelled
             | EventPayload::AutoResumeChanged { .. }
+            | EventPayload::ReportToParentChanged { .. }
             | EventPayload::AgentChanged { .. }
             | EventPayload::ProjectChanged { .. }
             | EventPayload::ParentChanged { .. }

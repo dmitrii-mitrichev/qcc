@@ -2688,15 +2688,15 @@ fn a_parent_waits_for_its_children_and_reads_their_answers() {
     assert!(lines[0].starts_with(&parent), "{tree}");
     assert!(lines[1].starts_with(&format!("  {slow}")), "{tree}");
 
-    // A thread waiting for the user has not settled: the wait runs out of time and
-    // says where it stands.
+    // A thread waiting for the user cannot go on without them: the wait ends at once
+    // and says where it stands, so the parent can tell the user.
     let asking = child("/ask which one?");
     daemon.wait_for(&asking, "interaction/requested");
-    let timed_out = daemon.qcc(&["thread", "wait", &asking, "--timeout", "1", "--json"]);
-    assert!(!timed_out.ok);
-    assert_eq!(timed_out.json()["timed_out"], true);
-    assert_eq!(timed_out.json()["threads"][0]["state"], "waiting");
-    let text = daemon.qcc(&["thread", "wait", &asking, "--timeout", "1"]);
+    let waiting = daemon.qcc(&["thread", "wait", &asking, "--json"]);
+    assert!(waiting.ok, "{}", waiting.stderr);
+    assert_eq!(waiting.json()["timed_out"], Value::Null);
+    assert_eq!(waiting.json()["threads"][0]["state"], "waiting");
+    let text = daemon.qcc(&["thread", "wait", &asking, "--turn"]);
     assert!(text.stdout.contains("waiting for the user"), "{}", text.stdout);
 
     let any = daemon.qcc(&["thread", "wait", &asking, &quick, "--any", "--json"]);
@@ -5538,5 +5538,196 @@ fn voice_input_goes_through_a_ready_transcriber() {
             client.call_raw("voice.transcribe", json!({ "audio": long, "mime": "audio/webm" }));
         assert!(refused.await.unwrap_err().to_string().contains("too long"));
     });
+    daemon.stop();
+}
+
+/// What qcc told a parent about its children: the `children_finished` messages it
+/// got (queued or delivered), each as the children it names.
+fn child_reports(events: &[Value]) -> Vec<Vec<String>> {
+    events
+        .iter()
+        .filter(|e| e["type"] == "input/submitted" && e["origin"]["kind"] == "children_finished")
+        .map(|e| {
+            let text = e["text"].as_str().unwrap();
+            assert!(text.starts_with("[qcc] A notification from qcc"), "{text}");
+            e["origin"]["threads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|id| id.as_str().unwrap().to_owned())
+                .collect()
+        })
+        .collect()
+}
+
+/// Longer than a report waits for other children to finish, so a report that was
+/// going to come has come.
+fn past_gathering() {
+    std::thread::sleep(Duration::from_millis(3_500));
+}
+
+/// A child whose agent will come back on its own for something it waits on in the
+/// background has not finished: the wait lasts until it is done, unless `--turn`
+/// asks only for the turn.
+#[test]
+fn a_wait_lasts_while_the_child_waits_on_background_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let child = daemon.spawn("/wake 1 the build is green");
+    let waited = daemon.qcc(&["thread", "wait", &child, "--json"]);
+    assert!(waited.ok, "{}", waited.stderr);
+    let waited = waited.json();
+    assert_eq!(waited["threads"][0]["state"], "idle");
+    assert_eq!(waited["threads"][0]["last_message"], "the build is green", "{waited}");
+    let turns = daemon.events(&child).iter().filter(|e| e["type"] == "turn/completed").count();
+    assert_eq!(turns, 2);
+
+    let other = daemon.spawn("/wake 3 woke up");
+    let turn = daemon.qcc(&["thread", "wait", &other, "--turn"]);
+    assert!(turn.ok, "{}", turn.stderr);
+    assert!(turn.stdout.contains("idle, last turn completed"), "{}", turn.stdout);
+    assert!(turn.stdout.contains("still waits on 1 task in the background"), "{}", turn.stdout);
+    let thread = daemon.thread(&other);
+    assert_eq!(thread["waits"][0]["kind"], "timer", "{thread}");
+    daemon.stop();
+}
+
+/// Children started by an agent tell it when they finish: one message for those that
+/// finish together, marked as qcc's, sent once; again after the parent gives one more
+/// work, and not when the user does.
+#[test]
+fn a_parent_hears_once_when_its_children_finish() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let parent = daemon.spawn("parent");
+    daemon.wait_for(&parent, "turn/completed");
+    let as_agent = [("QCC_THREAD_ID", parent.as_str())];
+    let child = |args: &[&str]| {
+        let mut all = vec!["thread", "spawn", "--json"];
+        all.extend_from_slice(args);
+        let output = daemon.qcc_env(&all, &as_agent);
+        assert!(output.ok, "{}", output.stderr);
+        output.json()["thread"]["id"].as_str().unwrap().to_owned()
+    };
+    let first = child(&["--prompt", "first answer"]);
+    let second = child(&["--prompt", "/wake 1 second answer"]);
+    let quiet = child(&["--prompt", "nobody asked", "--no-notify"]);
+
+    // The second child is not done before its wakeup: both come in one message.
+    let events = daemon
+        .eventually(&parent, "heard from its children", |events| !child_reports(events).is_empty());
+    assert_eq!(child_reports(&events), [vec![first.clone(), second.clone()]]);
+    let text = inputs(&events).into_iter().find(|text| text.starts_with("[qcc]")).unwrap();
+    assert!(text.contains("2 threads you started have finished"), "{text}");
+    assert!(text.contains(&format!("{first} ")), "{text}");
+    assert!(text.contains("> first answer"), "{text}");
+    assert!(text.contains("> second answer"), "{text}");
+    assert!(text.contains("qcc thread show <id>"), "{text}");
+    assert!(daemon.thread(&quiet)["report_to_parent"] == false);
+
+    past_gathering();
+    let events = daemon.events(&parent);
+    assert_eq!(child_reports(&events).len(), 1, "told twice: {events:#?}");
+
+    // The user's message to a child is not the parent's business; the parent's is.
+    assert!(daemon.qcc(&["thread", "send", &first, "from the user"]).ok);
+    daemon.eventually(&first, "answered the user", |events| inputs(events).len() == 2);
+    let sent = daemon.qcc_env(&["thread", "send", &second, "more work"], &as_agent);
+    assert!(sent.ok, "{}", sent.stderr);
+    let events = daemon
+        .eventually(&parent, "heard of the new work", |events| child_reports(events).len() == 2);
+    assert_eq!(child_reports(&events)[1], std::slice::from_ref(&second));
+    past_gathering();
+    assert_eq!(child_reports(&daemon.events(&parent)).len(), 2);
+    daemon.stop();
+}
+
+/// A parent that waits on its child hears of it from the wait and gets no message
+/// besides; a parent at work hears once its turn is over.
+#[test]
+fn a_parent_hears_of_a_child_from_its_wait_or_after_its_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let parent = daemon.spawn("parent");
+    daemon.wait_for(&parent, "turn/completed");
+    let as_agent = [("QCC_THREAD_ID", parent.as_str())];
+    let spawn = |prompt: &str| {
+        let output = daemon.qcc_env(&["thread", "spawn", "--prompt", prompt, "--json"], &as_agent);
+        assert!(output.ok, "{}", output.stderr);
+        output.json()["thread"]["id"].as_str().unwrap().to_owned()
+    };
+
+    let waited = spawn("/wake 1 waited for");
+    assert!(daemon.qcc(&["thread", "wait", &waited]).ok);
+    past_gathering();
+    assert!(child_reports(&daemon.events(&parent)).is_empty());
+
+    // The parent asks the user something: it is not settled, and the report waits.
+    assert!(daemon.qcc(&["thread", "send", &parent, "/ask go on?"]).ok);
+    let request = daemon.wait_for(&parent, "interaction/requested");
+    let child = spawn("done while the parent asks");
+    daemon.wait_for(&child, "turn/completed");
+    past_gathering();
+    assert!(child_reports(&daemon.events(&parent)).is_empty());
+    let interaction = request["interaction_id"].as_str().unwrap();
+    assert!(daemon.qcc(&["interaction", "resolve", &parent, interaction, "--text", "yes"]).ok);
+    let events = daemon
+        .eventually(&parent, "heard after its turn", |events| !child_reports(events).is_empty());
+    assert_eq!(child_reports(&events), [vec![child.clone()]]);
+    daemon.stop();
+}
+
+/// A child waiting for the user is reported as such, and again once it is done.
+#[test]
+fn a_parent_hears_that_a_child_waits_for_the_user_and_then_that_it_is_done() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let parent = daemon.spawn("parent");
+    daemon.wait_for(&parent, "turn/completed");
+    let as_agent = [("QCC_THREAD_ID", parent.as_str())];
+    let output =
+        daemon.qcc_env(&["thread", "spawn", "--prompt", "/ask which one?", "--json"], &as_agent);
+    assert!(output.ok, "{}", output.stderr);
+    let child = output.json()["thread"]["id"].as_str().unwrap().to_owned();
+
+    let events = daemon
+        .eventually(&parent, "heard the child asks", |events| !child_reports(events).is_empty());
+    let text = inputs(&events).into_iter().find(|text| text.starts_with("[qcc]")).unwrap();
+    assert!(text.contains("waits for the user to answer in qcc: which one?"), "{text}");
+
+    let request = daemon.wait_for(&child, "interaction/requested");
+    let interaction = request["interaction_id"].as_str().unwrap();
+    assert!(daemon.qcc(&["interaction", "resolve", &child, interaction, "--text", "left"]).ok);
+    let events = daemon
+        .eventually(&parent, "heard the child is done", |events| child_reports(events).len() == 2);
+    let texts: Vec<&str> =
+        inputs(&events).into_iter().filter(|text| text.starts_with("[qcc]")).collect();
+    assert!(texts[1].contains("done, last turn completed"), "{}", texts[1]);
+    daemon.stop();
+}
+
+/// The setting turns the reports off for children that do not say otherwise.
+#[test]
+fn reports_can_be_turned_off_in_the_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    assert!(daemon.qcc(&["settings", "report-children", "off"]).ok);
+    let parent = daemon.spawn("parent");
+    daemon.wait_for(&parent, "turn/completed");
+    let as_agent = [("QCC_THREAD_ID", parent.as_str())];
+    let spawn = |args: &[&str]| {
+        let mut all = vec!["thread", "spawn", "--json"];
+        all.extend_from_slice(args);
+        let output = daemon.qcc_env(&all, &as_agent);
+        assert!(output.ok, "{}", output.stderr);
+        output.json()["thread"]["id"].as_str().unwrap().to_owned()
+    };
+    let silent = spawn(&["--prompt", "silent"]);
+    daemon.wait_for(&silent, "turn/completed");
+    let loud = spawn(&["--prompt", "loud", "--notify"]);
+    let events = daemon.eventually(&parent, "heard from the child that asked to", |events| {
+        !child_reports(events).is_empty()
+    });
+    assert_eq!(child_reports(&events), [vec![loud]]);
     daemon.stop();
 }

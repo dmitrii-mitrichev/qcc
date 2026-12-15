@@ -104,7 +104,8 @@ enum Place {
     Thread(ThreadId),
 }
 
-fn current_thread() -> Option<ThreadId> {
+/// The thread of the agent session this runs in, if any.
+pub(crate) fn current_thread() -> Option<ThreadId> {
     std::env::var(paths::THREAD_ID_ENV).ok().filter(|id| !id.is_empty()).map(ThreadId::new)
 }
 

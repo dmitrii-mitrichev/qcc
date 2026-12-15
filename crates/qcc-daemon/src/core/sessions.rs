@@ -144,8 +144,8 @@ impl Core {
         // A fork is a session of its own, made from another: nothing is resumed.
         let resumed = resumed && fork_at.is_none();
         let prompt = match prompt {
-            Some(UserInput { text, notes, attachments }) if thread.handover => {
-                Some(UserInput { text: self.handover_prompt(id, text), notes, attachments })
+            Some(UserInput { text, notes, attachments, origin }) if thread.handover => {
+                Some(UserInput { text: self.handover_prompt(id, text), notes, attachments, origin })
             }
             prompt => prompt,
         };

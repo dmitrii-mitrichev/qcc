@@ -24,6 +24,10 @@ pub(crate) enum SettingsCommand {
     /// limit starts over (`on` or `off`). A thread can be set otherwise with
     /// `qcc thread auto-resume`.
     ResumeAfterLimit { state: String },
+    /// Whether a thread an agent started with a prompt tells that agent when it
+    /// finishes, with a message qcc sends the parent (`on` or `off`; on unless set
+    /// off). `qcc thread spawn --notify/--no-notify` sets one thread otherwise.
+    ReportChildren { state: String },
     /// Defaults and environment of one agent's threads.
     Provider {
         provider: String,
@@ -65,6 +69,9 @@ pub(crate) async fn run(
             }
             if settings.resume_after_limit {
                 out("resume after a usage limit  on");
+            }
+            if !settings.reports_children() {
+                out("report finished children  off");
             }
             for program in &programs {
                 let at = match (&program.path, &program.error) {
@@ -111,6 +118,13 @@ pub(crate) async fn run(
             settings.resume_after_limit = match state.as_str() {
                 "on" => true,
                 "off" => false,
+                other => anyhow::bail!("{other:?} is not `on` or `off`"),
+            };
+        }
+        SettingsCommand::ReportChildren { state } => {
+            settings.report_children = match state.as_str() {
+                "on" => None,
+                "off" => Some(false),
                 other => anyhow::bail!("{other:?} is not `on` or `off`"),
             };
         }

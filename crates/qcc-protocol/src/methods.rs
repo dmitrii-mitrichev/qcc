@@ -114,6 +114,10 @@ pub struct ThreadSpawnParams {
     /// Kept out of clients' lists and overviews (`Thread::hidden`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub hidden: bool,
+    /// Whether qcc tells the parent's agent when the thread finishes
+    /// (`Thread::report_to_parent`). Absent: as the settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_to_parent: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -153,6 +157,11 @@ pub struct ThreadSendParams {
     /// Files attached to the message. The text may be empty when there are some.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<NewAttachment>,
+    /// The thread whose agent sends the message. When it is the parent of
+    /// `thread_id`, the parent is told once the thread finishes the work, as after
+    /// it started the thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<ThreadId>,
 }
 
 /// A file to attach to a message: one on the daemon's machine (`path`) or its
@@ -952,19 +961,22 @@ pub struct ThreadIsolateParams {
 }
 
 method!(
-    /// Wait until threads settle: nothing runs in them and nothing will until someone
-    /// sends them a message (idle, failed or archived). A thread waiting for the user
-    /// to answer an approval is not settled. Returns at once if the condition already
-    /// holds.
+    /// Wait until threads finish: each is done (idle, failed or archived, with
+    /// nothing the agent waits on in the background to bring it back) or waits for
+    /// the user to answer. Returns at once if that already holds.
     ThreadWait, "thread.wait", ThreadWaitParams => ThreadWaitResult
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadWaitParams {
     pub thread_ids: Vec<ThreadId>,
-    /// Return when any of them settles instead of all.
+    /// Return when any of them finishes instead of all.
     #[serde(default)]
     pub any: bool,
+    /// Count a thread as finished once no turn runs in it, even while its agent
+    /// still waits on work in the background and will come back on its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub turn: bool,
     /// Give up after this long and say so in `timed_out`. Absent: wait as long as
     /// it takes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2116,6 +2128,17 @@ pub struct Settings {
     /// starts over, unless it is set otherwise (`thread.set_auto_resume`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resume_after_limit: bool,
+    /// Whether a thread an agent started tells that agent's thread when it finishes
+    /// the work it was given, unless it is set otherwise when started. Absent: it
+    /// does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_children: Option<bool>,
+}
+
+impl Settings {
+    pub fn reports_children(&self) -> bool {
+        self.report_children.unwrap_or(true)
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

@@ -104,9 +104,34 @@ pub enum ThreadState {
 }
 
 impl ThreadState {
-    /// Nothing will happen in the thread until someone sends it something.
+    /// No turn runs and none is due. The agent may still come back on its own for
+    /// something it waits on in the background: [`ThreadState::is_done`] says
+    /// whether it will.
     pub fn is_settled(self) -> bool {
         matches!(self, Self::Idle | Self::Failed | Self::Archived)
+    }
+
+    /// Settled, and nothing brings the agent back by itself: it waits on nothing in
+    /// the background, or its last turn was cut short, which leaves what it waited
+    /// on without a turn to report to.
+    pub fn is_done(self, thread: &Thread) -> bool {
+        match self {
+            Self::Failed | Self::Archived => true,
+            Self::Idle => {
+                thread.waits.is_empty()
+                    || matches!(
+                        thread.last_turn_status,
+                        Some(TurnStatus::Failed | TurnStatus::Interrupted)
+                    )
+            }
+            Self::Working | Self::Waiting => false,
+        }
+    }
+
+    /// Whoever waits on the thread to end has something to look at: it is done,
+    /// or it cannot go on until the user answers.
+    pub fn is_finished(self, thread: &Thread) -> bool {
+        self == Self::Waiting || self.is_done(thread)
     }
 }
 
@@ -250,6 +275,10 @@ pub struct Thread {
     /// Absent: as the daemon's settings say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auto_resume: Option<bool>,
+    /// Whether qcc tells the parent's agent when this thread finishes the work the
+    /// parent gave it. Absent: as the daemon's settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub report_to_parent: Option<bool>,
     /// Set while the thread waits for a usage limit to start over. A new message,
     /// a reset or archiving ends the wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -480,6 +509,7 @@ impl Thread {
             }
             EventPayload::ResumeCancelled => self.pending_resume = None,
             EventPayload::AutoResumeChanged { enabled } => self.auto_resume = *enabled,
+            EventPayload::ReportToParentChanged { enabled } => self.report_to_parent = *enabled,
             EventPayload::EnvironmentAttached { environment } => {
                 self.environment = Some(environment.clone());
                 // The session lives in the old directory; the next one starts in
@@ -579,6 +609,7 @@ mod tests {
             project: None,
             permission_mode: None,
             auto_resume: None,
+            report_to_parent: None,
             pending_resume: None,
             title: None,
             named: false,
@@ -633,6 +664,7 @@ mod tests {
                 attachments: Vec::new(),
                 steered: false,
                 queue_id: None,
+                origin: None,
             },
             EventPayload::ConversationReset,
             EventPayload::ThreadArchived,

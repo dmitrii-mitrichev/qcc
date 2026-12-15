@@ -154,10 +154,22 @@ pub fn waited(waited: &WaitedThread) -> String {
     };
     let mut text =
         format!("== {}  {}{turn}  ({})", thread.id, state(waited.state), thread.provider);
+    // Only `--turn` lets a wait end while the agent will still come back on its own.
+    if waited.state.is_settled() && !waited.state.is_done(thread) {
+        text.push_str(&format!(
+            "
+(still waits on {} in the background and goes on by itself)",
+            plural_waits(thread.waits.len())
+        ));
+    }
     if let Some(message) = &waited.last_message {
         text.push_str(&format!("\n{}", message.trim_end()));
     }
     text
+}
+
+fn plural_waits(count: usize) -> String {
+    if count == 1 { "1 task".to_owned() } else { format!("{count} tasks") }
 }
 
 pub fn command(command: &CommandContribution) -> String {
@@ -622,6 +634,10 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         EventPayload::ResumeCancelled => "(the wait for the usage limit was cancelled)".to_owned(),
         EventPayload::AutoResumeChanged { enabled } => format!(
             "resume after a usage limit: {}",
+            enabled.map_or("as the settings say", |on| if on { "on" } else { "off" })
+        ),
+        EventPayload::ReportToParentChanged { enabled } => format!(
+            "tell the parent when finished: {}",
             enabled.map_or("as the settings say", |on| if on { "on" } else { "off" })
         ),
         EventPayload::AgentChanged { provider, model, effort } => {

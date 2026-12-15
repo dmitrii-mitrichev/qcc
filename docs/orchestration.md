@@ -7,6 +7,7 @@ automatically becomes its child.
 ```sh
 qcc thread spawn --prompt '…' [--provider codex] [--env git-worktree]   # the default provider is the parent's
 qcc thread spawn --prompt '…' --env git-worktree --env-dir tasks/T-1/app --branch feature/T-1   # a worktree where you say
+qcc thread spawn --prompt '…' --no-notify      # a child that does not tell its parent when it finishes
 qcc thread wait <id>… [--any] [--timeout 100]   # wait until the threads finish; prints their last answers
 qcc thread list --parent <id>                  # children; without --parent, everything as a tree
 qcc thread parent <id> <parent-id>             # move a thread under another one; none makes it standalone
@@ -47,11 +48,52 @@ thread for a plugin's own needs. The app does not show it in the sidebar, and
 `thread list` shows it only with `--hidden`; it is addressed by id. A plugin that did not give a
 `cwd` in `threads.spawn` gets its own directory for the thread, `<data>/plugin-data/<id>/threads`.
 
-`thread wait` returns when nothing is running in the thread and nothing will run without a new
-message (idle, failure, archive). A thread waiting for the user's answer does not count as
-finished: on timeout it is shown as `waiting for the user`. Exit code: 0 — all turns completed,
-1 — some failed or was interrupted, 124 — the timeout expired. Delegation depth is limited: no
-more than four levels below the thread a human started.
+## When a child finishes
+
+A thread **has finished** when it is done or waits for the user:
+
+- **done**: idle, failed or archived, and its agent waits on nothing in the background that would
+  bring it back on its own (the `waits on …` that `qcc thread list` shows: a background command, a
+  monitor, a timer). A thread whose last turn was interrupted or failed is done even so. A thread
+  waiting for a usage limit to reset (`pending_resume`) is working.
+- **waiting for the user**: it cannot go on until the user answers an approval or a question, so
+  whoever waits on it should hear about it now.
+
+**The parent is told.** A child started with a prompt (`qcc thread spawn --prompt …` from inside a
+session) tells its parent when it finishes: qcc sends the parent's thread a message of its own
+that starts with `[qcc] A notification from qcc, not a message from the user` and lists each
+finished child with its id, title, state, branch and working directory, and its last message
+(clipped to 1,500 characters), followed by the commands that read more (`thread show`,
+`thread changes`, `thread diff`). So an agent can start its children and end its turn; qcc wakes
+it when they are done, and it does not need to hold `thread wait` or poll `thread list`.
+
+- The message goes only while the parent is idle or failed: a parent in a turn, or one waiting for
+  the user, hears once that is over. Children that finish within two seconds of the first one
+  come in one message.
+- A parent that is waiting on a child with `thread wait` hears of it from the wait and gets no
+  message for it; a wait that ended (timed out, or `--any` returned for another thread) leaves the
+  rest to the message.
+- A child waiting for the user is reported as such, and reported again once it is done.
+- A child the parent gives more work (`qcc thread send` from inside the parent's session) tells it
+  again when it has finished that. Messages from the user to a child, forks, threads moved under a
+  parent with `thread parent` and threads plugins start (`threads.spawn`, which they follow with
+  `threads.watch`) tell nobody.
+- Nothing is sent to an archived parent. What a child owes its parent is kept in memory: a restart
+  of the daemon forgets it (the restart ends the children's turns anyway).
+- On by default; `qcc settings report-children off` (Settings → General in the app) turns it off,
+  and `thread spawn --notify` / `--no-notify` sets one child otherwise. Over the protocol the
+  child's setting is `report_to_parent` in `thread.spawn` and on the thread, the message's
+  `input/submitted` carries `origin: {kind: "children_finished", threads: [...]}`, and
+  `thread.send` takes `from`, the sender's thread.
+
+**`thread wait`** is for a result needed within the turn. It returns when every thread has
+finished in the sense above (`--any`: one of them), so a child with a monitor or a timer running
+does not let the wait go early, and a child waiting for the user lets it go at once with the state
+`waiting for the user`. `--turn` returns as soon as no turn runs, even while an agent still waits
+on background work; the output then says `still waits on N tasks in the background`. Exit code: 0 —
+all turns completed (or a thread waits for the user), 1 — some failed or was interrupted, 124 —
+the timeout expired. Delegation depth is limited: no more than four levels below the thread a
+human started.
 
 ## Archiving a tree of threads
 

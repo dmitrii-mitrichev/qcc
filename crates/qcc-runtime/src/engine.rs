@@ -148,33 +148,36 @@ impl ThreadEngine {
     pub fn submit_input(&mut self, input: UserInput, now: u64) -> Vec<ThreadEvent> {
         self.assembler.note_input();
         self.awaiting_turn = !self.turn_open();
-        let UserInput { text, notes, attachments } = input;
+        let UserInput { text, notes, attachments, origin } = input;
         let submitted = EventPayload::InputSubmitted {
             text,
             notes,
             attachments,
             steered: false,
             queue_id: None,
+            origin,
         };
         self.emit(vec![submitted], now)
     }
 
     pub fn steer_input(&mut self, input: UserInput, now: u64) -> Vec<ThreadEvent> {
-        let UserInput { text, notes, attachments } = input;
+        let UserInput { text, notes, attachments, origin } = input;
         let submitted = EventPayload::InputSubmitted {
             text,
             notes,
             attachments,
             steered: true,
             queue_id: None,
+            origin,
         };
         self.emit(vec![submitted], now)
     }
 
     pub fn queue_input(&mut self, input: UserInput, now: u64) -> Vec<ThreadEvent> {
         let queue_id = self.assembler.mint_queue_id();
-        let UserInput { text, notes, attachments } = input;
-        self.emit(vec![EventPayload::InputQueued { queue_id, text, notes, attachments }], now)
+        let UserInput { text, notes, attachments, origin } = input;
+        let queued = EventPayload::InputQueued { queue_id, text, notes, attachments, origin };
+        self.emit(vec![queued], now)
     }
 
     /// Take the oldest queued message off the queue if the thread can start a turn.
@@ -199,6 +202,7 @@ impl ThreadEngine {
             attachments: input.attachments.clone(),
             steered: false,
             queue_id: Some(queue_id),
+            origin: input.origin.clone(),
         };
         Some((input, self.emit(vec![submitted], now)))
     }
@@ -244,6 +248,13 @@ impl ThreadEngine {
             return Vec::new();
         }
         self.emit(vec![EventPayload::PermissionModeChanged { permission_mode }], now)
+    }
+
+    pub fn set_report_to_parent(&mut self, enabled: Option<bool>, now: u64) -> Vec<ThreadEvent> {
+        if self.thread.report_to_parent == enabled {
+            return Vec::new();
+        }
+        self.emit(vec![EventPayload::ReportToParentChanged { enabled }], now)
     }
 
     pub fn set_auto_resume(&mut self, enabled: Option<bool>, now: u64) -> Vec<ThreadEvent> {

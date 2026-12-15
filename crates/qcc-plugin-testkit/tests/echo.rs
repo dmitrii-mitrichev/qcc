@@ -367,6 +367,7 @@ fn images_reach_a_provider_that_looks_at_them_with_their_bytes() {
                 attachment(&image, "image/png", 12),
                 attachment(&notes, "text/markdown", 7),
             ],
+            origin: None,
         })
         .unwrap();
     harness.wait_turns(1);

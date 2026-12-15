@@ -67,6 +67,7 @@ impl NewThread {
             project: self.project,
             permission_mode: self.permission_mode,
             auto_resume: None,
+            report_to_parent: None,
             pending_resume: None,
             title: None,
             named: false,

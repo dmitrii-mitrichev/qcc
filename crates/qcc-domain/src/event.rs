@@ -23,11 +23,21 @@ pub struct UserInput {
     pub notes: Vec<String>,
     /// Files the user attached, already copied where qcc keeps them.
     pub attachments: Vec<Attachment>,
+    /// Set when qcc wrote the message itself rather than pass on the user's.
+    pub origin: Option<InputOrigin>,
+}
+
+/// Who wrote a message qcc sends to an agent on its own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InputOrigin {
+    /// qcc reports on threads this one started that finished, in this order.
+    ChildrenFinished { threads: Vec<ThreadId> },
 }
 
 impl From<String> for UserInput {
     fn from(text: String) -> Self {
-        Self { text, notes: Vec::new(), attachments: Vec::new() }
+        Self { text, notes: Vec::new(), attachments: Vec::new(), origin: None }
     }
 }
 
@@ -145,6 +155,14 @@ pub enum EventPayload {
         enabled: Option<bool>,
     },
 
+    /// Whether qcc tells the parent's agent when this thread finishes. Absent: as
+    /// the daemon's settings say.
+    #[serde(rename = "thread/report-to-parent")]
+    ReportToParentChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+    },
+
     /// Always the thread's last state change.
     #[serde(rename = "thread/archived")]
     ThreadArchived,
@@ -191,6 +209,8 @@ pub enum EventPayload {
         /// The queued input this delivery takes off the queue.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         queue_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<InputOrigin>,
     },
 
     /// A user message arrived while a turn was running and waits for it to end.
@@ -202,6 +222,8 @@ pub enum EventPayload {
         notes: Vec<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<Attachment>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        origin: Option<InputOrigin>,
     },
 
     /// A queued message was discarded before delivery: the thread was stopped, or the

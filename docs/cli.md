@@ -56,7 +56,7 @@ Create, drive and inspect threads.
 - [`qcc thread unqueue`](#qcc-thread-unqueue) — Take a queued message back before it is delivered and print it. The id is the `queue_id` that `thread send --json` printed.
 - [`qcc thread agent`](#qcc-thread-agent) — Go on with another agent, model or effort. Another agent starts a new session and is told the conversation so far; `qcc provider models` lists the models and their effort levels.
 - [`qcc thread stop`](#qcc-thread-stop) — Interrupt the running turn of a thread.
-- [`qcc thread wait`](#qcc-thread-wait) — Wait until threads settle (idle, failed or archived) and print each one's state and last message. Exit code 0: every last turn completed; 1: one failed or was interrupted; 124: the timeout ran out first.
+- [`qcc thread wait`](#qcc-thread-wait) — Wait until threads finish and print each one's state and last message. A thread has finished when it is idle, failed or archived and its agent waits on nothing in the background, or when it waits for the user to answer. Exit code 0: every last turn completed (or the thread waits for the user); 1: one failed or was interrupted; 124: the timeout ran out first.
 - [`qcc thread list`](#qcc-thread-list) — List threads, oldest first, children under their parents.
 - [`qcc thread changes`](#qcc-thread-changes) — List the files a thread changed in its environment, and the commits it made there.
 - [`qcc thread paths`](#qcc-thread-paths) — Find files and folders in a thread's working directory by a fuzzy query, as the app's composer does after `@`: best first, one path a line, a folder with `/` at its end.
@@ -90,6 +90,8 @@ qcc thread spawn [OPTIONS]
 - `--parent <PARENT>` — Parent thread [default: $QCC_THREAD_ID, set inside agent sessions]. Environment: `QCC_THREAD_ID`.
 - `--root` — Start a thread of the user's own, under no other, even from inside an agent session: the session's thread is recorded as the one that started it.
 - `--hidden` — Keep the thread out of lists and overviews; it is reached by its id.
+- `--notify` — Tell the parent's agent when the thread finishes, with a message qcc sends it [default: `qcc settings report-children`, on unless set off].
+- `--no-notify` — Do not tell the parent's agent when the thread finishes.
 - `--project <PROJECT>` — Project id or name [default: the parent's, or the project whose folder holds --cwd].
 - `--permission-mode <MODE>` — How much the agent may do unasked: read-only, ask, accept-edits, auto or full [default: the agent's own configuration].
 - `--skill <NAME>` — Give the thread a skill offered on request (`qcc skill list`). Repeatable.
@@ -321,14 +323,15 @@ qcc thread stop [OPTIONS] <THREAD>
 
 ### qcc thread wait
 
-Wait until threads settle (idle, failed or archived) and print each one's state and last message. Exit code 0: every last turn completed; 1: one failed or was interrupted; 124: the timeout ran out first.
+Wait until threads finish and print each one's state and last message. A thread has finished when it is idle, failed or archived and its agent waits on nothing in the background, or when it waits for the user to answer. Exit code 0: every last turn completed (or the thread waits for the user); 1: one failed or was interrupted; 124: the timeout ran out first. Not needed just to hear back: a thread started with `qcc thread spawn` tells its parent's agent when it finishes (see `--no-notify`).
 
 ```sh
 qcc thread wait [OPTIONS] <THREADS>...
 ```
 
 - `<THREADS>`
-- `--any` — Return when any of them settles.
+- `--any` — Return when any of them finishes.
+- `--turn` — Return once no turn runs, even while an agent still waits on work in the background and will come back on its own.
 - `--timeout <SECONDS>` — Give up after this many seconds.
 
 ### qcc thread list
@@ -901,6 +904,7 @@ Show and change the daemon's settings: paths of agent programs, defaults and env
 - [`qcc settings program`](#qcc-settings-program) — Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`); without a path, go back to looking it up on PATH.
 - [`qcc settings default-provider`](#qcc-settings-default-provider) — The agent new threads get when none is named; `none` to unset.
 - [`qcc settings resume-after-limit`](#qcc-settings-resume-after-limit) — Whether a thread whose turn a usage limit cut off goes on by itself once the limit starts over (`on` or `off`). A thread can be set otherwise with `qcc thread auto-resume`.
+- [`qcc settings report-children`](#qcc-settings-report-children) — Whether a thread an agent started with a prompt tells that agent when it finishes, with a message qcc sends the parent (`on` or `off`; on unless set off). `qcc thread spawn --notify/--no-notify` sets one thread otherwise.
 - [`qcc settings provider`](#qcc-settings-provider) — Defaults and environment of one agent's threads.
 
 ### qcc settings show
@@ -938,6 +942,16 @@ Whether a thread whose turn a usage limit cut off goes on by itself once the lim
 
 ```sh
 qcc settings resume-after-limit [OPTIONS] <STATE>
+```
+
+- `<STATE>`
+
+### qcc settings report-children
+
+Whether a thread an agent started with a prompt tells that agent when it finishes, with a message qcc sends the parent (`on` or `off`; on unless set off). `qcc thread spawn --notify/--no-notify` sets one thread otherwise.
+
+```sh
+qcc settings report-children [OPTIONS] <STATE>
 ```
 
 - `<STATE>`

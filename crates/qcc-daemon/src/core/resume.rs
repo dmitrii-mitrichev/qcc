@@ -171,6 +171,7 @@ impl Core {
             delivery: SendMode::Queue,
             context: Vec::new(),
             attachments: Vec::new(),
+            from: None,
         });
         if let Err(error) = sent {
             tracing::warn!(thread = %id, %error, "cannot resume the thread after the usage limit");

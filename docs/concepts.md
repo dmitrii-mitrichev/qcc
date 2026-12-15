@@ -87,7 +87,8 @@ agent sees the project's other folders. See [Projects](projects-and-worktrees.md
 A thread started from inside an agent's session becomes that thread's **child**: the session has
 `QCC_THREAD_ID`, and `qcc thread spawn` reads it. A child inherits its parent's provider, project,
 permission mode, model and effort unless told otherwise, and never runs with more freedom than its
-parent. The parent waits for its children with `qcc thread wait` and reads their answers.
+parent. When a child the parent gave work finishes, qcc sends the parent a message that says so,
+with the child's answer; a parent that needs the answer at once waits with `qcc thread wait`.
 Archiving a parent archives its children. See [Orchestration](orchestration.md).
 
 ## Plugins

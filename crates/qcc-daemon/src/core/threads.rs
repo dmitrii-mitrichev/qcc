@@ -31,7 +31,13 @@ use super::{
 
 impl Core {
     pub(super) fn thread_spawn(&mut self, p: ThreadSpawnParams) -> Result<ThreadResult, RpcError> {
-        self.spawn_thread(p, SpawnOrigin::Client)
+        // A child started with work to do: its parent hears when it is done.
+        let gives_work = p.parent.is_some() && (p.prompt.is_some() || !p.attachments.is_empty());
+        let result = self.spawn_thread(p, SpawnOrigin::Client)?;
+        if gives_work {
+            self.follow_child(&result.thread.id);
+        }
+        Ok(result)
     }
 
     pub(super) fn spawn_thread(
@@ -212,11 +218,19 @@ impl Core {
         {
             events.extend(engine.set_title(name, now));
         }
+        if let Some(enabled) = p.report_to_parent
+            && let Ok(engine) = self.supervisor.engine(&id)
+        {
+            events.extend(engine.set_report_to_parent(Some(enabled), now));
+        }
         let prompt = match (p.prompt, attachments) {
             (None, attachments) if attachments.is_empty() => None,
-            (text, attachments) => {
-                Some(UserInput { text: text.unwrap_or_default(), notes: Vec::new(), attachments })
-            }
+            (text, attachments) => Some(UserInput {
+                text: text.unwrap_or_default(),
+                notes: Vec::new(),
+                attachments,
+                origin: None,
+            }),
         };
         if let Some(prompt) = &prompt
             && let Ok(engine) = self.supervisor.engine(&id)
@@ -302,9 +316,15 @@ impl Core {
                 MessageContext::Thread { .. } => Vec::new(),
             })
             .collect();
+        let thread_id = p.thread_id.clone();
+        let from_parent = p.from.is_some()
+            && self.supervisor.thread(&thread_id).is_some_and(|thread| thread.parent == p.from);
         let result = self.send_message(p)?;
         // The comments went to the agent along with it.
         self.comments_sent(&sent);
+        if from_parent {
+            self.follow_child(&thread_id);
+        }
         Ok(result)
     }
 
@@ -312,7 +332,7 @@ impl Core {
         &mut self,
         p: ThreadSendParams,
     ) -> Result<ThreadSendResult, RpcError> {
-        let ThreadSendParams { thread_id, text, delivery, context, attachments } = p;
+        let ThreadSendParams { thread_id, text, delivery, context, attachments, from: _ } = p;
         if text.trim().is_empty() && attachments.is_empty() {
             return Err(RpcError::new(codes::INVALID_PARAMS, "the message is empty"));
         }
@@ -320,7 +340,20 @@ impl Core {
         self.check_open(&thread_id)?;
         self.check_runnable(&thread_id)?;
         let attachments = self.store_attachments(&thread_id, attachments)?;
-        let input = UserInput { text, notes, attachments };
+        let input = UserInput { text, notes, attachments, origin: None };
+        self.send_input(thread_id, input, delivery)
+    }
+
+    /// Hand a message to the thread: start a turn with it, steer it into the running
+    /// one or queue it, as `delivery` asks and the thread allows.
+    pub(super) fn send_input(
+        &mut self,
+        thread_id: ThreadId,
+        input: UserInput,
+        delivery: SendMode,
+    ) -> Result<ThreadSendResult, RpcError> {
+        self.check_open(&thread_id)?;
+        self.check_runnable(&thread_id)?;
         let provider = self.supervisor.thread(&thread_id).map(|thread| thread.provider.clone());
         let can_steer = provider
             .and_then(|provider| self.host.provider(&provider))

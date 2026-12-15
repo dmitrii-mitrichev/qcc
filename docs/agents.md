@@ -729,7 +729,7 @@ writes to it. With `qcc settings resume-after-limit on` (off by default) or `qcc
   same limit do not burn the new window at once.
 - A new message, `qcc thread cancel-resume`, a reset of the conversation or archiving ends the wait.
 - While it lasts, the thread counts as working: `qcc thread wait` on it (a parent waiting for a
-  child) does not return early, and an automation whose previous run waits skips its next run
+  child) does not return early, its parent is not told it finished, and an automation whose previous run waits skips its next run
   (overlap `skip`), so no duplicate runs pile up.
 
 ## Notes on a message

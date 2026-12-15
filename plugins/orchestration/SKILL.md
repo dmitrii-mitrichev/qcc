@@ -36,14 +36,26 @@ All of them take `--json` for output meant for programs.
     around it. Archiving the child removes the worktree and keeps a named
     branch that has commits.
   - `--model <name>`, `--permission-mode ask|accept-edits|auto|full`.
-- `qcc thread wait <id>... [--any] [--timeout <seconds>]` blocks until the
-  threads finish and prints each one's state and last message, which is usually
-  its answer. Exit code 0: every turn completed; 1: something failed or was
-  interrupted; 124: time ran out and the threads are still working, so run it
-  again. Keep `--timeout` below the time limit of your shell tool (when unsure,
-  100 seconds).
+  - `--no-notify`: do not tell you when it finishes (see below).
+- You do not have to wait for children. When a child you started finishes, qcc
+  sends you a message that says so: its id, title and state, its last message
+  (usually its answer) and its branch. It starts with `[qcc]` and comes from qcc,
+  not from the user. Children that finish together come in one message, and it
+  arrives once your turn is over. So start the children, tell the user what you
+  started, and end your turn; qcc wakes you when there is something to look at.
+  A child counts as finished when it is done (nothing it waits on in the
+  background will bring it back) or waits for the user to answer; in the second
+  case you hear again once it is done.
+- `qcc thread wait <id>... [--any] [--timeout <seconds>]` is for when you need a
+  result before you can go on within this turn. It blocks until the threads
+  finish in the same sense and prints each one's state and last message; then no
+  message follows for them. Exit code 0: every turn completed, or the thread waits
+  for the user; 1: something failed or was interrupted; 124: time ran out and the
+  threads are still working. Keep `--timeout` below the time limit of your shell
+  tool (when unsure, 100 seconds). Do not poll with `qcc thread list` and `sleep`
+  instead: it misses work a child does in the background.
 - `qcc thread send <id> "<message>"` sends a follow-up. It waits its turn if the
-  thread is busy.
+  thread is busy. You hear when the child has finished it, as after spawning.
 - `qcc thread list --parent "$QCC_THREAD_ID"` lists your children.
 - `qcc thread show <id>` prints a thread's whole timeline.
 - `qcc thread changes <id>` and `qcc thread diff <id>` show what a child with an
@@ -78,8 +90,9 @@ automation's name and schedule.
 1. The child does not see your conversation. Write each prompt so it stands on
    its own: the goal, the files and facts that matter, the constraints, and what
    to report back when done.
-2. Start independent children first, then wait for all of them in one
-   `qcc thread wait`.
+2. Start independent children first. Then end your turn and let qcc tell you
+   when they finish, or, if you cannot go on without their results, wait for
+   all of them in one `qcc thread wait`.
 3. A child shown as `waiting` needs the user to answer an approval or a question
    in qcc. Do not try to answer it yourself; tell the user if it takes long.
 4. Work done in a worktree stays on the child's branch. Bring it in with

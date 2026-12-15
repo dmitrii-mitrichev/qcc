@@ -40,7 +40,7 @@ fn compare(before: Option<&Seen>, now: &Seen) -> Option<(Option<ThreadState>, bo
     Some((before.map(|b| b.state), turn_ended))
 }
 
-fn clip(text: String, max: usize) -> String {
+pub(super) fn clip(text: String, max: usize) -> String {
     if text.chars().count() <= max {
         return text;
     }
