@@ -4,6 +4,34 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.10.0] - 2026-12-15
+
+Protocol version 32, plugin API 0.16: the daemon, CLI and app of 0.9.0 cannot talk to those of
+this release; update them together. Plugins built for API 0.14 must be rebuilt for 0.16.
+
+### Added
+
+- Voice input in a thread's composer: use the microphone button or Ctrl+Shift+Space
+  (Cmd+Shift+Space on macOS) to record; Escape cancels. The transcript goes at the cursor and is
+  not sent automatically. Recordings stop after three minutes. The bundled Codex voice input plugin
+  uses your Codex sign-in and sends recordings to OpenAI, which may retain them. The button needs a
+  ready transcription plugin and microphone support; browser access needs HTTPS or localhost, and
+  Linux WebKitGTK needs GStreamer plugins. See [The desktop app](docs/desktop.md).
+- Plugin API 0.16 adds a `transcription` permission and transcriber interface. The app uses the
+  first ready transcriber by plugin id. Plugin views gain grouped lists, responsive split views,
+  event timelines, diffs and other layout and settings elements. See [Plugins](docs/plugins.md).
+
+### Changed
+
+- The Memory screen groups entries by global and project scope, with details beside the list (or
+  on a separate screen on a phone). Add entries by hand, browse the journal by day with diffs,
+  and choose an agent and preview the counts before importing its memory.
+
+### Fixed
+
+- Dialogs, menus and other popups no longer use opening and closing animations or a blurred dialog
+  backdrop, to reduce flicker in WebKitGTK's GPU renderer on NVIDIA.
+
 ## [0.9.0] - 2026-12-12
 
 Protocol version 31, plugin API 0.14, the same as 0.8.0: the daemon, the CLI, the app and the plugins
