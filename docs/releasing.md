@@ -49,29 +49,18 @@ rather than commit by commit. Task branches do not keep an `Unreleased` section.
 
 dist takes the section whose heading matches the version of the tag and uses it as the body of the
 GitHub Release (its title becomes the release's name), so the heading has to carry the exact
-version, pre-release suffix included: `## [0.1.0-rc.1] - 2026-11-23`.
+version: `## [X.Y.Z] - YYYY-MM-DD`.
 
-### Tags and release candidates
+### Tags
 
-Tags are made on `main` only and look like `vX.Y.Z`. dist requires the version in `Cargo.toml` to
-be the version of the tag, so a build is checked first with a release candidate:
+Release the final `X.Y.Z` directly, without a release candidate. Tags are made on `main` only and
+look like `vX.Y.Z`; dist requires the version in `Cargo.toml` to match the tag. Create tags and
+push only at the user's request.
 
-1. Release `X.Y.Z-rc.N`: `Cargo.toml` says `X.Y.Z-rc.N`, the tag is `vX.Y.Z-rc.N`, and the GitHub
-   Release is marked as a pre-release. Fix what it shows and make `rc.N+1` if needed.
-2. Once a candidate is good, release `X.Y.Z` from a new release commit and tag `vX.Y.Z`. Its
-   changelog section covers everything since the previous final release; the sections of its
-   candidates fold into it.
-
-The desktop bundles take the pre-release version too: the `.deb`, the AppImage and the `.dmg` of
-`0.1.0-rc.1` are named `qcc_0.1.0-rc.1_*`. Two things to know about it:
-
-- dpkg reads `0.1.0-rc.1` as the upstream version `0.1.0` with the Debian revision `rc.1`, which
-  sorts after `0.1.0`. Installing the final `.deb` over a candidate is therefore a downgrade to apt:
-  remove the candidate first (`sudo apt remove qcc`) or install with
-  `sudo apt install --allow-downgrades ./qcc_<version>_amd64.deb`.
-- On macOS the app's `CFBundleShortVersionString` gets `0.1.0-rc.1`, which Apple expects to be
-  numbers only. Unsigned builds open regardless (after clearing the quarantine flag, see above); it
-  would matter for notarization or the App Store, neither of which qcc uses.
+For an already installed RC `.deb`, dpkg reads `0.1.0-rc.1` as the upstream version `0.1.0` with
+the Debian revision `rc.1`, which sorts after `0.1.0`. Installing the corresponding final `.deb` is
+therefore a downgrade to apt: remove the candidate first (`sudo apt remove qcc`) or install with
+`sudo apt install --allow-downgrades ./qcc_<version>_amd64.deb`.
 
 Releases are made when there is something to release, not after every merge.
 
@@ -83,7 +72,7 @@ On a clean `main`, with `vPREV` the previous tag:
 2. Set `[workspace.package] version` in `Cargo.toml` and run `cargo check` so that `Cargo.lock`
    follows. Check the release notes with `dist plan` (see below). Commit both as
    `Release X.Y.Z`.
-3. Tag that commit and push `main` and the tag:
+3. At the user's request, tag that commit and push `main` and the tag:
 
    ```sh
    git tag vX.Y.Z

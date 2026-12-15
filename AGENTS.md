@@ -152,8 +152,9 @@ nix develop .#desktop -c ./scripts/check-desktop.sh   # clippy desktop, tsc, vit
   изменение — minor (`0.1.0` → `0.2.0`).
 - `CHANGELOG.md` (Keep a Changelog) пишется только при релизе; раздел `Unreleased` в ветках задач не
   ведите.
-- Релиз: changelog → версия в `Cargo.toml` + `cargo check` → коммит `Release X.Y.Z` → тег `vX.Y.Z`
-  (сначала `vX.Y.Z-rc.N`) только с `main` → push. Теги и пуш — только по просьбе пользователя.
+- Релиз: changelog → версия в `Cargo.toml` + `cargo check` → коммит `Release X.Y.Z` → финальный
+  тег `vX.Y.Z` только с `main` → push. Выпускайте сразу финальную версию, без RC. Теги и пуш —
+  только по просьбе пользователя.
 
 ## Тестирование
 
