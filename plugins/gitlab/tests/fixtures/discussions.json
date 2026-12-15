@@ -12,7 +12,8 @@
     "individual_note": false,
     "notes": [
       { "id": 1128, "type": "DiffNote", "body": "Should this be cached?", "author": { "username": "bob" },
-        "system": false, "resolvable": true, "resolved": false },
+        "system": false, "resolvable": true, "resolved": false,
+        "position": { "new_path": "src/cache.rs", "new_line": 40, "old_path": "src/cache.rs", "old_line": null } },
       { "id": 1129, "type": "DiffNote", "body": "Good point.", "author": { "username": "alice" },
         "system": false, "resolvable": true, "resolved": false }
     ]

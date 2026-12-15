@@ -10,6 +10,9 @@ use crate::Forge;
 
 /// The action of the panel's Refresh button.
 pub const REFRESH: &str = "refresh";
+/// The action that starts or resumes the watch on the thread's pull request.
+pub const WATCH: &str = "watch";
+pub const UNWATCH: &str = "unwatch";
 
 /// Where the items were looked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,11 +64,68 @@ pub struct Panel<T> {
     pub updating: bool,
     /// How long ago the last answer came.
     pub age: Option<Duration>,
+    pub watch: Option<WatchLine>,
 }
 
 impl<T> Default for Panel<T> {
     fn default() -> Self {
-        Self { context: None, items: None, notice: None, updating: false, age: None }
+        Self { context: None, items: None, notice: None, updating: false, age: None, watch: None }
+    }
+}
+
+/// What the panel says about the watch on the thread's pull request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchLine {
+    /// Not watched, and there is something open to watch.
+    Offer,
+    Active {
+        label: Option<String>,
+        wakes: u32,
+    },
+    Paused {
+        label: Option<String>,
+    },
+    Stopped {
+        reason: String,
+        /// Something open could be watched again.
+        offer: bool,
+    },
+}
+
+impl WatchLine {
+    fn render(&self, noun: &str) -> Node {
+        let watch = || ui::button("Watch", WATCH);
+        let stop = || ui::button("Stop watching", UNWATCH);
+        let named = |label: &Option<String>| label.clone().unwrap_or_else(|| noun.to_owned());
+        match self {
+            Self::Offer => ui::row([
+                watch(),
+                ui::text("Wake the agent when checks fail, a review or comment comes, or a conflict appears.")
+                    .tone(Tone::Muted),
+            ]),
+            Self::Active { label, wakes } => {
+                let mut nodes = vec![ui::badge(format!("watching {}", named(label))).tone(Tone::Success)];
+                if *wakes > 0 {
+                    let times = if *wakes == 1 { "once".to_owned() } else { format!("{wakes} times") };
+                    nodes.push(ui::text(format!("woke the agent {times}")).tone(Tone::Muted));
+                }
+                nodes.push(stop());
+                ui::row(nodes)
+            }
+            Self::Paused { label } => ui::row([
+                ui::badge(format!("watch on {} paused", named(label))).tone(Tone::Warning),
+                ui::text(format!("after {} wakes in a row", crate::watch::MAX_STREAK)).tone(Tone::Muted),
+                ui::button("Resume", WATCH),
+                stop(),
+            ]),
+            Self::Stopped { reason, offer } => {
+                let mut nodes = vec![ui::text(format!("Stopped watching: {reason}.")).tone(Tone::Muted)];
+                if *offer {
+                    nodes.push(watch());
+                }
+                ui::row(nodes)
+            }
+        }
     }
 }
 
@@ -88,6 +148,9 @@ pub fn render<T>(panel: &Panel<T>, forge: &Forge, plural: &str, item: impl Fn(&T
         if let Some(hint) = &notice.hint {
             nodes.push(ui::code(hint));
         }
+    }
+    if let Some(watch) = &panel.watch {
+        nodes.push(watch.render(plural.strip_suffix('s').unwrap_or(plural)));
     }
     match (&panel.items, &panel.context) {
         (Some(items), Some(context)) if items.is_empty() => {
@@ -206,6 +269,7 @@ mod tests {
             notice: None,
             updating: false,
             age: Some(Duration::from_secs(125)),
+            watch: None,
         };
         assert_eq!(
             render(&panel).to_value(),
@@ -224,6 +288,25 @@ mod tests {
         let tree = render(&updating).to_value();
         assert_eq!(tree["children"][1]["text"], "Looking for merge requests…");
         assert_eq!(tree["children"][2]["children"][1]["text"], "updating…");
+    }
+
+    #[test]
+    fn the_watch_line() {
+        let line = |watch| {
+            let panel = Panel::<String> { watch: Some(watch), ..Panel::default() };
+            render(&panel).to_value()["children"][0].clone()
+        };
+        assert_eq!(line(WatchLine::Offer)["children"][0]["action"], WATCH);
+        let active = line(WatchLine::Active { label: Some("!42".into()), wakes: 2 });
+        assert_eq!(active["children"][0]["text"], "watching !42");
+        assert_eq!(active["children"][1]["text"], "woke the agent 2 times");
+        assert_eq!(active["children"][2]["action"], UNWATCH);
+        let paused = line(WatchLine::Paused { label: None });
+        assert_eq!(paused["children"][0]["text"], "watch on merge request paused");
+        assert_eq!(paused["children"][2]["action"], WATCH);
+        let stopped = line(WatchLine::Stopped { reason: "!42 was merged".into(), offer: false });
+        assert_eq!(stopped["children"][0]["text"], "Stopped watching: !42 was merged.");
+        assert_eq!(stopped["children"].as_array().unwrap().len(), 1);
     }
 
     #[test]

@@ -4083,6 +4083,7 @@ version = "0.10.0"
 dependencies = [
  "qcc-domain",
  "qcc-plugin-sdk",
+ "serde",
  "serde_json",
 ]
 

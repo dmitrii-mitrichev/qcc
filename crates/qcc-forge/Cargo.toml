@@ -1,6 +1,6 @@
 [package]
 name = "qcc-forge"
-description = "What the plugins for code forges (GitLab, GitHub) share: remotes, instances and tokens, a panel kept fresh per thread"
+description = "What the plugins for code forges (GitLab, GitHub) share: remotes, instances and tokens, a panel kept fresh per thread, a watch that wakes the agent on news"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -10,6 +10,7 @@ publish = false
 [dependencies]
 qcc-domain.workspace = true
 qcc-plugin-sdk = { workspace = true, features = ["ui"] }
+serde.workspace = true
 serde_json.workspace = true
 
 [lints]

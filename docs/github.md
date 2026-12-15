@@ -3,7 +3,9 @@
 The bundled `github` plugin shows the pull requests of the branch a thread works on in the panel
 beside the thread ("Pull requests"), with their state, checks, mergeability, reviews and unresolved
 review threads. It works with github.com, with GitHub Enterprise Cloud (`*.ghe.com`) and with
-GitHub Enterprise Server, and only reads: it never creates, comments on or merges anything.
+GitHub Enterprise Server. It never creates, comments on or merges anything. It can also
+[watch](#watching-a-pull-request) a thread's pull request and tell the agent when checks fail, a
+reviewer writes or a conflict appears.
 
 ## Setting it up
 
@@ -104,17 +106,70 @@ alone, for every thread: for as long as its `Retry-After` says (secondary rate l
 say. Requests time out after 20 seconds. Changing the `instances` setting drops what is known and
 looks again.
 
+## Watching a pull request
+
+The plugin can watch the open pull request of a thread's branch and tell the thread's agent when there is
+news, so that it deals with a failed checks or a reviewer's remark without you passing it on. The
+watch works while the app is closed: the daemon looks.
+
+Turn it on with **Watch** in the panel (it shows under an open pull request) or from a terminal; from
+inside an agent `--thread` can be omitted, so the agent can watch its own pull request after opening it:
+
+```sh
+qcc github watch --thread <id>      # start, or resume a paused watch
+qcc github unwatch --thread <id>    # stop
+```
+
+While it is on, the panel shows `watching #42` and how many times it woke the agent, with
+**Stop watching**. The watch follows the pull request that was open when it began, and the agent is told
+when, since the last time it was told (or since the watch began):
+
+- **Checks fail** on a head commit they had not failed on: the check runs and commit statuses that
+  failed, with their links, and the link to the pull request's checks;
+- **A review or comment comes**: a review that requests changes or has text of its own (approvals
+  and empty reviews are left out; the comments of a review come on their own), a comment on the
+  pull request, or a review comment, with its author, its file and line and its text;
+- **A conflict appears** with the base branch (`mergeable` turns `CONFLICTING`).
+
+What was already there when the watch began is not news. All the news of one look goes in one
+message, which quotes the remarks (cut at about 1,200 characters each, ten at most) and says it
+comes from the watch and not from you. It asks the agent to push only if pushing is part of its task
+in that thread: qcc never pushes itself, so a watch is useful in a thread whose agent may push, or
+when you push yourself.
+
+Remarks by the token's own user are never news: those are yours, or the agent's own replies when it
+comments with your token, and answering them would go round in circles.
+
+**When it looks.** Every two minutes, whether or not the panel is open, and some fifteen seconds
+after each of the agent's turns. For a watched thread the query also asks for the token's user, the head commit's check runs and
+commit statuses (fifty), the latest twenty reviews and twenty comments, and the latest five
+comments of each of the fifty review threads; it then costs a few points more. Every two minutes
+that is a small part of the 5,000 points an hour. When the network or GitHub is down, or GitHub asks to slow
+down, the look fails quietly and the news waits for the next one.
+
+**When it wakes the agent.** Not while the agent works or waits for your answer: the news waits for
+the turn to end (and news that is no longer true by then, like checks that passed meanwhile, is
+dropped). Not within five minutes of the last wake: the news waits, gathering. After five wakes in a
+row the watch pauses, and the last message says so; **Resume** (or `qcc github watch`) starts it
+again, taking what happened meanwhile as seen. The count starts over when the checks passes after
+failing.
+
+**When it stops.** By itself when the pull request is merged or closed (the panel says why), when the
+branch no longer has it, and when the thread is archived or deleted. Watches are kept in the
+plugin's storage and outlive a restart of the daemon.
+
 ## Permissions
 
 `github` is an ordinary plugin with no privileges; its manifest asks for:
 
 | permission | why |
 | --- | --- |
-| `threads` | `threads.get`: the folder a thread works in. It never starts or drives a thread. |
+| `threads` | `threads.get`: the folder a thread works in and whether it is busy or archived; `threads.send`: the watch's message to a watched thread. It never starts a thread. |
+| `kv` | the watches, kept across restarts |
 | `process = ["git"]` | the branch and the remote of that folder |
 | `secrets = ["GITHUB_*"]` | the tokens: `GITHUB_TOKEN` and the other names starting with `GITHUB_` |
 | `http = ["https://*", "http://*"]` | the API of github.com and of whatever GitHub Enterprise server the user names; plain http only for one named with `http://` |
-| `timers`, `turn-events` | looking again while the panel is open and after a turn |
+| `timers`, `turn-events` | looking again while the panel is open or the thread is watched, and after a turn |
 
 A token never leaves the plugin but in the `Authorization` header of a request to the instance it
 belongs to; the plugin does not log or show it, and the daemon logs only which secret a plugin read.
@@ -132,3 +187,8 @@ How plugins get secrets and send requests is in [Writing a plugin](plugins.md#se
   its GraphQL API; an older one answers the query with an error the panel shows.
 - The panel shows what GitHub said at the last look, up to a minute old, and nothing while no panel
   of the thread is open; the thread's row in the sidebar has no pull request mark.
+- The watch is per thread and looks at one pull request; the thread's row in the sidebar does not show it,
+  only the panel does. It does not tell of checks that recover, approvals, new commits or edited
+  remarks.
+- Past the latest twenty reviews and comments and five comments of each of fifty review threads,
+  the watch does not see a remark.

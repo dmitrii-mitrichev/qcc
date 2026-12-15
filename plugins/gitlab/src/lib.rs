@@ -36,6 +36,10 @@ impl Plugin for Gitlab {
         Some(self)
     }
 
+    fn commands(&mut self) -> Option<&mut dyn Commands> {
+        Some(self)
+    }
+
     fn settings(&self) -> Vec<SettingField> {
         vec![instances::setting_field(
             &FORGE,
@@ -63,6 +67,41 @@ impl Plugin for Gitlab {
 
     fn on_timer(&mut self, timer: u64) {
         self.merge_requests.on_timer(timer);
+    }
+}
+
+impl Commands for Gitlab {
+    fn commands(&self) -> Vec<CommandInfo> {
+        vec![
+            CommandInfo {
+                id: "watch".into(),
+                title: "Watch the merge request".into(),
+                description:
+                    "Wake the thread's agent when the open merge request of its branch has \
+                              news: failed checks, a review or comment, a conflict. Resumes a \
+                              paused watch."
+                        .into(),
+                thread: true,
+                params: Vec::new(),
+            },
+            CommandInfo {
+                id: "unwatch".into(),
+                title: "Stop watching the merge request".into(),
+                description: "Stop waking the thread's agent on news of its merge request.".into(),
+                thread: true,
+                params: Vec::new(),
+            },
+        ]
+    }
+
+    fn run(&mut self, call: CommandCall) -> Result<Reply<CommandResult>, String> {
+        let thread = call.thread.ok_or("name the thread")?;
+        let message = match call.command.as_str() {
+            "watch" => self.merge_requests.watch(&thread)?,
+            "unwatch" => self.merge_requests.unwatch(&thread),
+            other => return Err(format!("unknown command {other:?}")),
+        };
+        Ok(Reply::Now(CommandResult { message, thread: None, data: None }))
     }
 }
 

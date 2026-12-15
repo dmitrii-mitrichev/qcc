@@ -1,7 +1,8 @@
 //! The merge request API as far as the panel needs it: the requests, and the
-//! answers turned into [`MergeRequest`]s.
+//! answers turned into [`MergeRequest`]s, with what the watch on a merge request
+//! tells the agent: the failed jobs, the notes of the discussions, the token's user.
 
-use qcc_forge::Unresolved;
+use qcc_forge::{FailedCheck, Remark, Unresolved};
 use serde::Deserialize;
 
 use crate::client::{encode, project_url};
@@ -61,6 +62,19 @@ pub struct MergeRequest {
     pub unresolved: Option<Unresolved>,
     /// ISO 8601, as GitLab gives it; sorts by time.
     pub updated_at: String,
+    /// The merge request itself came, with what the list leaves out.
+    pub detailed: bool,
+    /// The head commit.
+    pub head: Option<String>,
+    pub has_conflicts: bool,
+    pub pipeline_id: Option<u64>,
+    pub pipeline_url: Option<String>,
+    /// The failed jobs of the head pipeline; asked only for the watch.
+    pub failed_jobs: Option<Vec<FailedCheck>>,
+    /// The notes people wrote in the discussions; `mine` is not set here.
+    pub notes: Option<Vec<Remark>>,
+    /// The token's user; asked only for the watch.
+    pub viewer: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -80,11 +94,16 @@ struct RawMergeRequest {
     head_pipeline: Option<RawPipeline>,
     #[serde(default)]
     updated_at: String,
+    sha: Option<String>,
+    #[serde(default)]
+    has_conflicts: bool,
 }
 
 #[derive(Deserialize)]
 struct RawPipeline {
+    id: Option<u64>,
     status: String,
+    web_url: Option<String>,
 }
 
 impl RawMergeRequest {
@@ -104,10 +123,18 @@ impl RawMergeRequest {
             target_branch: self.target_branch,
             // `merge_status` is what GitLab before 15.6 has.
             merge_status: self.detailed_merge_status.or(self.merge_status),
+            pipeline_id: self.head_pipeline.as_ref().and_then(|pipeline| pipeline.id),
+            pipeline_url: self.head_pipeline.as_ref().and_then(|p| p.web_url.clone()),
             pipeline: self.head_pipeline.map(|pipeline| pipeline.status),
             approvals: None,
             unresolved: None,
             updated_at: self.updated_at,
+            detailed: false,
+            head: self.sha,
+            has_conflicts: self.has_conflicts,
+            failed_jobs: None,
+            notes: None,
+            viewer: None,
         }
     }
 }
@@ -134,6 +161,19 @@ pub fn discussions_url(base: &str, project: &str, iid: u64) -> String {
     format!("{}/merge_requests/{iid}/discussions?per_page=100", project_url(base, project))
 }
 
+/// The failed jobs of a pipeline.
+pub fn failed_jobs_url(base: &str, project: &str, pipeline: u64) -> String {
+    format!(
+        "{}/pipelines/{pipeline}/jobs?scope%5B%5D=failed&per_page=50",
+        project_url(base, project)
+    )
+}
+
+/// The token's user.
+pub fn user_url(base: &str) -> String {
+    format!("{base}/api/v4/user")
+}
+
 /// The answer to [`list_url`]: open ones first, then the rest, each group the
 /// latest first, at most [`MAX_SHOWN`].
 pub fn parse_list(body: &[u8]) -> Result<Vec<MergeRequest>, String> {
@@ -153,10 +193,54 @@ pub fn apply_detail(request: &mut MergeRequest, body: &[u8]) -> Result<(), Strin
     let raw: RawMergeRequest = serde_json::from_slice(body).map_err(|error| error.to_string())?;
     let fresh = raw.into_model();
     request.pipeline = fresh.pipeline;
+    request.pipeline_id = fresh.pipeline_id;
+    request.pipeline_url = fresh.pipeline_url;
     request.merge_status = fresh.merge_status.or(request.merge_status.take());
     request.state = fresh.state;
     request.title = fresh.title;
+    request.head = fresh.head.or(request.head.take());
+    request.has_conflicts = fresh.has_conflicts;
+    request.detailed = true;
     Ok(())
+}
+
+#[derive(Deserialize)]
+struct RawJob {
+    name: String,
+    #[serde(default)]
+    stage: String,
+    web_url: Option<String>,
+    #[serde(default)]
+    allow_failure: bool,
+}
+
+/// The answer to [`failed_jobs_url`]. Jobs allowed to fail do not fail the
+/// pipeline, so they are left out.
+pub fn apply_failed_jobs(request: &mut MergeRequest, body: &[u8]) -> Result<(), String> {
+    let raw: Vec<RawJob> = serde_json::from_slice(body).map_err(|error| error.to_string())?;
+    request.failed_jobs = Some(
+        raw.into_iter()
+            .filter(|job| !job.allow_failure)
+            .map(|job| FailedCheck {
+                name: if job.stage.is_empty() {
+                    job.name
+                } else {
+                    format!("{} ({})", job.name, job.stage)
+                },
+                url: job.web_url,
+            })
+            .collect(),
+    );
+    Ok(())
+}
+
+/// The answer to [`user_url`]: the username.
+pub fn parse_user(body: &[u8]) -> Result<String, String> {
+    #[derive(Deserialize)]
+    struct Raw {
+        username: String,
+    }
+    serde_json::from_slice::<Raw>(body).map(|raw| raw.username).map_err(|error| error.to_string())
 }
 
 #[derive(Deserialize)]
@@ -200,6 +284,47 @@ struct RawNote {
     resolvable: bool,
     #[serde(default)]
     resolved: bool,
+    id: Option<u64>,
+    #[serde(default)]
+    body: String,
+    author: Option<RawUser>,
+    /// GitLab's own notes: "added 1 commit", "changed the description".
+    #[serde(default)]
+    system: bool,
+    position: Option<RawPosition>,
+}
+
+#[derive(Deserialize)]
+struct RawPosition {
+    new_path: Option<String>,
+    new_line: Option<u64>,
+    old_path: Option<String>,
+    old_line: Option<u64>,
+}
+
+impl RawNote {
+    fn remark(&self, web_url: &str) -> Option<Remark> {
+        if self.system {
+            return None;
+        }
+        let id = self.id?;
+        let place = self.position.as_ref().and_then(|position| {
+            let path = position.new_path.as_ref().or(position.old_path.as_ref())?;
+            Some(match position.new_line.or(position.old_line) {
+                Some(line) => format!("{path}:{line}"),
+                None => path.clone(),
+            })
+        });
+        Some(Remark {
+            id: format!("note-{id}"),
+            author: self.author.as_ref()?.username.clone(),
+            mine: false,
+            verdict: None,
+            body: self.body.clone(),
+            place,
+            url: Some(format!("{web_url}#note_{id}")),
+        })
+    }
 }
 
 /// The answer to [`discussions_url`]. `next_page` is the `x-next-page` header:
@@ -219,6 +344,13 @@ pub fn apply_discussions(
         count: u32::try_from(count).unwrap_or(u32::MAX),
         more: next_page.is_some_and(|page| !page.trim().is_empty()),
     });
+    let web_url = request.web_url.clone();
+    request.notes = Some(
+        raw.iter()
+            .flat_map(|discussion| &discussion.notes)
+            .filter_map(|note| note.remark(&web_url))
+            .collect(),
+    );
     Ok(())
 }
 
@@ -276,6 +408,28 @@ mod tests {
         apply_detail(&mut mr, DETAIL.as_bytes()).unwrap();
         assert_eq!(mr.pipeline.as_deref(), Some("failed"));
         assert_eq!(mr.merge_status.as_deref(), Some("ci_must_pass"));
+        assert!(mr.detailed);
+        assert_eq!(mr.head.as_deref(), Some("9a1b2c3"));
+        assert_eq!(mr.pipeline_id, Some(77120));
+        assert!(!mr.has_conflicts);
+
+        let jobs = br#"[
+            {"name": "test", "stage": "check", "web_url": "https://gitlab.example.com/j/1"},
+            {"name": "flaky", "stage": "check", "allow_failure": true}
+        ]"#;
+        apply_failed_jobs(&mut mr, jobs).unwrap();
+        assert_eq!(
+            mr.failed_jobs,
+            Some(vec![FailedCheck {
+                name: "test (check)".into(),
+                url: Some("https://gitlab.example.com/j/1".into()),
+            }])
+        );
+        assert_eq!(parse_user(br#"{"id": 1, "username": "me"}"#).unwrap(), "me");
+        assert_eq!(
+            failed_jobs_url("https://gitlab.example.com", "a/b", 7),
+            "https://gitlab.example.com/api/v4/projects/a%2Fb/pipelines/7/jobs?scope%5B%5D=failed&per_page=50"
+        );
 
         apply_approvals(&mut mr, APPROVALS.as_bytes()).unwrap();
         assert_eq!(
@@ -290,6 +444,16 @@ mod tests {
 
         apply_discussions(&mut mr, DISCUSSIONS.as_bytes(), Some("")).unwrap();
         assert_eq!(mr.unresolved, Some(Unresolved { count: 2, more: false }));
+        let notes = mr.notes.clone().unwrap();
+        let ids: Vec<&str> = notes.iter().map(|note| note.id.as_str()).collect();
+        assert_eq!(ids, ["note-1126", "note-1128", "note-1129", "note-1130", "note-1131"]);
+        assert_eq!(notes[1].author, "bob");
+        assert_eq!(notes[1].body, "Should this be cached?");
+        assert_eq!(notes[1].place.as_deref(), Some("src/cache.rs:40"));
+        assert_eq!(
+            notes[1].url.as_deref(),
+            Some("https://gitlab.example.com/group/sub/project/-/merge_requests/42#note_1128")
+        );
         apply_discussions(&mut mr, DISCUSSIONS.as_bytes(), Some("2")).unwrap();
         assert_eq!(mr.unresolved, Some(Unresolved { count: 2, more: true }));
     }

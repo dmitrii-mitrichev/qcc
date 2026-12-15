@@ -12,18 +12,26 @@
 //! minutes, and after an agent's turn. A server that asks to slow down is left
 //! alone for as long as it asks.
 //!
+//! A thread whose pull request is watched (see [`crate::watch`]) is looked at
+//! every two minutes whether or not its panel is on screen, and soon after each
+//! of its agent's turns; each look goes to its [`Watch`]. Watches are kept in the
+//! plugin's `kv` (permission `kv`), so they outlive the daemon, and end with the
+//! thread: an archived or deleted thread is not watched. Waking the agent is
+//! `threads.send`.
+//!
 //! A plugin passes its hooks on to each of its trackers; the `on_*` methods give
 //! back what was not theirs, so several trackers can share one plugin.
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use qcc_plugin_sdk::http::{self, Request};
 use qcc_plugin_sdk::prelude::*;
 use qcc_plugin_sdk::ui::Node;
 
 use crate::instances::{self, Instance};
-use crate::panel::{self, Context, Notice, Panel};
+use crate::panel::{self, Context, Notice, Panel, WatchLine};
+use crate::watch::{Snapshot, Status, Verdict, Watch};
 use crate::{Forge, remote};
 
 /// The setting with the forge's servers.
@@ -40,6 +48,10 @@ const TICK_MS: u64 = 15_000;
 /// How long to leave a server alone after a 429 that does not say.
 pub const DEFAULT_RETRY_AFTER: Duration = Duration::from_secs(60);
 const REQUEST_TIMEOUT_MS: u64 = 20_000;
+/// How often a watched pull request is looked at.
+const WATCH_INTERVAL: Duration = Duration::from_secs(120);
+/// The `kv` keys of the watches: this, then the thread's id.
+const WATCH_KEY: &str = "watch/";
 
 /// One feature's side of a panel: what it asks the forge and how it reads the
 /// answers. The tracker does the rest.
@@ -54,6 +66,8 @@ pub trait Source {
     fn view(&self) -> &'static str;
     /// What the items are called: `merge requests`.
     fn plural(&self) -> &'static str;
+    /// One of them: `merge request`.
+    fn singular(&self) -> &'static str;
     /// The headers that carry the token.
     fn auth(&self, token: &str) -> Vec<(String, String)>;
     /// The first request of a look at a branch. Its failure is the look's failure;
@@ -76,6 +90,12 @@ pub trait Source {
         (reply.status == 429).then(|| retry_after(&reply.headers).unwrap_or(DEFAULT_RETRY_AFTER))
     }
     fn render_item(&self, item: &Self::Item) -> Node;
+    /// What the watch compares for `item`. A source that leaves this `None` for
+    /// every item cannot be watched. Items fetched for a [`Target`] with `watch`
+    /// set should have what a snapshot needs.
+    fn snapshot(&self, _item: &Self::Item) -> Option<Snapshot> {
+        None
+    }
 }
 
 /// A request a [`Source`] wants sent.
@@ -112,6 +132,9 @@ pub struct Target {
     pub branch: String,
     /// Kept only while the fetch runs, never shown or logged.
     pub token: String,
+    /// The thread's pull request is watched: ask for what a [`Snapshot`] needs
+    /// (failed checks, the text of reviews and comments, the token's user).
+    pub watch: bool,
 }
 
 impl Target {
@@ -134,6 +157,10 @@ pub struct Tracker<S: Source> {
     /// Instances that asked to slow down, by URL, and until when to leave them alone.
     cooldown: HashMap<String, Instant>,
     timer: Option<u64>,
+    /// By thread, as they are in `kv`.
+    watches: HashMap<String, Watch>,
+    /// The watches were read from `kv`.
+    loaded: bool,
 }
 
 /// What the tracker knows about one thread's branch.
@@ -147,6 +174,8 @@ struct Watched<T> {
     started: Option<Instant>,
     /// When the last fetch ended.
     fetched: Option<Instant>,
+    /// When the last fetch for the watch ended; `None` asks for one soon.
+    looked: Option<Instant>,
     context: Option<Context>,
     items: Option<Vec<T>>,
     notice: Option<Notice>,
@@ -160,6 +189,7 @@ impl<T> Default for Watched<T> {
             fetch: None,
             started: None,
             fetched: None,
+            looked: None,
             context: None,
             items: None,
             notice: None,
@@ -177,6 +207,11 @@ impl<T: Clone> Watched<T> {
             && self.fetched.is_none_or(|fetched| now.duration_since(fetched) >= INTERVAL)
     }
 
+    fn due_for_watch(&self, now: Instant) -> bool {
+        self.fetch.is_none()
+            && self.looked.is_none_or(|looked| now.duration_since(looked) >= WATCH_INTERVAL)
+    }
+
     fn may_start(&self, now: Instant) -> bool {
         self.fetch.is_none()
             && self.started.is_none_or(|started| now.duration_since(started) >= MIN_GAP)
@@ -189,6 +224,7 @@ impl<T: Clone> Watched<T> {
             notice: self.notice.clone(),
             updating: self.fetch.is_some(),
             age: self.fetched.map(|fetched| now.duration_since(fetched)),
+            watch: None,
         }
     }
 }
@@ -202,6 +238,8 @@ struct Fetch<T> {
     items: Vec<T>,
     /// API answers still to come.
     pending: usize,
+    /// Begun while the thread was watched.
+    watch: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -229,18 +267,14 @@ struct HttpRun<S> {
 /// How a fetch ended.
 enum Ended<T> {
     /// Nothing to ask the forge about: the panel explains why.
-    Explained {
-        context: Option<Context>,
-        notice: Notice,
-    },
+    Explained { context: Option<Context>, notice: Notice },
     /// The forge did not answer as it should; what was shown before stays.
-    Failed {
-        context: Option<Context>,
-        notice: Notice,
-    },
+    Failed { context: Option<Context>, notice: Notice },
     Found {
         context: Context,
         items: Vec<T>,
+        /// Asked for what the watch needs.
+        watch: bool,
     },
 }
 
@@ -254,6 +288,8 @@ impl<S: Source> Tracker<S> {
             requests: HashMap::new(),
             cooldown: HashMap::new(),
             timer: None,
+            watches: HashMap::new(),
+            loaded: false,
         }
     }
 
@@ -279,13 +315,15 @@ impl<S: Source> Tracker<S> {
     /// Keep one timer running while some panel is on screen.
     fn keep_ticking(&mut self) {
         let now = Instant::now();
-        if self.timer.is_none() && self.threads.values().any(|w| w.on_screen(now)) {
+        let watching = self.watches.values().any(Watch::is_active);
+        if self.timer.is_none() && (watching || self.threads.values().any(|w| w.on_screen(now))) {
             self.timer = timers::start(TICK_MS).ok();
         }
     }
 
     fn start(&mut self, thread: &str) {
         let now = Instant::now();
+        let watch = self.watching(thread);
         let watched = self.watched(thread);
         watched.generation += 1;
         watched.started = Some(now);
@@ -296,6 +334,7 @@ impl<S: Source> Tracker<S> {
             target: None,
             items: Vec::new(),
             pending: 0,
+            watch,
         });
         let generation = watched.generation;
         let cwd = match threads::get(thread) {
@@ -373,7 +412,8 @@ impl<S: Source> Tracker<S> {
         let (Some(branch), Some(remote)) = (fetch.branch.clone(), fetch.remote.clone()) else {
             return;
         };
-        let target = match self.target(thread, branch, remote) {
+        let watch = fetch.watch;
+        let target = match self.target(thread, branch, remote, watch) {
             Ok(target) => target,
             Err(outcome) => return self.finish(thread, *outcome),
         };
@@ -398,6 +438,7 @@ impl<S: Source> Tracker<S> {
         thread: &str,
         branch: Result<String, String>,
         remote: Result<String, String>,
+        watch: bool,
     ) -> Result<Target, Box<Ended<S::Item>>> {
         let forge = self.forge();
         let name = forge.name;
@@ -482,7 +523,7 @@ impl<S: Source> Tracker<S> {
                 return Err(Box::new(Ended::Failed { context: Some(context), notice }));
             }
         };
-        Ok(Target { instance, project: project.path, branch, token })
+        Ok(Target { instance, project: project.path, branch, token, watch })
     }
 
     fn send(
@@ -587,16 +628,24 @@ impl<S: Source> Tracker<S> {
         let Some(target) = fetch.target.as_ref() else {
             return;
         };
-        let outcome =
-            Ended::Found { context: target.context(), items: std::mem::take(&mut fetch.items) };
+        let outcome = Ended::Found {
+            context: target.context(),
+            items: std::mem::take(&mut fetch.items),
+            watch: target.watch,
+        };
         self.finish(thread, outcome);
     }
 
     fn finish(&mut self, thread: &str, outcome: Ended<S::Item>) {
         let view = self.source.view();
         let watched = self.watched(thread);
+        let now = Instant::now();
+        if watched.fetch.as_ref().is_some_and(|fetch| fetch.watch) {
+            watched.looked = Some(now);
+        }
         watched.fetch = None;
-        watched.fetched = Some(Instant::now());
+        watched.fetched = Some(now);
+        let mut found = None;
         match outcome {
             Ended::Explained { context, notice } => {
                 watched.context = context;
@@ -611,17 +660,182 @@ impl<S: Source> Tracker<S> {
                 watched.context = context;
                 watched.notice = Some(notice);
             }
-            Ended::Found { context, items } => {
+            Ended::Found { context, items, watch } => {
+                if watch {
+                    found = Some(items.clone());
+                }
                 watched.context = Some(context);
                 watched.items = Some(items);
                 watched.notice = None;
             }
         }
+        if let Some(items) = found {
+            self.observe(thread, &items);
+        }
         let _ = views::refresh(view, Some(thread));
+    }
+
+    // ----- the watch --------------------------------------------------------------
+
+    fn watching(&self, thread: &str) -> bool {
+        self.watches.get(thread).is_some_and(Watch::is_active)
+    }
+
+    /// Read the watches the plugin kept, once.
+    fn load(&mut self) {
+        if self.loaded {
+            return;
+        }
+        self.loaded = true;
+        let keys = match kv::keys(WATCH_KEY) {
+            Ok(keys) => keys,
+            Err(error) => return log::warn(format!("cannot read the watches: {error}")),
+        };
+        for key in keys {
+            let Some(thread) = key.strip_prefix(WATCH_KEY) else { continue };
+            let parsed = kv::get(&key)
+                .ok()
+                .flatten()
+                .and_then(|bytes| serde_json::from_slice::<Watch>(&bytes).ok());
+            match parsed {
+                Some(watch) => {
+                    self.watches.insert(thread.to_owned(), watch);
+                }
+                None => {
+                    log::warn(format!("dropping the unreadable watch of {thread}"));
+                    let _ = kv::remove(&key);
+                }
+            }
+        }
+        self.keep_ticking();
+    }
+
+    fn save(&self, thread: &str) {
+        let key = format!("{WATCH_KEY}{thread}");
+        let saved = match self.watches.get(thread) {
+            Some(watch) => match serde_json::to_vec(watch) {
+                Ok(bytes) => kv::put(&key, &bytes),
+                Err(error) => Err(error.to_string()),
+            },
+            None => kv::remove(&key),
+        };
+        if let Err(error) = saved {
+            log::warn(format!("cannot keep the watch of {thread}: {error}"));
+        }
+    }
+
+    fn forget_watch(&mut self, thread: &str, why: &str) {
+        if self.watches.remove(thread).is_some() {
+            log::info(format!("stopped watching for thread {thread}: {why}"));
+            self.save(thread);
+        }
+    }
+
+    /// A look for the watch found `items`.
+    fn observe(&mut self, thread: &str, items: &[S::Item]) {
+        if !self.watching(thread) {
+            return;
+        }
+        let busy = match threads::get(thread) {
+            Ok(info) if info.state == ThreadState::Archived => {
+                return self.forget_watch(thread, "the thread is archived");
+            }
+            Ok(info) => matches!(info.state, ThreadState::Working | ThreadState::Waiting),
+            Err(error) => return log::debug(format!("cannot read thread {thread}: {error}")),
+        };
+        let snapshots: Vec<Snapshot> =
+            items.iter().filter_map(|item| self.source.snapshot(item)).collect();
+        let noun = self.source.singular();
+        let Some(watch) = self.watches.get_mut(thread) else { return };
+        let before = watch.clone();
+        match watch.observe(noun, &snapshots, busy, unix_now()) {
+            Verdict::Wake(message) => match threads::send(thread, &message) {
+                Ok(()) => log::info(format!("woke thread {thread}: news on its {noun}")),
+                Err(error) => log::warn(format!("cannot wake thread {thread}: {error}")),
+            },
+            Verdict::Stopped(reason) => {
+                log::info(format!("stopped watching for thread {thread}: {reason}"));
+            }
+            Verdict::Quiet | Verdict::Held => {}
+        }
+        if self.watches.get(thread) != Some(&before) {
+            self.save(thread);
+        }
+    }
+
+    /// Start watching the pull request of `thread`'s branch, or resume a paused
+    /// watch. What it says, for whoever asked.
+    pub fn watch(&mut self, thread: &str) -> Result<String, String> {
+        self.load();
+        let info = threads::get(thread)?;
+        if info.state == ThreadState::Archived {
+            return Err(format!("thread {thread} is archived"));
+        }
+        let noun = self.source.singular();
+        let message = match self.watches.get_mut(thread) {
+            Some(watch) if watch.status == Status::Paused => {
+                watch.resume();
+                format!("Resumed the watch on the {noun} of thread {thread}.")
+            }
+            Some(watch) if watch.is_active() => {
+                return Ok(format!("The {noun} of thread {thread} is already watched."));
+            }
+            _ => {
+                self.watches.insert(thread.to_owned(), Watch::new());
+                format!(
+                    "Watching the open {noun} of thread {thread}'s branch: its agent is told when \
+                     checks fail, a review or comment comes, or a conflict appears."
+                )
+            }
+        };
+        self.save(thread);
+        let now = Instant::now();
+        let watched = self.watched(thread);
+        watched.looked = None;
+        if watched.may_start(now) {
+            self.start(thread);
+        }
+        self.keep_ticking();
+        Ok(message)
+    }
+
+    /// Stop watching `thread`'s pull request.
+    pub fn unwatch(&mut self, thread: &str) -> String {
+        self.load();
+        let noun = self.source.singular();
+        if self.watches.remove(thread).is_some() {
+            self.save(thread);
+            let _ = views::refresh(self.source.view(), Some(thread));
+            format!("Stopped watching the {noun} of thread {thread}.")
+        } else {
+            format!("The {noun} of thread {thread} was not watched.")
+        }
+    }
+
+    fn watch_line(&self, thread: &str) -> Option<WatchLine> {
+        let open = || {
+            self.threads.get(thread).and_then(|w| w.items.as_ref()).is_some_and(|items| {
+                items.iter().filter_map(|item| self.source.snapshot(item)).any(|s| s.open)
+            })
+        };
+        Some(match self.watches.get(thread) {
+            None if open() => WatchLine::Offer,
+            None => return None,
+            Some(watch) => match &watch.status {
+                Status::Active => {
+                    WatchLine::Active { label: watch.label.clone(), wakes: watch.wakes }
+                }
+                Status::Paused => WatchLine::Paused { label: watch.label.clone() },
+                Status::Stopped { reason } => {
+                    WatchLine::Stopped { reason: reason.clone(), offer: open() }
+                }
+            },
+        })
     }
 
     fn tick(&mut self) {
         let now = Instant::now();
+        self.check_watched_threads();
         let mut due = Vec::new();
         for (thread, watched) in &mut self.threads {
             if watched
@@ -635,19 +849,45 @@ impl<S: Source> Tracker<S> {
                 due.push(thread.clone());
             }
         }
+        for thread in self.watches.iter().filter(|(_, w)| w.is_active()).map(|(t, _)| t) {
+            let watched = self.threads.get(thread);
+            if watched.is_none_or(|w| w.due_for_watch(now) && w.may_start(now))
+                && !due.contains(thread)
+            {
+                due.push(thread.clone());
+            }
+        }
         for thread in due {
             self.start(&thread);
         }
         // Threads nobody looked at for long are forgotten; their panel starts over.
-        self.threads.retain(|_, watched| {
+        let watches = &self.watches;
+        self.threads.retain(|thread, watched| {
             watched.fetch.is_some()
+                || watches.contains_key(thread)
                 || watched.seen.is_some_and(|seen| now.duration_since(seen) < WATCH_WINDOW * 10)
         });
         self.keep_ticking();
     }
 
+    /// Watches of threads that are gone or archived end.
+    fn check_watched_threads(&mut self) {
+        let active: Vec<String> =
+            self.watches.iter().filter(|(_, w)| w.is_active()).map(|(t, _)| t.clone()).collect();
+        for thread in active {
+            match threads::get(&thread) {
+                Ok(info) if info.state == ThreadState::Archived => {
+                    self.forget_watch(&thread, "the thread is archived");
+                }
+                Ok(_) => {}
+                Err(error) => self.forget_watch(&thread, &error),
+            }
+        }
+    }
+
     fn draw(&mut self, thread: &str, now: Instant) -> String {
-        let panel = self.watched(thread).panel(now);
+        let mut panel = self.watched(thread).panel(now);
+        panel.watch = self.watch_line(thread);
         let source = &self.source;
         panel::render(&panel, source.forge(), source.plural(), |item| source.render_item(item))
             .to_json()
@@ -655,6 +895,7 @@ impl<S: Source> Tracker<S> {
 
     /// The plugin's settings changed.
     pub fn on_settings(&mut self, values: &[(String, String)]) {
+        self.load();
         let setting =
             values.iter().find(|(id, _)| id == SETTING).map_or("", |(_, value)| value.as_str());
         let parsed = instances::parse(self.forge(), setting);
@@ -674,6 +915,10 @@ impl<S: Source> Tracker<S> {
     /// An agent's turn ended in `thread`: it may have pushed or opened something.
     pub fn on_turn_ended(&mut self, thread: &str) {
         let now = Instant::now();
+        if self.watching(thread) {
+            // News held while the agent worked can go to it now.
+            self.watched(thread).looked = None;
+        }
         if self.threads.get(thread).is_some_and(|w| w.on_screen(now) && w.may_start(now)) {
             self.start(thread);
         } else if let Some(watched) = self.threads.get_mut(thread) {
@@ -724,6 +969,7 @@ impl<S: Source> Tracker<S> {
 
     /// The panel of `thread`, drawn now; a look starts when the last one is old.
     pub fn render(&mut self, thread: &str) -> String {
+        self.load();
         let now = Instant::now();
         let watched = self.watched(thread);
         watched.seen = Some(now);
@@ -736,7 +982,19 @@ impl<S: Source> Tracker<S> {
 
     /// A button of the panel of `thread` was pressed.
     pub fn action(&mut self, thread: &str, action: &str) -> String {
+        self.load();
         let now = Instant::now();
+        match action {
+            panel::WATCH => {
+                if let Err(error) = self.watch(thread) {
+                    log::warn(format!("cannot watch thread {thread}: {error}"));
+                }
+            }
+            panel::UNWATCH => {
+                self.unwatch(thread);
+            }
+            _ => {}
+        }
         if action == panel::REFRESH {
             let watched = self.watched(thread);
             watched.seen = Some(now);
@@ -747,6 +1005,10 @@ impl<S: Source> Tracker<S> {
         }
         self.draw(thread, now)
     }
+}
+
+fn unix_now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
 }
 
 pub fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
