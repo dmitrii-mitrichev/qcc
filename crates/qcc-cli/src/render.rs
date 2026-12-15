@@ -45,6 +45,12 @@ fn wait_kind(kind: WaitKind) -> &'static str {
     }
 }
 
+/// The time of day in UTC, as `HH:MM`: enough to say when a wait ends.
+fn utc_clock(ms: u64) -> String {
+    let minutes = ms / 60_000 % 1440;
+    format!("{:02}:{:02} UTC", minutes / 60, minutes % 60)
+}
+
 fn waits(thread: &Thread, now: u64) -> Vec<String> {
     thread
         .waits
@@ -243,6 +249,15 @@ pub fn thread_details(thread: &Thread, now: u64) -> String {
         lines.extend(thread.todos.iter().map(|todo| format!("          {}", todo_line(todo))));
     }
     lines.extend(waits(thread, now));
+    if let Some(resume) = &thread.pending_resume {
+        let when = resume.at.saturating_sub(now);
+        lines.push(format!(
+            "resumes   after the {} usage limit, at {} (in {})",
+            resume.window,
+            utc_clock(resume.at),
+            span(when)
+        ));
+    }
     lines.push(String::new());
     lines.join("\n")
 }
@@ -601,6 +616,14 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         EventPayload::PermissionModeChanged { permission_mode } => {
             format!("permission mode: {}", permission_mode.map_or("default", |mode| mode.as_str()))
         }
+        EventPayload::ResumeScheduled { at, window } => {
+            format!("(the {window} usage limit ran out; the thread goes on at {})", utc_clock(*at))
+        }
+        EventPayload::ResumeCancelled => "(the wait for the usage limit was cancelled)".to_owned(),
+        EventPayload::AutoResumeChanged { enabled } => format!(
+            "resume after a usage limit: {}",
+            enabled.map_or("as the settings say", |on| if on { "on" } else { "off" })
+        ),
         EventPayload::AgentChanged { provider, model, effort } => {
             let mut line = format!("agent: {provider}");
             if let Some(model) = model {

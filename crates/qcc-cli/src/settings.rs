@@ -20,6 +20,10 @@ pub(crate) enum SettingsCommand {
     Program { name: String, path: Option<PathBuf> },
     /// The agent new threads get when none is named; `none` to unset.
     DefaultProvider { provider: String },
+    /// Whether a thread whose turn a usage limit cut off goes on by itself once the
+    /// limit starts over (`on` or `off`). A thread can be set otherwise with
+    /// `qcc thread auto-resume`.
+    ResumeAfterLimit { state: String },
     /// Defaults and environment of one agent's threads.
     Provider {
         provider: String,
@@ -58,6 +62,9 @@ pub(crate) async fn run(
             }
             if let Some(provider) = &settings.default_provider {
                 out(format!("default provider  {provider}"));
+            }
+            if settings.resume_after_limit {
+                out("resume after a usage limit  on");
             }
             for program in &programs {
                 let at = match (&program.path, &program.error) {
@@ -99,6 +106,13 @@ pub(crate) async fn run(
         },
         SettingsCommand::DefaultProvider { provider } => {
             settings.default_provider = (provider != "none").then(|| ProviderId::new(provider));
+        }
+        SettingsCommand::ResumeAfterLimit { state } => {
+            settings.resume_after_limit = match state.as_str() {
+                "on" => true,
+                "off" => false,
+                other => anyhow::bail!("{other:?} is not `on` or `off`"),
+            };
         }
         SettingsCommand::Provider {
             provider,

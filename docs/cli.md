@@ -39,6 +39,8 @@ Create, drive and inspect threads.
 - [`qcc thread spawn`](#qcc-thread-spawn) — Start a new thread with a provider.
 - [`qcc thread send`](#qcc-thread-send) — Send a message to a thread. While a turn is running the message is queued behind it, or fed into it with --steer.
 - [`qcc thread mode`](#qcc-thread-mode) — Change a thread's permission mode: read-only, ask, accept-edits, auto, full, or `default` for the agent's own configuration.
+- [`qcc thread auto-resume`](#qcc-thread-auto-resume) — Whether the thread goes on by itself once a usage limit that cut its turn off starts over: `on`, `off`, or `default` for what `qcc settings resume-after-limit` says. The thread then waits, and the wait shows in `thread show`.
+- [`qcc thread cancel-resume`](#qcc-thread-cancel-resume) — Call off a thread's wait for a usage limit to start over. The thread stays as the limit left it until someone writes to it.
 - [`qcc thread skills`](#qcc-thread-skills) — The skills a thread's sessions get; with --on and --off, turn skills on or off for this thread alone. Off takes effect with its next session; on is told to a running session with the next message.
 - [`qcc thread mcp`](#qcc-thread-mcp) — The MCP servers of a thread's session and the ones it keeps off; with --off and --on, turn servers set up in qcc (`qcc mcp list`) off or on for this thread alone, not the threads it starts. The agent's own servers are shown, not switched.
 - [`qcc thread rename`](#qcc-thread-rename) — Name a thread.
@@ -120,6 +122,27 @@ qcc thread mode [OPTIONS] <THREAD> <MODE>
 
 - `<THREAD>`
 - `<MODE>`
+
+### qcc thread auto-resume
+
+Whether the thread goes on by itself once a usage limit that cut its turn off starts over: `on`, `off`, or `default` for what `qcc settings resume-after-limit` says. The thread then waits, and the wait shows in `thread show`.
+
+```sh
+qcc thread auto-resume [OPTIONS] <THREAD> <STATE>
+```
+
+- `<THREAD>`
+- `<STATE>`
+
+### qcc thread cancel-resume
+
+Call off a thread's wait for a usage limit to start over. The thread stays as the limit left it until someone writes to it.
+
+```sh
+qcc thread cancel-resume [OPTIONS] <THREAD>
+```
+
+- `<THREAD>`
 
 ### qcc thread skills
 
@@ -877,6 +900,7 @@ Show and change the daemon's settings: paths of agent programs, defaults and env
 - [`qcc settings show`](#qcc-settings-show) — Print the settings and which file each agent program is.
 - [`qcc settings program`](#qcc-settings-program) — Run this file whenever a plugin runs the program NAME (`claude`, `codex`, `opencode`); without a path, go back to looking it up on PATH.
 - [`qcc settings default-provider`](#qcc-settings-default-provider) — The agent new threads get when none is named; `none` to unset.
+- [`qcc settings resume-after-limit`](#qcc-settings-resume-after-limit) — Whether a thread whose turn a usage limit cut off goes on by itself once the limit starts over (`on` or `off`). A thread can be set otherwise with `qcc thread auto-resume`.
 - [`qcc settings provider`](#qcc-settings-provider) — Defaults and environment of one agent's threads.
 
 ### qcc settings show
@@ -907,6 +931,16 @@ qcc settings default-provider [OPTIONS] <PROVIDER>
 ```
 
 - `<PROVIDER>`
+
+### qcc settings resume-after-limit
+
+Whether a thread whose turn a usage limit cut off goes on by itself once the limit starts over (`on` or `off`). A thread can be set otherwise with `qcc thread auto-resume`.
+
+```sh
+qcc settings resume-after-limit [OPTIONS] <STATE>
+```
+
+- `<STATE>`
 
 ### qcc settings provider
 

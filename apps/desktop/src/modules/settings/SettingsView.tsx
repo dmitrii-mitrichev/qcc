@@ -256,6 +256,16 @@ export function SettingsView() {
                   onChange={(value) => setDraft({ ...settings, default_provider: value })}
                 />
               </Setting>
+              <Setting
+                title="Resume after a usage limit"
+                hint="A thread whose turn a subscription limit cut off goes on by itself once the limit starts over. A thread can be set otherwise from its menu."
+              >
+                <Switch
+                  aria-label="Resume after a usage limit"
+                  checked={settings.resume_after_limit ?? false}
+                  onCheckedChange={(checked) => setDraft({ ...settings, resume_after_limit: checked })}
+                />
+              </Setting>
               <EditorSetting Setting={Setting} />
             </Group>
           </Pane>

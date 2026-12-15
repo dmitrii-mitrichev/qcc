@@ -203,6 +203,9 @@ impl Timeline {
             | EventPayload::EnvironmentRemoved
             | EventPayload::CheckpointSaved { .. }
             | EventPayload::PermissionModeChanged { .. }
+            | EventPayload::ResumeScheduled { .. }
+            | EventPayload::ResumeCancelled
+            | EventPayload::AutoResumeChanged { .. }
             | EventPayload::AgentChanged { .. }
             | EventPayload::ProjectChanged { .. }
             | EventPayload::ParentChanged { .. }

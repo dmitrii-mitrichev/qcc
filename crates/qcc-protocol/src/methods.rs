@@ -260,6 +260,31 @@ pub struct ThreadSetModeParams {
 }
 
 method!(
+    /// Whether one thread goes on by itself after a usage limit cut a turn off,
+    /// whatever the settings say; absent: as the settings say. Allowed while a turn
+    /// runs.
+    ThreadSetAutoResume, "thread.set_auto_resume", ThreadSetAutoResumeParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadSetAutoResumeParams {
+    pub thread_id: ThreadId,
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+method!(
+    /// Call off the wait of a thread for a usage limit to start over: it stays as the
+    /// limit left it until someone writes to it. A no-op when it waits for nothing.
+    ThreadCancelResume, "thread.cancel_resume", ThreadCancelResumeParams => ThreadResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadCancelResumeParams {
+    pub thread_id: ThreadId,
+}
+
+method!(
     /// Turn an MCP server set up in qcc on or off for one thread. The agent's own
     /// servers are not qcc's to switch. The threads it starts are not affected.
     /// A provider that declared `mcp_live` changes the running session at once; for
@@ -2087,6 +2112,10 @@ pub struct Settings {
     /// `plugin.disable`, which start and stop them: `settings.set` keeps it as it is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_plugins: Vec<String>,
+    /// A thread whose turn a usage limit cut off goes on by itself once the limit
+    /// starts over, unless it is set otherwise (`thread.set_auto_resume`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub resume_after_limit: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

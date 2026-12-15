@@ -125,6 +125,12 @@ numbers stay, marked old, with the reason in the details. "Usage limits in full"
 all of it, offered but not placed: open it from the palette ("Usage limits") or put it where you
 like (Block layout below), for example among the screens.
 
+A thread cut off by a limit can go on by itself once it resets (setting "Resume after a usage
+limit", and "Resume after a usage limit" in the thread's menu for one thread; see
+[Agents: resuming after a limit](agents.md#resuming-after-a-limit)). While it waits, the thread list
+shows an hourglass with the time, and a bar over the composer says "Waiting for the 5-hour limit to
+reset; continues at 14:05" with a Cancel button.
+
 ### Thread
 
 A timeline with streaming output, commands, diffs of edits and permission requests; a composer

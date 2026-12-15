@@ -308,7 +308,10 @@ impl Core {
         Ok(result)
     }
 
-    fn send_message(&mut self, p: ThreadSendParams) -> Result<ThreadSendResult, RpcError> {
+    pub(super) fn send_message(
+        &mut self,
+        p: ThreadSendParams,
+    ) -> Result<ThreadSendResult, RpcError> {
         let ThreadSendParams { thread_id, text, delivery, context, attachments } = p;
         if text.trim().is_empty() && attachments.is_empty() {
             return Err(RpcError::new(codes::INVALID_PARAMS, "the message is empty"));

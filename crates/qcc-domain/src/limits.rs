@@ -95,6 +95,19 @@ impl ProviderLimits {
     }
 }
 
+impl ProviderLimits {
+    /// The window that keeps requests out the longest, with when it starts over: only
+    /// windows that are exceeded now and say when they reset count. Absent: nothing
+    /// is known to be exhausted, or nothing says when it ends.
+    pub fn exhausted(&self, now: u64) -> Option<(&LimitWindow, u64)> {
+        self.windows
+            .iter()
+            .filter(|window| window.status == Some(LimitStatus::Exceeded))
+            .filter_map(|window| Some((window, window.resets_at.filter(|at| *at > now)?)))
+            .max_by_key(|(_, at)| *at)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -142,5 +155,32 @@ mod tests {
             RateLimits { plan: None, windows: vec![window("five_hour", 7)], complete: false };
         let limits = ProviderLimits::new("codex".into(), partial, 5);
         assert_eq!(limits.windows, [window("five_hour", 7)]);
+    }
+
+    #[test]
+    fn the_latest_reset_of_the_exceeded_windows_is_when_requests_go_through() {
+        let mut limits = ProviderLimits::new(
+            ProviderId("p".into()),
+            RateLimits {
+                plan: None,
+                windows: vec![window("five_hour", 100), window("seven_day", 100), window("x", 50)],
+                complete: true,
+            },
+            0,
+        );
+        assert_eq!(limits.exhausted(10), None, "no status, no reset time");
+        for (index, status, at) in [
+            (0, LimitStatus::Exceeded, 1_000),
+            (1, LimitStatus::Exceeded, 5_000),
+            (2, LimitStatus::Allowed, 9_000),
+        ] {
+            limits.windows[index].status = Some(status);
+            limits.windows[index].resets_at = Some(at);
+        }
+        assert_eq!(
+            limits.exhausted(10).map(|(w, at)| (w.id.as_str(), at)),
+            Some(("seven_day", 5_000))
+        );
+        assert_eq!(limits.exhausted(5_000), None, "a window that has reset is not exhausted");
     }
 }

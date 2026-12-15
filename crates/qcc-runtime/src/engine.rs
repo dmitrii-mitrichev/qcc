@@ -246,6 +246,30 @@ impl ThreadEngine {
         self.emit(vec![EventPayload::PermissionModeChanged { permission_mode }], now)
     }
 
+    pub fn set_auto_resume(&mut self, enabled: Option<bool>, now: u64) -> Vec<ThreadEvent> {
+        if self.thread.auto_resume == enabled {
+            return Vec::new();
+        }
+        self.emit(vec![EventPayload::AutoResumeChanged { enabled }], now)
+    }
+
+    /// The thread waits for a usage limit to start over at `at`. The same wait again
+    /// changes nothing.
+    pub fn schedule_resume(&mut self, at: u64, window: String, now: u64) -> Vec<ThreadEvent> {
+        let same = self.thread.pending_resume.as_ref().is_some_and(|p| p.at == at);
+        if same {
+            return Vec::new();
+        }
+        self.emit(vec![EventPayload::ResumeScheduled { at, window }], now)
+    }
+
+    pub fn cancel_resume(&mut self, now: u64) -> Vec<ThreadEvent> {
+        if self.thread.pending_resume.is_none() {
+            return Vec::new();
+        }
+        self.emit(vec![EventPayload::ResumeCancelled], now)
+    }
+
     /// Go on with another agent, model or effort. The caller releases a live session
     /// first: all three are fixed when a session is constructed.
     pub fn set_agent(

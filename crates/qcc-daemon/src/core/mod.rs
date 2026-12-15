@@ -43,6 +43,7 @@ mod fork;
 mod limits;
 mod mcp;
 mod remote;
+mod resume;
 mod rpc;
 mod secrets;
 mod sessions;
@@ -241,6 +242,11 @@ pub(crate) enum Command {
         result: Result<Vec<AgentSkill>, String>,
         responder: Responder,
     },
+    /// The time a thread waited for a usage limit to end may have come.
+    ResumeDue {
+        thread: ThreadId,
+        at: u64,
+    },
     LimitsRead {
         only: Option<ProviderId>,
         results: Vec<(ProviderId, Result<RateLimits, String>)>,
@@ -364,6 +370,10 @@ pub(crate) struct Core {
     watches: Vec<Watch>,
     /// Turns that ended since plugins were last told, oldest first.
     turn_ends: Vec<(ThreadId, TurnStatus)>,
+    /// Threads whose turn failed since the usage limits were last looked at.
+    failed_turns: Vec<ThreadId>,
+    /// When the next thread of a provider may be resumed after a usage limit.
+    resume_slots: HashMap<ProviderId, u64>,
     thread_events: thread_events::SeenThreads,
     skills: Vec<plugins::OfferedSkill>,
     /// Oldest first.
@@ -524,6 +534,8 @@ impl Core {
             next_waiter: 0,
             watches: Vec::new(),
             turn_ends: Vec::new(),
+            failed_turns: Vec::new(),
+            resume_slots: HashMap::new(),
             thread_events: None,
             skills,
             models: HashMap::new(),
@@ -561,6 +573,7 @@ impl Core {
         self.drain_queues();
         // Runs missed while the daemon was down are found by the first tick.
         self.arm_automations();
+        self.rearm_resumes();
         // Plugins following threads hear of changes from here on.
         self.report_thread_changes();
         while let Some(command) = queue.recv().await {
@@ -574,6 +587,7 @@ impl Core {
             // Before the queue: a message waiting for the turn goes to the new session.
             self.release_idle();
             self.drain_queues();
+            self.schedule_resumes();
             self.settle_waits();
             self.announce_turn_ends();
             if !streamed {
@@ -653,6 +667,7 @@ impl Core {
             Command::SkillsListed { key, result, responder } => {
                 self.skills_listed(key, result, responder);
             }
+            Command::ResumeDue { thread, at } => self.resume_due(thread, at),
             Command::LimitsRead { only, results, responder } => {
                 self.limits_read(only, results, responder);
             }
@@ -714,6 +729,9 @@ impl Core {
             match &event.payload {
                 EventPayload::TurnCompleted { status, .. } => {
                     self.turn_ends.push((event.thread_id.clone(), *status));
+                    if *status == TurnStatus::Failed {
+                        self.failed_turns.push(event.thread_id.clone());
+                    }
                 }
                 EventPayload::InteractionResolved { interaction_id, resolution }
                     if self.secret_asks.contains_key(interaction_id) =>

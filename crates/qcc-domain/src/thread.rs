@@ -38,6 +38,15 @@ pub enum EnvironmentState {
     Removed,
 }
 
+/// A thread that goes on by itself once a usage limit starts over.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct PendingResume {
+    /// Milliseconds since the Unix epoch.
+    pub at: u64,
+    /// The window that ran out, as its service names it.
+    pub window: String,
+}
+
 /// The working directory a thread asked an environment plugin to make for it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadEnvironment {
@@ -237,6 +246,14 @@ pub struct Thread {
     /// Absent: the agent's own configuration decides what it may do unasked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<PermissionMode>,
+    /// Whether the thread goes on by itself after a usage limit cut a turn off.
+    /// Absent: as the daemon's settings say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub auto_resume: Option<bool>,
+    /// Set while the thread waits for a usage limit to start over. A new message,
+    /// a reset or archiving ends the wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_resume: Option<PendingResume>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     /// The title was given in qcc (`thread/title`), by the user or whoever started
@@ -354,6 +371,17 @@ impl Thread {
                 self.title = Some(line);
             }
         }
+        // Whoever writes to the thread, or ends its conversation, takes the place of
+        // the resume it waited for.
+        if matches!(
+            event.payload,
+            EventPayload::InputSubmitted { .. }
+                | EventPayload::InputQueued { .. }
+                | EventPayload::ConversationReset
+                | EventPayload::ThreadArchived
+        ) {
+            self.pending_resume = None;
+        }
         match &event.payload {
             EventPayload::ThreadStatusChanged { status } => {
                 self.status = *status;
@@ -447,6 +475,11 @@ impl Thread {
             EventPayload::PermissionModeChanged { permission_mode } => {
                 self.permission_mode = *permission_mode;
             }
+            EventPayload::ResumeScheduled { at, window } => {
+                self.pending_resume = Some(PendingResume { at: *at, window: window.clone() });
+            }
+            EventPayload::ResumeCancelled => self.pending_resume = None,
+            EventPayload::AutoResumeChanged { enabled } => self.auto_resume = *enabled,
             EventPayload::EnvironmentAttached { environment } => {
                 self.environment = Some(environment.clone());
                 // The session lives in the old directory; the next one starts in
@@ -545,6 +578,8 @@ mod tests {
             automation: None,
             project: None,
             permission_mode: None,
+            auto_resume: None,
+            pending_resume: None,
             title: None,
             named: false,
             status: ThreadStatus::Idle,
@@ -579,6 +614,34 @@ mod tests {
             let seq = thread.last_seq + 1;
             thread.apply(&ThreadEvent { thread_id: thread.id.clone(), seq, ts: seq * 10, payload });
         }
+    }
+
+    #[test]
+    fn a_wait_for_a_usage_limit_ends_with_the_next_message_or_a_cancel() {
+        let scheduled = || EventPayload::ResumeScheduled { at: 99, window: "5-hour".into() };
+        let mut thread = thread();
+        apply(&mut thread, vec![scheduled()]);
+        assert_eq!(thread.pending_resume.as_ref().map(|p| p.at), Some(99));
+
+        apply(&mut thread, vec![EventPayload::ResumeCancelled]);
+        assert_eq!(thread.pending_resume, None);
+
+        for next in [
+            EventPayload::InputSubmitted {
+                text: "go".into(),
+                notes: Vec::new(),
+                attachments: Vec::new(),
+                steered: false,
+                queue_id: None,
+            },
+            EventPayload::ConversationReset,
+            EventPayload::ThreadArchived,
+        ] {
+            apply(&mut thread, vec![scheduled(), next]);
+            assert_eq!(thread.pending_resume, None);
+        }
+        apply(&mut thread, vec![EventPayload::AutoResumeChanged { enabled: Some(true) }]);
+        assert_eq!(thread.auto_resume, Some(true));
     }
 
     #[test]

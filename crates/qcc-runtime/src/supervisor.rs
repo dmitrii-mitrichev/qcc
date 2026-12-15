@@ -66,6 +66,8 @@ impl NewThread {
             automation: self.automation,
             project: self.project,
             permission_mode: self.permission_mode,
+            auto_resume: None,
+            pending_resume: None,
             title: None,
             named: false,
             status: ThreadStatus::Idle,

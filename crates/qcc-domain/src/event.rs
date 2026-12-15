@@ -123,6 +123,28 @@ pub enum EventPayload {
         parent: Option<ThreadId>,
     },
 
+    /// The thread's last turn was cut off by an exhausted usage limit and goes on by
+    /// itself once the window starts over at `at` (milliseconds since the Unix epoch).
+    #[serde(rename = "resume/scheduled")]
+    ResumeScheduled {
+        at: u64,
+        /// The window that ran out, as its service names it (`5-hour`, `Weekly`).
+        window: String,
+    },
+
+    /// The user called off a scheduled resume. One that ends because the thread got
+    /// a message is not journaled apart from that message.
+    #[serde(rename = "resume/cancelled")]
+    ResumeCancelled,
+
+    /// Whether this thread goes on by itself after a usage limit. Absent: as the
+    /// daemon's settings say.
+    #[serde(rename = "thread/auto-resume")]
+    AutoResumeChanged {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enabled: Option<bool>,
+    },
+
     /// Always the thread's last state change.
     #[serde(rename = "thread/archived")]
     ThreadArchived,

@@ -710,6 +710,28 @@ themselves. A client that watches threads (`thread.watch`) also gets `limits.upd
 provider's limits whenever they change. A window whose reset time has passed is shown as reset:
 what was spent in it no longer counts.
 
+### Resuming after a limit
+
+A turn that a usage limit cuts off ends as failed, and the thread would stay as it is until someone
+writes to it. With `qcc settings resume-after-limit on` (off by default) or `qcc thread auto-resume
+<thread> on|off|default` for one thread, qcc goes on by itself:
+
+- A thread whose turn failed, while its provider's account has a window with the status `exceeded`
+  and a reset time ahead, waits. This is read from the limits above, so any provider that reports
+  them works the same; the failure's text is not parsed. An agent that reports the limit only after
+  the failed turn is covered too (a report within a minute of the failure counts).
+- The wait is journaled (`resume/scheduled`, the window and the time), so it shows in the timeline,
+  in `qcc thread show` (`resumes after the 5-hour usage limit, at …`) and in the app, and it
+  survives a restart of the daemon. When two windows are exhausted, the later reset counts.
+- Ten seconds after the reset the thread gets "Continue. …" in its own provider session, so the
+  context is kept. If the limit turns out not to be over, the wait moves to the new reset time.
+- Threads of one provider are resumed at least 30 seconds apart, so that many threads that hit the
+  same limit do not burn the new window at once.
+- A new message, `qcc thread cancel-resume`, a reset of the conversation or archiving ends the wait.
+- While it lasts, the thread counts as working: `qcc thread wait` on it (a parent waiting for a
+  child) does not return early, and an automation whose previous run waits skips its next run
+  (overlap `skip`), so no duplicate runs pile up.
+
 ## Notes on a message
 
 Along with a message, qcc can tell the agent a few facts the user did not write: what the message

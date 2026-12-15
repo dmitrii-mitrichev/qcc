@@ -21,6 +21,7 @@ import { openInEditorModule } from "./open-in-editor";
 import { pluginCommandsModule } from "./plugin-commands";
 import { pluginUiModule } from "./plugin-ui";
 import { projectsModule } from "./projects";
+import { resumeModule } from "./resume";
 import { remoteModule } from "./remote";
 import { secretsModule } from "./secrets";
 import { settingsModule } from "./settings";
@@ -39,6 +40,7 @@ export const builtinModules: UiModule[] = [
   timelineModule,
   todosModule,
   waitsModule,
+  resumeModule,
   activityModule,
   tabsModule,
   changesModule,

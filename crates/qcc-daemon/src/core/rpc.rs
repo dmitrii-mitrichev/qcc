@@ -11,15 +11,15 @@ use qcc_protocol::methods::{
     ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
     ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
     SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, SkillRead, ThreadArchive,
-    ThreadAttachment, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents,
-    ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
+    ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
+    ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
     ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset,
-    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetMcp, ThreadSetMode, ThreadSetParent,
-    ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns,
-    ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch,
-    ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult,
-    UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory,
-    UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode,
+    ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop,
+    ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait,
+    ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
+    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
+    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -59,6 +59,16 @@ impl Core {
             }
             ThreadSetMcp::NAME => {
                 let result = params::<ThreadSetMcp>(raw).and_then(|p| self.thread_set_mcp(p));
+                responder.reply(result);
+            }
+            ThreadSetAutoResume::NAME => {
+                let result =
+                    params::<ThreadSetAutoResume>(raw).and_then(|p| self.thread_set_auto_resume(p));
+                responder.reply(result);
+            }
+            ThreadCancelResume::NAME => {
+                let result =
+                    params::<ThreadCancelResume>(raw).and_then(|p| self.thread_cancel_resume(p));
                 responder.reply(result);
             }
             ThreadSetMode::NAME => {

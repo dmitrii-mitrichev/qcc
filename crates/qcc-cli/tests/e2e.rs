@@ -3648,6 +3648,62 @@ fn usage_limits_are_kept_per_provider_and_survive_a_restart() {
     assert_eq!(kept["limits"][0]["windows"][0]["used_percent"], 85, "{kept}");
 }
 
+#[test]
+fn a_thread_cut_off_by_a_usage_limit_goes_on_after_the_reset() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+
+    // Off by default: the limit leaves the thread as it was.
+    let plain = daemon.spawn("/limit-hit 1");
+    daemon.wait_for(&plain, "turn/completed");
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!daemon.events(&plain).iter().any(|e| e["type"] == "resume/scheduled"));
+
+    let on = daemon.qcc(&["settings", "resume-after-limit", "on"]);
+    assert!(on.ok, "{}", on.stderr);
+    let id = daemon.spawn("/limit-hit 1");
+    let scheduled = daemon.wait_for(&id, "resume/scheduled");
+    assert_eq!(scheduled["window"], "5-hour");
+    let shown = daemon.qcc(&["thread", "show", &id]).stdout;
+    assert!(shown.contains("resumes   after the 5-hour usage limit"), "{shown}");
+
+    // After the reset the thread gets a message in its own session.
+    let events = daemon.eventually(&id, "resumed after the reset", |events| {
+        events.iter().filter(|e| e["type"] == "turn/completed").count() >= 2
+    });
+    let sent = events
+        .iter()
+        .filter(|e| e["type"] == "input/submitted")
+        .map(|e| e["text"].as_str().unwrap_or_default().to_owned())
+        .collect::<Vec<_>>();
+    assert!(sent.last().unwrap().starts_with("Continue."), "{sent:?}");
+    assert!(daemon.thread(&id)["pending_resume"].is_null());
+
+    // A wait can be called off, and a thread can opt out whatever the settings say.
+    let cancelled = daemon.spawn("/limit-hit 3600");
+    daemon.wait_for(&cancelled, "resume/scheduled");
+    assert!(daemon.thread(&cancelled)["pending_resume"]["at"].as_u64().unwrap() > 0);
+    // A parent waiting on it does not see it settle.
+    let wait = daemon.qcc(&["thread", "wait", &cancelled, "--timeout", "1", "--json"]).json();
+    assert_eq!(wait["timed_out"], true, "{wait}");
+    assert_eq!(wait["threads"][0]["state"], "working");
+    assert!(daemon.qcc(&["thread", "cancel-resume", &cancelled]).ok);
+    daemon.wait_for(&cancelled, "resume/cancelled");
+    assert!(daemon.thread(&cancelled)["pending_resume"].is_null());
+    let wait = daemon.qcc(&["thread", "wait", &cancelled, "--json"]).json();
+    assert_eq!(wait["threads"][0]["state"], "idle");
+
+    let opted_out = daemon.spawn("hello");
+    daemon.wait_for(&opted_out, "turn/completed");
+    assert!(daemon.qcc(&["thread", "auto-resume", &opted_out, "off"]).ok);
+    assert!(daemon.qcc(&["thread", "send", &opted_out, "/limit-hit 1"]).ok);
+    daemon.eventually(&opted_out, "failed on the limit", |events| {
+        events.iter().any(|e| e["status"] == "failed")
+    });
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!daemon.events(&opted_out).iter().any(|e| e["type"] == "resume/scheduled"));
+}
+
 fn spawn_child(daemon: &Daemon, parent: &str, prompt: &str) -> String {
     let args = ["thread", "spawn", "--provider", "echo", "--parent", parent, "--prompt", prompt];
     let output = daemon.qcc(&[&args[..], &["--json"]].concat());
