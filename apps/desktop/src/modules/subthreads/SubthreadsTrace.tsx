@@ -61,6 +61,7 @@ export function SubthreadRow({ thread, now, compact }: { thread: Thread; now: nu
   if (compact) {
     return (
       <button
+        data-slot="subthread-action"
         type="button"
         className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
         onClick={() => store().select(thread.id)}
@@ -75,6 +76,7 @@ export function SubthreadRow({ thread, now, compact }: { thread: Thread; now: nu
   }
   return (
     <button
+      data-slot="subthread-action"
       type="button"
       className="group/row flex w-full min-w-0 items-start gap-3 px-3 py-2.5 text-left transition-colors duration-(--motion-fast) hover:bg-foreground/[0.03]"
       onClick={() => store().select(thread.id)}
@@ -188,6 +190,7 @@ export function SubthreadsTrace(props: { steps: readonly SpawnStep[]; thread: Th
           </span>
           {canOpenAgents && (
             <button
+              data-slot="subthread-action"
               type="button"
               className="flex items-center gap-1 hover:text-foreground"
               onClick={() => showThreadBlock(AGENTS)}

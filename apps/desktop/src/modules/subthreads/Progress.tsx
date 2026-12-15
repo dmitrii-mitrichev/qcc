@@ -4,7 +4,7 @@ import type { ActivityTone, Segment, SubthreadState, SubthreadsPhase } from "../
 import { cn } from "@/lib/utils";
 
 export const segmentColor: Record<Segment, string> = {
-  pending: "bg-border",
+  pending: "bg-foreground/15",
   starting: "bg-progress-running-segment",
   running: "bg-progress-running-segment",
   attention: "bg-progress-attention",

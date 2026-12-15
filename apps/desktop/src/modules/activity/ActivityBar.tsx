@@ -261,6 +261,7 @@ export function ActivityBar(context: ThreadContext) {
         </CollapsibleTrigger>
         {isDismissible(lead) && (
           <button
+            data-slot="activity-action"
             type="button"
             className="flex size-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
             onClick={() => dismiss(lead.key)}
@@ -280,7 +281,7 @@ export function ActivityBar(context: ThreadContext) {
                   <ActivityIcon activity={activity} className="size-3.5" />
                   <span className="truncate">{activityTitle(activity)}</span>
                   {isDismissible(activity) && activity !== lead && (
-                    <button type="button" className="ml-auto hover:text-foreground" onClick={() => dismiss(activity.key)}>
+                    <button type="button" data-slot="activity-action" className="ml-auto hover:text-foreground" onClick={() => dismiss(activity.key)}>
                       Dismiss
                     </button>
                   )}

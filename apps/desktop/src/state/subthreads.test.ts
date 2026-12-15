@@ -193,6 +193,14 @@ describe("the activity bar", () => {
     expect(activityTone(attention[0]!)).toBe("attention");
   });
 
+  it("does not wait on none: settled threads read as done before the command returns", () => {
+    const parent = thread(P, { parent: null, status: "active" });
+    const wait = entry(command(`qcc thread wait ${A} ${B}`, { status: "pending" }), 1200, undefined, "wait");
+    const [activity] = backgroundActivities({ thread: parent, entries: [spawnDone, wait], threads: byId(done(A), done(B)), now: 6000 });
+    expect(activityTitle(activity!)).toBe("All subthreads completed");
+    expect(activityTone(activity!)).toBe("done");
+  });
+
   it("says briefly that all completed, then goes", () => {
     const parent = thread(P, { parent: null, status: "active" });
     const wait = entry(command(`qcc thread wait ${A} ${B}`, { output: "…" }), 1200, 5000, "wait");

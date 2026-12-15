@@ -499,7 +499,7 @@ export function activityTone(activity: Activity): ActivityTone {
     case "wait": {
       const summary = summarize(activity.threads);
       if (summary.phase === "attention") return "attention";
-      if (activity.endedAt === undefined) return "running";
+      if (!waitOver(activity, summary)) return "running";
       if (summary.counts.failed > 0) return "failed";
       return summary.counts.cancelled > 0 || summary.counts.idle > 0 ? "muted" : "done";
     }
@@ -524,6 +524,11 @@ function count(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
 
+/** Every thread settled, even if the command has not returned yet: nothing is left to wait for. */
+function waitOver(activity: Extract<Activity, { kind: "wait" }>, summary: SubthreadsSummary): boolean {
+  return activity.endedAt !== undefined || (summary.settled && activity.unknown === 0);
+}
+
 /** The bar's line for an activity. */
 export function activityTitle(activity: Activity): string {
   switch (activity.kind) {
@@ -533,7 +538,7 @@ export function activityTitle(activity: Activity): string {
       const summary = summarize(activity.threads);
       const left = activity.threads.length - summary.finished + activity.unknown;
       if (summary.counts.attention > 0) return `${count(summary.counts.attention, "subthread")} ${summary.counts.attention === 1 ? "needs" : "need"} attention`;
-      if (activity.endedAt === undefined) return `Waiting on ${count(left, "subthread")}`;
+      if (!waitOver(activity, summary)) return `Waiting on ${count(left, "subthread")}`;
       if (summary.counts.failed > 0) return `${count(summary.counts.failed, "subthread")} failed`;
       if (summary.counts.cancelled + summary.counts.idle > 0)
         return `${count(summary.counts.cancelled + summary.counts.idle, "subthread")} did not finish`;
