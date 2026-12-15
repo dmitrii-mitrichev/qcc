@@ -472,7 +472,7 @@ pub struct RewindPreview {
     /// The directory whose files would change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cwd: Option<String>,
-    /// Other open threads working in the same directory, which would see the
+    /// Other open threads working in the same git checkout, which would see the
     /// files change under them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sharing: Vec<ThreadId>,

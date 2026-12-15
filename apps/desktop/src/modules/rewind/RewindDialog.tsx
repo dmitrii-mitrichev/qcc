@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 
 import type { ChangeKind, ChangedFile, RewindPreview, Thread, TurnId } from "../../api/protocol.gen";
 import { store, useApp } from "../../state/store";
+import { foldSharing } from "./sharing";
 import { ChangeKindMark } from "../../ui/kit/ChangeKindMark";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -104,7 +105,7 @@ export function RewindDialog(props: { thread: Thread; turnId?: TurnId; undo?: bo
   };
   const blocked = preview?.blocker ?? null;
   const later = preview?.later_turns ?? 0;
-  const sharing = (preview?.sharing ?? []).map((id) => threads[id]?.title ?? id);
+  const { shown: sharing, more: sharingMore } = foldSharing(preview?.sharing ?? []);
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent className="sm:max-w-lg">
@@ -138,10 +139,30 @@ export function RewindDialog(props: { thread: Thread; turnId?: TurnId; undo?: bo
           </label>
         )}
         {withFiles && sharing.length > 0 && (
-          <p className="flex items-start gap-2 text-[13px] text-(--yellow)">
+          <div className="flex items-start gap-2 text-[13px] text-(--yellow)">
             <TriangleAlertIcon className="mt-0.5 size-3.5 flex-none" />
-            Also in this directory: {sharing.join(", ")}. Their agents will find the files changed.
-          </p>
+            <div className="grid min-w-0 gap-0.5">
+              <p>Also in this checkout; their agents will find the files changed:</p>
+              <ul className="grid gap-0.5" aria-label="Threads in the same checkout">
+                {sharing.map((id) => (
+                  <li key={id} className="min-w-0">
+                    <button
+                      type="button"
+                      className="block max-w-full truncate text-left underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                      title={threads[id]?.title ?? id}
+                      onClick={() => {
+                        store().select(id);
+                        close();
+                      }}
+                    >
+                      {threads[id]?.title ?? id}
+                    </button>
+                  </li>
+                ))}
+                {sharingMore > 0 && <li>and {sharingMore} more</li>}
+              </ul>
+            </div>
+          </div>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
         <DialogFooter>

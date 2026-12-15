@@ -4269,6 +4269,61 @@ fn a_rewind_puts_the_files_back_and_undoing_it_brings_them_again() {
     assert_eq!(read("a.txt").as_deref(), Some("three\n"));
 }
 
+/// Only threads in the same git checkout share files: one working in the repository
+/// around another repository does not hold a rewind of the inner one back.
+#[test]
+fn a_rewind_with_files_ignores_threads_of_the_repository_around() {
+    let dir = tempfile::tempdir().unwrap();
+    let outer = repo(&dir.path().join("outer"), &[("o.txt", "o\n")]);
+    let inner = repo(&outer, &[("a.txt", "one\n")]);
+    let daemon = Daemon::start(&dir.path().join("data"));
+    let spawn = |cwd: &Path, prompt: &str| -> String {
+        let output = daemon.qcc(&[
+            "thread",
+            "spawn",
+            "--provider",
+            "echo",
+            "--cwd",
+            cwd.to_str().unwrap(),
+            "--prompt",
+            prompt,
+            "--json",
+        ]);
+        assert!(output.ok, "{}", output.stderr);
+        output.json()["thread"]["id"].as_str().unwrap().to_owned()
+    };
+    let id = spawn(&inner, "first");
+    daemon.wait_for(&id, "turn/completed");
+    write(inner.join("a.txt"), "two\n");
+    daemon.turn(&id, "second");
+    write(inner.join("a.txt"), "three\n");
+
+    let around = spawn(&outer, &format!("/slow {}", words(5000)));
+    daemon.wait_for(&around, "item/text/delta");
+    let preview = daemon.qcc(&["thread", "rewind", &id, "1", "--files", "--dry-run", "--json"]);
+    assert!(preview.ok, "{}", preview.stderr);
+    let preview = preview.json();
+    assert!(preview.get("sharing").is_none(), "{preview}");
+    assert!(preview["files_blocker"].is_null(), "{preview}");
+    let rewound = daemon.qcc(&["thread", "rewind", &id, "1", "--files"]);
+    assert!(rewound.ok, "{}", rewound.stderr);
+    assert_eq!(std::fs::read_to_string(inner.join("a.txt")).unwrap(), "two\n");
+
+    // A thread of the same checkout, even in a subdirectory, does.
+    std::fs::create_dir(inner.join("sub")).unwrap();
+    let same = spawn(&inner.join("sub"), &format!("/slow {}", words(5000)));
+    daemon.wait_for(&same, "item/text/delta");
+    let preview = daemon.qcc(&["thread", "rewind", &id, "1", "--files", "--dry-run", "--json"]);
+    assert_eq!(preview.json()["sharing"], serde_json::json!([same]), "{}", preview.stdout);
+    let refused = daemon.qcc(&["thread", "rewind", &id, "1", "--files"]);
+    assert!(!refused.ok, "{}", refused.stdout);
+    assert!(
+        refused.stderr.contains(&format!("thread {same} is working in this directory")),
+        "{}",
+        refused.stderr
+    );
+}
+
 /// The agent's task list: each one it settles replaces the last in the thread, and
 /// stays in the timeline as an item of its own.
 #[test]

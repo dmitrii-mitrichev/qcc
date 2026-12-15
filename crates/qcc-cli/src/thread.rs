@@ -1371,7 +1371,7 @@ fn render_rewind_preview(preview: &RewindPreview, undo: bool) -> String {
         }
     }
     for other in &preview.sharing {
-        lines.push(format!("thread {other} works in the same directory too"));
+        lines.push(format!("thread {other} works in the same checkout too"));
     }
     lines.join("\n")
 }

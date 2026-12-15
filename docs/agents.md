@@ -675,11 +675,12 @@ that would be overwritten, deleted or brought back, with a box to put the files 
   checkpoint saved just before. After a turn, the saved files are still in that checkpoint: `qcc
   thread events` prints it on the rewind's line, and a fork with the files can start from it.
 - **When it is refused.** While a turn runs or the thread waits for an answer (stop it first);
-  when the files are asked for and another thread is working in the same directory; for an agent
+  when the files are asked for and another thread is working in the same git checkout; for an agent
   that cannot fork (ACP agents — opencode, Antigravity — only to their latest reply); for a reply
   from before the conversation was started afresh, before the thread moved into a worktree, or by
   another agent than the thread has now — fork from it instead. Other threads in the same
-  directory that are idle are named in the dialog: their agents will find the files changed.
+  checkout (not those of another worktree, or of a repository around this one) that are idle are
+  named in the dialog, a few at a time: their agents will find the files changed.
 - Plugins see the thread as before: its branch, directory and worktree stay; only the files in it
   change.
 

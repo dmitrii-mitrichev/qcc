@@ -1712,7 +1712,7 @@ export type RewindPreview = {
 	/**  The directory whose files would change. */
 	cwd?: string | null,
 	/**
-	 *  Other open threads working in the same directory, which would see the
+	 *  Other open threads working in the same git checkout, which would see the
 	 *  files change under them.
 	 */
 	sharing?: ThreadId[],

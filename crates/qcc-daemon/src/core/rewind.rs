@@ -344,19 +344,24 @@ impl Core {
         self.supervisor.engine_ref(id).is_some_and(|engine| engine.busy()) || self.in_transition(id)
     }
 
-    /// Other open threads whose directory is `cwd`, or inside or around it.
+    /// Other open threads working in the same git checkout as `cwd`: they see the same
+    /// files. Threads in a parent directory's repository or in another worktree do not.
     fn sharing(&self, id: &ThreadId, cwd: &str) -> Vec<ThreadId> {
         let cwd = Path::new(cwd);
+        let root = checkout_root(cwd);
         self.supervisor
             .threads()
             .filter(|other| &other.id != id && !other.archived)
-            .filter(|other| {
-                let theirs = Path::new(&other.cwd);
-                theirs.starts_with(cwd) || cwd.starts_with(theirs)
-            })
+            .filter(|other| checkout_root(Path::new(&other.cwd)) == root)
             .map(|other| other.id.clone())
             .collect()
     }
+}
+
+/// The root of the git checkout `path` is in: its nearest ancestor holding `.git`, a
+/// directory in a repository and a file in a linked worktree. Without one, the path itself.
+fn checkout_root(path: &Path) -> &Path {
+    path.ancestors().find(|dir| dir.join(".git").exists()).unwrap_or(path)
 }
 
 /// Save the files as they are, then put the checkpoint back.
@@ -397,5 +402,27 @@ fn restored(result: Result<Outcome, PluginError>) -> Result<Vec<ChangedFile>, St
         Ok(Outcome::FilesRestored(files)) => Ok(files),
         Ok(other) => Err(format!("the environment answered a restore with {other:?}")),
         Err(error) => Err(error.to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checkout_root;
+
+    #[test]
+    fn a_checkout_ends_at_its_own_git_entry() {
+        let dir = tempfile::tempdir().unwrap();
+        let outer = dir.path().join("home");
+        let worktree = outer.join("tasks/x/repo");
+        let inside = worktree.join("src");
+        std::fs::create_dir_all(&inside).unwrap();
+        std::fs::create_dir_all(outer.join(".git")).unwrap();
+        std::fs::write(worktree.join(".git"), "gitdir: elsewhere\n").unwrap();
+        assert_eq!(checkout_root(&inside), worktree);
+        assert_eq!(checkout_root(&worktree), worktree);
+        assert_eq!(checkout_root(&outer.join("tasks")), outer);
+        let bare = dir.path().join("plain");
+        std::fs::create_dir(&bare).unwrap();
+        assert_eq!(checkout_root(&bare), bare);
     }
 }
