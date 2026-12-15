@@ -160,6 +160,7 @@ mod tests {
             notice: None,
             updating: false,
             age: Some(Duration::from_secs(42)),
+            watch: None,
         };
         assert_eq!(
             shown(&render(&panel)),

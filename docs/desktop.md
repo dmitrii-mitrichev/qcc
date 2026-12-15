@@ -581,7 +581,11 @@ scrolled where it was left (until the app restarts). Tabs:
   their state, pipeline, mergeability, approvals and unresolved threads; a title opens the merge
   request in the browser, **Refresh** asks GitLab again. Without a token or a GitLab remote it
   says why, with a button that opens the plugin's settings and the command to run (see
-  [GitLab](gitlab.md)). Plugins can add tabs here the same way.
+  [GitLab](gitlab.md)). Under an open pull or merge request, **Watch** has the daemon tell the
+  thread's agent when checks fail, a reviewer writes or a conflict appears, with the app closed
+  too; the panel then shows `watching #42` and **Stop watching** (see
+  [Watching a pull request](github.md#watching-a-pull-request)). Plugins can add tabs here the
+  same way.
 
 In a narrow window the panel opens over the thread, and `Esc` closes it. This is the default
 layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).

@@ -248,8 +248,8 @@ qcc thread deliver <thread-id>     # наложить работу из worktree
 | 🤖 [Agents and sessions](docs/agents.md) | модели, effort, смена агента, настройки, MCP-серверы, режимы разрешений, steer, сжатие, форки, контекст, лимиты подписок, вложения, skills |
 | 🌿 [Projects and worktrees](docs/projects-and-worktrees.md) | проекты, изолированные worktree, возврат работы, комментарии к изменениям |
 | 🪆 [Orchestration](docs/orchestration.md) | агенты запускают агентов, наследование режима, `handoff` и `review` |
-| 🐙 [GitHub](docs/github.md) | pull request'ы ветки треда рядом с тредом: checks, возможность слить, ревью, неразрешённые review threads; github.com и GitHub Enterprise |
-| 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; gitlab.com и self-hosted |
+| 🐙 [GitHub](docs/github.md) | pull request'ы ветки треда рядом с тредом: checks, возможность слить, ревью, неразрешённые review threads; сторож, который будит агента при упавших checks, ревью и конфликтах; github.com и GitHub Enterprise |
+| 🦊 [GitLab](docs/gitlab.md) | merge request'ы ветки треда рядом с тредом: pipeline, возможность слить, approvals, открытые обсуждения; сторож, который будит агента при упавшем pipeline, комментариях и конфликтах; gitlab.com и self-hosted |
 | 🔑 [Secrets](docs/secrets.md) | токены и пароли, которыми агенты пользуются, не видя их: хранение в keyring, `qcc secret exec` со скрытием значений в выводе, запрос у пользователя через скрытое поле |
 | 🧠 [Memory](docs/memory.md) | одна память на всех агентов вместо собственной у каждого: записи, которые сохраняют агенты, индекс в начале каждой сессии, поиск, отзыв и отмена |
 | ⏰ [Automations](docs/automations.md) | промпты агенту по расписанию: cron или интервалы, наложение и пропуск запусков, история |

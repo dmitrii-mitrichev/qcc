@@ -1,0 +1,76 @@
+{
+  "data": {
+    "viewer": { "login": "OctoCat" },
+    "repository": {
+      "nameWithOwner": "octo-org/hello-world",
+      "pullRequests": {
+        "nodes": [
+          {
+            "number": 42,
+            "title": "Watch pull requests",
+            "url": "https://github.com/octo-org/hello-world/pull/42",
+            "state": "OPEN",
+            "isDraft": false,
+            "baseRefName": "main",
+            "updatedAt": "2026-12-15T10:41:07Z",
+            "headRepository": { "nameWithOwner": "octo-org/hello-world" },
+            "mergeable": "CONFLICTING",
+            "mergeStateStatus": "DIRTY",
+            "reviewDecision": "CHANGES_REQUESTED",
+            "latestOpinionatedReviews": {
+              "nodes": [{ "state": "CHANGES_REQUESTED", "author": { "login": "bob" } }]
+            },
+            "commits": {
+              "nodes": [
+                {
+                  "commit": {
+                    "oid": "0123456789abcdef",
+                    "statusCheckRollup": {
+                      "state": "FAILURE",
+                      "contexts": {
+                        "nodes": [
+                          { "__typename": "CheckRun", "name": "lint", "conclusion": "SUCCESS", "detailsUrl": "https://github.com/octo-org/hello-world/runs/2" },
+                          { "__typename": "CheckRun", "name": "test", "conclusion": "FAILURE", "detailsUrl": "https://github.com/octo-org/hello-world/runs/1" },
+                          { "__typename": "CheckRun", "name": "build", "conclusion": null, "detailsUrl": null },
+                          { "__typename": "StatusContext", "context": "ci/legacy", "state": "ERROR", "targetUrl": null }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ]
+            },
+            "reviews": {
+              "nodes": [
+                { "id": "R1", "state": "CHANGES_REQUESTED", "body": "", "url": "https://github.com/octo-org/hello-world/pull/42#pullrequestreview-1", "author": { "login": "bob" } },
+                { "id": "R2", "state": "COMMENTED", "body": " ", "url": null, "author": { "login": "carol" } },
+                { "id": "R3", "state": "COMMENTED", "body": "Looks close.", "url": null, "author": { "login": "carol" } },
+                { "id": "R4", "state": "APPROVED", "body": "LGTM", "url": null, "author": { "login": "dave" } }
+              ]
+            },
+            "comments": {
+              "nodes": [
+                { "id": "C1", "body": "Why this way?", "url": "https://github.com/octo-org/hello-world/pull/42#issuecomment-1", "author": { "login": "alice" } },
+                { "id": "C2", "body": "Because.", "url": null, "author": { "login": "octocat" } },
+                { "id": "C3", "body": "ghost", "url": null, "author": null }
+              ]
+            },
+            "reviewThreads": {
+              "nodes": [
+                {
+                  "isResolved": false,
+                  "comments": {
+                    "nodes": [
+                      { "id": "T1", "body": "Rename this.", "url": null, "path": "src/lib.rs", "line": 12, "author": { "login": "bob" } }
+                    ]
+                  }
+                }
+              ],
+              "pageInfo": { "hasNextPage": false }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

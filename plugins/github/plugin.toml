@@ -6,12 +6,17 @@ api = "0.17"
 wasm = "plugin.wasm"
 
 [permissions]
-# Refresh what the panel shows while it is open.
+# Refresh what the panel shows while it is open, and look at watched
+# pull requests.
 timers = true
-# threads.get, for the folder a thread works in. The plugin never starts or
-# drives a thread.
+# threads.get, for the folder a thread works in; threads.send, to tell the agent
+# of a thread whose pull request the user asked to watch what happened to it. The
+# plugin never starts a thread.
 threads = true
-# Refresh after an agent's turn: it may have pushed or opened a pull request.
+# The watches, so that they outlive the daemon.
+kv = true
+# Refresh after an agent's turn: it may have pushed or opened a pull request. A
+# watched thread gets the news held while its agent worked.
 turn-events = true
 # The branch and the origin remote of a thread's folder.
 process = ["git"]

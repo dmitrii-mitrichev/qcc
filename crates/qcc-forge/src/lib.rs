@@ -6,7 +6,10 @@
 //! - [`tracker`]: a panel beside a thread that shows what a forge says about the
 //!   thread's branch, kept fresh while it is on screen. A feature of a plugin is a
 //!   [`tracker::Source`]: the requests it sends and how it reads the answers;
-//! - [`panel`]: the frame of such a panel and the pieces its items are drawn from.
+//! - [`panel`]: the frame of such a panel and the pieces its items are drawn from;
+//! - [`watch`]: the watch on a thread's pull request, which wakes the agent when
+//!   checks fail, a review or comment comes, or a conflict appears. The tracker
+//!   keeps it going, with or without the panel on screen.
 //!
 //! The crate is built with the same SDK as any plugin and uses only the imports the
 //! plugin's manifest is granted; it gives the forge plugins no way around them.
@@ -15,10 +18,12 @@ pub mod instances;
 pub mod panel;
 pub use qcc_domain::remote;
 pub mod tracker;
+pub mod watch;
 
 pub use instances::Instance;
 pub use panel::{Context, Notice, Unresolved};
 pub use tracker::{Ask, Source, Target, Tracker};
+pub use watch::{Checks, FailedCheck, Remark, Snapshot, Watch};
 
 /// A kind of forge, as its plugin and the user's settings know it.
 #[derive(Debug)]

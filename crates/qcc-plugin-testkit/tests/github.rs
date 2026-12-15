@@ -71,7 +71,7 @@ fn github(request: &HttpRequest) -> Result<HttpReply, String> {
     let body: Value = serde_json::from_slice(request.body.as_deref().unwrap_or_default())
         .map_err(|error| error.to_string())?;
     let expected = serde_json::json!({
-        "owner": "octo-org", "name": "hello-world", "branch": "feature/pr-panel"
+        "owner": "octo-org", "name": "hello-world", "branch": "feature/pr-panel", "watch": false
     });
     if body["variables"] != expected {
         return Err(format!("unexpected variables {}", body["variables"]));
@@ -104,7 +104,9 @@ impl Fixture {
                     assert_eq!(thread.as_ref().map(ThreadId::as_str), Some(THREAD));
                     Ok(ThreadsAnswer::Secret(secret.map(SecretValue::new)))
                 }
-                ThreadsCall::RefreshView { .. } => Ok(ThreadsAnswer::Done),
+                ThreadsCall::RefreshView { .. } | ThreadsCall::Send { .. } => {
+                    Ok(ThreadsAnswer::Done)
+                }
                 other => Err(format!("unexpected {other:?}")),
             })
             .network(network)
@@ -341,4 +343,82 @@ fn a_github_over_its_rate_limit_is_left_alone() {
     let tree = fixture.render();
     assert!(shows(&tree, "GitHub asked to slow down"), "{tree}");
     assert_eq!(*calls.lock().unwrap(), 1);
+}
+
+#[test]
+fn a_watched_pull_request_wakes_the_agent_with_the_news() {
+    let answer = Arc::new(Mutex::new(fixture("pull_request_watched.json")));
+    let watched = Arc::new(Mutex::new(Vec::new()));
+    let (served, asked) = (answer.clone(), watched.clone());
+    let bench = Fixture::new(
+        "git@github.example.com:octo-org/hello-world.git",
+        Some(TOKEN),
+        Grant::AllRequested,
+        move |request: &HttpRequest| {
+            let body: Value =
+                serde_json::from_slice(request.body.as_deref().unwrap_or_default()).unwrap();
+            asked.lock().unwrap().push(body["variables"]["watch"].as_bool().unwrap());
+            let headers = vec![("content-type".into(), "application/json".into())];
+            Ok(HttpReply { status: 200, headers, body: served.lock().unwrap().clone() })
+        },
+    );
+    let tree = bench.render_settled();
+    assert!(shows(&tree, "Wake the agent when checks fail"), "{tree}");
+    assert_eq!(*watched.lock().unwrap(), [false], "the panel alone asks for less");
+
+    let outcome = bench
+        .bench
+        .call(PluginRequest::Command {
+            command: "watch".into(),
+            thread: Some(ThreadId::new(THREAD)),
+            args: Vec::new(),
+            caller: None,
+            cwd: None,
+        })
+        .unwrap();
+    let Outcome::CommandResult { message, .. } = outcome else { panic!("{outcome:?}") };
+    assert!(message.starts_with("Watching the open pull request of thread thr_pr"), "{message}");
+    bench.bench.take_calls();
+    std::thread::sleep(Duration::from_secs(6));
+    bench.bench.post(PluginRequest::TurnEnded {
+        summary: Box::new(summary(Path::new("/unused"))),
+        status: TurnStatus::Completed,
+    });
+    bench.wait_refreshed();
+    let tree = bench.render();
+    assert!(shows(&tree, "watching #42"), "{tree}");
+    assert_eq!(watched.lock().unwrap().last(), Some(&true));
+    assert!(
+        !bench.bench.calls().iter().any(|call| matches!(call, ThreadsCall::Send { .. })),
+        "what was there when the watch began is not news"
+    );
+
+    // A push whose checks fail again, and a new comment.
+    let news = String::from_utf8(fixture("pull_request_watched.json"))
+        .unwrap()
+        .replace("0123456789abcdef", "fedcba9876543210")
+        .replace(
+            r#"{ "id": "C3","#,
+            r#"{ "id": "C9", "body": "Please add a test.", "url": null, "author": { "login": "zed" } },
+                { "id": "C3","#,
+        );
+    *answer.lock().unwrap() = news.into_bytes();
+    std::thread::sleep(Duration::from_secs(6));
+    bench.bench.post(PluginRequest::TurnEnded {
+        summary: Box::new(summary(Path::new("/unused"))),
+        status: TurnStatus::Completed,
+    });
+    let calls = bench
+        .bench
+        .wait_for_call("woke the agent", |call| matches!(call, ThreadsCall::Send { .. }));
+    let Some(ThreadsCall::Send { thread, text }) =
+        calls.into_iter().find(|call| matches!(call, ThreadsCall::Send { .. }))
+    else {
+        unreachable!()
+    };
+    assert_eq!(thread.as_str(), THREAD);
+    assert!(text.contains("Checks failed on fedcba9: test"), "{text}");
+    assert!(text.contains("zed commented:\n  > Please add a test."), "{text}");
+    assert!(!text.contains("Why this way?"), "old news: {text}");
+    assert!(!text.contains(TOKEN));
 }

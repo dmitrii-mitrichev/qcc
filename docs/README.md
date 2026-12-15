@@ -22,10 +22,12 @@ Guides and reference:
   inheritance, `thread wait`, and the `orchestration` plugin (`handoff`, `review`).
 - [github.md](github.md) — the `github` plugin: pull requests of a thread's branch beside the
   thread (checks, mergeability, reviews, unresolved review threads), github.com and GitHub
-  Enterprise, the token as a secret, how often it asks the API.
+  Enterprise, the token as a secret, how often it asks the API, the watch that wakes the agent
+  on failed checks, reviews and conflicts.
 - [gitlab.md](gitlab.md) — the `gitlab` plugin: merge requests of a thread's branch beside the
   thread (pipeline, mergeability, approvals, open discussions), gitlab.com and self-hosted
-  instances, the token as a secret, how often it asks the API.
+  instances, the token as a secret, how often it asks the API, the watch that wakes the agent on
+  a failed pipeline, comments and conflicts.
 - [secrets.md](secrets.md) — secrets agents use without seeing them: the keyring or a file,
   global and project scopes, `qcc secret exec` with redacted output, `qcc secret ask` and the
   hidden field in the app, redaction of values from every timeline, and what it does not protect.
