@@ -24,7 +24,14 @@ pub fn merge_request(request: &MergeRequest) -> Node {
         badges.push(approval_badge(approvals));
     }
     badges.extend(request.unresolved.and_then(|unresolved| unresolved.badge()));
-    ui::stack([panel::title(&label, &request.web_url, &request.target_branch), ui::row(badges)])
+    let mut nodes =
+        vec![panel::title(&label, &request.web_url, &request.target_branch), ui::row(badges)];
+    if request.state.is_open() {
+        nodes.push(ui::row([ui::button("Review", format!("{}open", crate::review::ACTION))
+            .value(request.iid.to_string())
+            .ghost()]));
+    }
+    ui::stack(nodes)
 }
 
 fn approval_badge(approvals: &Approvals) -> Node {
@@ -161,8 +168,10 @@ mod tests {
                 "pipeline must pass (warning)",
                 "approvals 1/2 (muted)",
                 "2 unresolved threads (warning)",
+                "[Review]",
                 "[\\!40 Draft: Refresh after a turn](<https://gitlab.example.com/group/sub/project/-/merge_requests/40>) → release/1\\.2",
                 "draft (muted)",
+                "[Review]",
                 "[\\!41 Read the branch of the thread](<https://gitlab.example.com/group/sub/project/-/merge_requests/41>) → main",
                 "merged (success)",
                 "[\\!38 First try at the panel](<https://gitlab.example.com/group/sub/project/-/merge_requests/38>) → main",
