@@ -1,0 +1,35 @@
+[
+ {
+  "old_path": "src/cache.rs",
+  "new_path": "src/cache.rs",
+  "new_file": false,
+  "renamed_file": false,
+  "deleted_file": false,
+  "diff": "@@ -38,4 +38,5 @@ impl Cache {\n     fn get(&self) {\n-        self.load();\n+        self.load_cached();\n+        self.touch();\n     }\n"
+ },
+ {
+  "old_path": "src/old.rs",
+  "new_path": "src/old.rs",
+  "new_file": false,
+  "renamed_file": false,
+  "deleted_file": true,
+  "diff": "@@ -1 +0,0 @@\n-fn gone() {}\n"
+ },
+ {
+  "old_path": "docs/name.md",
+  "new_path": "docs/new_name.md",
+  "new_file": false,
+  "renamed_file": true,
+  "deleted_file": false,
+  "diff": ""
+ },
+ {
+  "old_path": "big.lock",
+  "new_path": "big.lock",
+  "new_file": false,
+  "renamed_file": false,
+  "deleted_file": false,
+  "diff": "",
+  "too_large": true
+ }
+]

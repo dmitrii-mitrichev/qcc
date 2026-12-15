@@ -297,7 +297,8 @@ impl<S: Source> Tracker<S> {
         self.source.forge()
     }
 
-    fn instances(&self) -> Result<Vec<Instance>, String> {
+    /// The servers the user named, or the default until the settings arrive.
+    pub fn instances(&self) -> Result<Vec<Instance>, String> {
         match &self.instances {
             Some(instances) => instances.clone(),
             None => instances::parse(self.forge(), self.forge().default_instances),
@@ -885,12 +886,11 @@ impl<S: Source> Tracker<S> {
         }
     }
 
-    fn draw(&mut self, thread: &str, now: Instant) -> String {
+    fn draw(&mut self, thread: &str, now: Instant) -> Node {
         let mut panel = self.watched(thread).panel(now);
         panel.watch = self.watch_line(thread);
         let source = &self.source;
         panel::render(&panel, source.forge(), source.plural(), |item| source.render_item(item))
-            .to_json()
     }
 
     /// The plugin's settings changed.
@@ -967,8 +967,19 @@ impl<S: Source> Tracker<S> {
         true
     }
 
+    /// Where the last look at `thread`'s branch went: its branch, project and
+    /// server. `None` before one found a project.
+    pub fn context(&self, thread: &str) -> Option<Context> {
+        self.threads.get(thread).and_then(|watched| watched.context.clone())
+    }
+
     /// The panel of `thread`, drawn now; a look starts when the last one is old.
     pub fn render(&mut self, thread: &str) -> String {
+        self.render_node(thread).to_json()
+    }
+
+    /// [`render`](Self::render) as a node, for a plugin that adds to the panel.
+    pub fn render_node(&mut self, thread: &str) -> Node {
         self.load();
         let now = Instant::now();
         let watched = self.watched(thread);
@@ -982,6 +993,11 @@ impl<S: Source> Tracker<S> {
 
     /// A button of the panel of `thread` was pressed.
     pub fn action(&mut self, thread: &str, action: &str) -> String {
+        self.action_node(thread, action).to_json()
+    }
+
+    /// [`action`](Self::action) as a node.
+    pub fn action_node(&mut self, thread: &str, action: &str) -> Node {
         self.load();
         let now = Instant::now();
         match action {

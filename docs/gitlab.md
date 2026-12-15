@@ -2,9 +2,12 @@
 
 The bundled `gitlab` plugin shows the merge requests of the branch a thread works on in the panel
 beside the thread ("Merge requests"), with their state, pipeline, mergeability, approvals and open
-discussions. It works with gitlab.com and with self-hosted GitLab. It never creates, comments on
-or merges anything. It can also [watch](#watching-a-merge-request) a thread's merge request and tell
-the agent when the pipeline fails, a reviewer writes or a conflict appears.
+discussions. It works with gitlab.com and with self-hosted GitLab. It can
+[watch](#watching-a-merge-request) a thread's merge request and tell the agent when the pipeline
+fails, a reviewer writes or a conflict appears, and it can [review](#reviewing-a-merge-request) a
+merge request: read its diff and discussions, draft comments and replies, hand files and
+discussions to the agent. It never merges or creates anything, and writes a comment to GitLab only
+when you confirm it.
 
 ## Setting it up
 
@@ -14,8 +17,11 @@ holds its token. The default is one row, `https://gitlab.com`, with the token `G
 
 1. **The server.** Give its base URL; for GitLab served under a path, the path too
    (`https://example.com/gitlab`). **Add** adds a row for another server.
-2. **The token.** In GitLab, make a personal (or project, or group) access token with the
-   **`read_api`** scope: User settings → Access tokens. Under the row's token the card says whether
+2. **The token.** In GitLab, make a personal (or project, or group) access token: User settings →
+   Access tokens. **`read_api`** is enough to see merge requests, to watch them and to read them in
+   a review; to **post** review comments and replies the token needs the **`api`** scope (and a role
+   in the project that may comment). The plugin asks GitLab what scopes the token has when a review
+   opens and says in the panel when it can only read. Under the row's token the card says whether
    it is set; **Set** asks for the value and stores it as a global [secret](secrets.md), at once
    and never to be shown again (the pencil replaces it, the bin deletes it). Leave the token's name
    empty for `GITLAB_TOKEN`; a server with a token of its own needs another name, which must start
@@ -139,14 +145,66 @@ failing.
 branch no longer has it, and when the thread is archived or deleted. Watches are kept in the
 plugin's storage and outlive a restart of the daemon.
 
+## Reviewing a merge request
+
+**Review** under an open merge request in the panel (or the box under the list: a number, `!42`, or
+the link of any merge request on a server of the settings, so a merge request that is not the
+thread's branch can be reviewed too) opens it in the panel in place of the list. **← Merge requests**
+goes back; the open review and its drafts are kept.
+
+- **Files**: the changed files (new, deleted, renamed, with `+added −removed` and how many open
+  discussions each has). Picking one shows its diff with the old and new line numbers in the left
+  columns, the discussions on it, and **Send to agent**. A diff GitLab did not send (too large,
+  collapsed, binary) says so, and a long one is cut after 400 rows. Past a hundred files the review
+  reads five pages.
+- **Discussions**: the open ones first, resolved ones and plain comments folded. Each has its notes
+  with authors, a reply box and **Send to agent**; **Send N open to agent** sends all the open ones.
+  A discussion on a line is a link to that file and line of the thread's own changes **when the
+  thread's checkout is on the merge request's source branch** (otherwise it is plain text: the
+  thread's files are not the merge request's). A discussion made on an earlier version of the merge
+  request says so and is not linked to a line that may have moved.
+- **Drafts**: see below.
+
+**To the agent.** Files and discussions go to the thread's agent as one message that begins with the
+merge request (its number, title, link, project, server, branches, head commit) and says whether the
+thread's checkout is on that branch; each note carries the link of the note in GitLab. The message
+says nothing was written to GitLab and that replying there is the user's to confirm. Sending uses the
+plugin's ordinary `threads.send`.
+
+**Writing: drafts, then a confirmation.** A comment on a line, a general comment and a reply are
+drafts: they are kept on your machine (the plugin's storage, per thread and merge request, so they
+outlive a restart) and nothing is sent to GitLab. To comment on a line, pick the file, give the
+number from the diff's left (removed line) or right (added or unchanged line) column, choose the
+column and write the comment; a line that is not in the diff is refused, because GitLab takes
+comments only on changed lines and the ones around them. **Review and post N to GitLab…** lists
+exactly what will be written, to which merge request, on which server and as which user; only **Post
+to GitLab** sends it. Drafts are posted one by one in order; the first failure stops the rest and
+keeps them.
+
+**When the branch moves.** A line comment is anchored to the merge request's head commit (and to the
+text of its line). Before posting the plugin reads the merge request once more; if it has new commits
+(or is no longer open) nothing is posted: the review is refreshed, each draft follows its line's text
+to where it is now, and you confirm again. A draft whose line is no longer in the diff is marked
+*outdated* and cannot be posted on a line; make it a general comment that quotes the line, or delete
+it. The same re-anchoring happens whenever the review is refreshed.
+
+**Token scope.** Reading needs `read_api`; posting needs `api`. A token with only `read_api` can
+review and draft but not post: the panel says so and the post button is withheld. (GitLab before 15.5
+does not tell a token's scopes; the plugin then lets you try and shows GitLab's refusal.) A refused
+write (401 or 403) says the token needs the `api` scope and a role that may comment; the drafts are
+kept.
+
+**Self-hosted GitLab.** The review uses only the REST API v4 under the instance's URL. The files come
+from `/merge_requests/:iid/diffs` (GitLab 15.7 and later) and fall back to `/changes` on older ones.
+
 ## Permissions
 
 `gitlab` is an ordinary plugin with no privileges; its manifest asks for:
 
 | permission | why |
 | --- | --- |
-| `threads` | `threads.get`: the folder a thread works in and whether it is busy or archived; `threads.send`: the watch's message to a watched thread. It never starts a thread. |
-| `kv` | the watches, kept across restarts |
+| `threads` | `threads.get`: the folder a thread works in and whether it is busy or archived; `threads.send`: the watch's message to a watched thread and what you send from a review. It never starts a thread. |
+| `kv` | the watches and the review's drafts, kept across restarts |
 | `process = ["git"]` | the branch and the remote of that folder |
 | `secrets = ["GITLAB_*"]` | the tokens: `GITLAB_TOKEN` and the other names starting with `GITLAB_` |
 | `http = ["https://*", "http://*"]` | the API of whatever server the user names; plain http only for one named with `http://` |
@@ -169,3 +227,12 @@ How plugins get secrets and send requests is in [Writing a plugin](plugins.md#se
   only the panel does. It does not tell of pipeline that recover, approvals, new commits or edited
   remarks, nor of GitLab's "changes requested" reviews (only notes count).
 - Past the first hundred discussions the watch does not see a note.
+- The review is for merge requests that are open; it does not resolve or reopen discussions, approve
+  or merge, and does not edit or delete notes. Comments are on lines of the diff (one line, not a
+  range) or on the merge request as a whole. Comments on image or binary diffs are not offered.
+- Files and discussions are handed to the agent as a message; they do not become the line comments
+  of the thread's own diff (those are anchored to the thread's checkout, which need not be the merge
+  request).
+- Discussions on more than five hundred notes and merge requests of more than five hundred changed
+  files are read only in part.
+- Drafts of an archived thread stay in the plugin's storage.

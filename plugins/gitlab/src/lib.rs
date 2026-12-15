@@ -14,20 +14,74 @@
 
 mod client;
 mod merge_requests;
+mod review;
 
 use qcc_forge::{Tracker, instances, tracker};
 use qcc_plugin_sdk::prelude::*;
 
 use client::FORGE;
 use merge_requests::MergeRequests;
+use review::{Env, Review};
 
 struct Gitlab {
     merge_requests: Tracker<MergeRequests>,
+    review: Review,
 }
 
 impl Default for Gitlab {
     fn default() -> Self {
-        Self { merge_requests: Tracker::new(MergeRequests) }
+        Self { merge_requests: Tracker::new(MergeRequests), review: Review::default() }
+    }
+}
+
+impl Gitlab {
+    /// The panel of the thread's merge requests, with a way to open any other one.
+    fn list(&mut self, thread: &str, action: Option<&str>) -> String {
+        let list = match action {
+            Some(action) => self.merge_requests.action_node(thread, action),
+            None => self.merge_requests.render_node(thread),
+        };
+        let open = qcc_plugin_sdk::ui::input(
+            "Review another: 42, !42 or a merge request's link",
+            "Review",
+            format!("{}open-input", review::ACTION),
+        );
+        qcc_plugin_sdk::ui::stack([list, open]).to_json()
+    }
+}
+
+/// The daemon behind the review's [`review::Host`].
+struct Daemon;
+
+impl review::Host for Daemon {
+    fn token(&self, name: &str, thread: &str) -> Result<Option<String>, String> {
+        secrets::get(name, Some(thread))
+    }
+
+    fn send(&mut self, request: qcc_plugin_sdk::http::Request) -> Result<u64, String> {
+        qcc_plugin_sdk::http::send(&request)
+    }
+
+    fn read(&self, key: &str) -> Option<Vec<u8>> {
+        kv::get(key).ok().flatten()
+    }
+
+    fn write(&self, key: &str, value: Option<&[u8]>) {
+        let result = match value {
+            Some(value) => kv::put(key, value),
+            None => kv::remove(key),
+        };
+        if let Err(error) = result {
+            log::warn(format!("cannot keep the review's drafts: {error}"));
+        }
+    }
+
+    fn tell_agent(&self, thread: &str, text: &str) -> Result<(), String> {
+        threads::send(thread, text)
+    }
+
+    fn redraw(&self, thread: &str) {
+        let _ = views::refresh(merge_requests::VIEW, Some(thread));
     }
 }
 
@@ -44,7 +98,7 @@ impl Plugin for Gitlab {
         vec![instances::setting_field(
             &FORGE,
             tracker::SETTING,
-            "Each GitLab: its base URL, and the secret with its token (read_api scope). \
+            "Each GitLab: its base URL, and the secret with its token (read_api scope; api to write review comments). \
              Tokens other than GITLAB_TOKEN must be named GITLAB_…",
         )]
     }
@@ -62,7 +116,9 @@ impl Plugin for Gitlab {
     }
 
     fn on_http_response(&mut self, response: HttpResponse) {
-        let _ = self.merge_requests.on_http_response(response);
+        if let Some(response) = self.merge_requests.on_http_response(response) {
+            let _ = self.review.on_http_response(&mut Daemon, response);
+        }
     }
 
     fn on_timer(&mut self, timer: u64) {
@@ -119,12 +175,28 @@ impl Ui for Gitlab {
 
     fn render(&mut self, request: UiRender) -> Result<String, String> {
         let thread = request.thread.ok_or("the merge requests view belongs to a thread")?;
-        Ok(self.merge_requests.render(&thread))
+        let instances = self.merge_requests.instances().unwrap_or_default();
+        let context = self.merge_requests.context(&thread);
+        let env = Env { instances: &instances, context: context.as_ref() };
+        if let Some(review) = self.review.render(&thread, &env) {
+            return Ok(review.to_json());
+        }
+        Ok(self.list(&thread, None))
     }
 
     fn action(&mut self, action: UiAction) -> Result<String, String> {
         let thread = action.thread.ok_or("the merge requests view belongs to a thread")?;
-        Ok(self.merge_requests.action(&thread, &action.action))
+        let instances = self.merge_requests.instances().unwrap_or_default();
+        let context = self.merge_requests.context(&thread);
+        let env = Env { instances: &instances, context: context.as_ref() };
+        if action.action.starts_with(review::ACTION) {
+            self.review.action(&mut Daemon, &thread, &env, &action.action, action.value.as_deref());
+            return Ok(match self.review.render(&thread, &env) {
+                Some(review) => review.to_json(),
+                None => self.list(&thread, None),
+            });
+        }
+        Ok(self.list(&thread, Some(&action.action)))
     }
 }
 

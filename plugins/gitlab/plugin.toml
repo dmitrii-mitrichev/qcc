@@ -1,6 +1,6 @@
 id = "gitlab"
 name = "GitLab"
-description = "Merge requests of the branch a thread works on, with their pipeline, approvals and open discussions, in the panel beside the thread."
+description = "Merge requests of the branch a thread works on, with their pipeline, approvals and open discussions, in the panel beside the thread; review of a merge request, with comments posted to GitLab only when confirmed."
 version = "0.1.0"
 api = "0.17"
 wasm = "plugin.wasm"
@@ -10,10 +10,10 @@ wasm = "plugin.wasm"
 # merge requests.
 timers = true
 # threads.get, for the folder a thread works in; threads.send, to tell the agent
-# of a thread whose merge request the user asked to watch what happened to it. The
-# plugin never starts a thread.
+# of a thread whose merge request the user asked to watch what happened to it, and
+# what the user hands it from a review. The plugin never starts a thread.
 threads = true
-# The watches, so that they outlive the daemon.
+# The watches and the drafts of a review, so that they outlive the daemon.
 kv = true
 # Refresh after an agent's turn: it may have pushed or opened a merge request. A
 # watched thread gets the news held while its agent worked.
