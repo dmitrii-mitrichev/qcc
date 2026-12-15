@@ -1185,13 +1185,14 @@ impl Changes {
 
 /// Applies everything since the base (commits, uncommitted and new files) to the
 /// source as uncommitted changes, all or nothing. New files are added to a copy of
-/// the worktree's index so its own is left alone. `$1` worktree, `$2` base, `$3`
-/// source; the last output line is the number of files changed.
+/// the worktree's index so its own is left alone; the copy keeps the index's
+/// time, see [`CHECKPOINT_SCRIPT`]. `$1` worktree, `$2` base, `$3` source; the last
+/// output line is the number of files changed.
 const APPLY_SCRIPT: &str = r#"
 set -euo pipefail
 wt=$1; base=$2; src=$3
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
-cp "$(git -C "$wt" rev-parse --path-format=absolute --git-path index)" "$tmp/index"
+cp -p "$(git -C "$wt" rev-parse --path-format=absolute --git-path index)" "$tmp/index"
 GIT_INDEX_FILE="$tmp/index" git -C "$wt" add -A
 GIT_INDEX_FILE="$tmp/index" git -C "$wt" diff --cached --binary --no-color --no-ext-diff --no-renames "$base" >"$tmp/patch"
 if [ ! -s "$tmp/patch" ]; then echo 0; exit 0; fi
@@ -1219,6 +1220,10 @@ if [ -s "$tmp/patch" ]; then git -C "$wt" apply "$tmp/patch"; fi
 /// as a commit on top of `HEAD`, kept by the ref `refs/qcc/checkpoints/$2/<commit>`;
 /// only the latest `$3` checkpoints of a thread are kept. The checkout's index,
 /// branches and files are left alone: the files are added to a copy of the index.
+/// The copy keeps the index's modification time: git trusts an entry whose stat
+/// data matches the file only if the index is newer than the file, and a file
+/// rewritten with the same size within the second the index was written would
+/// otherwise be taken as unchanged and left out.
 /// Refuses when the untracked files take more than `$4` bytes, which are more
 /// likely build output than work. The last output line is the commit.
 const CHECKPOINT_SCRIPT: &str = r#"
@@ -1236,7 +1241,7 @@ if [ "$size" -gt "$max" ]; then
 fi
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 index=$(git -C "$top" rev-parse --path-format=absolute --git-path index)
-if [ -f "$index" ]; then cp "$index" "$tmp/index"; fi
+if [ -f "$index" ]; then cp -p "$index" "$tmp/index"; fi
 export GIT_INDEX_FILE="$tmp/index"
 git -C "$top" add -A
 tree=$(git -C "$top" write-tree)
@@ -1649,6 +1654,65 @@ mod tests {
             panic!("a missing checkpoint was accepted");
         };
         assert_eq!(message, "checkpoint c0ffee000000 is no longer in /src/app");
+    }
+
+    /// Runs `script` with bash the way the plugin does, in a scratch repository
+    /// isolated from the configuration of whoever runs the tests.
+    fn sh(dir: &std::path::Path, script: &str, args: &[&str]) -> String {
+        let output = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(script)
+            .arg("qcc")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.invalid")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.invalid")
+            .output()
+            .expect("bash runs");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{script}: {stderr}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// A file rewritten with the same size in the second its index was written
+    /// looks unchanged by its stat data; git tells it apart only because the
+    /// index is no older than the file. The checkpoint's copy of the index must
+    /// stay that old, or the edit is left out of the checkpoint.
+    #[test]
+    fn a_checkpoint_sees_an_edit_made_in_the_second_the_index_was_written() {
+        let dir = std::env::temp_dir().join(format!(
+            "qcc-checkpoint-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_arg = dir.to_str().unwrap();
+        // The same second for the checkout, the edit and the index; ctime cannot
+        // be set back, so it is left out of the comparison.
+        let setup = r#"
+set -euo pipefail
+t=@1700000000
+git init --quiet --initial-branch main
+git config core.trustctime false
+printf 'one\n' >a.txt; touch -d "$t" a.txt
+git add a.txt; git commit --quiet -m one
+printf 'two\n' >a.txt; touch -d "$t" a.txt
+touch -d "$t" .git/index
+"#;
+        sh(&dir, setup, &[]);
+
+        let max = CHECKPOINT_MAX_UNTRACKED_BYTES.to_string();
+        let out = sh(&dir, CHECKPOINT_SCRIPT, &[dir_arg, "thr_1", "100", &max]);
+        let commit = out.lines().last().unwrap().trim();
+        assert_eq!(sh(&dir, &format!("git show {commit}:a.txt"), &[]), "two\n");
+        // The checkout's own index is as it was, and git sees the edit too.
+        assert_eq!(sh(&dir, "git status --porcelain", &[]), " M a.txt\n");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
