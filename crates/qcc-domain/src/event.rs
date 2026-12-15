@@ -275,6 +275,42 @@ pub enum EventPayload {
     #[serde(rename = "thread/reset")]
     ConversationReset,
 
+    /// The user took the thread back to the end of an earlier turn: its next session
+    /// is made from `provider_session` at `point`, so the agent knows the
+    /// conversation up to that turn and nothing after. The turns after it stay in the
+    /// journal, marked as rewound (those whose `turn/completed` comes after `turn_seq`).
+    #[serde(rename = "thread/rewound")]
+    ThreadRewound {
+        turn_id: TurnId,
+        /// Its place among the thread's ended turns, from 1.
+        number: u32,
+        /// The sequence number of its `turn/completed`.
+        turn_seq: u64,
+        provider_session: String,
+        point: String,
+        /// Where the conversation stood before, for undoing the rewind.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous_session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        previous_fork_at: Option<String>,
+        /// The files went back too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<RestoredFiles>,
+    },
+
+    /// The rewind recorded at `rewind_seq` was undone: the conversation is again where it
+    /// stood before it, and with `files`, so are the files.
+    #[serde(rename = "thread/rewind-undone")]
+    RewindUndone {
+        rewind_seq: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        provider_session: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fork_at: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        files: Option<RestoredFiles>,
+    },
+
     /// The MCP servers of the session and how each is doing: the whole list, which
     /// replaces the one before. Empty when a new session starts.
     #[serde(rename = "mcp/servers")]
@@ -319,4 +355,18 @@ pub enum EventPayload {
 
     #[serde(rename = "provider/unhandled")]
     ProviderUnhandled { payload: Value },
+}
+
+/// The files of a thread's directory put back from a checkpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RestoredFiles {
+    /// The environment that saved both checkpoints and restored the files.
+    pub environment: String,
+    /// The checkpoint whose files the directory has now.
+    pub restored: String,
+    /// The files as they were just before, saved as a checkpoint: what undoing
+    /// puts back.
+    pub saved: String,
+    /// How many files changed, were deleted or came back.
+    pub changed: u32,
 }

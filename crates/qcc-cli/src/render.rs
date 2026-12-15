@@ -728,6 +728,19 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
             false => format!("(MCP servers off: {})", disabled.join(", ")),
         },
         EventPayload::ConversationReset => "── a new conversation ──".to_owned(),
+        EventPayload::ThreadRewound { number, files, .. } => match files {
+            Some(files) => format!(
+                "── rewound to turn {number}, with the files ({} changed; the files before: \
+                 checkpoint {}) ──",
+                files.changed,
+                short_commit(&files.saved)
+            ),
+            None => format!("── rewound to turn {number} ──"),
+        },
+        EventPayload::RewindUndone { files, .. } => match files {
+            Some(_) => "── rewind undone, with the files ──".to_owned(),
+            None => "── rewind undone ──".to_owned(),
+        },
         EventPayload::ContextCompacted { compaction } => {
             let why = if compaction.automatic { "the agent compacted its context" } else { "context compacted" };
             match (compaction.tokens_before, compaction.tokens_after) {
@@ -879,4 +892,8 @@ fn questions_prompt(
         )),
     }
     lines.join("\n")
+}
+
+fn short_commit(commit: &str) -> &str {
+    commit.get(..12).unwrap_or(commit)
 }

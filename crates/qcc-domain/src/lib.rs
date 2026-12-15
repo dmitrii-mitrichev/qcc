@@ -38,8 +38,11 @@ pub use automation::{
 pub use comment::{CommentAuthor, DiffSide, LineComment};
 pub use context::{ContextCategory, ContextEntry, ContextKind, ContextUsage};
 pub use delta::{Compaction, Delta, ItemKey, TextChannel};
-pub use event::{EventPayload, InputOrigin, ThreadEvent, UserInput};
-pub use fork::{TurnCheckpoint, TurnRecord, fork_blocker, turns};
+pub use event::{EventPayload, InputOrigin, RestoredFiles, ThreadEvent, UserInput};
+pub use fork::{
+    HasSeq, History, TurnCheckpoint, TurnRecord, UndoableRewind, fork_blocker, history,
+    mark_rewound, rewind_blocker, turns, undone_rewinds,
+};
 pub use ids::{
     AutomationId, CommentId, InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId,
 };

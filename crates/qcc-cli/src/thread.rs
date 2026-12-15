@@ -6,25 +6,26 @@ use anyhow::{Context as _, bail};
 use clap::Subcommand;
 use qcc_client::protocol::jsonrpc::codes;
 use qcc_client::protocol::methods::{
-    Delivery, Empty, FileContent, MessageContext, NewAttachment, SendMode, SettingsGet, SkillList,
-    StopMode, ThreadArchiveParams, ThreadCancelResume, ThreadCancelResumeParams, ThreadChanges,
-    ThreadChangesParams, ThreadCompact, ThreadCompactParams, ThreadDeliver, ThreadDeliverParams,
-    ThreadDiff, ThreadDiffParams, ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams,
-    ThreadIsolate, ThreadIsolateParams, ThreadList, ThreadListDir, ThreadListDirParams,
-    ThreadListParams, ThreadPaths, ThreadPathsParams, ThreadReadFile, ThreadReadFileParams,
-    ThreadRename, ThreadRenameParams, ThreadReset, ThreadResetParams, ThreadSearch,
-    ThreadSearchParams, ThreadSend, ThreadSendParams, ThreadSetAgent, ThreadSetAgentParams,
-    ThreadSetAutoResume, ThreadSetAutoResumeParams, ThreadSetMcp, ThreadSetMcpParams,
-    ThreadSetMode, ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
-    ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams,
-    ThreadStop, ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
+    Delivery, Empty, FileContent, MessageContext, NewAttachment, RewindPreview, SendMode,
+    SettingsGet, SkillList, StopMode, ThreadArchiveParams, ThreadCancelResume,
+    ThreadCancelResumeParams, ThreadChanges, ThreadChangesParams, ThreadCompact,
+    ThreadCompactParams, ThreadDeliver, ThreadDeliverParams, ThreadDiff, ThreadDiffParams,
+    ThreadFork, ThreadForkParams, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadIsolateParams,
+    ThreadList, ThreadListDir, ThreadListDirParams, ThreadListParams, ThreadPaths,
+    ThreadPathsParams, ThreadReadFile, ThreadReadFileParams, ThreadRename, ThreadRenameParams,
+    ThreadReset, ThreadResetParams, ThreadRewind, ThreadRewindParams, ThreadRewindPreview,
+    ThreadSearch, ThreadSearchParams, ThreadSend, ThreadSendParams, ThreadSetAgent,
+    ThreadSetAgentParams, ThreadSetAutoResume, ThreadSetAutoResumeParams, ThreadSetMcp,
+    ThreadSetMcpParams, ThreadSetMode, ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams,
+    ThreadSetProject, ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn,
+    ThreadSpawnParams, ThreadStop, ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
     ThreadUnqueueParams, ThreadWait, ThreadWaitParams, TurnFiles,
 };
 use qcc_client::protocol::paths;
 use qcc_client::{Client, EventStream};
 use qcc_domain::{
-    ChangeScope, CommentId, DeliverMode, EventPayload, PermissionMode, ProviderId, ThreadEvent,
-    ThreadId, ThreadState, ThreadStatus, TurnId, TurnStatus,
+    ChangeKind, ChangeScope, ChangedFile, CommentId, DeliverMode, EventPayload, PermissionMode,
+    ProviderId, ThreadEvent, ThreadId, ThreadState, ThreadStatus, TurnId, TurnStatus,
 };
 use serde::Serialize;
 
@@ -249,6 +250,29 @@ pub(crate) enum ThreadCommand {
         /// Stream the fork's events until its first turn settles.
         #[arg(long, requires = "prompt")]
         follow: bool,
+    },
+    /// Take a thread back to the end of one of its turns, in place: its agent goes on
+    /// from there and forgets the turns after it, which stay in the timeline marked
+    /// as rewound. With `--files`, the files of its directory are put back as they
+    /// stood after the turn, from the checkpoint `qcc thread turns` shows; the files
+    /// as they are are saved as a checkpoint first, so `--undo` can put them back.
+    /// Files git ignores are left alone. Refused while a turn runs.
+    Rewind {
+        thread: String,
+        /// The turn to go back to: its number in `qcc thread turns`, or its id.
+        #[arg(required_unless_present = "undo", conflicts_with = "undo")]
+        turn: Option<String>,
+        /// Put the files back too.
+        #[arg(long, conflicts_with = "undo")]
+        files: bool,
+        /// Undo the latest rewind, files included if it put them back; possible until
+        /// the next turn starts.
+        #[arg(long)]
+        undo: bool,
+        /// Only show what would happen: the turns the agent would forget and the
+        /// files that would change.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Show what the agent's context window holds, part by part, as it last said;
     /// for agents that do not break it down, only how full it is.
@@ -800,16 +824,7 @@ pub(crate) async fn run(
             let thread_id = ThreadId::new(thread);
             let turn_id = match turn {
                 None => None,
-                Some(turn) if turn.parse::<u32>().is_ok() => {
-                    let number: u32 = turn.parse()?;
-                    let params = ThreadTurnsParams { thread_id: thread_id.clone() };
-                    let turns = client.call::<ThreadTurns>(params).await?.turns;
-                    match turns.into_iter().find(|summary| summary.number == number) {
-                        Some(summary) => Some(summary.turn_id),
-                        None => bail!("thread {thread_id} has no ended turn {number}"),
-                    }
-                }
-                Some(turn) => Some(TurnId::new(turn)),
+                Some(turn) => Some(turn_id(client, &thread_id, turn).await?),
             };
             let environment = match (env, same_dir) {
                 (Some(env), _) => Some(env),
@@ -838,6 +853,41 @@ pub(crate) async fn run(
                 print_json(&result)?;
             } else {
                 out(result.thread.id.as_str());
+            }
+        }
+
+        ThreadCommand::Rewind { thread, turn, files, undo, dry_run } => {
+            let thread_id = ThreadId::new(thread);
+            let turn_id = match turn {
+                None => None,
+                Some(turn) => Some(turn_id(client, &thread_id, turn).await?),
+            };
+            let params = ThreadRewindParams { thread_id, turn_id, files, undo };
+            if dry_run {
+                let preview = client.call::<ThreadRewindPreview>(params).await?;
+                if json {
+                    print_json(&preview)?;
+                } else {
+                    out(render_rewind_preview(&preview, undo));
+                }
+                let blocked = preview.blocker.is_some();
+                return Ok(if blocked { ExitCode::FAILURE } else { ExitCode::SUCCESS });
+            }
+            let result = client.call::<ThreadRewind>(params).await?;
+            if json {
+                print_json(&result)?;
+            } else {
+                for file in &result.files {
+                    out(render_restored_file(file));
+                }
+                if let Some(saved) = &result.saved {
+                    let short = saved.get(..12).unwrap_or(saved);
+                    out(format!(
+                        "the files as they were before are kept in checkpoint {short}; \
+                         `qcc thread rewind {} --undo` puts them back",
+                        result.thread.id
+                    ));
+                }
             }
         }
 
@@ -1270,6 +1320,62 @@ fn parse_state(text: &str) -> anyhow::Result<ThreadState> {
     })
 }
 
+/// A turn by its number in `qcc thread turns`, or by its id.
+async fn turn_id(client: &Client, thread_id: &ThreadId, turn: String) -> anyhow::Result<TurnId> {
+    let Ok(number) = turn.parse::<u32>() else {
+        return Ok(TurnId::new(turn));
+    };
+    let params = ThreadTurnsParams { thread_id: thread_id.clone() };
+    let turns = client.call::<ThreadTurns>(params).await?.turns;
+    match turns.into_iter().find(|summary| summary.number == number) {
+        Some(summary) => Ok(summary.turn_id),
+        None => bail!("thread {thread_id} has no ended turn {number}"),
+    }
+}
+
+fn render_restored_file(file: &ChangedFile) -> String {
+    let what = match file.kind {
+        ChangeKind::Added => "comes back",
+        ChangeKind::Deleted => "is removed",
+        ChangeKind::Modified | ChangeKind::Untracked => "changes",
+    };
+    format!("{what:<10}  {}", file.path)
+}
+
+fn render_rewind_preview(preview: &RewindPreview, undo: bool) -> String {
+    if let Some(why) = &preview.blocker {
+        return format!("cannot rewind: {why}");
+    }
+    let mut lines = vec![if undo {
+        format!(
+            "undoing the rewind to turn {}: the agent gets back {} later turn(s)",
+            preview.number, preview.later_turns
+        )
+    } else {
+        format!(
+            "back to turn {}: the agent forgets the {} turn(s) after it",
+            preview.number, preview.later_turns
+        )
+    }];
+    if let Some(why) = &preview.files_blocker {
+        lines.push(format!("the files cannot be put back: {why}"));
+    } else if let (Some(checkpoint), Some(cwd)) = (&preview.checkpoint, &preview.cwd) {
+        let short = checkpoint.get(..12).unwrap_or(checkpoint);
+        if preview.files.is_empty() {
+            lines.push(format!("the files in {cwd} are already as in checkpoint {short}"));
+        } else {
+            lines.push(format!("files in {cwd}, from checkpoint {short}:"));
+            lines.extend(
+                preview.files.iter().map(|file| format!("  {}", render_restored_file(file))),
+            );
+        }
+    }
+    for other in &preview.sharing {
+        lines.push(format!("thread {other} works in the same directory too"));
+    }
+    lines.join("\n")
+}
+
 fn render_turn(turn: &qcc_client::protocol::methods::TurnSummary) -> String {
     let status = match turn.status {
         TurnStatus::Completed => "completed",
@@ -1281,13 +1387,18 @@ fn render_turn(turn: &qcc_client::protocol::methods::TurnSummary) -> String {
     if let Some(reply) = &turn.reply {
         line.push_str(&format!("\n     → {reply}"));
     }
+    if turn.rewound {
+        line.push_str("\n     rewound: the agent no longer knows this turn");
+    }
     if let Some(why) = &turn.fork_blocker {
         line.push_str(&format!("\n     cannot fork: {why}"));
+    } else if let Some(why) = &turn.rewind_blocker {
+        line.push_str(&format!("\n     cannot rewind: {why}"));
     }
     match &turn.files {
         Some(TurnFiles::Checkpoint { checkpoint, .. }) => {
             let short = checkpoint.get(..12).unwrap_or(checkpoint);
-            line.push_str(&format!("\n     files: checkpoint {short} (fork --files)"));
+            line.push_str(&format!("\n     files: checkpoint {short} (fork/rewind --files)"));
         }
         Some(TurnFiles::Now { .. }) => {
             line.push_str("\n     files: as they are now (fork --files)");

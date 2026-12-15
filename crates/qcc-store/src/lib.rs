@@ -378,12 +378,25 @@ impl Store {
     }
 
     /// The conversation of a thread since it was last started afresh: messages handed
-    /// to the agent and the agent's settled replies, oldest first. A forked thread's
-    /// conversation begins with the one it was forked from, up to the fork. With
+    /// to the agent and the agent's settled replies, oldest first, without the turns
+    /// rewound away. A forked thread's conversation begins with the one it was forked
+    /// from, up to the fork. With
     /// `last_agent_only`, just the latest reply.
     pub fn transcript(&self, id: &ThreadId, last_agent_only: bool) -> Result<Vec<TranscriptEntry>> {
-        if !last_agent_only {
-            return self.conversation(id, u64::MAX, 0);
+        let rewound: i64 = self.lock().query_row(
+            "SELECT COUNT(*) FROM events WHERE thread_id = ?1 AND \
+             json_extract(payload, '$.type') = 'thread/rewound'",
+            [id.as_str()],
+            |row| row.get(0),
+        )?;
+        // The latest reply of a rewound thread may be one rewound away.
+        if !last_agent_only || rewound > 0 {
+            let conversation = self.conversation(id, u64::MAX, 0)?;
+            if !last_agent_only {
+                return Ok(conversation);
+            }
+            let latest = conversation.into_iter().rev().find(|entry| entry.role == Role::Agent);
+            return Ok(latest.into_iter().collect());
         }
         let sql = format!(
             "SELECT payload FROM events WHERE thread_id = ?1 AND {REPLY} ORDER BY seq DESC LIMIT 1"
@@ -431,18 +444,40 @@ impl Store {
                 |row| row.get(0),
             )?;
             let sql = format!(
-                "SELECT payload FROM events WHERE thread_id = ?1 AND seq > ?2 AND seq <= ?3 AND \
-                 (json_extract(payload, '$.type') = 'input/submitted' OR ({REPLY})) ORDER BY seq"
+                "SELECT seq, payload FROM events WHERE thread_id = ?1 AND seq > ?2 AND seq <= ?3 \
+                 AND (json_extract(payload, '$.type') IN ('input/submitted', 'thread/rewound', \
+                 'thread/rewind-undone') OR ({REPLY})) ORDER BY seq"
             );
             let mut statement = conn.prepare(&sql)?;
             let rows = statement
                 .query_map(rusqlite::params![id.as_str(), reset, until], |row| {
-                    row.get::<_, String>(0)
+                    Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
                 })?;
-            let mut entries = Vec::new();
+            // What was said, each with the rewind that took it out of the conversation.
+            let mut said: Vec<Said> = Vec::new();
+            let mut rewinds = Vec::new();
+            let mut undone = Vec::new();
             for row in rows {
-                entries.extend(transcript_entry(decode(&row?)?));
+                let (seq, payload) = row?;
+                let seq = seq.cast_unsigned();
+                match decode(&payload)? {
+                    EventPayload::ThreadRewound { turn_seq, .. } => rewinds.push((turn_seq, seq)),
+                    EventPayload::RewindUndone { rewind_seq, .. } => undone.push(rewind_seq),
+                    payload => said.extend(transcript_entry(payload).map(|entry| Said {
+                        seq,
+                        entry,
+                        rewound: None,
+                    })),
+                }
             }
+            for (turn, rewind) in rewinds.into_iter().filter(|(_, at)| !undone.contains(at)) {
+                qcc_domain::mark_rewound(&mut said, turn, rewind, |said| &mut said.rewound);
+            }
+            let entries = said
+                .into_iter()
+                .filter(|said| said.rewound.is_none())
+                .map(|said| said.entry)
+                .collect();
             (entries, reset > 0)
         };
         if reset || depth >= MAX_FORK_DEPTH {
@@ -734,6 +769,19 @@ fn save_thread(tx: &Transaction<'_>, thread: &Thread) -> Result<()> {
 /// What counts as the agent's reply in a transcript: a settled agent message.
 const REPLY: &str = "json_extract(payload, '$.type') = 'item/completed' \
                      AND json_extract(payload, '$.item.type') = 'agentMessage'";
+
+/// An entry of a transcript, and the rewind that took it out of the conversation.
+struct Said {
+    seq: u64,
+    entry: TranscriptEntry,
+    rewound: Option<u64>,
+}
+
+impl qcc_domain::HasSeq for Said {
+    fn seq(&self) -> u64 {
+        self.seq
+    }
+}
 
 fn transcript_entry(payload: EventPayload) -> Option<TranscriptEntry> {
     match payload {
@@ -1033,6 +1081,55 @@ mod tests {
         store.append(&engine.record(EventPayload::ConversationReset, 70)).unwrap();
         store.append(&engine.submit_input("fresh".into(), 80)).unwrap();
         assert_eq!(store.transcript(&"f".into(), false).unwrap(), [user("fresh")]);
+    }
+
+    #[test]
+    fn a_rewound_conversation_leaves_out_the_turns_after_the_rewind_until_undone() {
+        let store = Store::open_in_memory().unwrap();
+        let mut supervisor = Supervisor::new(|| Box::new(SequentialMint::default()));
+        let journal = scenario(&mut supervisor);
+        store.append(&journal).unwrap();
+        let id: ThreadId = "a".into();
+        let before = store.transcript(&id, false).unwrap();
+        let last = journal.iter().filter(|e| e.thread_id == id).map(|e| e.seq).max().unwrap();
+        let engine = supervisor.engine(&id).unwrap();
+        store.append(&engine.submit_input("later".into(), 60)).unwrap();
+        let rewound = EventPayload::ThreadRewound {
+            turn_id: qcc_domain::TurnId::new("t"),
+            number: 1,
+            turn_seq: last,
+            provider_session: "s".into(),
+            point: "1".into(),
+            previous_session: None,
+            previous_fork_at: None,
+            files: None,
+        };
+        let events = engine.record(rewound, 70);
+        let rewind = events[0].seq;
+        store.append(&events).unwrap();
+        assert_eq!(store.transcript(&id, false).unwrap(), before);
+        assert_eq!(
+            store.transcript(&id, true).unwrap(),
+            before
+                .iter()
+                .rev()
+                .find(|entry| entry.role == Role::Agent)
+                .cloned()
+                .into_iter()
+                .collect::<Vec<_>>()
+        );
+        store.append(&engine.submit_input("instead".into(), 80)).unwrap();
+        let user = |text: &str| TranscriptEntry { role: Role::User, text: text.into() };
+        assert_eq!(store.transcript(&id, false).unwrap().last(), Some(&user("instead")));
+        let undone = EventPayload::RewindUndone {
+            rewind_seq: rewind,
+            provider_session: None,
+            fork_at: None,
+            files: None,
+        };
+        store.append(&engine.record(undone, 90)).unwrap();
+        let all = store.transcript(&id, false).unwrap();
+        assert!(all.contains(&user("later")), "{all:?}");
     }
 
     #[test]

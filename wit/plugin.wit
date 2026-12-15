@@ -12,7 +12,7 @@
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`).
-package qcc:plugin@0.17.0;
+package qcc:plugin@0.18.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -555,8 +555,9 @@ interface types {
     /// user may say where the directory goes and what its branch is called. Those
     /// are never sent to an environment that did not declare this.
     custom-placement: bool,
-    /// It saves the files of a directory as checkpoints (`checkpoint`) and starts a
-    /// new directory from one (`checkpoint` of `environment-prepare`). The daemon
+    /// It saves the files of a directory as checkpoints (`checkpoint`), starts a
+    /// new directory from one (`checkpoint` of `environment-prepare`) and puts one
+    /// back into the directory it was saved in (`restore`). The daemon
     /// saves one before each turn of a thread working in such an environment, or,
     /// if it also inspects directories, in a directory of its own.
     checkpoints: bool,
@@ -1140,6 +1141,17 @@ interface types {
     inspect: bool,
   }
 
+  record environment-restore {
+    thread: thread-id,
+    cwd: string,
+    /// The thread works in `cwd` itself, not in an environment of this plugin.
+    inspect: bool,
+    /// A checkpoint this environment saved for the thread.
+    checkpoint: string,
+    /// Only tell what would change, changing nothing.
+    dry-run: bool,
+  }
+
   record environment-query {
     thread: thread-id,
     cwd: string,
@@ -1190,6 +1202,13 @@ interface types {
     /// branches and its index alone. Answered with `checkpoint-saved`. Only sent to
     /// an environment that declared `checkpoints`.
     checkpoint(environment-checkpoint),
+    /// Put the files of `checkpoint` back into `cwd`: what it holds is written,
+    /// what it does not hold is removed, leaving files the environment does not
+    /// save (ignored by git, for git), the branches and the index alone. All or
+    /// nothing: refused, changing nothing, when the files cannot all be put back.
+    /// Answered with `files-restored`. Only sent to an environment that declared
+    /// `checkpoints`, and only while no agent works in `cwd`.
+    restore(environment-restore),
   }
 
   record environment-call {
@@ -1443,6 +1462,10 @@ interface types {
     /// The id of the checkpoint `checkpoint` saved, for `environment-prepare` to
     /// start a directory from.
     checkpoint-saved(string),
+    /// What `restore` changed, or with `dry-run` would change, relative to the
+    /// files as they are now: `added` comes back, `modified` is overwritten,
+    /// `deleted` is removed.
+    files-restored(list<changed-file>),
     /// A tree of UI nodes, as JSON. A node is an object with a `type` out of a
     /// fixed set (`stack`, `row`, `heading`, `text`, `markdown`, `code`, `badge`,
     /// `keyValues`, `table`, `button`, `input`, `select`, `switch`, `tabs`, `form`,

@@ -609,7 +609,8 @@ another agent taking over) starts with the conversation it was forked from.
 ### Going back to the files of a turn
 
 Before each turn but the first, the thread's environment saves its files as a **checkpoint**, so
-a fork can start with the files as they stood after any earlier turn: `qcc thread fork <id> <turn>
+a fork can start with the files as they stood after any earlier turn, and a
+[rewind](#rewinding-a-thread) can put them back in the thread's own directory: `qcc thread fork <id> <turn>
 --files`, or **Restore the files as they were after this reply** in the app's fork dialog.
 `thread turns` shows which turns have one (`files: checkpoint …`); for the latest turn, while no
 turn runs, the files as they are now are saved when the fork is made.
@@ -637,6 +638,50 @@ ACP agents (opencode, Antigravity), or a turn without a point to fork from — t
 could fork, or a turn in which the agent said nothing. Claude Code's `--resume-session-at` is not
 in its `--help`; should a later version drop it, the fork fails with Claude's error rather than
 starting without the conversation.
+
+## Rewinding a thread
+
+When an agent went the wrong way, take the thread itself back to an earlier reply instead of
+forking it: the same thread goes on from there, in the same directory.
+
+```sh
+qcc thread rewind <thread-id> <turn> [--files] [--dry-run]   # turn: its number in `thread turns`, or its id
+qcc thread rewind <thread-id> --undo [--dry-run]
+```
+
+In the app: **Rewind here** beside a reply (shown on hover, next to the copy button and the **…**
+menu, where **Rewind the thread to here…** is too). The dialog says how many turns the agent
+forgets and, when a checkpoint holds the files as they stood after that reply, lists every file
+that would be overwritten, deleted or brought back, with a box to put the files back too.
+
+- **The conversation.** The thread's next session is made from the session of that turn at its
+  end, the way a fork's is (`--resume-session-at` for Claude Code), so the agent knows the
+  conversation up to that reply and nothing after. The live session, if any, is released first.
+  The later turns stay in the timeline: a **Rewound to turn N** mark folds them (**Show the
+  rewound turns** brings them back, dimmed), and `thread turns` marks them `rewound`; the
+  transcript and the conversation told to a new agent leave them out. A rewound turn can be gone
+  back to as well: its session is still there.
+- **The files** (`--files`, or the box). The files of the thread's directory are put back from the
+  checkpoint saved before the next turn (see [Going back to the files of a
+  turn](#going-back-to-the-files-of-a-turn)): files it holds are written, files it does not are
+  deleted. Before anything is written, the files as they are now — whatever you changed since the
+  reply included — are saved as a checkpoint of their own. All or nothing: if the files cannot all
+  be put back, nothing changes. Files git ignores and anything outside the git checkout are not
+  touched; nor are your branches, commits, `HEAD` or staged changes (what was staged stays staged,
+  so `git status` may show it against the restored file). The latest reply has no checkpoint after
+  it, so only the conversation can go back to it.
+- **Undo.** Until the next turn starts, **Undo rewind** on the mark (or `--undo`) puts the
+  conversation back where it was and, if the rewind put the files back, the files too, from the
+  checkpoint saved just before. After a turn, the saved files are still in that checkpoint: `qcc
+  thread events` prints it on the rewind's line, and a fork with the files can start from it.
+- **When it is refused.** While a turn runs or the thread waits for an answer (stop it first);
+  when the files are asked for and another thread is working in the same directory; for an agent
+  that cannot fork (ACP agents — opencode, Antigravity — only to their latest reply); for a reply
+  from before the conversation was started afresh, before the thread moved into a worktree, or by
+  another agent than the thread has now — fork from it instead. Other threads in the same
+  directory that are idle are named in the dialog: their agents will find the files changed.
+- Plugins see the thread as before: its branch, directory and worktree stay; only the files in it
+  change.
 
 ## What the context is made of
 

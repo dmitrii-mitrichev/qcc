@@ -733,21 +733,7 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
             Outcome::EnvironmentChanges(EnvironmentChanges {
                 branch: changes.branch,
                 base: changes.base,
-                files: changes
-                    .files
-                    .into_iter()
-                    .map(|file| ChangedFile {
-                        path: file.path,
-                        kind: match file.kind {
-                            wit::ChangeKind::Added => ChangeKind::Added,
-                            wit::ChangeKind::Modified => ChangeKind::Modified,
-                            wit::ChangeKind::Deleted => ChangeKind::Deleted,
-                            wit::ChangeKind::Untracked => ChangeKind::Untracked,
-                        },
-                        additions: file.additions,
-                        deletions: file.deletions,
-                    })
-                    .collect(),
+                files: changes.files.into_iter().map(changed_file).collect(),
                 revisions: changes
                     .revisions
                     .into_iter()
@@ -761,6 +747,9 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
         }
         wit::Outcome::EnvironmentDelivered(summary) => Outcome::EnvironmentDelivered(summary),
         wit::Outcome::CheckpointSaved(checkpoint) => Outcome::CheckpointSaved(checkpoint),
+        wit::Outcome::FilesRestored(files) => {
+            Outcome::FilesRestored(files.into_iter().map(changed_file).collect())
+        }
         wit::Outcome::EnvironmentDiff(diff) => {
             Outcome::EnvironmentDiff { diff: diff.diff, truncated: diff.truncated }
         }
@@ -1083,9 +1072,32 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                             inspect,
                         })
                     }
+                    EnvironmentRequest::Restore { thread, cwd, inspect, checkpoint, dry_run } => {
+                        wit::EnvironmentRequest::Restore(wit::EnvironmentRestore {
+                            thread: thread.0,
+                            cwd,
+                            inspect,
+                            checkpoint,
+                            dry_run,
+                        })
+                    }
                 },
             })
         }
+    }
+}
+
+fn changed_file(file: wit::ChangedFile) -> ChangedFile {
+    ChangedFile {
+        path: file.path,
+        kind: match file.kind {
+            wit::ChangeKind::Added => ChangeKind::Added,
+            wit::ChangeKind::Modified => ChangeKind::Modified,
+            wit::ChangeKind::Deleted => ChangeKind::Deleted,
+            wit::ChangeKind::Untracked => ChangeKind::Untracked,
+        },
+        additions: file.additions,
+        deletions: file.deletions,
     }
 }
 

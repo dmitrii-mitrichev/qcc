@@ -1,8 +1,8 @@
-//! The turns of a thread as places to fork it from: what each turn ended at, in
-//! which provider session, whether a later turn of that session followed, and
-//! which checkpoint holds the files as they stood after it.
+//! The turns of a thread as places to fork it from or rewind it to: what each turn
+//! ended at, in which provider session, whether a later turn of that session
+//! followed, and which checkpoint holds the files as they stood after it.
 
-use crate::event::{EventPayload, ThreadEvent};
+use crate::event::{EventPayload, RestoredFiles, ThreadEvent};
 use crate::ids::{ItemId, ProviderId, TurnId};
 use crate::item::ItemShape;
 use crate::provider::{ForkSupport, ProviderCapabilities};
@@ -29,6 +29,36 @@ pub struct TurnRecord {
     pub latest: bool,
     /// The files as they stood after it: the checkpoint saved before the next turn.
     pub checkpoint: Option<TurnCheckpoint>,
+    /// The sequence number of the rewind that took the thread back to before it,
+    /// unless that was undone.
+    pub rewound: Option<u64>,
+    /// Which conversation of the thread it belongs to: a new one starts when the
+    /// conversation is started afresh or the thread moves into another directory.
+    pub conversation: u32,
+}
+
+/// What a thread's journal says about its turns.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct History {
+    /// The ended turns, oldest first.
+    pub turns: Vec<TurnRecord>,
+    /// The conversation the thread is in now (see [`TurnRecord::conversation`]).
+    pub conversation: u32,
+    /// The rewind that can be undone now.
+    pub undoable: Option<UndoableRewind>,
+}
+
+/// A rewind that nothing has followed yet: no turn started, and the conversation
+/// was neither rewound again nor started afresh.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UndoableRewind {
+    /// The sequence number of its `thread/rewound`.
+    pub seq: u64,
+    /// The turn it went back to, by its place among the ended turns.
+    pub number: u32,
+    pub previous_session: Option<String>,
+    pub previous_fork_at: Option<String>,
+    pub files: Option<RestoredFiles>,
 }
 
 /// A checkpoint of a thread's files, and the environment that saved it and can
@@ -44,7 +74,16 @@ pub struct TurnCheckpoint {
 type Running = (Option<String>, Option<(ItemId, String)>);
 
 pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
+    history(events).turns
+}
+
+pub fn history(events: &[ThreadEvent]) -> History {
     let mut records: Vec<TurnRecord> = Vec::new();
+    let mut conversation = 0;
+    let mut undoable: Option<UndoableRewind> = None;
+    // An undone rewind was the last thing done to the conversation until it was
+    // undone, so passing over it leaves every turn as the undo left it.
+    let undone = undone_rewinds(events);
     let mut provider = ProviderId::new("");
     let mut session: Option<String> = None;
     let mut waiting: Option<String> = None;
@@ -67,17 +106,49 @@ pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
                 if *next != provider {
                     provider = next.clone();
                     session = None;
+                    undoable = None;
                 }
             }
             EventPayload::ConversationReset | EventPayload::EnvironmentAttached { .. } => {
                 session = None;
+                conversation += 1;
+                undoable = None;
+            }
+            EventPayload::ThreadRewound {
+                turn_seq: seq,
+                number,
+                provider_session,
+                previous_session,
+                previous_fork_at,
+                files,
+                ..
+            } => {
+                session = Some(provider_session.clone());
+                if !undone.contains(&event.seq) {
+                    mark_rewound(&mut records, *seq, event.seq, |record| &mut record.rewound);
+                }
+                undoable = Some(UndoableRewind {
+                    seq: event.seq,
+                    number: *number,
+                    previous_session: previous_session.clone(),
+                    previous_fork_at: previous_fork_at.clone(),
+                    files: files.clone(),
+                });
+            }
+            EventPayload::RewindUndone { provider_session, .. } => {
+                session.clone_from(provider_session);
+                undoable = None;
             }
             EventPayload::InputSubmitted { text, steered: false, .. } => {
                 waiting = Some(text.clone());
             }
             // Saved before the next turn starts: the files the last turn left.
             EventPayload::CheckpointSaved { environment, checkpoint } if running.is_none() => {
-                if let Some(last) = records.last_mut().filter(|last| last.checkpoint.is_none()) {
+                // A rewound turn's files are not what the thread has after the rewind.
+                let last = records.last_mut();
+                if let Some(last) =
+                    last.filter(|last| last.checkpoint.is_none() && last.rewound.is_none())
+                {
                     last.checkpoint = Some(TurnCheckpoint {
                         environment: environment.clone(),
                         checkpoint: checkpoint.clone(),
@@ -85,6 +156,7 @@ pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
                 }
             }
             EventPayload::TurnStarted { .. } => {
+                undoable = None;
                 running = Some((waiting.take(), None));
                 started_in.push(session.clone());
             }
@@ -115,6 +187,8 @@ pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
                     provider: provider.clone(),
                     latest: true,
                     checkpoint: None,
+                    rewound: None,
+                    conversation,
                 });
             }
             _ => {}
@@ -125,7 +199,7 @@ pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
     for (record, start) in records.iter_mut().zip(&starts) {
         record.latest = !started_in[start + 1..].contains(&record.session);
     }
-    records
+    History { turns: records, conversation, undoable }
 }
 
 /// Why a thread cannot be forked from a turn; `None` when it can. `capabilities` are
@@ -151,6 +225,94 @@ pub fn fork_blocker(
     }
     if capabilities.fork == ForkSupport::Latest && !record.latest {
         return Some(format!("{name} forks a conversation only from its latest reply"));
+    }
+    None
+}
+
+/// The sequence numbers of the rewinds that were undone.
+pub fn undone_rewinds(events: &[ThreadEvent]) -> Vec<u64> {
+    events
+        .iter()
+        .filter_map(|event| match &event.payload {
+            EventPayload::RewindUndone { rewind_seq, .. } => Some(*rewind_seq),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Apply the rewind at `rewind` back to the turn that ended at `turn`, to things
+/// ordered by sequence number whose mark `mark` gives: what came after that turn is
+/// rewound now, and what came before it and was rewound only after it (by a rewind
+/// to an earlier turn) is in the conversation again.
+pub fn mark_rewound<T>(
+    things: &mut [T],
+    turn: u64,
+    rewind: u64,
+    mut mark: impl FnMut(&mut T) -> &mut Option<u64>,
+) where
+    T: HasSeq,
+{
+    for thing in things.iter_mut() {
+        let seq = thing.seq();
+        let mark = mark(thing);
+        match *mark {
+            Some(by) if seq <= turn && by > turn => *mark = None,
+            None if seq > turn && seq < rewind => *mark = Some(rewind),
+            _ => {}
+        }
+    }
+}
+
+/// Something in a thread's journal, at a sequence number.
+pub trait HasSeq {
+    fn seq(&self) -> u64;
+}
+
+impl HasSeq for TurnRecord {
+    fn seq(&self) -> u64 {
+        self.seq
+    }
+}
+
+/// Why the thread cannot be rewound to `record`; `None` when it can. `now` is the
+/// thread's history and `provider` its agent now; the rest as for [`fork_blocker`].
+pub fn rewind_blocker(
+    now: &History,
+    record: &TurnRecord,
+    provider: &ProviderId,
+    name: &str,
+    capabilities: Option<&ProviderCapabilities>,
+) -> Option<String> {
+    if record.conversation != now.conversation {
+        return Some(
+            "The conversation was started afresh, or the thread moved into another directory, \
+             after this reply: fork from it instead"
+                .to_owned(),
+        );
+    }
+    if &record.provider != provider {
+        return Some(format!(
+            "The thread works with another agent now; this reply is {}'s: fork from it instead",
+            record.provider
+        ));
+    }
+    // Rewinding makes the next session from the old one at the turn's point, which
+    // is what a fork does.
+    let Some(capabilities) = capabilities else {
+        return Some(format!("No plugin provides {} now", record.provider));
+    };
+    if capabilities.fork == ForkSupport::None || !capabilities.resume {
+        return Some(format!("{name} cannot go back in a conversation"));
+    }
+    if record.point.is_none() || record.session.is_none() {
+        return Some(
+            "This reply has no point to go back to: it came before qcc could fork or rewind, \
+             or the agent did not say where its session stood"
+                .to_owned(),
+        );
+    }
+    if capabilities.fork == ForkSupport::Latest && !record.latest {
+        return Some(format!("{name} can go back only to its latest reply"));
     }
     None
 }
@@ -324,5 +486,107 @@ mod tests {
             .turn(1, "one", Some("p1"))
             .push(EventPayload::TurnStarted { turn_id: TurnId::new("u2") });
         assert!(!turns(&journal.0)[0].latest);
+    }
+
+    fn rewound(seq: u64, number: u32, point: &str) -> EventPayload {
+        EventPayload::ThreadRewound {
+            turn_id: TurnId::new(format!("u{number}")),
+            number,
+            turn_seq: seq,
+            provider_session: "s1".into(),
+            point: point.into(),
+            previous_session: Some("s1".into()),
+            previous_fork_at: None,
+            files: None,
+        }
+    }
+
+    #[test]
+    fn a_rewind_marks_the_turns_after_its_turn_until_it_is_undone() {
+        let mut journal = journal();
+        journal
+            .push(EventPayload::SessionStarted {
+                provider_session: Some("s1".into()),
+                resumed: false,
+            })
+            .turn(1, "one", Some("p1"))
+            .turn(2, "two", Some("p2"))
+            .turn(3, "three", Some("p3"));
+        let second = turns(&journal.0)[1].seq;
+        journal.push(rewound(second, 2, "p2"));
+        let rewind = journal.0.len() as u64;
+        let now = history(&journal.0);
+        let marks: Vec<_> = now.turns.iter().map(|t| t.rewound).collect();
+        assert_eq!(marks, [None, None, Some(rewind)]);
+        assert_eq!(now.undoable.as_ref().map(|u| (u.seq, u.number)), Some((rewind, 2)));
+
+        journal.push(EventPayload::RewindUndone {
+            rewind_seq: rewind,
+            provider_session: Some("s1".into()),
+            fork_at: None,
+            files: None,
+        });
+        let now = history(&journal.0);
+        assert!(now.turns.iter().all(|t| t.rewound.is_none()));
+        assert_eq!(now.undoable, None);
+
+        // A turn after a rewind ends the chance to undo it.
+        journal.push(rewound(second, 2, "p2")).turn(4, "four", Some("p3"));
+        let now = history(&journal.0);
+        assert_eq!(now.undoable, None);
+        assert!(now.turns[2].rewound.is_some());
+        assert_eq!(now.turns[3].rewound, None);
+    }
+
+    #[test]
+    fn a_rewind_to_a_rewound_turn_brings_back_the_turns_before_it() {
+        let mut journal = journal();
+        journal
+            .push(EventPayload::SessionStarted {
+                provider_session: Some("s1".into()),
+                resumed: false,
+            })
+            .turn(1, "one", Some("p1"))
+            .turn(2, "two", Some("p2"))
+            .turn(3, "three", Some("p3"));
+        let seqs: Vec<u64> = turns(&journal.0).iter().map(|t| t.seq).collect();
+        journal.push(rewound(seqs[0], 1, "p1"));
+        journal.push(rewound(seqs[1], 2, "p2"));
+        let marks: Vec<bool> = turns(&journal.0).iter().map(|t| t.rewound.is_some()).collect();
+        assert_eq!(marks, [false, false, true]);
+    }
+
+    #[test]
+    fn a_rewind_is_refused_across_a_new_conversation_or_agent() {
+        let mut journal = journal();
+        journal
+            .push(EventPayload::SessionStarted {
+                provider_session: Some("s1".into()),
+                resumed: false,
+            })
+            .turn(1, "one", Some("p1"))
+            .turn(2, "two", Some("p2"));
+        let any = capabilities(ForkSupport::Any);
+        let latest = capabilities(ForkSupport::Latest);
+        let echo = ProviderId::new("echo");
+        let now = history(&journal.0);
+        assert_eq!(rewind_blocker(&now, &now.turns[0], &echo, "Echo", Some(&any)), None);
+        assert!(
+            rewind_blocker(&now, &now.turns[0], &echo, "Echo", Some(&latest))
+                .unwrap()
+                .contains("latest")
+        );
+        assert!(
+            rewind_blocker(&now, &now.turns[0], &ProviderId::new("x"), "X", Some(&any))
+                .unwrap()
+                .contains("another agent")
+        );
+        journal.push(EventPayload::ConversationReset);
+        let now = history(&journal.0);
+        assert!(
+            rewind_blocker(&now, &now.turns[0], &echo, "Echo", Some(&any))
+                .unwrap()
+                .contains("afresh")
+        );
     }
 }

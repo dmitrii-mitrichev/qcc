@@ -554,6 +554,18 @@ impl Thread {
                 self.handover = false;
                 self.conversations += 1;
             }
+            // The next session is made from the old one at the point rewound to; a
+            // session of its own, so the fork is done once the provider names it.
+            EventPayload::ThreadRewound { provider_session, point, .. } => {
+                self.provider_session = Some(provider_session.clone());
+                self.fork_at = Some(point.clone());
+                self.after_rewind();
+            }
+            EventPayload::RewindUndone { provider_session, fork_at, .. } => {
+                self.provider_session.clone_from(provider_session);
+                self.fork_at.clone_from(fork_at);
+                self.after_rewind();
+            }
             EventPayload::ThreadArchived => self.archived = true,
             _ => {}
         }
@@ -566,6 +578,15 @@ impl Thread {
             self.fork_at = None;
         }
         self.provider_session = Some(session.to_owned());
+    }
+
+    /// What the session knew and planned is not what the conversation it goes on
+    /// with knows.
+    fn after_rewind(&mut self) {
+        self.context = None;
+        self.todos.clear();
+        self.handover = false;
+        self.pending_resume = None;
     }
 
     fn set_environment(&mut self, state: EnvironmentState) {
@@ -899,6 +920,49 @@ mod tests {
             vec![EventPayload::SessionStarted { provider_session: None, resumed: false }],
         );
         assert!(!thread.handover);
+    }
+
+    #[test]
+    fn a_rewind_forks_the_next_session_and_undoing_it_resumes_the_old_one() {
+        let mut thread = thread();
+        thread.provider_session = Some("s1".into());
+        thread.todos = vec![
+            serde_json::from_value(serde_json::json!({
+                "text": "a", "status": "pending"
+            }))
+            .unwrap(),
+        ];
+        apply(
+            &mut thread,
+            vec![EventPayload::ThreadRewound {
+                turn_id: crate::ids::TurnId::new("u1"),
+                number: 1,
+                turn_seq: 3,
+                provider_session: "s1".into(),
+                point: "1".into(),
+                previous_session: Some("s1".into()),
+                previous_fork_at: None,
+                files: None,
+            }],
+        );
+        assert_eq!(
+            (thread.provider_session.as_deref(), thread.fork_at.as_deref()),
+            (Some("s1"), Some("1"))
+        );
+        assert!(thread.todos.is_empty());
+        apply(
+            &mut thread,
+            vec![EventPayload::RewindUndone {
+                rewind_seq: 4,
+                provider_session: Some("s1".into()),
+                fork_at: None,
+                files: None,
+            }],
+        );
+        assert_eq!(
+            (thread.provider_session.as_deref(), thread.fork_at.as_deref()),
+            (Some("s1"), None)
+        );
     }
 
     #[test]

@@ -47,6 +47,7 @@ Create, drive and inspect threads.
 - [`qcc thread reset`](#qcc-thread-reset) — Start the conversation afresh in the same thread: the next message starts a new session. What came before stays in the timeline as an earlier conversation.
 - [`qcc thread turns`](#qcc-thread-turns) — List the turns of a thread that ended, numbered, and whether the thread can be forked from each one.
 - [`qcc thread fork`](#qcc-thread-fork) — Fork a thread from the end of one of its turns: a new thread whose agent goes on from there with the conversation up to it. The thread itself is left as it is. Only the conversation is forked unless `--files` is given; then the fork gets a new directory whose files are as they stood after the turn.
+- [`qcc thread rewind`](#qcc-thread-rewind) — Take a thread back to the end of one of its turns, in place: its agent goes on from there and forgets the turns after it, which stay in the timeline marked as rewound. With `--files`, the files of its directory are put back as they stood after the turn, from the checkpoint `qcc thread turns` shows; the files as they are are saved as a checkpoint first, so `--undo` can put them back. Files git ignores are left alone. Refused while a turn runs.
 - [`qcc thread context`](#qcc-thread-context) — Show what the agent's context window holds, part by part, as it last said; for agents that do not break it down, only how full it is.
 - [`qcc thread compact`](#qcc-thread-compact) — Ask the agent to compact its context: to sum up the conversation so far and go on from the summary. Only for agents that can (`qcc plugin list`).
 - [`qcc thread deliver`](#qcc-thread-deliver) — Bring what a thread did in its worktree back to the directory it was made from: as uncommitted changes, or with --merge as a merge of its branch.
@@ -216,6 +217,20 @@ qcc thread fork [OPTIONS] <THREAD> [TURN]
 - `--files` — Start the fork's files as they stood after the turn, from the checkpoint `qcc thread turns` shows, in a new directory of the environment that saved it. The thread's own directory is left as it is.
 - `--prompt <PROMPT>` — The fork's first message.
 - `--follow` — Stream the fork's events until its first turn settles.
+
+### qcc thread rewind
+
+Take a thread back to the end of one of its turns, in place: its agent goes on from there and forgets the turns after it, which stay in the timeline marked as rewound. With `--files`, the files of its directory are put back as they stood after the turn, from the checkpoint `qcc thread turns` shows; the files as they are are saved as a checkpoint first, so `--undo` can put them back. Files git ignores are left alone. Refused while a turn runs.
+
+```sh
+qcc thread rewind [OPTIONS] <THREAD> [TURN]
+```
+
+- `<THREAD>`
+- `<TURN>` — The turn to go back to: its number in `qcc thread turns`, or its id.
+- `--files` — Put the files back too.
+- `--undo` — Undo the latest rewind, files included if it put them back; possible until the next turn starts.
+- `--dry-run` — Only show what would happen: the turns the agent would forget and the files that would change.
 
 ### qcc thread context
 

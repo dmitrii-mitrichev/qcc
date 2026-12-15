@@ -49,6 +49,8 @@ fn generate() -> String {
         .method::<ThreadReset>()
         .method::<ThreadTurns>()
         .method::<ThreadFork>()
+        .method::<ThreadRewind>()
+        .method::<ThreadRewindPreview>()
         .method::<ThreadCompact>()
         .method::<SkillList>()
         .method::<SkillRead>()

@@ -99,15 +99,16 @@ pub use bindings::qcc::plugin::{
 };
 
 use types::{
-    AgentCommand, AgentSkill, Attachment, CommandCall, CommandInfo, CommandResult, Contribution,
-    Delta, EnvironmentChanges, EnvironmentCheckpoint, EnvironmentDeliver, EnvironmentDiff,
-    EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove, EnvironmentRequest,
-    Event, HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo,
-    NativeMemoryRead, NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels,
-    ProviderRequest, SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField,
-    SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
-    TokenUsage, TranscribeRequest, TranscriberStatus, TranscriptionRequest, TurnBoundary,
-    TurnEnded, TurnStatus, UiAction, UiItem, UiRender, UiRequest, UiViewInfo,
+    AgentCommand, AgentSkill, Attachment, ChangedFile, CommandCall, CommandInfo, CommandResult,
+    Contribution, Delta, EnvironmentChanges, EnvironmentCheckpoint, EnvironmentDeliver,
+    EnvironmentDiff, EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove,
+    EnvironmentRequest, EnvironmentRestore, Event, HttpResponse, InteractionAnswer,
+    InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport,
+    OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionContext,
+    SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
+    ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
+    TranscriberStatus, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
+    UiRender, UiRequest, UiViewInfo,
 };
 
 /// Everything a plugin usually needs.
@@ -288,6 +289,15 @@ pub trait Environment {
     fn checkpoint(&mut self, request: EnvironmentCheckpoint) -> Result<Reply<String>, String> {
         let _ = request;
         Err("this environment saves no checkpoints".into())
+    }
+
+    /// Put the files of a checkpoint back into the directory, or with `dry_run`
+    /// only tell what would change; all or nothing. Only asked of an environment
+    /// whose info declares `checkpoints`. Answer a deferred call with
+    /// [`Outcome::FilesRestored`].
+    fn restore(&mut self, request: EnvironmentRestore) -> Result<Reply<Vec<ChangedFile>>, String> {
+        let _ = request;
+        Err("this environment cannot restore checkpoints".into())
     }
 }
 
@@ -803,6 +813,9 @@ pub mod __private {
                         .map(|r| reply(r, Outcome::EnvironmentDelivered)),
                     EnvironmentRequest::Checkpoint(request) => {
                         environment.checkpoint(request).map(|r| reply(r, Outcome::CheckpointSaved))
+                    }
+                    EnvironmentRequest::Restore(request) => {
+                        environment.restore(request).map(|r| reply(r, Outcome::FilesRestored))
                     }
                 }
             }

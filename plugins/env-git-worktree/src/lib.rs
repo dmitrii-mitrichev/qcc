@@ -241,6 +241,7 @@ impl Worktrees {
                 Answer::Changes(changes) => Outcome::EnvironmentChanges(changes),
                 Answer::Delivered(summary) => Outcome::EnvironmentDelivered(summary),
                 Answer::Checkpoint(commit) => Outcome::CheckpointSaved(commit),
+                Answer::Restored(files) => Outcome::FilesRestored(files),
                 Answer::Diff { diff, truncated } => {
                     Outcome::EnvironmentDiff(EnvironmentDiff { diff, truncated })
                 }
@@ -329,6 +330,12 @@ impl Environment for Worktrees {
             request.thread.clone(),
             Job::Checkpoint(jobs::Checkpoint::new(dir, request.thread)),
         )
+    }
+
+    fn restore(&mut self, request: EnvironmentRestore) -> Result<Reply<Vec<ChangedFile>>, String> {
+        let dir = if request.inspect { request.cwd } else { known(&request.thread)?.worktree };
+        let job = jobs::Restore::new(dir, request.checkpoint, !request.dry_run);
+        self.begin(request.thread, Job::Restore(job))
     }
 }
 

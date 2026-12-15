@@ -224,6 +224,7 @@ pub enum Answer {
     },
     Delivered(String),
     Checkpoint(String),
+    Restored(Vec<ChangedFile>),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -242,6 +243,7 @@ pub enum Job {
     Deliver(Deliver),
     Inspect(Inspect),
     Checkpoint(Checkpoint),
+    Restore(Restore),
 }
 
 impl Job {
@@ -254,6 +256,7 @@ impl Job {
             Self::Deliver(job) => job.start(),
             Self::Inspect(job) => job.start(),
             Self::Checkpoint(job) => job.start(),
+            Self::Restore(job) => job.start(),
         }
     }
 
@@ -266,6 +269,7 @@ impl Job {
             Self::Deliver(job) => job.on_exit(tag, exit),
             Self::Inspect(job) => job.on_exit(tag, exit),
             Self::Checkpoint(job) => job.on_exit(tag, exit),
+            Self::Restore(job) => job.on_exit(tag, exit),
         }
     }
 }
@@ -1304,6 +1308,122 @@ impl Checkpoint {
     }
 }
 
+/// Puts the files of checkpoint `$2` back into the checkout of `$1`, or with `$3`
+/// not `1` only tells what would change. The files as they are now are added to a
+/// copy of the index, as for a checkpoint, and the difference between that tree
+/// and the checkpoint's is applied to the files with `git apply`, which writes
+/// nothing unless all of it applies. The index, `HEAD`, the branches and files git
+/// ignores are left alone. Prints `git diff --name-status -z` from now to the
+/// checkpoint, a `\0--numstat--\0` line, then `--numstat -z`; `$4` is the most the
+/// untracked files may take, in bytes.
+const RESTORE_IN_PLACE_SCRIPT: &str = r#"
+set -euo pipefail
+dir=$1; checkpoint=$2; apply=$3; max=$4
+top=$(git -C "$dir" rev-parse --show-toplevel)
+target=$(git -C "$top" rev-parse --verify --quiet "$checkpoint^{tree}") || {
+  echo "checkpoint ${checkpoint:0:12} is no longer in $top" >&2; exit 3
+}
+size=$(cd "$top" && git ls-files -z --others --exclude-standard |
+  xargs -0r stat -c %s -- 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+if [ "$size" -gt "$max" ]; then
+  echo "the untracked files of $top take $((size / 1048576)) MiB, more than a checkpoint keeps" >&2
+  exit 3
+fi
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+index=$(git -C "$top" rev-parse --path-format=absolute --git-path index)
+if [ -f "$index" ]; then cp -p "$index" "$tmp/index"; fi
+GIT_INDEX_FILE="$tmp/index" git -C "$top" add -A
+now=$(GIT_INDEX_FILE="$tmp/index" git -C "$top" write-tree)
+git -C "$top" diff-tree -r -z --no-renames --name-status "$now" "$target" >"$tmp/status"
+git -C "$top" diff-tree -r -z --no-renames --numstat "$now" "$target" >"$tmp/numstat"
+if [ "$apply" = 1 ] && [ -s "$tmp/status" ]; then
+  git -C "$top" diff-tree -r -p --binary --no-color --no-ext-diff --no-renames --full-index \
+    "$now" "$target" >"$tmp/patch"
+  if ! git -C "$top" apply --whitespace=nowarn "$tmp/patch" 2>"$tmp/err"; then
+    echo "the files cannot be put back, nothing was changed: $(tail -n 3 "$tmp/err" | tr '
+' ' ')" >&2
+    exit 3
+  fi
+fi
+cat "$tmp/status"; printf '\0--numstat--\0'; cat "$tmp/numstat"
+"#;
+
+/// Puts a checkpoint back with [`RESTORE_IN_PLACE_SCRIPT`].
+pub struct Restore {
+    dir: String,
+    checkpoint: String,
+    apply: bool,
+}
+
+impl Restore {
+    pub fn new(dir: String, checkpoint: String, apply: bool) -> Self {
+        Self { dir, checkpoint, apply }
+    }
+
+    fn start(&mut self) -> Step {
+        Step::Run(vec![Cmd {
+            tag: 0,
+            program: "bash",
+            args: vec![
+                "-c".into(),
+                RESTORE_IN_PLACE_SCRIPT.into(),
+                "qcc".into(),
+                self.dir.clone(),
+                self.checkpoint.clone(),
+                if self.apply { "1" } else { "0" }.into(),
+                CHECKPOINT_MAX_UNTRACKED_BYTES.to_string(),
+            ],
+            cwd: None,
+            env: vec![("LC_ALL".to_owned(), "C".to_owned())],
+            limit: OUTPUT_LIMIT,
+            timeout_ms: GIT_TIMEOUT_MS,
+            lock: None,
+        }])
+    }
+
+    fn on_exit(&mut self, _tag: u32, exit: Exit) -> Step {
+        if !exit.ok() || exit.truncated {
+            let what = if self.apply { "restore" } else { "compare with" };
+            return Step::Finish(Err(format!(
+                "cannot {what} checkpoint {}: {}",
+                short(&self.checkpoint),
+                exit.reason()
+            )));
+        }
+        Step::Finish(Ok(Answer::Restored(restored_files(&exit.text()))))
+    }
+}
+
+/// The files [`RESTORE_IN_PLACE_SCRIPT`] reports, from the files now to the
+/// checkpoint: one that only the checkpoint has comes back (`Added`), one it does
+/// not have is removed (`Deleted`).
+fn restored_files(out: &str) -> Vec<ChangedFile> {
+    let (status, numstat) = out.split_once("\0--numstat--\0").unwrap_or((out, ""));
+    let mut counts: HashMap<&str, (Option<u32>, Option<u32>)> = HashMap::new();
+    for entry in numstat.split('\0').filter(|entry| !entry.is_empty()) {
+        let mut fields = entry.splitn(3, '\t');
+        let (Some(added), Some(deleted), Some(path)) =
+            (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        // Binary files are counted as `-`.
+        counts.insert(path, (added.parse().ok(), deleted.parse().ok()));
+    }
+    let mut files = Vec::new();
+    let mut fields = status.split('\0').filter(|field| !field.is_empty());
+    while let (Some(code), Some(path)) = (fields.next(), fields.next()) {
+        let kind = match code.chars().next() {
+            Some('A') => ChangeKind::Added,
+            Some('D') => ChangeKind::Deleted,
+            _ => ChangeKind::Modified,
+        };
+        let (additions, deletions) = counts.get(path).copied().unwrap_or_default();
+        files.push(ChangedFile { path: path.to_owned(), kind, additions, deletions });
+    }
+    files
+}
+
 fn short(commit: &str) -> &str {
     commit.get(..12).unwrap_or(commit)
 }
@@ -1713,6 +1833,85 @@ touch -d "$t" .git/index
         // The checkout's own index is as it was, and git sees the edit too.
         assert_eq!(sh(&dir, "git status --porcelain", &[]), " M a.txt\n");
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_checkpoint_is_put_back_in_place_leaving_ignored_files_and_the_index_alone() {
+        let dir = std::env::temp_dir().join(format!(
+            "qcc-restore-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let dir_arg = dir.to_str().unwrap();
+        let setup = r#"
+set -euo pipefail
+git init --quiet --initial-branch main
+printf 'ignored.txt\n' >.gitignore
+printf 'one\n' >a.txt; printf 'keep\n' >b.txt
+git add .; git commit --quiet -m one
+printf 'two\n' >a.txt; mkdir -p sub; printf 'new\n' >sub/new.txt
+"#;
+        sh(&dir, setup, &[]);
+        let max = CHECKPOINT_MAX_UNTRACKED_BYTES.to_string();
+        let out = sh(&dir, CHECKPOINT_SCRIPT, &[dir_arg, "thr_1", "100", &max]);
+        let checkpoint = out.lines().last().unwrap().trim().to_owned();
+        // What came after the checkpoint: an edit, a deletion, a new file, a staged
+        // edit and a file git ignores.
+        let after = r#"
+set -euo pipefail
+printf 'three\n' >a.txt; rm sub/new.txt; printf 'later\n' >later.txt
+printf 'staged\n' >b.txt; git add b.txt; printf 'local\n' >ignored.txt
+"#;
+        sh(&dir, after, &[]);
+        let status = sh(&dir, "git status --porcelain", &[]);
+
+        let preview = sh(&dir, RESTORE_IN_PLACE_SCRIPT, &[dir_arg, &checkpoint, "0", &max]);
+        let mut files: Vec<_> =
+            restored_files(&preview).into_iter().map(|file| (file.path, file.kind)).collect();
+        files.sort();
+        assert_eq!(
+            files,
+            [
+                ("a.txt".to_owned(), ChangeKind::Modified),
+                ("b.txt".to_owned(), ChangeKind::Modified),
+                ("later.txt".to_owned(), ChangeKind::Deleted),
+                ("sub/new.txt".to_owned(), ChangeKind::Added),
+            ]
+        );
+        // A preview changes nothing.
+        assert_eq!(sh(&dir, "git status --porcelain", &[]), status);
+
+        sh(&dir, RESTORE_IN_PLACE_SCRIPT, &[dir_arg, &checkpoint, "1", &max]);
+        let read = |path: &str| std::fs::read_to_string(dir.join(path)).ok();
+        assert_eq!(read("a.txt").as_deref(), Some("two\n"));
+        assert_eq!(read("b.txt").as_deref(), Some("keep\n"));
+        assert_eq!(read("sub/new.txt").as_deref(), Some("new\n"));
+        assert_eq!(read("later.txt"), None);
+        assert_eq!(read("ignored.txt").as_deref(), Some("local\n"));
+        // The staged edit is still staged; HEAD and the branch did not move.
+        assert_eq!(sh(&dir, "git diff --cached --name-only", &[]), "b.txt\n");
+        assert_eq!(sh(&dir, "git rev-list --count HEAD", &[]), "1\n");
+        // Nothing left to put back.
+        let again = sh(&dir, RESTORE_IN_PLACE_SCRIPT, &[dir_arg, &checkpoint, "0", &max]);
+        assert!(restored_files(&again).is_empty(), "{again:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_restore_that_cannot_run_names_the_checkpoint() {
+        let mut job = Restore::new("/src/app".into(), "c0ffee0000000000".into(), true);
+        let cmds = run(job.start());
+        assert_eq!(cmds[0].args[1], RESTORE_IN_PLACE_SCRIPT);
+        assert_eq!(&cmds[0].args[3..6], ["/src/app", "c0ffee0000000000", "1"]);
+        let step = job.on_exit(0, fatal("checkpoint c0ffee000000 is no longer in /src/app"));
+        assert_eq!(
+            step,
+            Step::Finish(Err("cannot restore checkpoint c0ffee000000: checkpoint c0ffee000000 \
+                              is no longer in /src/app"
+                .into()))
+        );
     }
 
     #[test]

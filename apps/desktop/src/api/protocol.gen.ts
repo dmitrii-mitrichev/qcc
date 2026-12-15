@@ -746,6 +746,26 @@ point?: string | null } |
  */
 { type: "thread/reset" } | 
 /**
+ *  The user took the thread back to the end of an earlier turn: its next session
+ *  is made from `provider_session` at `point`, so the agent knows the
+ *  conversation up to that turn and nothing after. The turns after it stay in the
+ *  journal, marked as rewound (those whose `turn/completed` comes after `turn_seq`).
+ */
+{ type: "thread/rewound"; turn_id: TurnId; 
+/**  Its place among the thread's ended turns, from 1. */
+number: number; 
+/**  The sequence number of its `turn/completed`. */
+turn_seq: number; provider_session: string; point: string; 
+/**  Where the conversation stood before, for undoing the rewind. */
+previous_session?: string | null; previous_fork_at?: string | null; 
+/**  The files went back too. */
+files?: RestoredFiles | null } | 
+/**
+ *  The rewind recorded at `rewind_seq` was undone: the conversation is again where it
+ *  stood before it, and with `files`, so are the files.
+ */
+{ type: "thread/rewind-undone"; rewind_seq: number; provider_session?: string | null; fork_at?: string | null; files?: RestoredFiles | null } | 
+/**
  *  The MCP servers of the session and how each is doing: the whole list, which
  *  replaces the one before. Empty when a new session starts.
  */
@@ -1643,6 +1663,21 @@ export type RemoteStatusResult = {
 	devices: RemoteDevice[],
 };
 
+/**  The files of a thread's directory put back from a checkpoint. */
+export type RestoredFiles = {
+	/**  The environment that saved both checkpoints and restored the files. */
+	environment: string,
+	/**  The checkpoint whose files the directory has now. */
+	restored: string,
+	/**
+	 *  The files as they were just before, saved as a checkpoint: what undoing
+	 *  puts back.
+	 */
+	saved: string,
+	/**  How many files changed, were deleted or came back. */
+	changed: number,
+};
+
 export type RevealedSecret = {
 	name: string,
 	scope: SecretScope,
@@ -1656,6 +1691,31 @@ export type Revision = {
 	title: string,
 	/**  When it was made, in milliseconds since the Unix epoch. */
 	time?: number | null,
+};
+
+export type RewindPreview = {
+	/**
+	 *  The turn the thread goes back to, by its place among the ended turns; with
+	 *  `undo`, the turn the rewind being undone went back to.
+	 */
+	number: number,
+	/**  How many ended turns after it the agent forgets (with `undo`: gets back). */
+	later_turns: number,
+	/**  Why it cannot be done; absent when it can. */
+	blocker?: string | null,
+	/**  Why the files cannot be put back; absent when they can (or are not asked). */
+	files_blocker?: string | null,
+	/**  The files that would change, as `ThreadRewindResult::files`. */
+	files: ChangedFile[],
+	/**  The checkpoint the files would come from. */
+	checkpoint?: string | null,
+	/**  The directory whose files would change. */
+	cwd?: string | null,
+	/**
+	 *  Other open threads working in the same directory, which would see the
+	 *  files change under them.
+	 */
+	sharing?: ThreadId[],
 };
 
 export type RpcError = {
@@ -2433,6 +2493,29 @@ export type ThreadResult = {
 	thread: Thread,
 };
 
+export type ThreadRewindParams = {
+	thread_id: ThreadId,
+	/**  The turn to go back to; ignored with `undo`. */
+	turn_id?: TurnId | null,
+	/**
+	 *  Put the files back too, from the checkpoint `TurnSummary::files` names.
+	 *  Ignored with `undo`, which puts the files back if the rewind did.
+	 */
+	files?: boolean,
+	undo?: boolean,
+};
+
+export type ThreadRewindResult = {
+	thread: Thread,
+	/**
+	 *  The files put back: `added` came back, `modified` was overwritten,
+	 *  `deleted` was removed.
+	 */
+	files: ChangedFile[],
+	/**  The checkpoint the files as they were just before were saved in. */
+	saved?: string | null,
+};
+
 export type ThreadSearchParams = {
 	thread_id: ThreadId,
 	/**  Taken literally; not empty, and within one line. */
@@ -2797,6 +2880,13 @@ export type TurnSummary = {
 	 *  checkpoint holds them.
 	 */
 	files?: TurnFiles | null,
+	/**  Why the thread cannot be rewound to it; absent when it can. */
+	rewind_blocker?: string | null,
+	/**
+	 *  The thread was rewound to an earlier turn after it: the agent no longer
+	 *  knows it.
+	 */
+	rewound?: boolean,
 };
 
 export type UiActionParams = {
@@ -2991,6 +3081,8 @@ export type Methods = {
 	"thread.reset": { params: ThreadResetParams; result: ThreadResult },
 	"thread.turns": { params: ThreadTurnsParams; result: ThreadTurnsResult },
 	"thread.fork": { params: ThreadForkParams; result: ThreadResult },
+	"thread.rewind": { params: ThreadRewindParams; result: ThreadRewindResult },
+	"thread.rewind_preview": { params: ThreadRewindParams; result: RewindPreview },
 	"thread.compact": { params: ThreadCompactParams; result: ThreadResult },
 	"skill.list": { params: Empty; result: SkillListResult },
 	"skill.read": { params: SkillReadParams; result: SkillReadResult },

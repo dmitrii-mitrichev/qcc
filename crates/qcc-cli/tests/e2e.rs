@@ -4095,6 +4095,180 @@ fn a_fork_starts_from_the_files_as_they_stood_after_its_turn() {
     assert!(same_dir.stderr.contains("only into a new git-worktree"), "{}", same_dir.stderr);
 }
 
+#[test]
+fn a_thread_is_rewound_in_place_and_the_rewind_undone() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("one");
+    daemon.wait_for(&id, "turn/completed");
+    daemon.turn(&id, "two");
+    daemon.turn(&id, "three");
+
+    let preview = daemon.qcc(&["thread", "rewind", &id, "1", "--dry-run"]);
+    assert!(preview.ok, "{}", preview.stderr);
+    assert!(
+        preview.stdout.contains("back to turn 1: the agent forgets the 2 turn(s)"),
+        "{}",
+        preview.stdout
+    );
+    let rewound = daemon.qcc(&["thread", "rewind", &id, "1", "--json"]);
+    assert!(rewound.ok, "{}", rewound.stderr);
+    assert_eq!(rewound.json()["thread"]["id"], id.as_str());
+    let events = daemon.events(&id);
+    let mark = events.iter().find(|e| e["type"] == "thread/rewound").expect("a rewind mark");
+    assert_eq!(mark["number"], 1, "{mark}");
+    let listed = daemon.qcc(&["thread", "turns", &id]).stdout;
+    assert_eq!(
+        listed.matches("rewound: the agent no longer knows this turn").count(),
+        2,
+        "{listed}"
+    );
+
+    // Undone before the next turn: the agent knows all three turns again.
+    let undone = daemon.qcc(&["thread", "rewind", &id, "--undo"]);
+    assert!(undone.ok, "{}", undone.stderr);
+    assert!(daemon.events(&id).iter().any(|e| e["type"] == "thread/rewind-undone"));
+    assert!(!daemon.qcc(&["thread", "turns", &id]).stdout.contains("rewound:"));
+    let again = daemon.qcc(&["thread", "rewind", &id, "--undo"]);
+    assert!(!again.ok && again.stderr.contains("nothing to undo"), "{}", again.stderr);
+
+    // Rewound again and gone on from there: the agent knows only the first turn.
+    assert!(daemon.qcc(&["thread", "rewind", &id, "1"]).ok);
+    daemon.turn(&id, "/history");
+    // The first message of the new session is not in its history yet, as in a fork.
+    assert_eq!(messages(&daemon.events(&id)).last().unwrap(), &"1. one");
+    let too_late = daemon.qcc(&["thread", "rewind", &id, "--undo"]);
+    assert!(!too_late.ok && too_late.stderr.contains("nothing to undo"), "{}", too_late.stderr);
+
+    // A rewound turn can still be gone back to: its session is still there.
+    assert!(daemon.qcc(&["thread", "rewind", &id, "3"]).ok);
+    daemon.turn(&id, "/history");
+    assert_eq!(messages(&daemon.events(&id)).last().unwrap(), &"1. one\n2. two\n3. three");
+
+    let unknown = daemon.qcc(&["thread", "rewind", &id, "99"]);
+    assert!(!unknown.ok && unknown.stderr.contains("no ended turn 99"), "{}", unknown.stderr);
+}
+
+#[test]
+fn a_thread_is_not_rewound_while_a_turn_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let id = daemon.spawn("one");
+    daemon.wait_for(&id, "turn/completed");
+    assert!(daemon.qcc(&["thread", "send", &id, &format!("/slow {}", words(5000))]).ok);
+    daemon.wait_for(&id, "item/text/delta");
+    let refused = daemon.qcc(&["thread", "rewind", &id, "1"]);
+    assert!(!refused.ok, "{}", refused.stdout);
+    assert!(refused.stderr.contains("a turn is running"), "{}", refused.stderr);
+    let preview = daemon.qcc(&["thread", "rewind", &id, "1", "--dry-run"]);
+    assert!(
+        !preview.ok && preview.stdout.contains("cannot rewind: a turn is running"),
+        "{}",
+        preview.stdout
+    );
+    assert!(!daemon.events(&id).iter().any(|e| e["type"] == "thread/rewound"));
+}
+
+#[test]
+fn a_rewind_puts_the_files_back_and_undoing_it_brings_them_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let repo = repo(dir.path(), &[("a.txt", "one\n"), ("b.txt", "keep\n")]);
+    write(repo.join(".gitignore"), "ignored.txt\n");
+    git(&repo, &["add", ".gitignore"]);
+    git(&repo, &["commit", "--quiet", "--message", "ignore"]);
+    let daemon = Daemon::start(&data);
+    let output = daemon.qcc(&[
+        "thread",
+        "spawn",
+        "--provider",
+        "echo",
+        "--cwd",
+        repo.to_str().unwrap(),
+        "--prompt",
+        "first",
+        "--json",
+        "--follow",
+    ]);
+    assert!(output.ok, "{}", output.stderr);
+    let id = output.json_lines()[0]["thread_id"].as_str().unwrap().to_owned();
+    // What the first turn left, saved before the second.
+    write(repo.join("a.txt"), "two\n");
+    write(repo.join("new.txt"), "new\n");
+    daemon.turn(&id, "second");
+    // What the second turn and the user did after it.
+    write(repo.join("a.txt"), "three\n");
+    std::fs::remove_file(repo.join("new.txt")).unwrap();
+    write(repo.join("later.txt"), "later\n");
+    write(repo.join("ignored.txt"), "mine\n");
+    let before = git(&repo, &["status", "--porcelain"]);
+
+    // The latest turn has no checkpoint after it to put back.
+    let latest = daemon.qcc(&["thread", "rewind", &id, "2", "--files", "--dry-run"]);
+    assert!(latest.stdout.contains("no checkpoint after it"), "{}", latest.stdout);
+
+    let preview = daemon.qcc(&["thread", "rewind", &id, "1", "--files", "--dry-run", "--json"]);
+    assert!(preview.ok, "{}", preview.stderr);
+    let preview = preview.json();
+    let mut files: Vec<(String, String)> = preview["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| (f["path"].as_str().unwrap().to_owned(), f["kind"].as_str().unwrap().to_owned()))
+        .collect();
+    files.sort();
+    let expected = [("a.txt", "modified"), ("later.txt", "deleted"), ("new.txt", "added")]
+        .map(|(path, kind)| (path.to_owned(), kind.to_owned()));
+    assert_eq!(files, expected, "{preview}");
+    // A preview changes nothing.
+    assert_eq!(git(&repo, &["status", "--porcelain"]), before);
+
+    let rewound = daemon.qcc(&["thread", "rewind", &id, "1", "--files", "--json"]);
+    assert!(rewound.ok, "{}", rewound.stderr);
+    let result = rewound.json();
+    assert_eq!(result["files"].as_array().unwrap().len(), 3, "{result}");
+    let saved = result["saved"].as_str().unwrap().to_owned();
+    let read = |name: &str| std::fs::read_to_string(repo.join(name)).ok();
+    assert_eq!(read("a.txt").as_deref(), Some("two\n"));
+    assert_eq!(read("new.txt").as_deref(), Some("new\n"));
+    assert_eq!(read("later.txt"), None);
+    assert_eq!(read("ignored.txt").as_deref(), Some("mine\n"), "git ignores it");
+    assert_eq!(git(&repo, &["branch", "--format=%(refname:short)"]), "main\n");
+    let mark = daemon.events(&id).into_iter().find(|e| e["type"] == "thread/rewound").unwrap();
+    assert_eq!(mark["files"]["saved"], saved.as_str(), "{mark}");
+    assert_eq!(mark["files"]["changed"], 3, "{mark}");
+
+    let undone = daemon.qcc(&["thread", "rewind", &id, "--undo"]);
+    assert!(undone.ok, "{}", undone.stderr);
+    assert_eq!(git(&repo, &["status", "--porcelain"]), before);
+    assert_eq!(read("a.txt").as_deref(), Some("three\n"));
+    assert_eq!(read("later.txt").as_deref(), Some("later\n"));
+
+    // Another agent working in the same directory keeps its files.
+    let other = daemon.qcc(&[
+        "thread",
+        "spawn",
+        "--provider",
+        "echo",
+        "--cwd",
+        repo.to_str().unwrap(),
+        "--prompt",
+        &format!("/slow {}", words(5000)),
+        "--json",
+    ]);
+    assert!(other.ok, "{}", other.stderr);
+    let other = other.json()["thread"]["id"].as_str().unwrap().to_owned();
+    daemon.wait_for(&other, "item/text/delta");
+    let refused = daemon.qcc(&["thread", "rewind", &id, "1", "--files"]);
+    assert!(!refused.ok, "{}", refused.stdout);
+    assert!(
+        refused.stderr.contains(&format!("thread {other} is working in this directory")),
+        "{}",
+        refused.stderr
+    );
+    assert_eq!(read("a.txt").as_deref(), Some("three\n"));
+}
+
 /// The agent's task list: each one it settles replaces the last in the thread, and
 /// stays in the timeline as an item of its own.
 #[test]

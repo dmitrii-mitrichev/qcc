@@ -14,12 +14,13 @@ use qcc_protocol::methods::{
     ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
     ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
     ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadRename, ThreadReset,
-    ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode,
-    ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop,
-    ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait,
-    ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
-    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
-    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent,
+    ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject,
+    ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadTurns, ThreadUnqueue,
+    ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams,
+    UiAction, UiActionParams, UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender,
+    UiRenderItem, UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -51,6 +52,14 @@ impl Core {
             }
             ThreadFork::NAME => match params::<ThreadFork>(raw) {
                 Ok(p) => self.thread_fork(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadRewind::NAME => match params::<ThreadRewind>(raw) {
+                Ok(p) => self.thread_rewind(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            ThreadRewindPreview::NAME => match params::<ThreadRewindPreview>(raw) {
+                Ok(p) => self.thread_rewind_preview(p, responder),
                 Err(error) => responder.reply::<Empty>(Err(error)),
             },
             ThreadSend::NAME => {

@@ -45,6 +45,7 @@ mod limits;
 mod mcp;
 mod remote;
 mod resume;
+mod rewind;
 mod rpc;
 mod secrets;
 mod sessions;
@@ -125,6 +126,8 @@ pub(crate) enum Action {
     Archive {
         force: bool,
     },
+    /// Release, then go on with a rewind.
+    Rewind(Box<rewind::PendingRewind>),
 }
 
 /// A worktree may have dependencies to install before it is ready.
@@ -218,6 +221,11 @@ pub(crate) enum Command {
         fork: Box<fork::PendingFork>,
         result: Result<Outcome, PluginError>,
         responder: Responder,
+    },
+    /// The files of a rewind were saved and put back, or could not be.
+    RewindFilesRestored {
+        rewind: Box<rewind::PendingRewind>,
+        result: Result<(qcc_domain::RestoredFiles, Vec<qcc_domain::ChangedFile>), String>,
     },
     /// A plugin's `threads` import. Answered on `reply`, which the plugin's thread
     /// blocks on.
@@ -339,6 +347,8 @@ struct Session {
     /// A checkpoint of the files is being saved; the message that starts the next
     /// turn goes to the provider after it.
     checkpointing: bool,
+    /// The thread is being rewound: its session released, its files put back.
+    rewinding: bool,
 }
 
 struct Subscriber {
@@ -655,6 +665,9 @@ impl Core {
             }
             Command::ForkCheckpointSaved { fork, result, responder } => {
                 self.fork_checkpoint_saved(*fork, result, responder);
+            }
+            Command::RewindFilesRestored { rewind, result } => {
+                self.rewind_files_restored(*rewind, result);
             }
             Command::Threads { plugin, call, deadline, reply } => {
                 let answer = if Instant::now() > deadline {

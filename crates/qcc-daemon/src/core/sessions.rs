@@ -451,7 +451,7 @@ impl Core {
             }
         }
         let now = now_ms();
-        if matches!(action, Action::Interrupt | Action::Release | Action::Reset)
+        if matches!(action, Action::Interrupt | Action::Release | Action::Reset | Action::Rewind(_))
             && let Some(session) = self.sessions.get_mut(&id)
         {
             session.stopping = false;
@@ -461,7 +461,8 @@ impl Core {
             | Action::Steer
             | Action::Resolve
             | Action::UpdateMcp
-            | Action::Compact => {}
+            | Action::Compact
+            | Action::Rewind(_) => {}
             Action::Interrupt => {
                 // The backstop: a bridge that settled its own turn makes this a no-op.
                 if let Ok(engine) = self.supervisor.engine(&id) {
@@ -496,6 +497,9 @@ impl Core {
                 self.remove_environment(id, force, responder);
             }
             return;
+        }
+        if let Action::Rewind(pending) = action {
+            return self.rewind_released(*pending);
         }
         if let Action::Reset = action {
             let result = self.record_reset(&id);

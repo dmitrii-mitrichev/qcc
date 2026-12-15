@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Automation, AutomationId, AutomationRun, AutomationSpec,
-    ChangeScope, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
+    ChangeScope, ChangedFile, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
     EnvironmentInfo, InteractionId, InteractionResolution, LineComment, McpTransport, ModelInfo,
     PermissionMode, Project, ProjectIcon, ProjectId, ProviderId, ProviderInfo, ProviderLimits,
     SecretBackend, SecretInfo, SecretScope, SettingField, Thread, ThreadEvent, ThreadId,
@@ -358,6 +358,13 @@ pub struct TurnSummary {
     /// checkpoint holds them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<TurnFiles>,
+    /// Why the thread cannot be rewound to it; absent when it can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rewind_blocker: Option<String>,
+    /// The thread was rewound to an earlier turn after it: the agent no longer
+    /// knows it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rewound: bool,
 }
 
 /// Where the files as they stood after a turn come from.
@@ -399,6 +406,76 @@ pub struct ThreadForkParams {
     /// left as it is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub files: bool,
+}
+
+method!(
+    /// Take a thread back to the end of one of its turns, in place: its agent goes
+    /// on from there with the conversation up to that turn, and forgets the turns
+    /// after it, which stay in the timeline marked as rewound. With `files`, the
+    /// files of the thread's directory are put back as they stood after that turn,
+    /// from its checkpoint, once the files as they are are saved as a checkpoint.
+    /// With `undo`, the latest rewind is undone instead, files included if it put
+    /// them back; possible until the next turn starts. Refused while a turn runs,
+    /// and while another thread works in the same directory.
+    ThreadRewind, "thread.rewind", ThreadRewindParams => ThreadRewindResult
+);
+
+method!(
+    /// What `thread.rewind` with these parameters would do, changing nothing: which
+    /// files would change, and why it cannot be done, if it cannot.
+    ThreadRewindPreview, "thread.rewind_preview", ThreadRewindParams => RewindPreview
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadRewindParams {
+    pub thread_id: ThreadId,
+    /// The turn to go back to; ignored with `undo`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<TurnId>,
+    /// Put the files back too, from the checkpoint `TurnSummary::files` names.
+    /// Ignored with `undo`, which puts the files back if the rewind did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub undo: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadRewindResult {
+    pub thread: Thread,
+    /// The files put back: `added` came back, `modified` was overwritten,
+    /// `deleted` was removed.
+    pub files: Vec<ChangedFile>,
+    /// The checkpoint the files as they were just before were saved in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct RewindPreview {
+    /// The turn the thread goes back to, by its place among the ended turns; with
+    /// `undo`, the turn the rewind being undone went back to.
+    pub number: u32,
+    /// How many ended turns after it the agent forgets (with `undo`: gets back).
+    pub later_turns: u32,
+    /// Why it cannot be done; absent when it can.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blocker: Option<String>,
+    /// Why the files cannot be put back; absent when they can (or are not asked).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_blocker: Option<String>,
+    /// The files that would change, as `ThreadRewindResult::files`.
+    pub files: Vec<ChangedFile>,
+    /// The checkpoint the files would come from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<String>,
+    /// The directory whose files would change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cwd: Option<String>,
+    /// Other open threads working in the same directory, which would see the
+    /// files change under them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sharing: Vec<ThreadId>,
 }
 
 method!(

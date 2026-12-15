@@ -227,6 +227,8 @@ impl Timeline {
             | EventPayload::ContextCompacted { .. }
             | EventPayload::ContextUsageUpdated { .. }
             | EventPayload::ConversationReset
+            | EventPayload::ThreadRewound { .. }
+            | EventPayload::RewindUndone { .. }
             | EventPayload::ProviderError { .. }
             | EventPayload::ProviderWarning { .. }
             | EventPayload::ProviderUnhandled { .. } => Ok(()),

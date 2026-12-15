@@ -198,6 +198,16 @@ pub enum EnvironmentRequest {
         /// `cwd` is the thread's own directory, not one of the plugin's environments.
         inspect: bool,
     },
+    /// Answered with [`Outcome::FilesRestored`].
+    Restore {
+        thread: ThreadId,
+        cwd: String,
+        /// `cwd` is the thread's own directory, not one of the plugin's environments.
+        inspect: bool,
+        checkpoint: String,
+        /// Only tell what would change.
+        dry_run: bool,
+    },
 }
 
 /// A request to draw. Each is answered with [`Outcome::UiTree`].
@@ -534,6 +544,8 @@ pub enum Outcome {
     EnvironmentDelivered(String),
     /// The id of the checkpoint saved.
     CheckpointSaved(String),
+    /// What restoring a checkpoint changed, or would change.
+    FilesRestored(Vec<qcc_domain::ChangedFile>),
     /// A tree of UI nodes, as the JSON the plugin wrote.
     UiTree(String),
     CommandResult {

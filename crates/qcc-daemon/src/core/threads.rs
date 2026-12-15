@@ -592,9 +592,9 @@ impl Core {
     /// before a turn: input waits, and nothing else may start or stop the session
     /// until that is done.
     pub(super) fn in_transition(&self, id: &ThreadId) -> bool {
-        self.sessions
-            .get(id)
-            .is_some_and(|session| session.starting || session.stopping || session.checkpointing)
+        self.sessions.get(id).is_some_and(|session| {
+            session.starting || session.stopping || session.checkpointing || session.rewinding
+        })
     }
 
     /// An archived thread takes no input, and neither does one being archived.

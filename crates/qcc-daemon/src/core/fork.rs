@@ -2,7 +2,9 @@
 //! made from the old one's, up to that turn, by the provider itself; with `files`,
 //! in a new directory whose files are as they stood after that turn.
 
-use qcc_domain::{ForkOrigin, ProviderInfo, Thread, ThreadId, TurnRecord, fork_blocker, turns};
+use qcc_domain::{
+    ForkOrigin, ProviderInfo, Thread, ThreadId, TurnRecord, fork_blocker, history, turns,
+};
 use qcc_plugin_host::{EnvironmentRequest, Outcome, PluginError};
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
@@ -61,7 +63,8 @@ impl Core {
         }
         let idle = !self.supervisor.engine_ref(thread).is_some_and(|engine| engine.busy())
             && !self.in_transition(thread);
-        if index + 1 != records.len() || !idle {
+        // Rewound, the latest turn's files may no longer be what it left.
+        if index + 1 != records.len() || !idle || record.rewound.is_some() {
             return None;
         }
         let (_, environment, _, _) = self.checkpoint_source(thread)?;
@@ -69,7 +72,14 @@ impl Core {
     }
 
     pub(super) fn thread_turns(&self, p: ThreadTurnsParams) -> Result<ThreadTurnsResult, RpcError> {
-        let (_, records) = self.turn_records(&p.thread_id)?;
+        let thread =
+            self.supervisor.thread(&p.thread_id).ok_or_else(|| thread_not_found(&p.thread_id))?;
+        let events = self
+            .store
+            .events(&p.thread_id, 0)
+            .map_err(|error| RpcError::new(codes::INTERNAL_ERROR, error.to_string()))?;
+        let now = history(&events);
+        let records = &now.turns;
         let turns = records
             .iter()
             .enumerate()
@@ -80,7 +90,9 @@ impl Core {
                 prompt: record.prompt.as_deref().map(first_line),
                 reply: record.reply.as_deref().map(first_line),
                 fork_blocker: self.blocker(record),
-                files: self.turn_files(&p.thread_id, &records, index),
+                files: self.turn_files(&p.thread_id, records, index),
+                rewind_blocker: self.rewind_blocker(&now, record, &thread.provider),
+                rewound: record.rewound.is_some(),
             })
             .collect();
         Ok(ThreadTurnsResult { turns })
