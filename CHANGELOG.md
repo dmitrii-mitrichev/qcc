@@ -4,6 +4,49 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.11.0] - 2026-12-15
+
+Protocol version 35, plugin API 0.18: the daemon, CLI and app of 0.10.0 cannot talk to those of
+this release; update them together. Plugins built for API 0.16 must be rebuilt for 0.18.
+
+### Added
+
+- Checkpoints: before each turn qcc saves the thread's files (environments declare checkpoints in
+  plugin API 0.17; git-worktree keeps them as commits under `refs/qcc/checkpoints/`, leaving
+  branches, the index and the files alone). `qcc thread fork --files`, and the app's fork dialog,
+  start the fork in a new worktree with the files as they were after the reply.
+- Rewind a thread to one of its turns in place: `qcc thread rewind <thread> <turn> [--files]`, or
+  "Rewind here" beside a reply in the app. The agent forgets the later turns; with files, the
+  turn's checkpoint is put back (plugin API 0.18 adds the environment request `restore`). The
+  dialog lists the files that would be overwritten, deleted or brought back, and the threads in the
+  same checkout. `--undo` (or "Undo rewind") takes it back until the next turn starts.
+- Resume after a usage limit: with `qcc settings resume-after-limit on`, or `qcc thread auto-resume`
+  for one thread, a thread whose turn a limit cut off waits for the reset and then goes on in its
+  own session. The wait shows in the timeline and `qcc thread show`, survives a daemon restart and
+  ends on a new message or `qcc thread cancel-resume`. See [Agents](docs/agents.md).
+- Children tell their parent when they finish: once the parent is settled, qcc sends it one
+  message about the children its agent started or gave work to and that finished meanwhile. The
+  setting `report-children` and `qcc thread spawn --notify`/`--no-notify` control it; in the app
+  the message is a card, and a setting turns it off.
+- The GitHub and GitLab plugins can watch a thread's pull or merge request (panel button, or
+  `qcc github|gitlab watch`) and wake its agent on failed checks or pipelines, new reviews and
+  comments, or a new conflict, also while the app is closed.
+- The GitLab plugin can review a merge request in the panel: files with diffs, discussions,
+  replies and comment drafts, sending files and discussions to the agent. Comments are posted only
+  when you confirm them, and need a token with the `api` scope. See [GitLab](docs/gitlab.md).
+- The app shows a thread's subthreads as a card in the timeline, and a bar over the composer with
+  background activity.
+
+### Changed
+
+- `qcc thread wait` waits until a thread has finished, including background work its agent waits
+  on; `--turn` waits for the turn only.
+
+### Fixed
+
+- git-worktree: a file edited within the same second as a checkout is no longer left out of a
+  checkpoint.
+
 ## [0.10.0] - 2026-12-15
 
 Protocol version 32, plugin API 0.16: the daemon, CLI and app of 0.9.0 cannot talk to those of
