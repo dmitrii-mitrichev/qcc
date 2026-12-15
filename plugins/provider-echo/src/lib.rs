@@ -18,6 +18,9 @@
 //! | `/approve <command>` | asks for approval of a command item (not in `auto`/`full`;  |
 //! |                      | refused without asking in `read-only`)                       |
 //! | `/exec <prog> <args>`| runs a process and streams its stdout                        |
+//! | `/commands`          | runs made-up commands, one per further line of the prompt,   |
+//! |                      | `<ms> <command> ::: <output>`: each stays open `<ms>`, then  |
+//! |                      | closes with that output (`\n` in it is a line break)         |
 //! | `/kv`                | counts invocations in the plugin's key-value store           |
 //! | `/secret <NAME>`     | says how long the secret is, for the thread's project; only  |
 //! |                      | names starting with `ECHO_` are allowed                      |
@@ -249,6 +252,33 @@ enum Turn {
     Exec {
         process: u64,
     },
+    /// `/commands`: the one open now is the front of `steps`.
+    Commands {
+        steps: VecDeque<FakeCommand>,
+        key: ItemKey,
+        timer: u64,
+    },
+}
+
+struct FakeCommand {
+    ms: u64,
+    command: String,
+    output: String,
+}
+
+/// `<ms> <command> ::: <output>`; a line that is not one is skipped.
+fn fake_commands(text: &str) -> VecDeque<FakeCommand> {
+    text.lines()
+        .filter_map(|line| {
+            let (ms, rest) = line.trim().split_once(char::is_whitespace)?;
+            let (command, output) = rest.split_once(":::").unwrap_or((rest, ""));
+            Some(FakeCommand {
+                ms: ms.parse().ok()?,
+                command: command.trim().to_owned(),
+                output: output.trim().replace("\\n", "\n"),
+            })
+        })
+        .collect()
 }
 
 fn assistant() -> ItemKey {
@@ -626,6 +656,22 @@ impl Echo {
                 }));
                 session.turn = Some(Turn::Approving { request_id, command: rest.to_owned() });
             }
+            "/commands" => {
+                let steps = fake_commands(rest);
+                match steps.front() {
+                    None => out.push(boundary(TurnStatus::Failed, Some("no commands".into()))),
+                    Some(first) => {
+                        let key = ItemKey::Provider(session.request_id());
+                        out.push(Delta::ItemOpen(ItemOpen {
+                            parent: None,
+                            key: key.clone(),
+                            shape: command_item(&first.command, None),
+                        }));
+                        let timer = timers::start(first.ms)?;
+                        session.turn = Some(Turn::Commands { steps, key, timer });
+                    }
+                }
+            }
             "/exec" => {
                 let mut args = rest.split_whitespace().map(str::to_owned);
                 let program = args.next().unwrap_or_default();
@@ -775,7 +821,9 @@ impl Echo {
         };
         match session.turn.take() {
             None => return Ok(()),
-            Some(Turn::Slow { timer, .. } | Turn::Spin { timer }) => timers::cancel(timer),
+            Some(
+                Turn::Slow { timer, .. } | Turn::Spin { timer } | Turn::Commands { timer, .. },
+            ) => timers::cancel(timer),
             Some(Turn::Exec { process }) => {
                 // It may have exited already; its exit event then finds no turn.
                 let _ = process::kill(process);
@@ -1328,12 +1376,54 @@ impl Plugin for Echo {
         let Some((thread, session)) = self.sessions.iter_mut().find(|(_, session)| {
             matches!(
                 &session.turn,
-                Some(Turn::Slow { timer: waiting, .. } | Turn::Spin { timer: waiting })
-                    if *waiting == timer
+                Some(
+                    Turn::Slow { timer: waiting, .. }
+                        | Turn::Spin { timer: waiting }
+                        | Turn::Commands { timer: waiting, .. }
+                ) if *waiting == timer
             )
         }) else {
             return;
         };
+        if matches!(session.turn, Some(Turn::Commands { .. })) {
+            let Some(Turn::Commands { mut steps, key, .. }) = session.turn.take() else {
+                return;
+            };
+            let mut out = Vec::new();
+            if let Some(done) = steps.pop_front() {
+                let mut shape = command_item(&done.command, Some(0));
+                if let ItemShape::Command(item) = &mut shape {
+                    item.output = Some(done.output);
+                }
+                out.push(Delta::ItemClose(ItemClose {
+                    parent: None,
+                    key,
+                    shape,
+                    status: ItemStatus::Completed,
+                }));
+            }
+            let next = steps.front().map(|step| (step.ms, step.command.clone()));
+            match next {
+                Some((ms, command)) => {
+                    let key = ItemKey::Provider(session.request_id());
+                    out.push(Delta::ItemOpen(ItemOpen {
+                        parent: None,
+                        key: key.clone(),
+                        shape: command_item(&command, None),
+                    }));
+                    match timers::start(ms) {
+                        Ok(timer) => session.turn = Some(Turn::Commands { steps, key, timer }),
+                        Err(error) => out.push(boundary(TurnStatus::Failed, Some(error))),
+                    }
+                }
+                None => out.push(completed()),
+            }
+            session.mark_points(&mut out);
+            if let Err(error) = deltas::emit(thread, &out) {
+                log::error(format!("emit failed: {error}"));
+            }
+            return;
+        }
         if let Some(Turn::Spin { timer }) = &mut session.turn {
             match timers::start(0) {
                 Ok(next) => *timer = next,
@@ -1486,5 +1576,25 @@ fn echo_answers(answers: &[QuestionAnswer]) -> String {
                 .collect();
             format!("You answered:\n{}", lines.join("\n"))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake_commands;
+
+    #[test]
+    fn fake_commands_are_read_one_a_line() {
+        let steps = fake_commands(
+            "1500 qcc thread spawn --prompt a ::: thr_1\nnot a step\n20 ls :::  a\\nb\n30 true",
+        );
+        let read: Vec<_> = steps
+            .iter()
+            .map(|step| (step.ms, step.command.as_str(), step.output.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [(1500, "qcc thread spawn --prompt a", "thr_1"), (20, "ls", "a\nb"), (30, "true", "")]
+        );
     }
 }
