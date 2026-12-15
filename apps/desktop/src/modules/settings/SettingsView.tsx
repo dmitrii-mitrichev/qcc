@@ -266,6 +266,16 @@ export function SettingsView() {
                   onCheckedChange={(checked) => setDraft({ ...settings, resume_after_limit: checked })}
                 />
               </Setting>
+              <Setting
+                title="Tell agents when their subthreads finish"
+                hint="When a thread an agent started with a task finishes, qcc sends that agent a message with its answer, so the agent need not wait or poll. A thread can be started otherwise (qcc thread spawn --no-notify)."
+              >
+                <Switch
+                  aria-label="Tell agents when their subthreads finish"
+                  checked={settings.report_children ?? true}
+                  onCheckedChange={(checked) => setDraft({ ...settings, report_children: checked ? null : false })}
+                />
+              </Setting>
               <EditorSetting Setting={Setting} />
             </Group>
           </Pane>

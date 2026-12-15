@@ -24,6 +24,7 @@ import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
 import { SpawnGroupView } from "./SpawnGroup";
+import { ChildReport } from "../subthreads/ChildReport";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
 import { Message, MessageContent, MessageFooter } from "@/components/ui/message";
@@ -38,6 +39,8 @@ function InteractionView({ thread, entry }: { thread: Thread; entry: Extract<Ent
 const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thread; entry: Entry; turn?: Timing }) {
   switch (entry.kind) {
     case "user":
+      if (entry.origin?.kind === "children_finished")
+        return <ChildReport threads={entry.origin.threads} text={entry.text} />;
       return (
         <Message align="end">
           <MessageContent className="gap-1">

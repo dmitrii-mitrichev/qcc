@@ -25,6 +25,17 @@ const message = (text: string, status: Item["status"] = "pending"): Item => ({
 });
 
 describe("timeline", () => {
+  it("keeps who wrote a message qcc sent on its own, queued or delivered", () => {
+    const origin = { kind: "children_finished" as const, threads: ["c1", "c2"] };
+    const timeline = fold(
+      { type: "input/queued", queue_id: "q", text: "[qcc] finished", origin },
+      { type: "input/submitted", text: "[qcc] finished", queue_id: "q", origin },
+      { type: "input/submitted", text: "from the user" },
+    );
+    const users = timeline.entries.filter((entry) => entry.kind === "user");
+    expect(users.map((entry) => entry.kind === "user" && entry.origin)).toEqual([origin, undefined]);
+  });
+
   it("gives a fork the latest conversation of the thread it came from, queue left out", () => {
     const origin = fold(
       { type: "input/submitted", text: "before" },

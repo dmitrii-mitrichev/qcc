@@ -3,6 +3,7 @@
 import type {
   Attachment,
   Compaction,
+  InputOrigin,
   InteractionId,
   InteractionRequest,
   InteractionResolution,
@@ -26,6 +27,8 @@ export type Entry =
       /** Waiting for the running turn to end. */
       queued: boolean;
       queueId?: string;
+      /** Set when qcc wrote the message itself. */
+      origin?: InputOrigin;
     }
   /** `endTs`: when the item settled, once it has. */
   | { kind: "item"; key: string; ts: number; endTs?: number; item: Item }
@@ -122,6 +125,7 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
         attachments: event.attachments ?? [],
         steered: event.steered ?? false,
         queued: false,
+        ...(event.origin ? { origin: event.origin } : {}),
       });
       break;
     }
@@ -136,6 +140,7 @@ export function applyEvent(timeline: Timeline, event: ThreadEvent): Timeline {
         steered: false,
         queued: true,
         queueId: event.queue_id,
+        ...(event.origin ? { origin: event.origin } : {}),
       });
       break;
     case "input/dropped":
