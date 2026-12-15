@@ -12,7 +12,7 @@
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`).
-package qcc:plugin@0.16.0;
+package qcc:plugin@0.17.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -555,6 +555,11 @@ interface types {
     /// user may say where the directory goes and what its branch is called. Those
     /// are never sent to an environment that did not declare this.
     custom-placement: bool,
+    /// It saves the files of a directory as checkpoints (`checkpoint`) and starts a
+    /// new directory from one (`checkpoint` of `environment-prepare`). The daemon
+    /// saves one before each turn of a thread working in such an environment, or,
+    /// if it also inspects directories, in a directory of its own.
+    checkpoints: bool,
   }
 
   /// Where a view appears in the app.
@@ -1098,6 +1103,12 @@ interface types {
     /// `branch` may exist already, and then the environment continues on it
     /// instead of refusing.
     reuse-branch: bool,
+    /// A checkpoint this environment saved: the new directory starts with the files
+    /// as they were then, on top of what they were based on (for git: the commit
+    /// checked out then, with the rest as uncommitted changes). `source-dir` is left
+    /// as it is. Only sent to an environment that declared `checkpoints`, and never
+    /// with `base` or `carry-changes`.
+    checkpoint: option<string>,
   }
 
   /// How the work of an environment goes back to the directory it was made from.
@@ -1120,6 +1131,13 @@ interface types {
     cwd: string,
     /// Remove even if work would be lost.
     force: bool,
+  }
+
+  record environment-checkpoint {
+    thread: thread-id,
+    cwd: string,
+    /// The thread works in `cwd` itself, not in an environment of this plugin.
+    inspect: bool,
   }
 
   record environment-query {
@@ -1168,6 +1186,10 @@ interface types {
     /// Bring the work back to the source directory. Answered with
     /// `environment-delivered`; refused, changing nothing, when it does not fit.
     deliver(environment-deliver),
+    /// Save the files of `cwd` as they are now, leaving the directory, its
+    /// branches and its index alone. Answered with `checkpoint-saved`. Only sent to
+    /// an environment that declared `checkpoints`.
+    checkpoint(environment-checkpoint),
   }
 
   record environment-call {
@@ -1418,6 +1440,9 @@ interface types {
     environment-diff(environment-diff),
     /// What `deliver` did, in a sentence for the user.
     environment-delivered(string),
+    /// The id of the checkpoint `checkpoint` saved, for `environment-prepare` to
+    /// start a directory from.
+    checkpoint-saved(string),
     /// A tree of UI nodes, as JSON. A node is an object with a `type` out of a
     /// fixed set (`stack`, `row`, `heading`, `text`, `markdown`, `code`, `badge`,
     /// `keyValues`, `table`, `button`, `input`, `select`, `switch`, `tabs`, `form`,

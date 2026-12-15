@@ -64,6 +64,9 @@ pub struct ThreadEnvironment {
     /// `branch` may exist already: the environment continues on it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reuse_branch: bool,
+    /// A checkpoint of this environment the directory starts with the files of.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checkpoint: Option<String>,
 }
 
 /// Where a forked thread's conversation comes from: a turn of another thread. The

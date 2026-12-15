@@ -194,9 +194,14 @@ changes.
 - If preparation fails after the worktree was made (the setup script), the worktree goes again,
   and so do the branch and the folder if they were made for it. A reused branch stays.
 
+- **Checkpoints**: before each turn the plugin saves the files of the thread's checkout under
+  `refs/qcc/checkpoints/<thread>/`, so a fork can start from the files of an earlier turn (see
+  [Going back to the files of a turn](agents.md#going-back-to-the-files-of-a-turn)).
+
 All of this is done by an ordinary plugin, `plugins/env-git-worktree`, with permissions for `git`,
 `bash` and `rmdir`. The core knows nothing about git: an environment declares `custom-placement`,
-and only then is it told a directory and a branch.
+and only then is it told a directory and a branch; it declares `checkpoints`, and only then is it
+asked to save and restore them.
 
 ## Comments on changes
 

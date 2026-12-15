@@ -1,5 +1,6 @@
 //! The turns of a thread as places to fork it from: what each turn ended at, in
-//! which provider session, and whether a later turn of that session followed.
+//! which provider session, whether a later turn of that session followed, and
+//! which checkpoint holds the files as they stood after it.
 
 use crate::event::{EventPayload, ThreadEvent};
 use crate::ids::{ItemId, ProviderId, TurnId};
@@ -26,6 +27,16 @@ pub struct TurnRecord {
     pub provider: ProviderId,
     /// No other turn of the same session started after it.
     pub latest: bool,
+    /// The files as they stood after it: the checkpoint saved before the next turn.
+    pub checkpoint: Option<TurnCheckpoint>,
+}
+
+/// A checkpoint of a thread's files, and the environment that saved it and can
+/// start a directory from it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TurnCheckpoint {
+    pub environment: String,
+    pub checkpoint: String,
 }
 
 /// What the running turn has so far: the message that started it, and the agent's
@@ -64,6 +75,15 @@ pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
             EventPayload::InputSubmitted { text, steered: false, .. } => {
                 waiting = Some(text.clone());
             }
+            // Saved before the next turn starts: the files the last turn left.
+            EventPayload::CheckpointSaved { environment, checkpoint } if running.is_none() => {
+                if let Some(last) = records.last_mut().filter(|last| last.checkpoint.is_none()) {
+                    last.checkpoint = Some(TurnCheckpoint {
+                        environment: environment.clone(),
+                        checkpoint: checkpoint.clone(),
+                    });
+                }
+            }
             EventPayload::TurnStarted { .. } => {
                 running = Some((waiting.take(), None));
                 started_in.push(session.clone());
@@ -94,6 +114,7 @@ pub fn turns(events: &[ThreadEvent]) -> Vec<TurnRecord> {
                     session: session.clone(),
                     provider: provider.clone(),
                     latest: true,
+                    checkpoint: None,
                 });
             }
             _ => {}
@@ -255,6 +276,39 @@ mod tests {
                 .contains("cannot fork")
         );
         assert!(fork_blocker(&turns[0], "Echo", None).unwrap().contains("No plugin"));
+    }
+
+    #[test]
+    fn a_turn_takes_the_checkpoint_saved_before_the_next_one() {
+        let saved = |checkpoint: &str| EventPayload::CheckpointSaved {
+            environment: "git-worktree".into(),
+            checkpoint: checkpoint.into(),
+        };
+        let mut journal = journal();
+        // Saved before the first turn: no turn's files.
+        journal.push(saved("c0")).turn(1, "one", Some("p1"));
+        let input = |text: &str| EventPayload::InputSubmitted {
+            text: text.into(),
+            notes: Vec::new(),
+            attachments: Vec::new(),
+            steered: false,
+            queue_id: None,
+        };
+        journal.push(input("two")).push(saved("c1")).push(saved("c1b"));
+        journal.push(EventPayload::TurnStarted { turn_id: TurnId::new("u2") });
+        // Inside a running turn: not the files any ended turn left.
+        journal.push(saved("c-running"));
+        journal.push(EventPayload::TurnCompleted {
+            turn_id: TurnId::new("u2"),
+            status: TurnStatus::Completed,
+            error: None,
+            point: Some("p2".into()),
+        });
+        let checkpoints: Vec<_> = turns(&journal.0)
+            .into_iter()
+            .map(|turn| turn.checkpoint.map(|checkpoint| checkpoint.checkpoint))
+            .collect();
+        assert_eq!(checkpoints, [Some("c1".to_owned()), None]);
     }
 
     #[test]

@@ -49,10 +49,10 @@ impl Core {
                 let result = params::<ThreadTurns>(raw).and_then(|p| self.thread_turns(p));
                 responder.reply(result);
             }
-            ThreadFork::NAME => {
-                let result = params::<ThreadFork>(raw).and_then(|p| self.thread_fork(p));
-                responder.reply(result);
-            }
+            ThreadFork::NAME => match params::<ThreadFork>(raw) {
+                Ok(p) => self.thread_fork(p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
             ThreadSend::NAME => {
                 let result = params::<ThreadSend>(raw).and_then(|p| self.thread_send(p));
                 responder.reply(result);

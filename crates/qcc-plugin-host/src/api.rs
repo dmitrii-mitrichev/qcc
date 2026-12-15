@@ -159,6 +159,8 @@ pub enum EnvironmentRequest {
         branch: Option<String>,
         /// `branch` may exist already.
         reuse_branch: bool,
+        /// A checkpoint of this environment to start the files from.
+        checkpoint: Option<String>,
     },
     Remove {
         thread: ThreadId,
@@ -188,6 +190,13 @@ pub enum EnvironmentRequest {
         thread: ThreadId,
         cwd: String,
         mode: DeliverMode,
+    },
+    /// Answered with [`Outcome::CheckpointSaved`].
+    Checkpoint {
+        thread: ThreadId,
+        cwd: String,
+        /// `cwd` is the thread's own directory, not one of the plugin's environments.
+        inspect: bool,
     },
 }
 
@@ -523,6 +532,8 @@ pub enum Outcome {
     },
     /// What bringing the work back did, in a sentence.
     EnvironmentDelivered(String),
+    /// The id of the checkpoint saved.
+    CheckpointSaved(String),
     /// A tree of UI nodes, as the JSON the plugin wrote.
     UiTree(String),
     CommandResult {

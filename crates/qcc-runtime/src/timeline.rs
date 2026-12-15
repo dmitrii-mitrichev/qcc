@@ -201,6 +201,7 @@ impl Timeline {
             | EventPayload::EnvironmentReady { .. }
             | EventPayload::EnvironmentFailed { .. }
             | EventPayload::EnvironmentRemoved
+            | EventPayload::CheckpointSaved { .. }
             | EventPayload::PermissionModeChanged { .. }
             | EventPayload::AgentChanged { .. }
             | EventPayload::ProjectChanged { .. }

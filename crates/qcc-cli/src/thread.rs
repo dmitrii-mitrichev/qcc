@@ -17,7 +17,7 @@ use qcc_client::protocol::methods::{
     ThreadSetModeParams, ThreadSetParent, ThreadSetParentParams, ThreadSetProject,
     ThreadSetProjectParams, ThreadSetSkill, ThreadSetSkillParams, ThreadSpawn, ThreadSpawnParams,
     ThreadStop, ThreadStopParams, ThreadTurns, ThreadTurnsParams, ThreadUnqueue,
-    ThreadUnqueueParams, ThreadWait, ThreadWaitParams,
+    ThreadUnqueueParams, ThreadWait, ThreadWaitParams, TurnFiles,
 };
 use qcc_client::protocol::paths;
 use qcc_client::{Client, EventStream};
@@ -208,7 +208,8 @@ pub(crate) enum ThreadCommand {
     Turns { thread: String },
     /// Fork a thread from the end of one of its turns: a new thread whose agent goes on
     /// from there with the conversation up to it. The thread itself is left as it is.
-    /// Only the conversation is forked; the files are as they are now.
+    /// Only the conversation is forked unless `--files` is given; then the fork gets a
+    /// new directory whose files are as they stood after the turn.
     Fork {
         thread: String,
         /// The turn to fork from: its number in `qcc thread turns`, or its id
@@ -221,6 +222,11 @@ pub(crate) enum ThreadCommand {
         /// Work in the thread's own directory, even if it has an environment.
         #[arg(long)]
         same_dir: bool,
+        /// Start the fork's files as they stood after the turn, from the checkpoint
+        /// `qcc thread turns` shows, in a new directory of the environment that
+        /// saved it. The thread's own directory is left as it is.
+        #[arg(long, conflicts_with = "same_dir")]
+        files: bool,
         /// The fork's first message.
         #[arg(long)]
         prompt: Option<String>,
@@ -732,7 +738,7 @@ pub(crate) async fn run(
             }
         }
 
-        ThreadCommand::Fork { thread, turn, env, same_dir, prompt, follow } => {
+        ThreadCommand::Fork { thread, turn, env, same_dir, files, prompt, follow } => {
             let thread_id = ThreadId::new(thread);
             let turn_id = match turn {
                 None => None,
@@ -750,6 +756,8 @@ pub(crate) async fn run(
             let environment = match (env, same_dir) {
                 (Some(env), _) => Some(env),
                 (None, true) => None,
+                // The environment that saved the checkpoint makes the directory.
+                (None, false) if files => None,
                 // Two agents in one directory step on each other: a fork of a thread
                 // with a directory of its own gets one too.
                 (None, false) => client
@@ -759,7 +767,7 @@ pub(crate) async fn run(
                     .environment
                     .map(|environment| environment.id),
             };
-            let params = ThreadForkParams { thread_id, turn_id, environment, prompt };
+            let params = ThreadForkParams { thread_id, turn_id, environment, prompt, files };
             let result = client.call::<ThreadFork>(params).await?;
             if follow {
                 if !json {
@@ -1216,6 +1224,16 @@ fn render_turn(turn: &qcc_client::protocol::methods::TurnSummary) -> String {
     }
     if let Some(why) = &turn.fork_blocker {
         line.push_str(&format!("\n     cannot fork: {why}"));
+    }
+    match &turn.files {
+        Some(TurnFiles::Checkpoint { checkpoint, .. }) => {
+            let short = checkpoint.get(..12).unwrap_or(checkpoint);
+            line.push_str(&format!("\n     files: checkpoint {short} (fork --files)"));
+        }
+        Some(TurnFiles::Now { .. }) => {
+            line.push_str("\n     files: as they are now (fork --files)");
+        }
+        None => {}
     }
     line
 }

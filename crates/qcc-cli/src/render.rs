@@ -730,6 +730,8 @@ pub fn event(event: &ThreadEvent) -> Option<String> {
         | EventPayload::McpServersChanged { .. }
         | EventPayload::WaitsChanged { .. }
         | EventPayload::InteractionResolved { .. }
+        // `thread turns` tells which turn's files a checkpoint holds.
+        | EventPayload::CheckpointSaved { .. }
         | EventPayload::ProviderUnhandled { .. } => return None,
     })
 }

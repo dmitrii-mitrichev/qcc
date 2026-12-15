@@ -111,6 +111,7 @@ impl Core {
             dir: environment.dir,
             branch: environment.branch,
             reuse_branch: environment.reuse_branch,
+            checkpoint: environment.checkpoint,
         };
         // Until the directory exists the thread is as busy as one whose provider is
         // starting: input queues behind it.

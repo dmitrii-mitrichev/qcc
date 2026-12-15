@@ -32,6 +32,7 @@ use crate::{Config, plugins, settings};
 mod archive;
 mod attachments;
 mod automations;
+mod checkpoints;
 mod comments;
 mod configuration;
 mod desktop;
@@ -203,6 +204,19 @@ pub(crate) enum Command {
         result: Result<Outcome, PluginError>,
         responder: Responder,
     },
+    /// `input` is the message that waits for the checkpoint.
+    CheckpointSaved {
+        thread: ThreadId,
+        environment: String,
+        input: UserInput,
+        result: Result<Outcome, PluginError>,
+    },
+    /// `thread.fork` with the files as they are now, once they are saved.
+    ForkCheckpointSaved {
+        fork: Box<fork::PendingFork>,
+        result: Result<Outcome, PluginError>,
+        responder: Responder,
+    },
     /// A plugin's `threads` import. Answered on `reply`, which the plugin's thread
     /// blocks on.
     Threads {
@@ -313,6 +327,9 @@ struct Session {
     /// The user asked to compact the context of a thread that had no session: ask
     /// once the one being started is up.
     compact_after_start: bool,
+    /// A checkpoint of the files is being saved; the message that starts the next
+    /// turn goes to the provider after it.
+    checkpointing: bool,
 }
 
 struct Subscriber {
@@ -612,6 +629,12 @@ impl Core {
             }
             Command::EnvironmentRemoved { thread, result, responder } => {
                 self.environment_removed(thread, result, responder);
+            }
+            Command::CheckpointSaved { thread, environment, input, result } => {
+                self.checkpoint_saved(thread, environment, input, result);
+            }
+            Command::ForkCheckpointSaved { fork, result, responder } => {
+                self.fork_checkpoint_saved(*fork, result, responder);
             }
             Command::Threads { plugin, call, deadline, reply } => {
                 let answer = if Instant::now() > deadline {

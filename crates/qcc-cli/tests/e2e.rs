@@ -17,6 +17,10 @@ struct Daemon {
     shutdown: Option<tokio::sync::oneshot::Sender<()>>,
     thread: Option<std::thread::JoinHandle<anyhow::Result<()>>>,
     socket: PathBuf,
+    /// Where `qcc` runs unless told otherwise, so threads started without a
+    /// directory work in a scratch folder rather than in this repository (whose
+    /// checkout their environment would save checkpoints of).
+    work: PathBuf,
 }
 
 impl Daemon {
@@ -29,6 +33,8 @@ impl Daemon {
             web_dir: None,
         };
         let socket = config.socket.clone();
+        let work = data_dir.join("work");
+        std::fs::create_dir_all(&work).unwrap();
         let (shutdown, stop) = tokio::sync::oneshot::channel::<()>();
         let (ready_tx, ready_rx) = std::sync::mpsc::channel();
         let thread = std::thread::spawn(move || {
@@ -44,7 +50,7 @@ impl Daemon {
             ))
         });
         ready_rx.recv_timeout(Duration::from_secs(60)).expect("daemon did not start");
-        Self { shutdown: Some(shutdown), thread: Some(thread), socket }
+        Self { shutdown: Some(shutdown), thread: Some(thread), socket, work }
     }
 
     fn stop(mut self) {
@@ -75,11 +81,8 @@ impl Daemon {
     }
 
     fn run(&self, args: &[&str], env: &[(&str, &str)], dir: Option<&Path>) -> Output {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_qcc"));
-        if let Some(dir) = dir {
-            command.current_dir(dir);
-        }
-        let output = command
+        let output = Command::new(env!("CARGO_BIN_EXE_qcc"))
+            .current_dir(dir.unwrap_or(&self.work))
             .arg("--socket")
             .arg(&self.socket)
             .args(args)
@@ -3951,6 +3954,89 @@ fn a_fork_of_a_thread_in_a_worktree_gets_a_worktree_of_its_own() {
     let same = daemon.qcc(&["thread", "fork", &id, "--same-dir", "--json"]).json();
     assert_eq!(same["thread"]["cwd"], source_cwd.as_str(), "{same}");
     assert!(same["thread"].get("environment").is_none(), "{same}");
+
+    // The worktree's files after the first turn, saved before the second.
+    write(PathBuf::from(&source_cwd).join("a.txt"), "two\n");
+    daemon.turn(&id, "again");
+    write(PathBuf::from(&source_cwd).join("a.txt"), "three\n");
+    let forked = daemon.qcc(&["thread", "fork", &id, "1", "--files", "--json"]);
+    assert!(forked.ok, "{}", forked.stderr);
+    let fork_id = forked.json()["thread"]["id"].as_str().unwrap().to_owned();
+    daemon.wait_for(&fork_id, "environment/ready");
+    let restored = PathBuf::from(daemon.thread(&fork_id)["cwd"].as_str().unwrap());
+    assert_eq!(std::fs::read_to_string(restored.join("a.txt")).unwrap(), "two\n");
+}
+
+#[test]
+fn a_fork_starts_from_the_files_as_they_stood_after_its_turn() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    let repo = repo(dir.path(), &[("a.txt", "one\n"), ("b.txt", "gone soon\n")]);
+    let daemon = Daemon::start(&data);
+    let output = daemon.qcc(&[
+        "thread",
+        "spawn",
+        "--provider",
+        "echo",
+        "--cwd",
+        repo.to_str().unwrap(),
+        "--prompt",
+        "first",
+        "--json",
+        "--follow",
+    ]);
+    assert!(output.ok, "{}", output.stderr);
+    let id = output.json_lines()[0]["thread_id"].as_str().unwrap().to_owned();
+
+    // What the first turn left: an edit, a deletion, a new file, and something the
+    // user staged.
+    write(repo.join("a.txt"), "two\n");
+    std::fs::remove_file(repo.join("b.txt")).unwrap();
+    write(repo.join("new.txt"), "new\n");
+    git(&repo, &["add", "a.txt"]);
+    daemon.turn(&id, "second");
+    let refs = git(&repo, &["for-each-ref", "--format=%(refname)", "refs/qcc/checkpoints/"]);
+    // Saved before the second turn; nothing forks from before the first.
+    assert_eq!(refs.lines().count(), 1, "{refs}");
+    // The user's index and branches are as they were.
+    assert_eq!(git(&repo, &["diff", "--cached", "--name-only"]), "a.txt\n");
+    assert_eq!(git(&repo, &["branch", "--format=%(refname:short)"]), "main\n");
+    write(repo.join("a.txt"), "three\n");
+    let status = git(&repo, &["status", "--porcelain"]);
+
+    let listed = daemon.qcc(&["thread", "turns", &id]);
+    assert!(listed.ok, "{}", listed.stderr);
+    assert!(listed.stdout.contains("files: checkpoint"), "{}", listed.stdout);
+    assert!(listed.stdout.contains("files: as they are now"), "{}", listed.stdout);
+
+    let fork = |turn: &str| {
+        let forked =
+            daemon.qcc(&["thread", "fork", &id, turn, "--files", "--prompt", "/history", "--json"]);
+        assert!(forked.ok, "{}", forked.stderr);
+        let fork_id = forked.json()["thread"]["id"].as_str().unwrap().to_owned();
+        daemon.wait_for(&fork_id, "turn/completed");
+        let fork = daemon.thread(&fork_id);
+        assert_eq!(fork["environment"]["id"], "git-worktree", "{fork}");
+        PathBuf::from(fork["cwd"].as_str().unwrap())
+    };
+
+    let after_first = fork("1");
+    assert_eq!(std::fs::read_to_string(after_first.join("a.txt")).unwrap(), "two\n");
+    assert_eq!(std::fs::read_to_string(after_first.join("new.txt")).unwrap(), "new\n");
+    assert!(!after_first.join("b.txt").exists());
+    let restored = git(&after_first, &["status", "--porcelain"]);
+    assert_eq!(restored, " M a.txt\n D b.txt\n?? new.txt\n", "uncommitted, as they were");
+
+    let now = fork("2");
+    assert_eq!(std::fs::read_to_string(now.join("a.txt")).unwrap(), "three\n");
+
+    // The thread's own directory is left alone.
+    assert_eq!(git(&repo, &["status", "--porcelain"]), status);
+    assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "three\n");
+
+    let same_dir = daemon.qcc(&["thread", "fork", &id, "1", "--files", "--env", "nowhere"]);
+    assert!(!same_dir.ok);
+    assert!(same_dir.stderr.contains("only into a new git-worktree"), "{}", same_dir.stderr);
 }
 
 /// The agent's task list: each one it settles replaces the last in the thread, and

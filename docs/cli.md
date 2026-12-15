@@ -44,7 +44,7 @@ Create, drive and inspect threads.
 - [`qcc thread rename`](#qcc-thread-rename) — Name a thread.
 - [`qcc thread reset`](#qcc-thread-reset) — Start the conversation afresh in the same thread: the next message starts a new session. What came before stays in the timeline as an earlier conversation.
 - [`qcc thread turns`](#qcc-thread-turns) — List the turns of a thread that ended, numbered, and whether the thread can be forked from each one.
-- [`qcc thread fork`](#qcc-thread-fork) — Fork a thread from the end of one of its turns: a new thread whose agent goes on from there with the conversation up to it. The thread itself is left as it is. Only the conversation is forked; the files are as they are now.
+- [`qcc thread fork`](#qcc-thread-fork) — Fork a thread from the end of one of its turns: a new thread whose agent goes on from there with the conversation up to it. The thread itself is left as it is. Only the conversation is forked unless `--files` is given; then the fork gets a new directory whose files are as they stood after the turn.
 - [`qcc thread context`](#qcc-thread-context) — Show what the agent's context window holds, part by part, as it last said; for agents that do not break it down, only how full it is.
 - [`qcc thread compact`](#qcc-thread-compact) — Ask the agent to compact its context: to sum up the conversation so far and go on from the summary. Only for agents that can (`qcc plugin list`).
 - [`qcc thread deliver`](#qcc-thread-deliver) — Bring what a thread did in its worktree back to the directory it was made from: as uncommitted changes, or with --merge as a merge of its branch.
@@ -178,7 +178,7 @@ qcc thread turns [OPTIONS] <THREAD>
 
 ### qcc thread fork
 
-Fork a thread from the end of one of its turns: a new thread whose agent goes on from there with the conversation up to it. The thread itself is left as it is. Only the conversation is forked; the files are as they are now.
+Fork a thread from the end of one of its turns: a new thread whose agent goes on from there with the conversation up to it. The thread itself is left as it is. Only the conversation is forked unless `--files` is given; then the fork gets a new directory whose files are as they stood after the turn.
 
 ```sh
 qcc thread fork [OPTIONS] <THREAD> [TURN]
@@ -188,6 +188,7 @@ qcc thread fork [OPTIONS] <THREAD> [TURN]
 - `<TURN>` — The turn to fork from: its number in `qcc thread turns`, or its id [default: the latest one it can be forked from].
 - `--env <ENVIRONMENT>` — Make the fork a working directory of its own from the thread's [default: the thread's own environment, if it has one].
 - `--same-dir` — Work in the thread's own directory, even if it has an environment.
+- `--files` — Start the fork's files as they stood after the turn, from the checkpoint `qcc thread turns` shows, in a new directory of the environment that saved it. The thread's own directory is left as it is.
 - `--prompt <PROMPT>` — The fork's first message.
 - `--follow` — Stream the fork's events until its first turn settles.
 

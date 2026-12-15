@@ -181,6 +181,10 @@ pub struct EnvironmentInfo {
     /// It can be told where to make its directory and what to call its branch.
     #[serde(default)]
     pub custom_placement: bool,
+    /// It saves the files of a directory as checkpoints and starts a new
+    /// directory from one.
+    #[serde(default)]
+    pub checkpoints: bool,
 }
 
 /// Where a plugin's view appears in the app.

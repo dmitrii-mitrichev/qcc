@@ -100,9 +100,9 @@ pub use bindings::qcc::plugin::{
 
 use types::{
     AgentCommand, AgentSkill, Attachment, CommandCall, CommandInfo, CommandResult, Contribution,
-    Delta, EnvironmentChanges, EnvironmentDeliver, EnvironmentDiff, EnvironmentInfo,
-    EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove, EnvironmentRequest, Event,
-    HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo,
+    Delta, EnvironmentChanges, EnvironmentCheckpoint, EnvironmentDeliver, EnvironmentDiff,
+    EnvironmentInfo, EnvironmentPrepare, EnvironmentQuery, EnvironmentRemove, EnvironmentRequest,
+    Event, HttpResponse, InteractionAnswer, InteractionOption, McpServersUpdate, ModelInfo,
     NativeMemoryRead, NativeMemoryReport, OptionKind, Outcome, ProviderInfo, ProviderModels,
     ProviderRequest, SessionContext, SessionOpening, SessionStart, SessionStarted, SettingField,
     SettledThread, SkillInfo, SkillRef, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput,
@@ -279,6 +279,15 @@ pub trait Environment {
     fn deliver(&mut self, request: EnvironmentDeliver) -> Result<Reply<String>, String> {
         let _ = request;
         Err("this environment cannot bring its work back".into())
+    }
+
+    /// Save the files of the directory as they are now and return the checkpoint's
+    /// id, leaving the directory as it is. Only asked of an environment whose info
+    /// declares `checkpoints`. Answer a deferred call with
+    /// [`Outcome::CheckpointSaved`].
+    fn checkpoint(&mut self, request: EnvironmentCheckpoint) -> Result<Reply<String>, String> {
+        let _ = request;
+        Err("this environment saves no checkpoints".into())
     }
 }
 
@@ -792,6 +801,9 @@ pub mod __private {
                     EnvironmentRequest::Deliver(request) => environment
                         .deliver(request)
                         .map(|r| reply(r, Outcome::EnvironmentDelivered)),
+                    EnvironmentRequest::Checkpoint(request) => {
+                        environment.checkpoint(request).map(|r| reply(r, Outcome::CheckpointSaved))
+                    }
                 }
             }
             Event::Ui(request) => {

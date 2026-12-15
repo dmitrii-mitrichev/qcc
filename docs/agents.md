@@ -582,6 +582,7 @@ qcc thread turns <thread-id>                            # the ended turns, numbe
 qcc thread fork <thread-id> [<turn>] [--prompt '…']     # a new thread that goes on from that turn [default: the latest]
 qcc thread fork <thread-id> 2 --env git-worktree        # …in a worktree of its own
 qcc thread fork <thread-id> 2 --same-dir                # …in the thread's own directory
+qcc thread fork <thread-id> 2 --files                   # …in a new worktree with the files as they were after turn 2
 ```
 
 A fork is a new thread whose agent goes on from the end of a turn: it knows the conversation up
@@ -596,7 +597,7 @@ that point (tool calls and their output included), not a retelling:
 | opencode    | only its latest turn    | ACP `session/fork`, which copies the whole session               |
 | Antigravity | only its latest turn    | ACP `session/fork`, which copies the whole session               |
 
-Only the conversation is forked: the files are as they are now. A fork works in the thread's own
+Without `--files` only the conversation is forked: the files are as they are now. A fork works in the thread's own
 directory, or in a new worktree from the current commit there (`--env git-worktree`); a thread
 that has a worktree of its own gets one for its fork by default, since two agents in one
 directory step on each other's files. What is not committed in the thread's directory yet does
@@ -604,6 +605,32 @@ not go into the new worktree. The fork keeps the thread's agent, model, effort, 
 skills and project, and stands beside it (under the same parent, if any), not under it. Its
 `thread show` says `forked from thread … at turn …`, and its transcript (`thread wait`, handoff,
 another agent taking over) starts with the conversation it was forked from.
+
+### Going back to the files of a turn
+
+Before each turn but the first, the thread's environment saves its files as a **checkpoint**, so
+a fork can start with the files as they stood after any earlier turn: `qcc thread fork <id> <turn>
+--files`, or **Restore the files as they were after this reply** in the app's fork dialog.
+`thread turns` shows which turns have one (`files: checkpoint …`); for the latest turn, while no
+turn runs, the files as they are now are saved when the fork is made.
+
+- Checkpoints are saved by `git-worktree`: for a thread in a worktree of its own, and for a thread
+  working right in a git checkout. Everything git does not ignore is saved — committed,
+  uncommitted, staged or not, new files — as a commit on top of the commit checked out then. It is
+  made with a copy of the index and kept by a ref `refs/qcc/checkpoints/<thread>/<commit>`: your
+  branches, index and files are left alone, and nothing is pushed unless you push those refs. The
+  latest 100 checkpoints of a thread are kept. If the untracked files take more than 100 MiB, or the
+  directory is not a git checkout with a commit, no checkpoint is saved and the turn goes on. The
+  plugin's setting **Checkpoints before turns** turns saving off.
+- A fork with `--files` always gets a new worktree, on a new branch from the commit the
+  checkpoint was saved on, with the rest as uncommitted changes and new files untracked, as they
+  were. The thread it came from, its directory and whatever you or other threads changed there
+  are left as they are; nothing is overwritten. To bring the fork's work back, use `thread deliver`
+  like for any worktree.
+- Only the files go back. What the agent did outside them — commands it ran, commits it pushed,
+  messages it sent — stays done, and so do files git ignores.
+- A checkpoint holds the files as they were when the next turn started, so it includes what you
+  changed between the turns.
 
 `thread turns` says why a turn cannot be forked from: an agent that cannot fork, earlier turns of
 ACP agents (opencode, Antigravity), or a turn without a point to fork from — turns made before qcc

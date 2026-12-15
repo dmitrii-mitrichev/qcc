@@ -223,6 +223,7 @@ pub enum Answer {
         truncated: bool,
     },
     Delivered(String),
+    Checkpoint(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -240,6 +241,7 @@ pub enum Job {
     Diff(Diff),
     Deliver(Deliver),
     Inspect(Inspect),
+    Checkpoint(Checkpoint),
 }
 
 impl Job {
@@ -251,6 +253,7 @@ impl Job {
             Self::Diff(job) => job.start(),
             Self::Deliver(job) => job.start(),
             Self::Inspect(job) => job.start(),
+            Self::Checkpoint(job) => job.start(),
         }
     }
 
@@ -262,6 +265,7 @@ impl Job {
             Self::Diff(job) => job.on_exit(tag, exit),
             Self::Deliver(job) => job.on_exit(tag, exit),
             Self::Inspect(job) => job.on_exit(tag, exit),
+            Self::Checkpoint(job) => job.on_exit(tag, exit),
         }
     }
 }
@@ -283,6 +287,7 @@ mod prepare {
     pub const RESTORE: u32 = 9;
     pub const PROBE: u32 = 10;
     pub const UNDO_PARENT: u32 = 11;
+    pub const CHECKPOINT: u32 = 12;
 }
 
 /// Looks at the place the user asked the worktree to have before anything is
@@ -400,11 +405,20 @@ pub struct Prepare {
     carry: bool,
     /// Something was stashed in the source and is not back anywhere yet.
     stashed: bool,
+    /// The checkpoint whose files the worktree starts with.
+    checkpoint: Option<String>,
 }
 
 impl Prepare {
     pub fn carrying(mut self, carry: bool) -> Self {
         self.carry = carry;
+        self
+    }
+
+    /// Start the worktree from the commit `checkpoint` was saved on, with its
+    /// files on top as uncommitted changes.
+    pub fn restoring(mut self, checkpoint: Option<String>) -> Self {
+        self.checkpoint = checkpoint;
         self
     }
 
@@ -482,6 +496,7 @@ impl Prepare {
             failure: None,
             carry: false,
             stashed: false,
+            checkpoint: None,
         }
     }
 
@@ -531,7 +546,10 @@ impl Prepare {
                     prefix => join(&record.worktree, prefix),
                 };
                 record.toplevel = toplevel;
-                let commit = format!("{}^{{commit}}", self.base.as_deref().unwrap_or("HEAD"));
+                let commit = match &self.checkpoint {
+                    Some(checkpoint) => format!("{checkpoint}^1^{{commit}}"),
+                    None => format!("{}^{{commit}}", self.base.as_deref().unwrap_or("HEAD")),
+                };
                 Step::Run(vec![git(
                     BASE,
                     &record.toplevel,
@@ -546,11 +564,16 @@ impl Prepare {
                     return Step::Finish(Err(format!("git rev-parse: {}", exit.reason())));
                 }
                 if !exit.ok() || commit.is_empty() {
-                    return Step::Finish(Err(match &self.base {
-                        Some(base) => {
+                    return Step::Finish(Err(match (&self.checkpoint, &self.base) {
+                        (Some(checkpoint), _) => format!(
+                            "checkpoint {} is no longer in {}",
+                            short(checkpoint),
+                            record.toplevel
+                        ),
+                        (None, Some(base)) => {
                             format!("{base:?} does not name a commit in {}", record.toplevel)
                         }
-                        None => format!(
+                        (None, None) => format!(
                             "{} has no commits yet; a worktree needs one to start from",
                             record.toplevel
                         ),
@@ -639,22 +662,36 @@ impl Prepare {
                     }
                     return Step::Finish(Err(reason));
                 }
-                Step::Run(vec![Cmd {
-                    tag: INCLUDE,
-                    program: "bash",
-                    args: vec![
-                        "-c".into(),
-                        INCLUDE_SCRIPT.into(),
-                        "qcc".into(),
-                        record.toplevel.clone(),
-                        record.worktree.clone(),
-                    ],
-                    cwd: None,
-                    env: Vec::new(),
-                    limit: OUTPUT_LIMIT,
-                    timeout_ms: SCRIPT_TIMEOUT_MS,
-                    lock: None,
-                }])
+                if let Some(checkpoint) = &self.checkpoint {
+                    return Step::Run(vec![Cmd {
+                        tag: CHECKPOINT,
+                        program: "bash",
+                        args: vec![
+                            "-c".into(),
+                            RESTORE_SCRIPT.into(),
+                            "qcc".into(),
+                            record.worktree.clone(),
+                            record.base.clone(),
+                            checkpoint.clone(),
+                        ],
+                        cwd: None,
+                        env: vec![("LC_ALL".to_owned(), "C".to_owned())],
+                        limit: OUTPUT_LIMIT,
+                        timeout_ms: GIT_TIMEOUT_MS,
+                        lock: None,
+                    }]);
+                }
+                Step::Run(vec![self.include()])
+            }
+            CHECKPOINT => {
+                if !exit.ok() {
+                    return self.undo(format!(
+                        "cannot restore the files of checkpoint {}: {}",
+                        self.checkpoint.as_deref().map(short).unwrap_or_default(),
+                        exit.reason()
+                    ));
+                }
+                Step::Run(vec![self.include()])
             }
             INCLUDE => {
                 // A file that could not be copied is not a reason to give up.
@@ -705,6 +742,25 @@ impl Prepare {
                 )))
             }
             _ => self.fail(),
+        }
+    }
+
+    fn include(&self) -> Cmd {
+        Cmd {
+            tag: prepare::INCLUDE,
+            program: "bash",
+            args: vec![
+                "-c".into(),
+                INCLUDE_SCRIPT.into(),
+                "qcc".into(),
+                self.record.toplevel.clone(),
+                self.record.worktree.clone(),
+            ],
+            cwd: None,
+            env: Vec::new(),
+            limit: OUTPUT_LIMIT,
+            timeout_ms: SCRIPT_TIMEOUT_MS,
+            lock: None,
         }
     }
 
@@ -1148,6 +1204,105 @@ git -C "$src" apply "$tmp/patch"
 git -C "$src" apply --numstat "$tmp/patch" | wc -l
 "#;
 
+/// The files of a checkpoint, put into a fresh worktree of the commit it was saved
+/// on as uncommitted changes: new files untracked, the index untouched. `$1`
+/// worktree, `$2` that commit, `$3` the checkpoint.
+const RESTORE_SCRIPT: &str = r#"
+set -euo pipefail
+wt=$1; base=$2; checkpoint=$3
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+git -C "$wt" diff --binary --no-color --no-ext-diff --no-renames "$base" "$checkpoint" >"$tmp/patch"
+if [ -s "$tmp/patch" ]; then git -C "$wt" apply "$tmp/patch"; fi
+"#;
+
+/// Saves every file of the checkout `$1` that git does not ignore, as it is now,
+/// as a commit on top of `HEAD`, kept by the ref `refs/qcc/checkpoints/$2/<commit>`;
+/// only the latest `$3` checkpoints of a thread are kept. The checkout's index,
+/// branches and files are left alone: the files are added to a copy of the index.
+/// Refuses when the untracked files take more than `$4` bytes, which are more
+/// likely build output than work. The last output line is the commit.
+const CHECKPOINT_SCRIPT: &str = r#"
+set -euo pipefail
+dir=$1; thread=$2; keep=$3; max=$4
+top=$(git -C "$dir" rev-parse --show-toplevel)
+head=$(git -C "$top" rev-parse --verify --quiet 'HEAD^{commit}') || {
+  echo "$top has no commits yet" >&2; exit 3
+}
+size=$(cd "$top" && git ls-files -z --others --exclude-standard |
+  xargs -0r stat -c %s -- 2>/dev/null | awk '{ s += $1 } END { print s + 0 }')
+if [ "$size" -gt "$max" ]; then
+  echo "the untracked files of $top take $((size / 1048576)) MiB, more than a checkpoint keeps" >&2
+  exit 3
+fi
+tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+index=$(git -C "$top" rev-parse --path-format=absolute --git-path index)
+if [ -f "$index" ]; then cp "$index" "$tmp/index"; fi
+export GIT_INDEX_FILE="$tmp/index"
+git -C "$top" add -A
+tree=$(git -C "$top" write-tree)
+export GIT_AUTHOR_NAME=qcc GIT_AUTHOR_EMAIL=qcc@localhost
+export GIT_COMMITTER_NAME=qcc GIT_COMMITTER_EMAIL=qcc@localhost
+commit=$(git -C "$top" commit-tree "$tree" -p "$head" -m "qcc: checkpoint of thread $thread")
+prefix="refs/qcc/checkpoints/$thread/"
+git -C "$top" update-ref "$prefix$commit" "$commit"
+git -C "$top" for-each-ref --sort=-creatordate --format='%(refname)' "$prefix" |
+  tail -n +"$((keep + 1))" | while IFS= read -r ref; do git -C "$top" update-ref -d "$ref"; done
+echo "$commit"
+"#;
+
+/// How many checkpoints of one thread are kept; older ones go, and a fork from a
+/// turn that far back can no longer restore its files.
+pub const CHECKPOINTS_KEPT: u32 = 100;
+
+/// Untracked files larger than this in all are not saved in a checkpoint.
+pub const CHECKPOINT_MAX_UNTRACKED_BYTES: u64 = 100 * 1024 * 1024;
+
+/// Saves the files of a checkout with [`CHECKPOINT_SCRIPT`].
+pub struct Checkpoint {
+    dir: String,
+    thread: String,
+}
+
+impl Checkpoint {
+    pub fn new(dir: String, thread: String) -> Self {
+        Self { dir, thread }
+    }
+
+    fn start(&mut self) -> Step {
+        Step::Run(vec![Cmd {
+            tag: 0,
+            program: "bash",
+            args: vec![
+                "-c".into(),
+                CHECKPOINT_SCRIPT.into(),
+                "qcc".into(),
+                self.dir.clone(),
+                self.thread.clone(),
+                CHECKPOINTS_KEPT.to_string(),
+                CHECKPOINT_MAX_UNTRACKED_BYTES.to_string(),
+            ],
+            cwd: None,
+            env: vec![("LC_ALL".to_owned(), "C".to_owned())],
+            limit: OUTPUT_LIMIT,
+            timeout_ms: GIT_TIMEOUT_MS,
+            lock: None,
+        }])
+    }
+
+    fn on_exit(&mut self, _tag: u32, exit: Exit) -> Step {
+        let text = exit.text();
+        let commit = text.lines().last().unwrap_or("").trim();
+        if !exit.ok() || commit.is_empty() {
+            return Step::Finish(Err(format!("cannot save a checkpoint: {}", exit.reason())));
+        }
+        Step::Finish(Ok(Answer::Checkpoint(commit.to_owned())))
+    }
+}
+
+fn short(commit: &str) -> &str {
+    commit.get(..12).unwrap_or(commit)
+}
+
 /// Commits the worktree's uncommitted work, then merges the branch into whatever the
 /// source has checked out; a conflict undoes the merge. `$1` worktree, `$2` branch,
 /// `$3` source, `$4` thread; the last output line names the branch merged into.
@@ -1458,6 +1613,60 @@ mod tests {
         };
         assert_eq!(record.cwd, "/data/thr_1/app/web");
         assert_eq!(Record::from_json(&record.to_json()), Some(record));
+    }
+
+    #[test]
+    fn prepare_starts_from_a_checkpoint_on_the_commit_it_was_saved_on() {
+        let checkpoint = "c0ffee0000000000000000000000000000000000";
+        let mut job = Prepare::new("thr_2".into(), "/src/app".into(), "/data".into(), None)
+            .restoring(Some(checkpoint.into()));
+        job.start();
+        let base = run(job.on_exit(prepare::TOPLEVEL, out("/src/app\n\n")));
+        assert_eq!(base[0].args.last().unwrap(), &format!("{checkpoint}^1^{{commit}}"));
+        let add = run(job.on_exit(prepare::BASE, out("abc123\n")));
+        assert_eq!(add[0].args.last().unwrap(), "abc123");
+        let restore = run(job.on_exit(prepare::ADD, out("")));
+        assert_eq!(&restore[0].args[3..], ["/data/thr_2/app", "abc123", checkpoint]);
+        let include = run(job.on_exit(prepare::CHECKPOINT, out("")));
+        assert_eq!(include[0].args[1], INCLUDE_SCRIPT);
+
+        // Files that cannot be restored take the new worktree down again.
+        let mut job = Prepare::new("thr_2".into(), "/src/app".into(), "/data".into(), None)
+            .restoring(Some(checkpoint.into()));
+        job.start();
+        job.on_exit(prepare::TOPLEVEL, out("/src/app\n\n"));
+        job.on_exit(prepare::BASE, out("abc123\n"));
+        job.on_exit(prepare::ADD, out(""));
+        let undo = run(job.on_exit(prepare::CHECKPOINT, failed("patch does not apply")));
+        assert_eq!(&undo[0].args[2..4], ["worktree", "remove"]);
+
+        // A checkpoint that is gone is named as such.
+        let mut job = Prepare::new("thr_2".into(), "/src/app".into(), "/data".into(), None)
+            .restoring(Some(checkpoint.into()));
+        job.start();
+        job.on_exit(prepare::TOPLEVEL, out("/src/app\n\n"));
+        let Step::Finish(Err(message)) = job.on_exit(prepare::BASE, failed("")) else {
+            panic!("a missing checkpoint was accepted");
+        };
+        assert_eq!(message, "checkpoint c0ffee000000 is no longer in /src/app");
+    }
+
+    #[test]
+    fn a_checkpoint_is_the_commit_its_script_prints() {
+        let mut job = Checkpoint::new("/src/app/web".into(), "thr_1".into());
+        let cmds = run(job.start());
+        assert_eq!(cmds[0].args[1], CHECKPOINT_SCRIPT);
+        assert_eq!(&cmds[0].args[3..5], ["/src/app/web", "thr_1"]);
+        let step = job.on_exit(0, out("abc\ndef123\n"));
+        assert_eq!(step, Step::Finish(Ok(Answer::Checkpoint("def123".into()))));
+
+        let mut job = Checkpoint::new("/tmp".into(), "thr_1".into());
+        job.start();
+        let step = job.on_exit(0, fatal("fatal: not a git repository"));
+        assert_eq!(
+            step,
+            Step::Finish(Err("cannot save a checkpoint: fatal: not a git repository".into()))
+        );
     }
 
     #[test]

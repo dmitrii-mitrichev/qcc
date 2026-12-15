@@ -19,8 +19,9 @@ pub(super) enum SpawnOrigin {
     Client,
     /// A run of this automation, which the thread is named after.
     Automation(AutomationId, String),
-    /// A fork of another thread's turn, with the title it gets.
-    Fork(ForkStart, Option<String>),
+    /// A fork of another thread's turn, with the title it gets and the checkpoint
+    /// its environment starts the files from.
+    Fork(ForkStart, Option<String>, Option<String>),
 }
 
 use super::{
@@ -38,11 +39,17 @@ impl Core {
         mut p: ThreadSpawnParams,
         origin: SpawnOrigin,
     ) -> Result<ThreadResult, RpcError> {
-        let (automation, fork, title) = match origin {
-            SpawnOrigin::Client => (None, None, None),
-            SpawnOrigin::Automation(id, name) => (Some(id), None, Some(name)),
-            SpawnOrigin::Fork(fork, title) => (None, Some(fork), title),
+        let (automation, fork, title, checkpoint) = match origin {
+            SpawnOrigin::Client => (None, None, None, None),
+            SpawnOrigin::Automation(id, name) => (Some(id), None, Some(name), None),
+            SpawnOrigin::Fork(fork, title, checkpoint) => (None, Some(fork), title, checkpoint),
         };
+        if checkpoint.is_some() && p.environment.is_none() {
+            return Err(RpcError::new(
+                codes::INVALID_PARAMS,
+                "the files of a checkpoint go into a new directory: name an environment",
+            ));
+        }
         let parent = match &p.parent {
             Some(parent) => {
                 let thread =
@@ -136,6 +143,7 @@ impl Core {
                     dir,
                     branch: p.branch,
                     reuse_branch: p.reuse_branch,
+                    checkpoint,
                 })
             }
             None if p.base.is_some() => {
@@ -398,6 +406,7 @@ impl Core {
             dir,
             branch,
             reuse_branch,
+            checkpoint: None,
         };
         let payload = EventPayload::EnvironmentAttached { environment: attached.clone() };
         let result = self.reconfigure(&thread_id, "where the thread works", |engine, now| {
@@ -543,10 +552,13 @@ impl Core {
         Ok(ThreadUnqueueResult { text: input.text, attachments: input.attachments })
     }
 
-    /// The provider session is starting or stopping: input waits, and nothing else
-    /// may start or stop it until the provider answers.
+    /// The provider session is starting or stopping, or a checkpoint is being saved
+    /// before a turn: input waits, and nothing else may start or stop the session
+    /// until that is done.
     pub(super) fn in_transition(&self, id: &ThreadId) -> bool {
-        self.sessions.get(id).is_some_and(|session| session.starting || session.stopping)
+        self.sessions
+            .get(id)
+            .is_some_and(|session| session.starting || session.stopping || session.checkpointing)
     }
 
     /// An archived thread takes no input, and neither does one being archived.
@@ -561,8 +573,16 @@ impl Core {
         Ok(())
     }
 
-    /// Hand a submitted message to the provider, attaching a session first if needed.
+    /// Hand a submitted message to the provider once the files are saved as a
+    /// checkpoint, if the thread's environment saves them.
     fn deliver(&mut self, id: &ThreadId, input: UserInput) {
+        if let Some(input) = self.checkpoint_before(id, input) {
+            self.hand_over(id, input);
+        }
+    }
+
+    /// Hand a submitted message to the provider, attaching a session first if needed.
+    pub(super) fn hand_over(&mut self, id: &ThreadId, input: UserInput) {
         let live = self.supervisor.engine(id).is_ok_and(|engine| engine.session_live());
         if live {
             self.call_provider(id, Action::Input, None, |thread| ProviderRequest::Input {

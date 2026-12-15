@@ -16,6 +16,8 @@ use qcc_plugin_sdk::prelude::*;
 use jobs::{Answer, Cmd, Exit, Job, Record, Step};
 
 const ENVIRONMENT: &str = "git-worktree";
+/// The setting that turns saving checkpoints off.
+const CHECKPOINTS: &str = "checkpoints";
 /// Only the end of stderr is kept: that is where the error is.
 const STDERR_TAIL: usize = 4096;
 
@@ -31,8 +33,9 @@ struct Running {
     lock: Option<String>,
 }
 
-#[derive(Default)]
 struct Worktrees {
+    /// Checkpoints are saved before turns.
+    checkpoints: bool,
     jobs: HashMap<u64, (String, Job)>,
     running: HashMap<u64, Running>,
     /// Timeout timer -> the process it stops.
@@ -41,6 +44,19 @@ struct Worktrees {
     /// Repositories with a command running that changes their worktrees, and the
     /// commands of other jobs waiting for it, in order.
     locks: HashMap<String, VecDeque<(u64, Cmd)>>,
+}
+
+impl Default for Worktrees {
+    fn default() -> Self {
+        Self {
+            checkpoints: true,
+            jobs: HashMap::new(),
+            running: HashMap::new(),
+            timers: HashMap::new(),
+            last_token: 0,
+            locks: HashMap::new(),
+        }
+    }
 }
 
 fn key(thread: &str) -> String {
@@ -224,6 +240,7 @@ impl Worktrees {
                 }
                 Answer::Changes(changes) => Outcome::EnvironmentChanges(changes),
                 Answer::Delivered(summary) => Outcome::EnvironmentDelivered(summary),
+                Answer::Checkpoint(commit) => Outcome::CheckpointSaved(commit),
                 Answer::Diff { diff, truncated } => {
                     Outcome::EnvironmentDiff(EnvironmentDiff { diff, truncated })
                 }
@@ -247,6 +264,7 @@ impl Environment for Worktrees {
             // Any git checkout can say what is uncommitted in it.
             inspects_directories: true,
             custom_placement: true,
+            checkpoints: true,
         }
     }
 
@@ -262,6 +280,7 @@ impl Environment for Worktrees {
             request.base,
         )
         .carrying(request.carry_changes)
+        .restoring(request.checkpoint)
         .placed(request.dir, request.branch, request.reuse_branch);
         self.begin(request.thread, Job::Prepare(job))
     }
@@ -300,11 +319,45 @@ impl Environment for Worktrees {
         let job = jobs::Deliver::new(record, request.thread.clone(), merge);
         self.begin(request.thread, Job::Deliver(job))
     }
+
+    fn checkpoint(&mut self, request: EnvironmentCheckpoint) -> Result<Reply<String>, String> {
+        if !self.checkpoints {
+            return Err("checkpoints are turned off in the settings of Git worktree".into());
+        }
+        let dir = if request.inspect { request.cwd } else { known(&request.thread)?.worktree };
+        self.begin(
+            request.thread.clone(),
+            Job::Checkpoint(jobs::Checkpoint::new(dir, request.thread)),
+        )
+    }
 }
 
 impl Plugin for Worktrees {
     fn environments(&mut self) -> Vec<&mut dyn Environment> {
         vec![self]
+    }
+
+    fn settings(&self) -> Vec<SettingField> {
+        vec![SettingField {
+            id: CHECKPOINTS.into(),
+            label: "Checkpoints before turns".into(),
+            description: Some(
+                "Before each turn, save the files of the thread's git checkout under \
+                 refs/qcc/checkpoints, so a fork can start from them. Your branches and \
+                 index are left alone."
+                    .into(),
+            ),
+            kind: SettingKind::Flag,
+            default: Some("true".into()),
+        }]
+    }
+
+    fn on_settings(&mut self, values: Vec<(String, String)>) {
+        for (id, value) in values {
+            if id == CHECKPOINTS {
+                self.checkpoints = value != "false";
+            }
+        }
     }
 
     fn on_process(&mut self, event: ProcessEvent) {

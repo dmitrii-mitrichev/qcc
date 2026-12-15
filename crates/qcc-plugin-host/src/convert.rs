@@ -366,6 +366,7 @@ pub(crate) fn contribution(contribution: wit::Contribution) -> Contribution {
             name: e.name,
             inspects_directories: e.inspects_directories,
             custom_placement: e.custom_placement,
+            checkpoints: e.checkpoints,
         }),
         wit::Contribution::UiView(view) => Contribution::UiView(UiViewInfo {
             id: view.id,
@@ -759,6 +760,7 @@ pub(crate) fn outcome(outcome: wit::Outcome) -> Outcome {
             })
         }
         wit::Outcome::EnvironmentDelivered(summary) => Outcome::EnvironmentDelivered(summary),
+        wit::Outcome::CheckpointSaved(checkpoint) => Outcome::CheckpointSaved(checkpoint),
         wit::Outcome::EnvironmentDiff(diff) => {
             Outcome::EnvironmentDiff { diff: diff.diff, truncated: diff.truncated }
         }
@@ -1025,6 +1027,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                         dir,
                         branch,
                         reuse_branch,
+                        checkpoint,
                     } => wit::EnvironmentRequest::Prepare(wit::EnvironmentPrepare {
                         thread: thread.0,
                         source_dir,
@@ -1034,6 +1037,7 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                         dir,
                         branch,
                         reuse_branch,
+                        checkpoint,
                     }),
                     EnvironmentRequest::Remove { thread, cwd, force } => {
                         wit::EnvironmentRequest::Remove(wit::EnvironmentRemove {
@@ -1070,6 +1074,13 @@ pub(crate) fn event(request: PluginRequest, images: impl Fn(&str) -> bool) -> wi
                                 DeliverMode::Apply => wit::DeliverMode::Apply,
                                 DeliverMode::Merge => wit::DeliverMode::Merge,
                             },
+                        })
+                    }
+                    EnvironmentRequest::Checkpoint { thread, cwd, inspect } => {
+                        wit::EnvironmentRequest::Checkpoint(wit::EnvironmentCheckpoint {
+                            thread: thread.0,
+                            cwd,
+                            inspect,
                         })
                     }
                 },

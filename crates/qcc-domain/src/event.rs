@@ -149,6 +149,12 @@ pub enum EventPayload {
     #[serde(rename = "environment/removed")]
     EnvironmentRemoved,
 
+    /// The files of the thread's directory were saved as they stood before the
+    /// next turn: by `environment`, which can start a new directory from
+    /// `checkpoint`.
+    #[serde(rename = "checkpoint/saved")]
+    CheckpointSaved { environment: String, checkpoint: String },
+
     #[serde(rename = "input/submitted")]
     InputSubmitted {
         text: String,

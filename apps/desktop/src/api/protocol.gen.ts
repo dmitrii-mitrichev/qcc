@@ -636,6 +636,11 @@ export type EnvironmentInfo = {
 	inspects_directories?: boolean,
 	/**  It can be told where to make its directory and what to call its branch. */
 	custom_placement?: boolean,
+	/**
+	 *  It saves the files of a directory as checkpoints and starts a new
+	 *  directory from one.
+	 */
+	checkpoints?: boolean,
 };
 
 export type EnvironmentState = 
@@ -677,7 +682,13 @@ export type EventPayload =
 /**  The environment plugin was asked (again) to make the working directory. */
 { type: "environment/preparing" } | 
 /**  The working directory exists; the thread works in `cwd` from now on. */
-{ type: "environment/ready"; cwd: string } | { type: "environment/failed"; message: string } | { type: "environment/removed" } | { type: "input/submitted"; text: string; 
+{ type: "environment/ready"; cwd: string } | { type: "environment/failed"; message: string } | { type: "environment/removed" } | 
+/**
+ *  The files of the thread's directory were saved as they stood before the
+ *  next turn: by `environment`, which can start a new directory from
+ *  `checkpoint`.
+ */
+{ type: "checkpoint/saved"; environment: string; checkpoint: string } | { type: "input/submitted"; text: string; 
 /**  What qcc told the agent along with the message (see [`UserInput::notes`]). */
 notes?: string[]; attachments?: Attachment[]; 
 /**  Fed into the running turn instead of starting one. */
@@ -2209,6 +2220,8 @@ export type ThreadEnvironment = {
 	branch?: string | null,
 	/**  `branch` may exist already: the environment continues on it. */
 	reuse_branch?: boolean,
+	/**  A checkpoint of this environment the directory starts with the files of. */
+	checkpoint?: string | null,
 };
 
 export type ThreadEvent = {
@@ -2250,6 +2263,13 @@ export type ThreadForkParams = {
 	 */
 	environment?: string | null,
 	prompt?: string | null,
+	/**
+	 *  Start the fork's files as they stood after the turn, from the checkpoint
+	 *  `TurnSummary::files` names, in a new directory of the environment that saved
+	 *  it (`environment` may name only that one). The thread's own directory is
+	 *  left as it is.
+	 */
+	files?: boolean,
 };
 
 export type ThreadGetParams = {
@@ -2657,6 +2677,16 @@ export type ToolKind = "command" | "fileChange" | "fileRead" | "search" |
 /**  A call that put a skill to use. */
 "skill";
 
+/**  Where the files as they stood after a turn come from. */
+export type TurnFiles = 
+/**  The checkpoint saved before the next turn, by `environment`. */
+{ kind: "checkpoint"; environment: string; checkpoint: string } | 
+/**
+ *  It is the thread's latest turn and none runs: the files as they are now,
+ *  saved as a checkpoint when the fork is made.
+ */
+{ kind: "now"; environment: string };
+
 /**  Minted by the delta assembler, never by a provider or a bridge. */
 export type TurnId = string;
 
@@ -2676,6 +2706,11 @@ export type TurnSummary = {
 	reply?: string | null,
 	/**  Why the thread cannot be forked from it; absent when it can. */
 	fork_blocker?: string | null,
+	/**
+	 *  The files a fork from it with `files` starts with; absent when no
+	 *  checkpoint holds them.
+	 */
+	files?: TurnFiles | null,
 };
 
 export type UiActionParams = {

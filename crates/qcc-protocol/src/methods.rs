@@ -320,13 +320,30 @@ pub struct TurnSummary {
     /// Why the thread cannot be forked from it; absent when it can.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fork_blocker: Option<String>,
+    /// The files a fork from it with `files` starts with; absent when no
+    /// checkpoint holds them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files: Option<TurnFiles>,
+}
+
+/// Where the files as they stood after a turn come from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum TurnFiles {
+    /// The checkpoint saved before the next turn, by `environment`.
+    Checkpoint { environment: String, checkpoint: String },
+    /// It is the thread's latest turn and none runs: the files as they are now,
+    /// saved as a checkpoint when the fork is made.
+    Now { environment: String },
 }
 
 method!(
     /// Fork a thread from the end of one of its turns: a new thread whose agent goes
     /// on from there with the conversation up to it, while the thread it came from
-    /// stays as it is. Only the conversation is forked: the files are as they are
-    /// now. The fork stands where the thread stands (under the same parent).
+    /// stays as it is. Without `files` only the conversation is forked and the files
+    /// are as they are now; with it, the fork gets a new directory whose files are as
+    /// they stood after that turn. The fork stands where the thread stands (under
+    /// the same parent).
     ThreadFork, "thread.fork", ThreadForkParams => ThreadResult
 );
 
@@ -342,6 +359,12 @@ pub struct ThreadForkParams {
     pub environment: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub prompt: Option<String>,
+    /// Start the fork's files as they stood after the turn, from the checkpoint
+    /// `TurnSummary::files` names, in a new directory of the environment that saved
+    /// it (`environment` may name only that one). The thread's own directory is
+    /// left as it is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
 }
 
 method!(
