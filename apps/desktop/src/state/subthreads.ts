@@ -365,11 +365,12 @@ export type Activity =
       threads: Thread[];
       /** Ids it waits on the store does not know: counted, not shown. */
       unknown: number;
+      /** The agent waits on them (`qcc thread wait`), rather than they work on their own. */
+      waiting: boolean;
       startedAt: number;
       /** Set once the wait is over. */
       endedAt?: number;
     }
-  | { kind: "attention"; key: string; threads: Thread[] }
   | { kind: "environment"; key: string; state: "pending" | "failed" }
   | { kind: "interaction"; key: string; approvals: number; questions: number }
   | { kind: "background"; key: string; waits: BackgroundWait[] };
@@ -424,12 +425,14 @@ export type ActivityInput = {
  * design:
  *
  * - a spawn under way shows while it runs;
- * - threads working on their own show nothing unless the agent waits on them (`qcc thread
- *   wait`, in the foreground or as a background command);
- * - a wait shows its threads' progress; once they all completed it says so for
- *   `COMPLETED_SHOWN_MS` and goes; if one failed it stays until the user puts it away or
- *   sends the next message;
- * - a thread started from here that waits for the user shows whether waited on or not;
+ * - the thread's own subthreads (started from it, not archived) show by their state, whether
+ *   or not the agent waits on them: one group with each one's progress, listed while any is
+ *   unfinished; a thread waiting for the user counts as unfinished. The agent waiting
+ *   (`qcc thread wait`, in the foreground or as a background command, from any turn) only
+ *   words the title, and such a background command is no task of its own in the bar;
+ * - once they all settled the group says so: completed for `COMPLETED_SHOWN_MS`, then it
+ *   goes; if one failed or was stopped it stays until the user puts it away or sends the next
+ *   message. What settled before that message is not listed;
  * - besides threads: the worktree being prepared (or failed), the agent asking the user, and
  *   what the agent itself says it waits on (`thread.waits`: background commands, monitors,
  *   timers).
@@ -453,36 +456,56 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
     for (const child of spawned.threads) shown.add(child.id);
   }
 
-  const waitEntry = turn.findLast((entry): entry is ItemEntry => entry.kind === "item" && isWaitItem(entry.item));
-  if (waitEntry) {
-    const item = waitEntry.item as CommandItem;
-    const ids = waitedIds(item.command) ?? [];
-    const waited = ids.map((id) => threads[id]).filter((child): child is Thread => !!child && !child.hidden);
-    const unknown = ids.length - waited.length;
-    const background = item.status === "pending" ? undefined : backgroundWait(item, waits);
+  // The agent's own waits, from any turn: a background `qcc thread wait` is the same wait
+  // while its task stands, whatever the user said since.
+  const waitedSet = new Set<string>();
+  let waitStart: number | undefined;
+  for (const entry of input.entries) {
+    if (entry.kind !== "item" || !isWaitItem(entry.item)) continue;
+    const background = entry.item.status === "pending" ? undefined : backgroundWait(entry.item, waits);
+    if (entry.item.status !== "pending" && !background) continue;
     if (background) claimed.add(background.id);
-    const summary = summarize(waited);
-    const running = item.status === "pending" || background !== undefined;
-    const key = `wait:${waitEntry.key}`;
-    if (running) {
-      activities.push({ kind: "wait", key, threads: waited, unknown, startedAt: waitEntry.ts });
-    } else if (summary.settled && !dismissed.has(key)) {
-      // A background wait ends when its task leaves `waits`, which has no time of its own:
-      // the threads' settling stands for it.
-      const endedAt = Math.max(waitEntry.endTs ?? waitEntry.ts, ...waited.map((child) => subthreadTiming(child).endedAt ?? 0));
+    for (const id of waitedIds(entry.item.command) ?? []) waitedSet.add(id);
+    waitStart = Math.min(waitStart ?? entry.ts, entry.ts);
+  }
+  const waiting = waitStart !== undefined;
+  const children = new Map<string, Thread>();
+  for (const child of Object.values(threads)) {
+    if (startedFrom(child, thread.id) && !child.archived && !shown.has(child.id)) children.set(child.id, child);
+  }
+  let unknown = 0;
+  for (const id of waitedSet) {
+    const child = threads[id];
+    if (!child) unknown += 1;
+    else if (!child.hidden && !shown.has(id)) children.set(id, child);
+  }
+  // What settled before the user's latest message was left behind by it.
+  const lastUser = input.entries.findLast((entry) => entry.kind === "user" && !entry.queued);
+  const since = lastUser?.ts ?? 0;
+  const endOf = (child: Thread) => subthreadTiming(child).endedAt ?? child.updated_at;
+  const members = [...children.values()]
+    .filter((child) => {
+      const state = subthreadState(child);
+      if (!isSettled(state)) return true;
+      return endOf(child) >= since && (state !== "idle" || waitedSet.has(child.id));
+    })
+    .sort((a, b) => a.created_at - b.created_at);
+  if (members.length > 0 || unknown > 0) {
+    const summary = summarize(members);
+    const startedAt = Math.min(waitStart ?? Infinity, ...members.map((child) => child.created_at));
+    if (!summary.settled || unknown > 0) {
+      activities.push({ kind: "wait", key: "subthreads", threads: members, unknown, waiting, startedAt });
+    } else {
+      // A failure stays until the user puts it away; the key names what failed, so a later
+      // failure is not put away with it.
+      const key = `subthreads:${members.map((child) => child.id).join(",")}`;
+      const endedAt = Math.max(...members.map(endOf));
       const failed = summary.counts.failed > 0 || summary.counts.cancelled > 0;
-      if (failed || now - endedAt < COMPLETED_SHOWN_MS) {
-        activities.push({ kind: "wait", key, threads: waited, unknown, startedAt: waitEntry.ts, endedAt });
+      if (!dismissed.has(key) && (failed || now - endedAt < COMPLETED_SHOWN_MS)) {
+        activities.push({ kind: "wait", key, threads: members, unknown, waiting, startedAt, endedAt });
       }
     }
-    if (activities.some((activity) => activity.key === key)) for (const child of waited) shown.add(child.id);
   }
-
-  const asking = Object.values(threads)
-    .filter((child) => startedFrom(child, thread.id) && !child.archived && !shown.has(child.id))
-    .filter((child) => subthreadState(child) === "attention")
-    .sort((a, b) => a.created_at - b.created_at);
-  if (asking.length > 0) activities.push({ kind: "attention", key: "attention", threads: asking });
 
   const environment = thread.environment?.state;
   if (environment === "failed") activities.push({ kind: "environment", key: "environment", state: "failed" });
@@ -526,7 +549,6 @@ export function activityTone(activity: Activity): ActivityTone {
       if (summary.counts.failed > 0) return "failed";
       return summary.counts.cancelled > 0 || summary.counts.idle > 0 ? "muted" : "done";
     }
-    case "attention":
     case "interaction":
       return "attention";
     case "environment":
@@ -537,7 +559,7 @@ export function activityTone(activity: Activity): ActivityTone {
 }
 
 const TONE_RANK: Record<ActivityTone, number> = { failed: 0, attention: 1, running: 2, done: 3, muted: 4 };
-const KIND_RANK: Record<Activity["kind"], number> = { wait: 0, spawn: 1, attention: 2, environment: 3, interaction: 4, background: 5 };
+const KIND_RANK: Record<Activity["kind"], number> = { wait: 0, spawn: 1, environment: 2, interaction: 3, background: 4 };
 
 function rank(activity: Activity): number {
   return TONE_RANK[activityTone(activity)] * 10 + KIND_RANK[activity.kind];
@@ -561,14 +583,13 @@ export function activityTitle(activity: Activity): string {
       const summary = summarize(activity.threads);
       const left = activity.threads.length - summary.finished + activity.unknown;
       if (summary.counts.attention > 0) return `${count(summary.counts.attention, "subthread")} ${summary.counts.attention === 1 ? "needs" : "need"} attention`;
-      if (!waitOver(activity, summary)) return `Waiting on ${count(left, "subthread")}`;
+      if (!waitOver(activity, summary))
+        return activity.waiting ? `Waiting on ${count(left, "subthread")}` : `${count(left, "subthread")} running`;
       if (summary.counts.failed > 0) return `${count(summary.counts.failed, "subthread")} failed`;
       if (summary.counts.cancelled + summary.counts.idle > 0)
         return `${count(summary.counts.cancelled + summary.counts.idle, "subthread")} did not finish`;
       return activity.threads.length === 1 ? "The subthread completed" : "All subthreads completed";
     }
-    case "attention":
-      return `${count(activity.threads.length, "subthread")} ${activity.threads.length === 1 ? "needs" : "need"} attention`;
     case "environment":
       return activity.state === "failed" ? "Worktree preparation failed" : "Preparing worktree";
     case "interaction":
@@ -585,7 +606,7 @@ export function activityTitle(activity: Activity): string {
 
 /** Threads an activity is about, for its segments and its rows. */
 export function activityThreads(activity: Activity): readonly Thread[] {
-  return activity.kind === "spawn" || activity.kind === "wait" || activity.kind === "attention" ? activity.threads : [];
+  return activity.kind === "spawn" || activity.kind === "wait" ? activity.threads : [];
 }
 
 /** The time an activity's clock counts from, if it has one. */

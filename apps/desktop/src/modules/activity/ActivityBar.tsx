@@ -112,8 +112,6 @@ function ActivityIcon({ activity, className }: { activity: Activity; className?:
       if (tone === "done") return <CircleCheckIcon {...props} />;
       if (tone === "muted") return <CircleStopIcon {...props} />;
       return <HourglassIcon {...props} />;
-    case "attention":
-      return <CircleAlertIcon {...props} />;
     case "environment":
       return <GitBranchIcon {...props} />;
     case "interaction":
@@ -198,10 +196,9 @@ function WaitRow({ wait, command, entryKey, threadId, now }: { wait: AgentWait; 
 function ActivityDetails({ activity, thread, now }: { activity: Activity; thread: Thread; now: number }) {
   switch (activity.kind) {
     case "spawn":
-    case "wait":
-    case "attention": {
+    case "wait": {
       const threads = activityThreads(activity);
-      const unseen = activity.kind === "spawn" ? activity.pending : activity.kind === "wait" ? activity.unknown : 0;
+      const unseen = activity.kind === "spawn" ? activity.pending : activity.unknown;
       return (
         <ul className="flex flex-col">
           {threads.map((child) => (

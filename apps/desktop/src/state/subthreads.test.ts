@@ -5,6 +5,7 @@ import {
   COMPLETED_SHOWN_MS,
   type CommandItem,
   activityTitle,
+  activityThreads,
   activityTone,
   backgroundActivities,
   blockText,
@@ -172,15 +173,24 @@ describe("the activity bar", () => {
     expect(activityTitle(activities[0]!)).toBe("Spawning 1 subthread");
   });
 
-  it("does not show threads working on their own: only once the parent waits on them", () => {
+  it("shows threads working on their own, by their state, and words the title by whether the agent waits", () => {
     const threads = byId(running(A), running(B));
     const parent = thread(P, { parent: null, status: "active" });
-    expect(backgroundActivities({ thread: parent, entries: [user(900), spawnDone], threads, now: 2000 })).toEqual([]);
+    const own = backgroundActivities({ thread: parent, entries: [user(900), spawnDone], threads, now: 2000 });
+    expect(own.map((activity) => activity.kind)).toEqual(["wait"]);
+    expect(activityTitle(own[0]!)).toBe("2 subthreads running");
+    expect(activityThreads(own[0]!).map((child) => child.id)).toEqual([A, B]);
 
     const wait = entry(command(`qcc thread wait ${A} ${B}`, { status: "pending" }), 1200, undefined, "wait");
     const activities = backgroundActivities({ thread: parent, entries: [user(900), spawnDone, wait], threads, now: 2000 });
     expect(activities.map((activity) => activity.kind)).toEqual(["wait"]);
     expect(activityTitle(activities[0]!)).toBe("Waiting on 2 subthreads");
+  });
+
+  it("does not show another thread's subthreads, nor archived ones", () => {
+    const parent = thread(P, { parent: null });
+    const threads = byId(running(A, { parent: "someone else" }), running(B, { archived: true }), running(C, { hidden: true }));
+    expect(backgroundActivities({ thread: parent, entries: [user(900)], threads, now: 2000 })).toEqual([]);
   });
 
   it("counts down as they finish and says when one needs attention", () => {
@@ -265,10 +275,32 @@ describe("the activity bar", () => {
     ]);
   });
 
-  it("shows a thread started here that waits for the user, waited on or not", () => {
+  it("keeps showing a wait left to the background in an earlier turn, with its threads and without a task of its own", () => {
+    const task: AgentWait = { id: "bwl6mh2v4", kind: "command", label: "Wait for child thread to finish" };
+    const wait = entry(command(`qcc thread wait ${A}`, { output: "Command running in background with ID: bwl6mh2v4" }), 1200, 1210, "wait");
+    const parent = thread(P, { parent: null, waits: [task] });
+    const entries = [user(900), spawnDone, wait, user(3000)];
+    const activities = backgroundActivities({ thread: parent, entries, threads: byId(running(A), running(B)), now: 4000 });
+    expect(activities.map((activity) => activity.kind)).toEqual(["wait"]);
+    expect(activityTitle(activities[0]!)).toBe("Waiting on 2 subthreads");
+    expect(activityThreads(activities[0]!).map((child) => child.id)).toEqual([A, B]);
+  });
+
+  it("lists a thread that waits for the user, waited on or not", () => {
     const parent = thread(P, { parent: null });
     const activities = backgroundActivities({ thread: parent, entries: [spawnDone], threads: byId(asking(A), running(B)), now: 2000 });
-    expect(activities.map((activity) => activity.kind)).toEqual(["attention"]);
+    expect(activities.map((activity) => activity.kind)).toEqual(["wait"]);
+    expect(activityTone(activities[0]!)).toBe("attention");
+    expect(activityTitle(activities[0]!)).toBe("1 subthread needs attention");
+  });
+
+  it("drops what settled before the user's latest message, and keeps what still runs", () => {
+    const parent = thread(P, { parent: null });
+    const threads = byId(failed(A, 2000), running(B));
+    const entries = [user(900), spawnDone, user(3000)];
+    const [activity] = backgroundActivities({ thread: parent, entries, threads, now: 100_000 });
+    expect(activityThreads(activity!).map((child) => child.id)).toEqual([B]);
+    expect(backgroundActivities({ thread: parent, entries, threads: byId(failed(A, 2000), done(B, 2500)), now: 100_000 })).toEqual([]);
   });
 
   it("shows the agent's own background work and the worktree being made", () => {
@@ -290,9 +322,8 @@ describe("the activity bar", () => {
 
   it("puts the most pressing activity first", () => {
     const parent = thread(P, { parent: null, status: "active", waits: [{ id: "t", kind: "timer", label: "Check again", at: 10_000 }] });
-    const wait = entry(command(`qcc thread wait ${A}`, { status: "pending" }), 1200, undefined, "wait");
-    const activities = backgroundActivities({ thread: parent, entries: [wait], threads: byId(asking(B)), now: 2000 });
-    expect(activities[0]!.kind).toBe("attention");
+    const activities = backgroundActivities({ thread: parent, entries: [], threads: byId(asking(B)), now: 2000 });
+    expect(activities[0]!.kind).toBe("wait");
     expect(activities.at(-1)!.kind).toBe("background");
   });
 });
