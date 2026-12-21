@@ -37,6 +37,7 @@ import { elapsed } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { cn } from "@/lib/utils";
+import { revealEntry } from "../timeline/threadNotes";
 import { Segments, toneText } from "../subthreads/Progress";
 import { SubthreadRow } from "../subthreads/SubthreadsTrace";
 
@@ -164,17 +165,32 @@ function ActivityMeta({ activity, now }: { activity: Activity; now: number }) {
   );
 }
 
-function WaitRow({ wait, command, now }: { wait: AgentWait; command?: string; now: number }) {
+function WaitRow({ wait, command, entryKey, threadId, now }: { wait: AgentWait; command?: string; entryKey?: string; threadId: string; now: number }) {
   const Icon = WAIT_ICONS[wait.kind];
   const when = whenText(wait, now);
-  return (
-    <li className="flex min-w-0 items-center gap-2 px-2 py-1">
+  const content = (
+    <>
       <Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="shrink-0 text-muted-foreground">{kindName(wait.kind)}</span>
       <span className="min-w-0 truncate" title={command ?? wait.label}>
         {wait.label || command}
       </span>
       {when && <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{when}</span>}
+    </>
+  );
+  // Only what the timeline has an entry for leads there.
+  if (!entryKey) return <li className="flex min-w-0 items-center gap-2 px-2 py-1">{content}</li>;
+  return (
+    <li>
+      <button
+        data-slot="activity-action"
+        type="button"
+        className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left hover:bg-muted"
+        onClick={() => revealEntry(threadId, entryKey, { open: true })}
+        title="Show in the timeline"
+      >
+        {content}
+      </button>
     </li>
   );
 }
@@ -204,8 +220,8 @@ function ActivityDetails({ activity, thread, now }: { activity: Activity; thread
     case "background":
       return (
         <ul className="flex flex-col">
-          {activity.waits.map(({ wait, command }) => (
-            <WaitRow key={`${wait.kind}:${wait.id}`} wait={wait} command={command} now={now} />
+          {activity.waits.map(({ wait, command, entryKey }) => (
+            <WaitRow key={`${wait.kind}:${wait.id}`} wait={wait} command={command} entryKey={entryKey} threadId={thread.id} now={now} />
           ))}
         </ul>
       );

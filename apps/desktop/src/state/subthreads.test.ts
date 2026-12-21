@@ -240,6 +240,31 @@ describe("the activity bar", () => {
     expect(activities[0]!.kind === "wait" && activities[0]!.endedAt).toBeUndefined();
   });
 
+  it("leads each background task to the entry that started it", () => {
+    const tool = (item: Partial<Extract<Item, { type: "tool" }>>): Item =>
+      ({ id: "tool", status: "completed", type: "tool", name: "Agent", input: {}, ...item }) as Item;
+    const waits: AgentWait[] = [
+      { id: "bk1x9", kind: "command", label: "Build" },
+      { id: "ag7", kind: "agent", label: "Look around" },
+      { id: "mon42", kind: "monitor", label: "Watch the log" },
+      { id: "gone1", kind: "command", label: "Not in the timeline" },
+    ];
+    const entries = [
+      entry(command("cargo build", { output: "Command running in background with ID: bk1x9" }), 1500, undefined, "build"),
+      entry(tool({ id: "a", subagent: { description: "Look around", wait: "ag7" } }), 1600, undefined, "agent"),
+      // A sub-agent that is not this one, though its prompt may say the id.
+      entry(tool({ id: "b", output: "ag7", subagent: { description: "Other", wait: "ag8" } }), 1700, undefined, "other"),
+      entry(tool({ id: "m", name: "Monitor", output: '{"taskId":"mon42"}' }), 1800, undefined, "monitor"),
+    ];
+    const [background] = backgroundActivities({ thread: thread(P, { parent: null, waits }), entries, threads: {}, now: 2000 });
+    expect(background!.kind === "background" && background!.waits.map((known) => known.entryKey)).toEqual([
+      "build",
+      "agent",
+      "monitor",
+      undefined,
+    ]);
+  });
+
   it("shows a thread started here that waits for the user, waited on or not", () => {
     const parent = thread(P, { parent: null });
     const activities = backgroundActivities({ thread: parent, entries: [spawnDone], threads: byId(asking(A), running(B)), now: 2000 });

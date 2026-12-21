@@ -24,10 +24,11 @@ import {
   MessageAttachments,
   type Place,
   Remembered,
+  rememberOpen,
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
-import { listenReveal, useThreadNotes } from "./threadNotes";
+import { type RevealOptions, listenReveal, useThreadNotes } from "./threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
@@ -406,19 +407,33 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   // A note above the composer leads to its entry: held near the top while its
   // surroundings are measured, and flashed.
   const [flash, setFlash] = useState<string | null>(null);
-  const rowsRef = useRef(rows);
-  rowsRef.current = rows;
-  useEffect(
-    () =>
-      listenReveal(thread.id, (key) => {
-        if (!rowsRef.current.some((row) => row.key === key)) return;
-        place.pin();
-        hold.current = { key, offset: PEEK };
-        setFlash(key);
-        setPinnedAt(performance.now());
-      }),
-    [thread.id, place],
-  );
+  // Rows whose trace was opened by a reveal are drawn anew, to take the choice from memory.
+  const [opened, setOpened] = useState<{ row: string; at: number } | null>(null);
+  const [wanted, setWanted] = useState<{ key: string; options?: RevealOptions } | null>(null);
+  const earlierShown = shownFor === thread.id;
+  useEffect(() => listenReveal(thread.id, (key, options) => setWanted({ key, options })), [thread.id]);
+  useEffect(() => {
+    if (!wanted) return;
+    const row = rows.find(
+      (row) => row.key === wanted.key || (row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === wanted.key)),
+    );
+    if (!row) {
+      // Before the conversation shown: show the earlier ones, and look again with the rows.
+      if (!earlierShown && timeline.entries.some((entry) => entry.key === wanted.key)) setShownFor(thread.id);
+      else setWanted(null);
+      return;
+    }
+    setWanted(null);
+    if (wanted.options?.open) {
+      rememberOpen(memory, wanted.key);
+      if (row.key !== wanted.key) rememberOpen(memory, row.key);
+      setOpened({ row: row.key, at: performance.now() });
+    }
+    place.pin();
+    hold.current = { key: row.key, offset: PEEK };
+    setFlash(row.key);
+    setPinnedAt(performance.now());
+  }, [wanted, rows, earlierShown, timeline.entries, thread.id, memory, place]);
   useEffect(() => {
     if (flash === null) return;
     const timer = setTimeout(() => setFlash(null), 1500);
@@ -468,7 +483,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
                     style={{ transform: `translateY(${virtual.start}px)` }}
                   >
                     {row.entry ? (
-                      <Remembered memory={memory} entryKey={row.key}>
+                      <Remembered key={opened?.row === row.key ? opened.at : undefined} memory={memory} entryKey={row.key}>
                         <KeepInPlace place={place}>
                           {/* Notes are the shown thread's, whichever thread an entry is of. */}
                           <NoteTargetProvider threadId={thread.id} entryKey={row.key}>

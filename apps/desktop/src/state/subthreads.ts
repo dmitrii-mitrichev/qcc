@@ -372,7 +372,15 @@ export type Activity =
   | { kind: "attention"; key: string; threads: Thread[] }
   | { kind: "environment"; key: string; state: "pending" | "failed" }
   | { kind: "interaction"; key: string; approvals: number; questions: number }
-  | { kind: "background"; key: string; waits: { wait: AgentWait; startedAt?: number; command?: string }[] };
+  | { kind: "background"; key: string; waits: BackgroundWait[] };
+
+export type BackgroundWait = {
+  wait: AgentWait;
+  startedAt?: number;
+  command?: string;
+  /** The timeline entry that started it, to lead the user there. */
+  entryKey?: string;
+};
 
 /** The entries of the turn under way: after the last message of the user. */
 function currentTurn(entries: readonly Entry[]): readonly Entry[] {
@@ -384,6 +392,21 @@ function currentTurn(entries: readonly Entry[]): readonly Entry[] {
 export function backgroundWait(item: CommandItem, waits: readonly AgentWait[]): AgentWait | undefined {
   const output = item.output ?? "";
   return output ? waits.find((wait) => wait.id.length >= 3 && output.includes(wait.id)) : undefined;
+}
+
+/**
+ * The timeline entry that started a background task: a sub-agent's call names its task
+ * (`subagent.wait`), a command or a monitor says its id in its output.
+ */
+export function startedBy(entries: readonly Entry[], wait: AgentWait): ItemEntry | undefined {
+  return entries.find((entry): entry is ItemEntry => {
+    if (entry.kind !== "item") return false;
+    const { item } = entry;
+    if (item.type === "command") return backgroundWait(item, [wait]) !== undefined;
+    if (item.type !== "tool") return false;
+    if (item.subagent) return item.subagent.wait === wait.id;
+    return wait.kind === "monitor" && wait.id.length >= 3 && (item.output ?? "").includes(wait.id);
+  });
 }
 
 export type ActivityInput = {
@@ -474,17 +497,17 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
 
   const own = waits.filter((wait) => !claimed.has(wait.id));
   if (own.length > 0) {
-    const started = (wait: AgentWait) =>
-      input.entries.find(
-        (entry): entry is ItemEntry =>
-          entry.kind === "item" && entry.item.type === "command" && backgroundWait(entry.item, [wait]) !== undefined,
-      );
     activities.push({
       kind: "background",
       key: "background",
       waits: own.map((wait) => {
-        const entry = started(wait);
-        return { wait, startedAt: entry?.ts, command: entry?.item.type === "command" ? entry.item.command.split("\n")[0]!.trim() : undefined };
+        const entry = startedBy(input.entries, wait);
+        return {
+          wait,
+          startedAt: entry?.ts,
+          command: entry?.item.type === "command" ? entry.item.command.split("\n")[0]!.trim() : undefined,
+          entryKey: entry?.key,
+        };
       }),
     });
   }

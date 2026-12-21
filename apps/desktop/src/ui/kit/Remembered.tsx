@@ -34,3 +34,8 @@ export function useRemembered<T>(name: string, initial: T): [T, (value: T) => vo
   );
   return [value, remember];
 }
+
+/** Opens a trace that may be scrolled out: it finds the choice here when it comes back. */
+export function rememberOpen(memory: Map<string, unknown>, entryKey: string): void {
+  memory.set(`${entryKey}\u0000trace-open`, true);
+}

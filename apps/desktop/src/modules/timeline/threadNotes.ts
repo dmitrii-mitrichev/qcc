@@ -122,7 +122,11 @@ export function useAnchored(threadId: string, entryKey: string): readonly string
 }
 
 // The thread's timeline listens while drawn, to bring a note's entry into view.
-type Revealer = (entryKey: string) => void;
+export type RevealOptions = {
+  /** Unfold the entry, and the group of steps it is in. */
+  open?: boolean;
+};
+type Revealer = (entryKey: string, options?: RevealOptions) => void;
 const revealers = new Map<string, Revealer>();
 
 export function listenReveal(threadId: string, revealer: Revealer): () => void {
@@ -132,6 +136,6 @@ export function listenReveal(threadId: string, revealer: Revealer): () => void {
   };
 }
 
-export function revealEntry(threadId: string, entryKey: string): void {
-  revealers.get(threadId)?.(entryKey);
+export function revealEntry(threadId: string, entryKey: string, options?: RevealOptions): void {
+  revealers.get(threadId)?.(entryKey, options);
 }
