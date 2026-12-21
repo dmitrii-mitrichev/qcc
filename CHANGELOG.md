@@ -4,6 +4,19 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.11.1] - 2026-12-21
+
+Protocol version 35 and plugin API 0.18, the same as 0.11.0: the daemon, the CLI, the app and the
+plugins of that release work with this one. Only the app changed.
+
+### Changed
+
+- The activity bar over the composer lists a thread's own subthreads by their state, whether or not
+  its agent waits on them; a background `qcc thread wait` no longer shows as a separate task. Once
+  they all settled, completed ones go after a moment, and a failed or stopped one stays until you
+  put it away or send the next message.
+- A background task in the activity bar leads to the timeline entry that started it.
+
 ## [0.11.0] - 2026-12-15
 
 Protocol version 35, plugin API 0.18: the daemon, CLI and app of 0.10.0 cannot talk to those of
