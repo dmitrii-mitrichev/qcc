@@ -1066,6 +1066,7 @@ Which blocks stand in which slots, and moving them.
 
 - [`qcc desktop layout list`](#qcc-desktop-layout-list) — Every slot with its blocks in order, then the hidden ones.
 - [`qcc desktop layout move`](#qcc-desktop-layout-move) — Put a block into a slot: at the end, or at --position.
+- [`qcc desktop layout pin`](#qcc-desktop-layout-pin) — Keep a block at the left end of the panel beside a thread, next to the summary. `layout move <block> thread.panel` unpins it: then it opens as a tab from the panel's "+" menu.
 - [`qcc desktop layout hide`](#qcc-desktop-layout-hide) — Take a block out of the window. It stays in the app's settings to put back.
 - [`qcc desktop layout show`](#qcc-desktop-layout-show) — Put a hidden block back where it stands by default.
 - [`qcc desktop layout reset`](#qcc-desktop-layout-reset) — Put a block back where it stands by default; without a block, the whole layout.
@@ -1090,6 +1091,18 @@ qcc desktop layout move [OPTIONS] <BLOCK> <SLOT>
 - `<SLOT>` — views, views.foot, sidebar, thread.tabs, thread.panel, thread.dock or thread.composer.
 - `--position <N>` — Where among the slot's blocks, 1 being the first. Default: the last.
 - `--force` — Place a block the app has not published (a plugin turned off).
+
+#### qcc desktop layout pin
+
+Keep a block at the left end of the panel beside a thread, next to the summary. `layout move <block> thread.panel` unpins it: then it opens as a tab from the panel's "+" menu.
+
+```sh
+qcc desktop layout pin [OPTIONS] <BLOCK>
+```
+
+- `<BLOCK>`
+- `--position <N>` — Where among the pinned blocks, 1 being the first. Default: the last.
+- `--force` — Pin a block the app has not published (a plugin turned off).
 
 #### qcc desktop layout hide
 

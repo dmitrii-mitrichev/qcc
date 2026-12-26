@@ -5103,6 +5103,12 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
             panel["blocks"].as_array().unwrap().iter().map(|b| b["id"].as_str().unwrap()).collect();
         assert_eq!(ids, ["changes", "files"]);
 
+        let pinned = daemon.qcc(&["desktop", "layout", "pin", "Files"]);
+        assert!(pinned.ok, "{}", pinned.stderr);
+        let listed = daemon.qcc(&["desktop", "layout", "list"]);
+        assert!(listed.stdout.contains("Files  (thread, pinned, moved)"), "{}", listed.stdout);
+        assert!(daemon.qcc(&["desktop", "layout", "move", "files", "thread.panel"]).ok);
+
         // What the app could not show is refused with a reason.
         let refused = daemon.qcc(&["desktop", "layout", "move", "files", "sidebar"]);
         assert!(!refused.ok);
@@ -5130,7 +5136,7 @@ fn desktop_settings_change_through_the_cli_and_reach_the_app() {
         assert!(daemon.qcc(&["desktop", "set", "delivery", "steer"]).ok);
         assert!(daemon.qcc(&["desktop", "set", "show-ignored-files", "true"]).ok);
         let mut last = Value::Null;
-        for _ in 0..5 {
+        for _ in 0..7 {
             let notification = tokio::time::timeout(Duration::from_secs(10), notifications.recv())
                 .await
                 .unwrap()

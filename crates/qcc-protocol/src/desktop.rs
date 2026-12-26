@@ -125,8 +125,34 @@ pub enum AgentsSort {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct BlockPlacement {
     pub slot: Option<DesktopSlot>,
-    /// Lower first within the slot.
+    /// Lower first within the slot. In the side panel a negative one pins the block
+    /// at the left end; the others are offered in its "+" menu.
     pub order: i32,
+}
+
+impl BlockPlacement {
+    pub fn is_pinned(&self) -> bool {
+        self.slot == Some(DesktopSlot::ThreadPanel) && self.order < 0
+    }
+}
+
+/// Where [`move_block`] puts a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Destination {
+    Slot(DesktopSlot),
+    /// The left end of the side panel, in view beside whatever is open there.
+    Pinned,
+    Hidden,
+}
+
+impl Destination {
+    fn slot(self) -> Option<DesktopSlot> {
+        match self {
+            Self::Slot(slot) => Some(slot),
+            Self::Pinned => Some(DesktopSlot::ThreadPanel),
+            Self::Hidden => None,
+        }
+    }
 }
 
 /// The places of the window blocks stand in.
@@ -179,8 +205,8 @@ impl DesktopSlot {
             Self::Views => "screens: buttons at the top of the sidebar",
             Self::ViewsFoot => "setup screens: buttons at the foot of the sidebar",
             Self::Sidebar => "sections at the bottom of the sidebar",
-            Self::ThreadTabs => "tabs of the thread view",
-            Self::ThreadPanel => "tabs of the panel beside a thread",
+            Self::ThreadTabs => "tabs over the conversation, in its place",
+            Self::ThreadPanel => "the panel beside a thread: its \"+\" menu, or pinned",
             Self::ThreadDock => "panels pinned above the composer",
             Self::ThreadComposer => "chips beside the composer",
         }
@@ -391,21 +417,21 @@ pub fn arrange(catalog: &DesktopCatalog, layout: &BTreeMap<String, BlockPlacemen
 /// Gaps between orders, so a block arriving later can stand between.
 const STEP: i32 = 10;
 
-/// Move `id` to `slot` at `index` among the slot's other blocks (the end when
-/// absent), or hide it with `slot` `None`; as `moveBlock` in the app does. Every
-/// block of the slot gets its order written down, so the order seen is the order
-/// that stays, and places equal to a block's default are dropped.
+/// Move `id` to `index` among the other blocks there (the end when absent), as
+/// `moveBlock` in the app does; the side panel's pinned blocks and the rest of it
+/// count apart. Every block there gets its order written down, so the order seen is
+/// the order that stays, and places equal to a block's default are dropped.
 ///
-/// A block the catalog does not name is placed as asked, after the slot's blocks
+/// A block the catalog does not name is placed as asked, after the others
 /// unless `index` says otherwise.
 pub fn move_block(
     catalog: &DesktopCatalog,
     layout: &BTreeMap<String, BlockPlacement>,
     id: &str,
-    slot: Option<DesktopSlot>,
+    to: Destination,
     index: Option<usize>,
 ) -> Result<BTreeMap<String, BlockPlacement>, String> {
-    if let (Some(block), Some(slot)) = (catalog.block(id), slot)
+    if let (Some(block), Some(slot)) = (catalog.block(id), to.slot())
         && !slot.fits(block.scope)
     {
         return Err(format!(
@@ -413,20 +439,26 @@ pub fn move_block(
         ));
     }
     let mut next = layout.clone();
-    let Some(slot) = slot else {
+    let Some(slot) = to.slot() else {
         next.insert(id.to_owned(), BlockPlacement { slot: None, order: 0 });
         return Ok(prune(catalog, next));
     };
     // Blocks the app does not have now stand in the slot too, by their kept order.
+    let pinned = to == Destination::Pinned;
     let mut members: Vec<(i32, String)> = arrange(catalog, layout)
         .slot(slot)
         .iter()
+        .filter(|b| b.placement.is_pinned() == pinned)
         .map(|b| (b.placement.order, b.id.clone()))
         .collect();
     members.extend(
         layout
             .iter()
-            .filter(|(other, place)| catalog.block(other).is_none() && place.slot == Some(slot))
+            .filter(|(other, place)| {
+                catalog.block(other).is_none()
+                    && place.slot == Some(slot)
+                    && place.is_pinned() == pinned
+            })
             .map(|(other, place)| (place.order, other.clone())),
     );
     members.sort();
@@ -434,8 +466,10 @@ pub fn move_block(
         members.into_iter().map(|(_, other)| other).filter(|other| other != id).collect();
     let at = index.unwrap_or(others.len()).min(others.len());
     others.insert(at, id.to_owned());
+    let order_of = |position: usize| i32::try_from(position).unwrap_or(i32::MAX / STEP) * STEP;
+    let first = if pinned { -order_of(others.len()) } else { 0 };
     for (position, member) in others.into_iter().enumerate() {
-        let order = i32::try_from(position).unwrap_or(i32::MAX / STEP) * STEP;
+        let order = first + order_of(position);
         next.insert(member, BlockPlacement { slot: Some(slot), order });
     }
     Ok(prune(catalog, next))
@@ -496,29 +530,61 @@ mod tests {
         let catalog = catalog();
         let layout = BTreeMap::new();
         let moved =
-            move_block(&catalog, &layout, "metrics", Some(DesktopSlot::Sidebar), None).unwrap();
+            move_block(&catalog, &layout, "metrics", Destination::Slot(DesktopSlot::Sidebar), None)
+                .unwrap();
         assert_eq!(moved.len(), 1);
         assert_eq!(moved["metrics"], BlockPlacement { slot: Some(DesktopSlot::Sidebar), order: 0 });
         let arrangement = arrange(&catalog, &moved);
         assert_eq!(ids(&arrangement, DesktopSlot::Sidebar), ["metrics"]);
         assert!(arrangement.block("metrics").is_some_and(|b| b.moved));
 
-        let first =
-            move_block(&catalog, &layout, "changes", Some(DesktopSlot::ThreadPanel), Some(0))
-                .unwrap();
+        let first = move_block(
+            &catalog,
+            &layout,
+            "changes",
+            Destination::Slot(DesktopSlot::ThreadPanel),
+            Some(0),
+        )
+        .unwrap();
         assert_eq!(ids(&arrange(&catalog, &first), DesktopSlot::ThreadPanel), ["changes", "files"]);
 
         // Back where it stood by default: nothing is left to remember.
-        let back = move_block(&catalog, &moved, "metrics", Some(DesktopSlot::Views), None).unwrap();
+        let back =
+            move_block(&catalog, &moved, "metrics", Destination::Slot(DesktopSlot::Views), None)
+                .unwrap();
         assert!(back.is_empty());
+    }
+
+    #[test]
+    fn pinned_blocks_of_the_side_panel_are_ordered_apart() {
+        let catalog = catalog();
+        let pin = |layout: &BTreeMap<_, _>, id, index| {
+            move_block(&catalog, layout, id, Destination::Pinned, index).unwrap()
+        };
+        let one = pin(&BTreeMap::new(), "changes", None);
+        assert_eq!(one["changes"].order, -10);
+        // The one that did not move keeps its default place.
+        assert_eq!(one.len(), 1);
+        let both = pin(&one, "files", Some(0));
+        assert_eq!((both["files"].order, both["changes"].order), (-20, -10));
+        assert!(arrange(&catalog, &both).block("files").unwrap().placement.is_pinned());
+
+        let panel = Destination::Slot(DesktopSlot::ThreadPanel);
+        let back = move_block(&catalog, &both, "files", panel, None).unwrap();
+        assert_eq!(back, one);
     }
 
     #[test]
     fn a_thread_block_stays_out_of_app_slots() {
         let catalog = catalog();
-        let error =
-            move_block(&catalog, &BTreeMap::new(), "files", Some(DesktopSlot::Sidebar), None)
-                .unwrap_err();
+        let error = move_block(
+            &catalog,
+            &BTreeMap::new(),
+            "files",
+            Destination::Slot(DesktopSlot::Sidebar),
+            None,
+        )
+        .unwrap_err();
         assert!(error.contains("files"), "{error}");
 
         let mut settings = DesktopSettings::default();
@@ -533,7 +599,8 @@ mod tests {
     #[test]
     fn hiding_and_showing() {
         let catalog = catalog();
-        let hidden = move_block(&catalog, &BTreeMap::new(), "metrics", None, None).unwrap();
+        let hidden =
+            move_block(&catalog, &BTreeMap::new(), "metrics", Destination::Hidden, None).unwrap();
         let arrangement = arrange(&catalog, &hidden);
         assert_eq!(ids(&arrangement, DesktopSlot::Views), ["threads"]);
         let hidden_ids: Vec<&str> = arrangement.hidden.iter().map(|b| b.id.as_str()).collect();
@@ -549,7 +616,8 @@ mod tests {
             BlockPlacement { slot: Some(DesktopSlot::Sidebar), order: 0 },
         );
         let moved =
-            move_block(&catalog, &layout, "metrics", Some(DesktopSlot::Sidebar), None).unwrap();
+            move_block(&catalog, &layout, "metrics", Destination::Slot(DesktopSlot::Sidebar), None)
+                .unwrap();
         assert_eq!(moved["plugin.view"].order, 0);
         assert_eq!(moved["metrics"].order, 10);
         assert_eq!(arrange(&catalog, &moved).absent.len(), 1);
@@ -559,7 +627,7 @@ mod tests {
             &DesktopCatalog::default(),
             &BTreeMap::new(),
             "metrics",
-            Some(DesktopSlot::Sidebar),
+            Destination::Slot(DesktopSlot::Sidebar),
             None,
         )
         .unwrap();

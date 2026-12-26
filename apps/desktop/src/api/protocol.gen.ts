@@ -271,7 +271,10 @@ export type AutomationsUpdatedNotification = {
 /**  Where a block stands. `slot` null: hidden. */
 export type BlockPlacement = {
 	slot: DesktopSlot | null,
-	/**  Lower first within the slot. */
+	/**
+	 *  Lower first within the slot. In the side panel a negative one pins the block
+	 *  at the left end; the others are offered in its "+" menu.
+	 */
 	order: number,
 };
 

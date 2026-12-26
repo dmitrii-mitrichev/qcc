@@ -5,7 +5,8 @@ use clap::{Args, Subcommand, ValueEnum};
 use qcc_client::Client;
 use qcc_client::protocol::desktop::{
     self, AgentsDepth, AgentsSort, Arrangement, BlockScope, DesktopCatalog, DesktopSettings,
-    DesktopSlot, PlacedBlock, SIDE_PANEL_WIDTH, SIDEBAR_WIDTH, TIMELINE_TEXT_PERCENT, ZOOM_PERCENT,
+    DesktopSlot, Destination, PlacedBlock, SIDE_PANEL_WIDTH, SIDEBAR_WIDTH, TIMELINE_TEXT_PERCENT,
+    ZOOM_PERCENT,
 };
 use qcc_client::protocol::methods::{
     DESKTOP_DEVICE, DesktopGet, DesktopGetParams, DesktopResult, DesktopSet, DesktopSetParams,
@@ -64,6 +65,18 @@ pub(crate) enum LayoutCommand {
         #[arg(long, alias = "order", value_name = "N")]
         position: Option<usize>,
         /// Place a block the app has not published (a plugin turned off).
+        #[arg(long)]
+        force: bool,
+    },
+    /// Keep a block at the left end of the panel beside a thread, next to the
+    /// summary. `layout move <block> thread.panel` unpins it: then it opens as a tab
+    /// from the panel's "+" menu.
+    Pin {
+        block: String,
+        /// Where among the pinned blocks, 1 being the first. Default: the last.
+        #[arg(long, value_name = "N")]
+        position: Option<usize>,
+        /// Pin a block the app has not published (a plugin turned off).
         #[arg(long)]
         force: bool,
     },
@@ -158,7 +171,7 @@ impl Key {
         match self {
             Key::Zoom | Key::TimelineText => "100%",
             Key::SidebarWidth => "280",
-            Key::SidePanelWidth => "300",
+            Key::SidePanelWidth => "half of the room",
             Key::Editor => "(found on the system)",
             Key::ShowExamplePlugins | Key::ShowIgnoredFiles | Key::AgentsArchived => "false",
             Key::Delivery => "queue",
@@ -374,6 +387,13 @@ pub(crate) async fn run(
     Ok(ExitCode::SUCCESS)
 }
 
+fn index(position: Option<usize>) -> anyhow::Result<Option<usize>> {
+    match position {
+        Some(0) => bail!("positions start at 1"),
+        _ => Ok(position.map(|position| position - 1)),
+    }
+}
+
 fn change_layout(
     settings: &DesktopSettings,
     catalog: Option<&DesktopCatalog>,
@@ -386,14 +406,15 @@ fn change_layout(
         LayoutCommand::List => unreachable!("listing changes nothing"),
         LayoutCommand::Move { block, slot, position, force } => {
             let id = block_id(catalog, &block, force)?;
-            if position == Some(0) {
-                bail!("positions start at 1");
-            }
-            desktop::move_block(known, layout, &id, Some(slot), position.map(|n| n - 1))
+            desktop::move_block(known, layout, &id, Destination::Slot(slot), index(position)?)
+        }
+        LayoutCommand::Pin { block, position, force } => {
+            let id = block_id(catalog, &block, force)?;
+            desktop::move_block(known, layout, &id, Destination::Pinned, index(position)?)
         }
         LayoutCommand::Hide { block, force } => {
             let id = block_id(catalog, &block, force)?;
-            desktop::move_block(known, layout, &id, None, None)
+            desktop::move_block(known, layout, &id, Destination::Hidden, None)
         }
         LayoutCommand::Show { block, force } => {
             let id = block_id(catalog, &block, force)?;
@@ -439,6 +460,9 @@ fn print_layout(
         let mut tags = Vec::new();
         if block.scope == Some(BlockScope::Thread) {
             tags.push("thread");
+        }
+        if block.placement.is_pinned() {
+            tags.push("pinned");
         }
         if block.moved {
             tags.push("moved");
