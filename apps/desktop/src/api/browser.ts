@@ -88,7 +88,8 @@ export const browser = {
   agents: () => invoke<PageAgent[]>("browser_agents"),
   onAgent: (handler: (agent: PageAgent) => void) => subscribe("browser-agent", handler),
   takeOver: (thread: string) => invoke<void>("browser_take_over", { thread }),
-  handBack: (thread: string) => invoke<void>("browser_hand_back", { thread }),
+  /** Sends the thread a message that the page is the agent's again, with the user's `note`. */
+  handBack: (thread: string, note: string) => invoke<void>("browser_hand_back", { thread, note }),
   answerSite: (thread: string, question: number, answer: SiteAnswer) =>
     invoke<void>("browser_answer_site", { thread, question, answer }),
   /** What agents may use with the thread's page as it is now. */

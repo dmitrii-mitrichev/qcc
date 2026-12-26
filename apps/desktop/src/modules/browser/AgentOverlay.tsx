@@ -9,7 +9,9 @@ import type { Fitted } from "../../state/browser";
 import { agentMark } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { errorMessage } from "../../util/format";
+import { handBackNote, setHandBackNote, usePages } from "./pages";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 
 /** As the user knows the agent of a thread: by its provider. */
@@ -57,6 +59,7 @@ function Cursor({ at, presses, fitted }: { at: { x: number; y: number }; presses
 /** `touched` goes up when the user tries the page while the agent has it. */
 export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: number }) {
   const name = useAgentName(agent.thread);
+  const note = usePages((state) => handBackNote(state, agent.thread));
   const [busy, setBusy] = useState(false);
   const { control, question, thread } = agent;
   if (!control) return null;
@@ -68,29 +71,47 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
   };
   return (
     <div className="pointer-events-none absolute inset-x-3 bottom-3 @container flex justify-center">
-      <div
-        role="status"
+      <form
         data-slot="agent-plate"
-        className="pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full border bg-popover py-1.5 pr-1.5 pl-3.5 text-sm text-popover-foreground shadow-lg"
+        className={cn(
+          "pointer-events-auto flex min-w-0 items-center gap-2.5 rounded-full border bg-popover py-1.5 pr-1.5 pl-3.5 text-sm text-popover-foreground shadow-lg",
+          taken && "w-full max-w-xl",
+        )}
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (taken && !busy) press(browser.handBack(thread, note));
+        }}
       >
         <span aria-hidden className={cn("size-2 flex-none rounded-full", taken ? "border border-muted-foreground" : "bg-primary")} />
-        <span className="min-w-0 truncate" title={said}>
+        <span role="status" className={cn("min-w-0 truncate", taken && "flex-none @max-md:sr-only")} title={said}>
           {taken ? said : <>{name}<span className="@max-sm:hidden">{said.slice(name.length)}</span></>}
         </span>
+        {taken && (
+          <Input
+            value={note}
+            maxLength={2000}
+            disabled={busy}
+            className="h-7 flex-1 rounded-full"
+            placeholder="What you did (optional)"
+            aria-label={`Tell ${name} what you did with the page (optional)`}
+            onChange={(event) => setHandBackNote(thread, event.target.value)}
+          />
+        )}
         <Button
           // Anew for each touch, to draw the eye again.
           key={touched}
+          type={taken ? "submit" : "button"}
           variant="outline"
           size="sm"
-          className={cn("rounded-full", touched > 0 && !taken && "animate-pulse border-primary [animation-iteration-count:2]")}
+          className={cn("flex-none rounded-full", touched > 0 && !taken && "animate-pulse border-primary [animation-iteration-count:2]")}
           disabled={busy}
-          title={taken ? `Let ${name} use the page again` : `${name} can still read the page, but no longer change it`}
-          onClick={() => press(taken ? browser.handBack(thread) : browser.takeOver(thread))}
+          title={taken ? `Tell ${name} the page is its again, so that it goes on` : `${name} can still read the page, but no longer change it`}
+          onClick={taken ? undefined : () => press(browser.takeOver(thread))}
         >
           {!taken && <HandIcon />}
-          {taken ? `Hand back to ${name}` : "Take over"}
+          {taken ? <span>Hand back<span className="@max-lg:sr-only"> to {name}</span></span> : "Take over"}
         </Button>
-      </div>
+      </form>
     </div>
   );
 }

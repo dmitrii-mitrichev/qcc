@@ -72,3 +72,25 @@ export function chosenProfile(choices: Choices, thread: string | null, project: 
 export function cookieJar(profile: string, project: string): string {
   return profile === EACH_PROJECT ? project : `own:${profile}`;
 }
+
+/** The first line of what qcc says in the message of a Hand back, which the timeline knows it by. */
+export const HANDED_BACK = "Page handed back";
+
+/** The page's address as the agent may be told it, before and after the user had the page. */
+export type Moved = { was: string; now: string } | "unshown" | null;
+
+/**
+ * The message the user's Hand back sends. What qcc says is a quote and the user's own words stand
+ * under a rule, as in a message with cards, so neither the agent nor the timeline takes one for the
+ * other.
+ */
+export function handBackMessage(note: string, moved: Moved): string {
+  const said = [
+    HANDED_BACK,
+    "The page beside this thread is yours again. Refs from before are stale: take a new `qcc browser snapshot` before you act.",
+    ...(moved === null ? [] : [moved === "unshown" ? "Its address changed meanwhile." : `Address: was ${moved.was}, now ${moved.now}`]),
+    ...(note === "" ? [] : ["What the user says about it is under the line below."]),
+  ];
+  const quote = said.map((line) => `> ${line}`).join("\n");
+  return note === "" ? quote : `${quote}\n\n---\n\n${note}`;
+}

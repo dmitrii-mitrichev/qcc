@@ -58,12 +58,14 @@ type State = {
   drawing: Readonly<Record<string, Drawing>>;
   /** Threads whose agents use their pages, or wait for the user to allow a site. */
   agents: Readonly<Record<string, PageAgent>>;
+  /** What is written to go with handing a page back: the line it is typed in comes and goes with the view. */
+  handBackNotes: Readonly<Record<string, string>>;
   /** Threads whose pages are drawn though nobody sees them. */
   awake: ReadonlySet<string>;
   profiles: BrowserProfiles;
 };
 
-let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, awake: new Set(), profiles: NO_PROFILES };
+let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, handBackNotes: {}, awake: new Set(), profiles: NO_PROFILES };
 /** The threads whose pages were shown, the latest first. */
 let recent: readonly string[] = [];
 /** The web contents of each thread's page: news of one that was replaced is dropped. */
@@ -289,8 +291,19 @@ export async function bindPage(page: LoadedPage, id: number): Promise<void> {
 export const agentOf = (from: State, thread: string): PageAgent | null => from.agents[thread] ?? null;
 
 export function setAgent(agent: PageAgent): void {
-  const others = without(state.agents, new Set([agent.thread]));
-  set({ agents: agent.control || agent.question ? { ...others, [agent.thread]: agent } : others });
+  const own = new Set([agent.thread]);
+  const others = without(state.agents, own);
+  set({
+    agents: agent.control || agent.question ? { ...others, [agent.thread]: agent } : others,
+    // A note was for this time the user had the page.
+    handBackNotes: agent.control === "user" ? state.handBackNotes : without(state.handBackNotes, own),
+  });
+}
+
+export const handBackNote = (from: State, thread: string): string => from.handBackNotes[thread] ?? "";
+
+export function setHandBackNote(thread: string, note: string): void {
+  set({ handBackNotes: { ...state.handBackNotes, [thread]: note } });
 }
 
 export function setAgents(agents: readonly PageAgent[]): void {

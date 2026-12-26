@@ -75,6 +75,9 @@ let profile: string;
 let closed: Record<string, string>;
 /** The profile the page was made with. */
 let made: string;
+/** The messages sent for the user, to thread t1. */
+let sent: string[];
+let sendFails: boolean;
 const answers = new Map<number, Outcome>();
 let last = 0;
 
@@ -82,6 +85,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "qcc-agent-"));
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   [page, known, state, cookies, profile, closed, made] = [null, "", null, false, EACH_PROJECT, {}, ""];
+  [sent, sendFails] = [[], false];
   answers.clear();
   permissions = new Permissions(join(dir, "sites.json"));
   agents = new Agents({
@@ -97,6 +101,12 @@ beforeEach(() => {
       return Promise.resolve(null);
     },
     tell: (agent) => (state = agent),
+    send: (thread, text) => {
+      if (sendFails) return Promise.reject(new Error("the daemon said no"));
+      expect(thread).toBe("t1");
+      sent.push(text);
+      return Promise.resolve(null);
+    },
     answer: (request, outcome) => answers.set(request, outcome),
   });
 });
@@ -242,7 +252,7 @@ describe("control", () => {
     expect(await run({ do: "console" })).toMatch(/Errors and failed requests/);
     expect(await run({ do: "screenshot" })).toMatch(/Took a picture/);
     expect(await run({ do: "status" })).toMatch(/took it over/);
-    agents.handBack("t1");
+    await agents.handBack("t1", "");
     expect(await run(press)).toBe("Pressed the key.");
     expect(page!.holder).not.toBeNull();
   });
@@ -318,7 +328,7 @@ describe("profiles", () => {
     expect(before.holder).toBeNull();
     expect(state!.control).toBe("user");
     expect(await run(press)).toMatch(/^the user took over/);
-    agents.handBack("t1");
+    await agents.handBack("t1", "");
     expect(await run(press)).toBe("Pressed the key.");
     expect(page).not.toBe(before);
     expect(before.keys).toEqual([]);
@@ -368,7 +378,7 @@ describe("profiles", () => {
     reply("deny");
     await pass();
     switchTo("aa");
-    agents.handBack("t1");
+    await agents.handBack("t1", "");
     send(open(OUTSIDE));
     await pass();
     expect(state!.question).toMatchObject({ profile: "aa" });
@@ -424,4 +434,220 @@ it("knows no page before one is opened, and loads again the one the thread had",
   known = HOME;
   expect(await run({ do: "console" })).toMatch(/Errors/);
   expect(page!.url()).toBe(HOME);
+});
+
+describe("handing the page back", () => {
+  const RULE = "\n\n---\n\n";
+  const refused = async () => expect(await run(press)).toMatch(/^the user took over the page.*hand it back/);
+  const handBack = (note = "") => agents.handBack("t1", note);
+  const switchTo = (to: string) => {
+    profile = to;
+    agents.profilesChanged();
+  };
+
+  beforeEach(async () => {
+    await run(open(HOME));
+  });
+
+  it("tells the agent once, in the running turn, with the user's words under a rule", async () => {
+    agents.takeOver("t1");
+    await refused();
+    await handBack("  I logged in > open the invoices  ");
+    expect(sent).toHaveLength(1);
+    const [said, note] = sent[0]!.split(RULE);
+    expect(note).toBe("I logged in > open the invoices");
+    expect(said!.split("\n").every((line) => line.startsWith("> "))).toBe(true);
+    expect(said).toMatch(/^> Page handed back\n.*yours again.*new `qcc browser snapshot`/);
+    expect(said).not.toMatch(/Address|changed/);
+    expect(state!.control).toBe("agent");
+
+    await handBack("again");
+    expect(await run(press)).toBe("Pressed the key.");
+    agents.done("t1");
+    await handBack("and again");
+    expect(sent).toHaveLength(1);
+    expect(state!.control).toBeNull();
+  });
+
+  it("says only what qcc has to say when the user writes nothing", async () => {
+    agents.takeOver("t1");
+    await handBack("   ");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain("---");
+    expect(sent[0]).not.toContain("the user says");
+  });
+
+  it("keeps the page for the user past the turn that the takeover got in the way of", async () => {
+    agents.takeOver("t1");
+    await refused();
+    agents.done("t1");
+    expect(state).toMatchObject({ control: "user", question: null });
+    expect(agents.states()).toHaveLength(1);
+    await pass(600_000);
+    expect(state!.control).toBe("user");
+
+    await handBack("signed in");
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.endsWith(`${RULE}signed in`)).toBe(true);
+    expect(state!.control).toBeNull();
+    expect(page!.holder).toBeNull();
+    expect(await run(press)).toBe("Pressed the key.");
+    expect(state!.control).toBe("agent");
+  });
+
+  it("keeps it too when a command was cut short, or the agent was told it has not the page", async () => {
+    page!.stuck = true;
+    const request = send({ do: "eval", code: "1" });
+    await pass();
+    agents.takeOver("t1");
+    agents.done("t1");
+    await pass(600_000);
+    expect(said(request)).toMatch(/^the user took over/);
+    expect(state!.control).toBe("user");
+
+    await handBack();
+    page!.stuck = false;
+    await run(press);
+    agents.takeOver("t1");
+    expect(await run({ do: "status" })).toMatch(/took it over/);
+    agents.done("t1");
+    expect(state!.control).toBe("user");
+  });
+
+  it("is over with the turn if the takeover was in nobody's way", async () => {
+    agents.takeOver("t1");
+    await run({ do: "console" });
+    await run({ do: "screenshot" });
+    agents.done("t1");
+    expect(state!.control).toBeNull();
+    await handBack("too late");
+    expect(sent).toEqual([]);
+  });
+
+  it("gives the agent nothing back by a command or a turn the user did not start", async () => {
+    agents.takeOver("t1");
+    await refused();
+    agents.done("t1");
+    for (const command of [press, open(HOME), { do: "reload" }, { do: "eval", code: "1" }] as Command[]) {
+      expect(await run(command), command.do).toMatch(/^the user took over/);
+    }
+    expect(await run(press, { inTurn: false })).toMatch(/^the user took over/);
+    await pass(600_000);
+    expect(await run({ do: "console" })).toMatch(/Errors/);
+    agents.done("t1");
+    expect(state!.control).toBe("user");
+    expect(sent).toEqual([]);
+  });
+
+  it("lets go of a waiting page when the user writes to the thread, and says nothing of its own", async () => {
+    agents.takeOver("t1");
+    await refused();
+    // In the running turn they still have it.
+    agents.userWrote("t1");
+    expect(state!.control).toBe("user");
+    agents.done("t1");
+    agents.userWrote("t1");
+    expect(state!.control).toBeNull();
+    await handBack();
+    expect(sent).toEqual([]);
+    expect(await run(press)).toBe("Pressed the key.");
+  });
+
+  it("tells the address it moved to without the query and the fragment", async () => {
+    agents.takeOver("t1");
+    page!.leadTo("http://me:secret@localhost:5173/invoices?token=abc#part");
+    await handBack();
+    expect(sent[0]).toContain("> Address: was `http://localhost:5173/`, now `http://localhost:5173/invoices`");
+    expect(sent[0]).not.toMatch(/token|abc|part|secret/);
+
+    agents.takeOver("t1");
+    page!.leadTo("http://localhost:5173/invoices?token=other");
+    await handBack();
+    expect(sent[1]).toContain("> Its address changed meanwhile.");
+    expect(sent[1]).not.toMatch(/token|other/);
+  });
+
+  it("names no site the agent may not use", async () => {
+    agents.takeOver("t1");
+    page!.leadTo("https://bank.example/accounts/42");
+    await handBack("look");
+    expect(sent[0]).toContain("> Address: was `http://localhost:5173/`, now another site");
+    expect(sent[0]).not.toMatch(/bank|accounts/);
+    // And the hand back allowed nothing.
+    send({ do: "console" });
+    await pass();
+    expect(state!.question).toMatchObject({ site: "https://bank.example", reason: "read" });
+  });
+
+  it("names a site the user has allowed", async () => {
+    permissions.allow(at("t1", "p1"), "https://gitlab.com", "always");
+    agents.takeOver("t1");
+    page!.leadTo(`${OUTSIDE}group/project?private_token=x`);
+    await handBack();
+    expect(sent[0]).toContain("now `https://gitlab.com/group/project`");
+    expect(sent[0]).not.toContain("private_token");
+  });
+
+  it("goes by the profile the page has when it is handed back", async () => {
+    permissions.allow(at("t1", "p1"), "https://gitlab.com", "always");
+    await run(open(OUTSIDE));
+    agents.takeOver("t1");
+    switchTo("aa");
+    // The window loads the page anew, with the other cookies.
+    made = "aa";
+    page!.history = [HOME];
+    page!.at = 0;
+    await handBack();
+    expect(sent[0]).toContain("was another site, now `http://localhost:5173/`");
+    expect(sent[0]).not.toContain("gitlab");
+  });
+
+  it("drops a waiting page whose profile is switched or closed", async () => {
+    for (const change of [() => switchTo("aa"), () => ((closed = { aa: "closed to agents" }), agents.profilesChanged())]) {
+      agents.takeOver("t1");
+      await refused();
+      agents.done("t1");
+      change();
+      expect(state!.control).toBeNull();
+      await handBack();
+      expect(sent).toEqual([]);
+      await run(press);
+    }
+  });
+
+  it("drops a waiting page that is closed, but not one made anew", async () => {
+    agents.takeOver("t1");
+    await refused();
+    agents.done("t1");
+    agents.gone("t1", 3);
+    expect(state!.control).toBe("user");
+    page = null;
+    agents.gone("t1", 7);
+    expect(state!.control).toBeNull();
+  });
+
+  it("drops it when the thread is archived", async () => {
+    agents.takeOver("t1");
+    await refused();
+    agents.done("t1");
+    agents.archived("t1");
+    expect(state!.control).toBeNull();
+    await handBack();
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps the page for another try if the message could not be sent", async () => {
+    agents.takeOver("t1");
+    await refused();
+    sendFails = true;
+    await expect(handBack("hello")).rejects.toThrow("said no");
+    expect(state!.control).toBe("user");
+    await refused();
+    agents.done("t1");
+    await expect(handBack("hello")).rejects.toThrow("said no");
+    expect(state!.control).toBe("user");
+    sendFails = false;
+    await handBack("hello");
+    expect(sent).toHaveLength(1);
+  });
 });

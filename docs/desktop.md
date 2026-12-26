@@ -891,8 +891,25 @@ open, though; without it `qcc browser` says so.
 Your clicks do not reach the page meanwhile, so that the two of you do not fight over it. **Take over**
 gives it to you: the agent's command stops, and those that would change the page fail with "the user
 took over the page", while reading it still works. Going to another address, back or reloading from the
-bar takes over as well. **Hand back** returns the page to the agent; the end of its turn clears all of
-this in any case.
+bar takes over as well.
+
+**Hand back** returns the page to the agent and tells it so. In the field beside the button you can
+write what you did, such as "signed in, open the invoices"; `Enter` or the button sends it, and the
+field may stay empty. The agent gets it as a message from you: steered into the running turn, queued
+behind it for an agent that cannot take a message mid-turn, or as the start of a new one. With your
+words go only that the page is its again, that it has to look at it anew and, if the address changed,
+from what to what, without the query and the fragment, and naming no site the agent may not use.
+Nothing of what you typed or clicked is told, and handing back allows no site. In the timeline the
+message shows your words under **Page handed back**, which unfolds into the rest.
+
+When your taking over got in the agent's way (a command refused or cut short, or the agent was told
+that it has not the page) and its turn then ends, the page stays yours and **Hand back** stays: press
+it once you have done your part, and the agent goes on. Nothing else gives it the page back, neither
+its own commands nor a turn that qcc or another agent starts. This ends without a message to the agent
+when you send the thread a message from the app yourself (the next turn may use the page), switch its
+profile or close it to agents, or the thread is archived. A message sent with `qcc thread send` or
+from a [remote browser](remote-access.md) does not end it. If your taking over was in nobody's way,
+the end of the turn clears everything, as there is nothing to hand back.
 
 Pages of this computer (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are free for agents. For any
 other site a card over the message box asks you first, whether the agent named the address, a page

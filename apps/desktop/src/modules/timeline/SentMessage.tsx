@@ -1,8 +1,10 @@
 import { ArrowUpRightIcon } from "lucide-react";
 
+import { HANDED_BACK } from "../../../electron/shared.mjs";
 import { pageQuoteName } from "../../state/notes";
 import type { QuotedMessage } from "../../state/sentMessage";
 import { revealEntry } from "../../state/threadNotes";
+import { cn } from "@/lib/utils";
 
 /** Where the last word starts; the end for one too long to hold together. */
 function lastWord(quote: string): number {
@@ -50,7 +52,10 @@ export function SentPairs(props: { threadId: string; entryKey: string; message: 
 function PageQuoteLine({ quote, name }: { quote: string; name: string }) {
   return (
     <details className="border-l-[3px] border-primary pl-2 text-xs text-muted-foreground">
-      <summary className="cursor-pointer truncate font-mono marker:content-none hover:text-foreground" title="Show what was sent">
+      <summary
+        className={cn("cursor-pointer truncate marker:content-none hover:text-foreground", name !== HANDED_BACK && "font-mono")}
+        title="Show what was sent"
+      >
         {name}
       </summary>
       <div className="mt-1 wrap-anywhere whitespace-pre-wrap">{quote}</div>

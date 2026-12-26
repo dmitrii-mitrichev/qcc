@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { type Note, composeMessage } from "./notes";
+import { handBackMessage } from "../../electron/shared.mjs";
+import { type Note, composeMessage, pageQuoteName } from "./notes";
 import { parseQuoted, replyQuoting } from "./sentMessage";
 
 function note(quote: string, text: string): Note {
@@ -77,5 +78,19 @@ describe("replyQuoting", () => {
   it("finds nothing for what no reply says", () => {
     expect(replyQuoting(replies, "a channel")).toBeNull();
     expect(replyQuoting(replies, "…")).toBeNull();
+  });
+});
+
+describe("the message of a page handed back", () => {
+  const moved = { was: "`http://localhost:5173/login`", now: "another site" };
+
+  it("reads back as what qcc says, folded, and the user's words as written", () => {
+    for (const note of ["", "I logged in", "> not a quote", "--- and `this`"]) {
+      const message = parseQuoted(handBackMessage(note, moved))!;
+      expect(message.pairs).toHaveLength(1);
+      expect(pageQuoteName(message.pairs[0]!.quote)).toBe("Page handed back");
+      expect(message.pairs[0]!.answer).toBe("");
+      expect(message.tail).toBe(note);
+    }
   });
 });

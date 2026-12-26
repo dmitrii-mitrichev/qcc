@@ -90,6 +90,10 @@ const daemon = new Daemon(defaultSocket(process.env), launchDaemon, {
     send("daemon-state", state);
   },
   notification: (notification) => {
+    if (notification.method === "thread.updated") {
+      const { thread } = notification.params as { thread: { id: string; archived?: boolean } };
+      if (thread.archived) agents?.archived(thread.id);
+    }
     if (!browserNotification(notification.method, notification.params)) send("daemon-notification", notification);
   },
 });
@@ -152,6 +156,7 @@ function makeAgents(): Agents {
     hasCookies: ({ project, profile }, site) => guests.hasCookies(cookieJar(profile, project), site),
     ask: askWindow,
     tell: (agent) => send("browser-agent", agent),
+    send: (thread, text) => daemon.call("thread.send", { thread_id: thread, text, delivery: "steer" }),
     answer: (request, outcome) => {
       // Refused when the daemon has given up on it meanwhile.
       daemon.call("browser.answer", { request, outcome }).catch(() => {});
@@ -213,7 +218,13 @@ function text(args: Args, key: string): string {
 
 /** Everything the page may ask of this process. */
 const commands: Record<string, (args: Args) => unknown> = {
-  rpc: (args) => daemon.call(text(args, "method"), args.params),
+  rpc: async (args) => {
+    const method = text(args, "method");
+    const result = await daemon.call(method, args.params);
+    // Only the window's own messages are known to be the user's: agents send theirs to the daemon.
+    if (method === "thread.send") agents?.userWrote((args.params as { thread_id: string }).thread_id);
+    return result;
+  },
   daemon_state: () => daemon.state,
   attachment_preview: (args) => attachmentPreview(text(args, "path")),
   show_notification: (args) =>

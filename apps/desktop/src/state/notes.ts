@@ -1,6 +1,7 @@
 // Notes and replies wait per thread as cards in the composer and go out ahead of the next
 // message the user sends.
 
+import { HANDED_BACK } from "../../electron/shared.mjs";
 import { quoteMarkdown } from "./quote";
 
 /** Base64. */
@@ -122,7 +123,9 @@ const PAGE_LINE = /^(?:Element `([^`]*)`|(Errors)) of the page (\S+)$/;
 
 /** The short name of a page's quote in a message sent earlier; null for a quote of a reply. */
 export function pageQuoteName(quote: string): string | null {
-  const [, label, errors, url] = PAGE_LINE.exec(quote.split("\n", 1)[0]!) ?? [];
+  const first = quote.split("\n", 1)[0]!;
+  if (first === HANDED_BACK) return HANDED_BACK;
+  const [, label, errors, url] = PAGE_LINE.exec(first) ?? [];
   return url === undefined ? null : `${label ?? errors} · ${url.replace(/^https?:\/\//, "")}`;
 }
 

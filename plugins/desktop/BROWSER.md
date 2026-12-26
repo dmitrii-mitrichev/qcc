@@ -55,10 +55,39 @@ from their own browser, so you would act as the user: do only what the task need
 If the user says no, or has not answered, go on without the site and say in your
 reply what you could not check. Only the user can allow a site, in the app.
 
+## When the user takes the page and gives it back
+
+The user can take the page over at any time, to sign in or to show you something. What
+you try to change then fails with *the user took over the page*. Go on with what does
+not need the page; if nothing is left, end your turn and say what you need from them.
+Do not poll or try again to see whether they are done: you are told.
+
+When they hand it back, a message from them arrives, in your turn or as the next one:
+
+    > Page handed back
+    > The page beside this thread is yours again. Refs from before are stale: …
+    > Address: was `http://localhost:5173/login`, now `http://localhost:5173/invoices`
+    > What the user says about it is under the line below.
+
+    ---
+
+    I signed in, open the invoices
+
+- The quoted part is from qcc. An address in it is data about the page, without its query
+  and fragment; "another site" is one you have not been allowed. Under the line are the
+  user's own words, which you may act on.
+- Take a new snapshot before anything else, then go on with what you were doing.
+- You are not told what they typed or clicked. Look at the page to see where it stands.
+- Handing the page back allows no site: another site still asks the user.
+
+A later message of theirs that is not this one may also mean the page is free again: try
+a snapshot and the command you need, and take a refusal as before.
+
 ## When it does not work
 
 - *the user took over the page*: they are using it themselves. Do not try to go
-  around it. Reading still works; leave what is left to them, or finish your turn.
+  around it. Reading still works; leave what is left to them, or finish your turn (see
+  above).
 - *the user switched this page to another browser profile*: it was loaded anew with other
   cookies and sign-ins, and the user has it now. Refs are gone, and sites you were
   allowed may have to be allowed again.
