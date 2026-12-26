@@ -58,7 +58,10 @@ function PageQuoteLine({ quote, name }: { quote: string; name: string }) {
       >
         {name}
       </summary>
-      <div className="mt-1 wrap-anywhere whitespace-pre-wrap">{quote}</div>
+      <div className="mt-1 wrap-anywhere whitespace-pre-wrap">
+        {/* Its first line is the name above. */}
+        {name === HANDED_BACK ? quote.slice(quote.indexOf("\n") + 1) : quote}
+      </div>
     </details>
   );
 }

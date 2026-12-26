@@ -92,7 +92,7 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
             maxLength={2000}
             disabled={busy}
             className="h-7 flex-1 rounded-full"
-            placeholder="What you did (optional)"
+            placeholder="What you did…"
             aria-label={`Tell ${name} what you did with the page (optional)`}
             onChange={(event) => setHandBackNote(thread, event.target.value)}
           />
