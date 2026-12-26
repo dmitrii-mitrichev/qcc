@@ -300,6 +300,8 @@ const PEEK = 64;
 /** A touchpad scrolls a few pixels at a time; with a larger threshold the next
  *  streamed text took back its first steps up. */
 const END_THRESHOLD = 1;
+/** For how long rows are measured anew after a change of width. */
+const REWRAP_MS = 300;
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "]);
 
 /**
@@ -499,13 +501,27 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   });
 
   const [below, setBelow] = useState(false);
+  const atEnd = useRef(true);
+  const width = useRef(0);
+  const rewrapUntil = useRef(0);
   const measureBelow = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const distance = contentEnd - viewport.clientHeight - viewport.scrollTop;
-    setBelow(distance > Math.max(END_THRESHOLD, 8));
+    const isBelow = distance > Math.max(END_THRESHOLD, 8);
+    atEnd.current = !isBelow;
+    setBelow(isBelow);
   }, [contentEnd]);
-  useLayoutEffect(measureBelow);
+  // Another width wraps the text anew, and the rows are measured over the next frames: a reader
+  // at the end (who opened the side panel, say) stays there meanwhile.
+  useLayoutEffect(() => {
+    const now = performance.now();
+    const current = viewportRef.current?.clientWidth ?? 0;
+    if (current !== width.current && atEnd.current) rewrapUntil.current = now + REWRAP_MS;
+    width.current = current;
+    if (now < rewrapUntil.current && !hold.current && !pinned.current) virtualizer.scrollToEnd();
+    measureBelow();
+  });
 
   // Earlier conversations go above; the first entry in view stays where it was on screen.
   const showEarlier = () => {
@@ -528,6 +544,7 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
   }, []);
   const scrolling = useCallback(() => {
     hold.current = null;
+    rewrapUntil.current = 0;
     unpin();
     gesture.current = { on: true, at: performance.now() };
   }, [unpin]);
