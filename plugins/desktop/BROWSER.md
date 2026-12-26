@@ -49,8 +49,8 @@ or tokens with `eval`, and do not type the user's secrets into a page.
 
 Pages of this computer (`localhost`, `127.0.0.1`) are free to use. For any other site
 the user is asked in the app, also when a page of yours redirects there, and the
-command waits. The browser may be signed in there, so you would act as the user: do
-only what the task needs, and nothing that cannot be undone without asking first.
+command waits. The browser may be signed in there, also with sign-ins the user brought
+from their own browser, so you would act as the user: do only what the task needs, and nothing that cannot be undone without asking first.
 
 If the user says no, or has not answered, go on without the site and say in your
 reply what you could not check. Only the user can allow a site, in the app.
@@ -59,6 +59,12 @@ reply what you could not check. Only the user can allow a site, in the app.
 
 - *the user took over the page*: they are using it themselves. Do not try to go
   around it. Reading still works; leave what is left to them, or finish your turn.
+- *the user switched this page to another browser profile*: it was loaded anew with other
+  cookies and sign-ins, and the user has it now. Refs are gone, and sites you were
+  allowed may have to be allowed again.
+- *the user has closed this profile to agents*, or *turned the browser off for agents*:
+  no command works, for pages of this computer neither. Neither you nor `qcc` can change
+  that. Check in another way, or say what you could not check.
 - *the qcc app is not open*: there is no page without the app. Check in another way
   and say that you have not seen the page.
 - *… does not answer*: the dev server is not running, or listens on another port.

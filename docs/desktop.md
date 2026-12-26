@@ -771,17 +771,19 @@ an element and say what is wrong with it. It is a tab of the right panel; like e
 be moved to the thread's tabs, above the composer or beside it (see [Block layout](#block-layout)).
 
 A click on a link to this computer in the timeline (`localhost`, `127.0.0.1`, `[::1]`,
-`*.localhost`) opens it there; other links open in the system browser. The right-click menu of a
-link has the other way for both. If you hide the block, every link goes to the system browser. While
-a thread has no page, the tab lists the local addresses its messages and commands named.
+`*.localhost`) opens it there; other links open in the system browser. Settings → Browser makes that
+all links or none. The right-click menu of a link has the other way for both. If you hide the block,
+every link goes to the system browser. While a thread has no page, the tab lists the local addresses its messages and commands named.
 
 The address field takes an address with or without a scheme (`http` is added for this computer,
 `https` for the rest) or a port alone (`:5173`). The page is laid out for the size you choose and
-scaled down to the panel, never up: **Desktop** 1280 (the default), **Tablet** 768, **Phone** 390,
+scaled down to the panel, never up: **Desktop** 1280 (the default, unless Settings → Browser says
+otherwise), **Tablet** 768, **Phone** 390,
 or **Fit**, as wide as there is room. The address field shows both, as in `1280 · 62%`; the scale is
 relative to the interface's own. In a narrow panel the buttons that do not fit are in the ⋮ menu,
 together with the page's color scheme (the system's, light or dark), find on page, developer tools,
-**Open in the system browser**, **Copy address** and **Clear this project's browser data**.
+**Open in the system browser**, **Copy address** and **Clear this project's browser data** (or that of
+the [profile](#browser-profiles) the page has).
 
 **Expand** gives the page the thread's whole view. Under it stay the agent's last reply on one line
 and the message box with its cards; **Show chat**, the same button or `Ctrl+B` brings the thread
@@ -808,8 +810,7 @@ those keys.
 
 A page is not loaded again when you switch tabs or threads, hide the panel or expand it. The four
 shown last stay loaded out of view; an older one is let go and is loaded from its address when you
-come back. The address, size and color scheme of each thread survive a restart. Cookies and sign-ins
-are kept for each project apart from the others and from your own browser.
+come back. The address, size and color scheme of each thread survive a restart.
 
 A page is a stranger to qcc: it runs in a sandbox, cannot reach the app, the daemon or your files,
 and is refused the camera, the microphone, notifications and the rest; it may only put text on the
@@ -818,6 +819,59 @@ save the file.
 
 The browser is part of the desktop app only: in a [remote browser](remote-access.md) there is no
 such block, and links open in a new tab as before.
+
+#### Browser profiles
+
+A profile is a set of cookies and sign-ins, apart from every other and from your own browser. Out of
+the box there is one, **Separate for each project**: threads of a project share their sign-ins, and
+no other project sees them. In Settings → Browser you can add profiles with a name of their own,
+such as "Personal" or "Work", which any thread of any project can use: empty ones, to sign in on
+their pages, or [imported](#importing-sign-ins-from-your-browser) ones.
+
+The mark at the left of the address field says which profile the page has: an icon for the separate
+cookies of the project, a color and a name for a profile of your own. A click on it opens a menu:
+
+- choose the profile of **this thread's page**;
+- **Use** *name* **for all of** *project*: for its threads that have not chosen their own, those to come
+  included;
+- **Manage profiles…** opens Settings → Browser.
+
+A thread uses the profile chosen for it, else its project's, else the default one. A thread an agent
+started does not take over the choice of the thread it came from. Choosing another profile loads the
+page anew at the same address; if an agent had the page, you have it then.
+
+The ⋮ menu of a profile in Settings makes it the default, renames it, imports into it again, clears
+its data or deletes it. Deleting erases its cookies and site data and what you allowed agents with it;
+threads and projects that used it go back to the default.
+
+#### Importing sign-ins from your browser
+
+**Import from a browser** in Settings → Browser copies cookies from a browser on this computer into a
+profile, so that you need not sign in again. It finds the profiles of Firefox, Zen, Chrome, Brave,
+Chromium, Edge, Vivaldi and Opera, on Linux also those installed with Flatpak or Snap. Take all sites or only
+chosen ones; the list goes by the domain you sign in to, so `docs.gitlab.com` is under `gitlab.com`.
+
+- Only cookies are copied, once. Passwords, history and extensions stay where they are, and nothing
+  in the other browser is changed. It may be running.
+- Chrome and its relatives encrypt their cookies. The key is asked for only when you press
+  **Import**, and the system may then ask you to allow that or to unlock the keyring.
+- Some cookies stay behind, and qcc says how many and why: those that have expired, those of a Firefox
+  container or of a site embedded in another one, and those that cannot be decrypted.
+- Cookies without an end date last until qcc closes, as they do until your browser closes. Firefox
+  keeps those in memory only, so they are not imported from it.
+- On Windows, Chrome and its relatives may bind their cookies to themselves (app-bound encryption).
+  No other program can open those; the window says so.
+- On Linux the key comes from the Secret Service (GNOME Keyring, KeePassXC, recent KWallet). A
+  password that is only in an old KWallet is not found.
+- Some sites tie a sign-in to the browser it was made in and ask you to sign in again.
+
+**Import again…** in the menu of a profile brings it up to date from the same browser with the same
+sites. The cookies of these sites are replaced: where you have signed out in the other browser, you
+are signed out here too. Other sites of the profile are left as they are.
+
+The values of cookies never reach the window, the daemon, agents or logs: the app's main process reads
+them from a temporary copy that only you can read, deletes it, and puts them into the profile. There
+they are kept as in any browser, in the app's own folder.
 
 #### Agents in the browser
 
@@ -845,22 +899,33 @@ other site a card over the message box asks you first, whether the agent named t
 redirected or linked there, or you had opened it yourself:
 
 - **Allow in this thread** lasts until the app closes;
-- **Always in** *project* is kept for all threads of the project, or of the folder without one;
+- **Always in** *project* is kept for all threads of the project, or of the folder without one, as long
+  as they use the same profile;
 - **Deny** holds until the agent's turn ends.
 
-The card says whether the project's browser has cookies of the site: if you are signed in there, the
+What you allow holds for the profile the page has: in another one, with other sign-ins, you are asked
+again. The card says whether the profile has cookies of the site: if you are signed in there, the
 agent acts as you. A site is a scheme, a host and a port; `http` also covers `https` of the same host.
 The command waits for your answer, up to 100 seconds unless the agent chose another limit, and then
 tells the agent that there is none; the card stays, and an answer given later counts for the next try.
-**Sites agents may use** in the ⋮ menu lists what is allowed and takes it back. If you hide the
+**Sites agents may use** in the ⋮ menu lists what is allowed for the page and takes it back;
+Settings → Browser lists the sites you always allow in every project. If you hide the
 **Site permission** block, nobody asks you and other sites stay closed to agents.
+
+A profile of your own can be closed to agents: **Agents never** beside it in Settings → Browser. No
+agent can then use a page with this profile, not even one of this computer, as the page would come
+with your sign-ins. **Agents may use the browser** there closes every page to every agent. Both work at once,
+also in the middle of a command, and tell the agent why. When you choose another profile while an
+agent uses the page, its command is cut short and you have the page; a question that waited for your
+answer is gone with the old profile.
 
 Know the limits of this:
 
 - It guards against an agent's mistakes and against pages that talk it into something, not against a
   hostile program. An agent with a shell can name another thread's page with `--thread`, and whatever
-  runs as you can edit the app's files, where the answers are kept (`browser-permissions.json` in the
-  app's profile). No command or call of the daemon gives a permission.
+  runs as you can edit the app's files, where the answers and profiles are kept
+  (`browser-permissions.json` and `browser-profiles.json` in the app's folder). No command or call of
+  the daemon gives a permission, chooses a profile, changes its rule or starts an import.
 - Permission is for the page, not for what is embedded in it: a frame of another site is left out of
   snapshots but is visible in a screenshot.
 - Snapshots say whether a field is filled, never with what. `qcc browser eval` runs the agent's own
@@ -992,7 +1057,7 @@ kept, and only while the window is open.
 ### Settings
 
 The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
-plugin or module adds (Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
+plugin or module adds (Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
 program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
 the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
@@ -1028,6 +1093,10 @@ global value; a project's own is set in the project); a list of rows (the GitHub
 as a small table with Add and Remove. A plugin's view can open its card: the GitLab panel's **Open
 GitLab settings** goes to the Plugins tab with the GitLab card unfolded (and the GitHub panel's to
 the GitHub card).
+
+Browser, in the app's own window only: the [profiles](#browser-profiles) of the page beside a thread and what agents may do with each,
+which links open there, the size of its page, whether agents may use it at all, and the sites you
+always allow them. These belong to the app on this computer; `qcc desktop` neither shows nor changes them.
 
 About: the version of the app and whether a newer one is released. The app asks GitHub for the
 latest release when it starts and then every hour (**Check now** and "Check for updates" in the

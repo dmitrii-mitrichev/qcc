@@ -38,10 +38,13 @@ src/modules/      every feature, each a module that registers contributions
 | `guests.cts` | the pages of the [in-app browser](#in-app-browser): the one place that holds their `webContents`, by thread |
 | `agent.cts` | [agents at work](#agents-on-a-page) on those pages: `qcc browser` commands one after another, who has the page, which sites it may be on |
 | `drive.cts`, `snapshot.cts` | how a command is done on a page, and the page as text with its refs |
-| `permissions.cts` | the sites the user allowed agents, and the file that keeps them |
+| `permissions.cts` | the sites the user allowed agents, by project and [profile](#browser-profiles), and the file that keeps them |
+| `profiles.cts` | the browser's profiles, who uses which, what the user has set for the browser, and the file that keeps it |
+| `browser.cts` | the commands of the settings and the profile menu: profiles, imports, permissions |
+| `import/` | [cookies from other browsers](#importing-cookies) |
 | `commands.cts` | the commands as `qcc-protocol` has them; `src/api/browser.test.ts` compares the two |
 | `inspect.cts` | functions sent to such a page as text: the element at a point, its source file, scrolling |
-| `shared.mts` | what the main process and the page must agree on: loopback hosts, how a shortcut is matched |
+| `shared.mts` | what the main process and the page must agree on: loopback hosts, how a shortcut is matched, which profile a thread has |
 | `menu.cts` | the menu of macOS, without which copying and quitting have no keys, and the one of a right click |
 | `releases.cts` | asks GitHub for the latest release |
 | `tauriStorage.cts` | takes over what the window kept up to 0.12, when it was Tauri's; may go once nobody updates from there |
@@ -703,6 +706,7 @@ hidden page drawn as `1px` by `1px` needs the same.
 | `modules/browser/pages.ts` | which pages are loaded, where the one shown stands, what is open over it, what is saved |
 | `modules/browser/capture.ts` | pictures of a page at its own size, however small the panel draws it |
 | `api/browser.ts` | `pageOf(thread)`: `load`, `go`, `find`, `inspect`, `capture`, …; nothing else talks to a page, so what stands behind it can be replaced |
+| `modules/browser/profiles.tsx`, `BrowserSettings.tsx`, `ImportDialog.tsx` | the profile in the address field, the settings tab, the import; their words are in `state/browserProfiles.ts` |
 | `electron/guests.cts` | the other side of it: `Guests.of(thread)` has the page's `webContents` |
 
 The main process tells the state of each page (`browser-page`): address, title, history, failure,
@@ -714,6 +718,39 @@ the page is asked what is at a point in fractions of its viewport, from an isola
 events and no elements of ours. Only `sourceAt` runs in the page's own world, as frameworks leave
 their marks there. A color scheme goes through `webContents.debugger`; open developer tools do not
 disturb it, nor picking.
+
+#### Browser profiles
+
+A **jar** is one set of cookies and storage, that is, a partition of Electron (`browserPartition` in
+`policy.cts`). `cookieJar(profile, project)` in `shared.mts` names it: the project's own for "Separate
+for each project" (`EACH_PROJECT`), `own:<id>` for a named profile. A project's jar must go on giving
+the partition it always gave: the user's sign-ins are in it.
+
+The main process keeps profiles and choices and tells the window of every change
+(`browser-profiles`). An element keeps its partition for good, so `followProfiles` (`pages.ts`) makes the
+page of a thread anew when its jar is another. The main process does not wait for that:
+`Guests.at(thread, jar)` finds a page only with the session of the jar that is asked for, so no agent's
+command reaches the old page in between.
+
+A deleted profile is erased at once; its folder in `Partitions` can only be deleted while no session
+holds it, so it is noted (`erase`) and goes at the next start.
+
+#### Importing cookies
+
+`electron/import` reads what other browsers keep. `browsers.cts` finds the profiles, `copy.cts` opens a
+copy of a database with `node:sqlite`, `firefox.cts` and `chromium.cts` read it, `keys.cts` gets the key
+(`keyring.cts` over `dbus.cts` on Linux), and `importer.cts` puts the cookies into a jar. The formats
+are in `researches/in-app-browser.md`.
+
+- Values stay in the main process. Commands return names of sites and numbers, and no error repeats
+  what was read; tests look for that.
+- Nothing of the other browser is opened but a copy, in a directory of mode 0700 that is removed
+  whatever happens. Listing sites decrypts nothing and asks for no key.
+- To try it, make profiles of your own under a temporary `HOME`, which is where browsers are looked for,
+  and give the app a D-Bus session of its own. `import/fakes.ts` writes such databases.
+
+`tldts` tells which hosts are one site. `electron/build/stage.mjs` copies it beside the main process:
+it is the only library there.
 
 #### Agents on a page
 
@@ -734,6 +771,10 @@ window who has the page, where the pointer is and what is asked (`browser-agent`
   stop the page's own way to a site that is not allowed; the command asks the user and then opens the
   address itself, so a form sent there arrives as a plain `GET`. The answer comes from the app's own
   page (`browser_answer_site`); neither the daemon nor its settings know of permissions.
+- **Profiles.** A command runs for a `Place`: the thread, its project and the profile at the moment it
+  began, as the main process knows it. Permissions are looked up by it. When the user chooses another
+  profile, `profilesChanged` cuts the running command, drops the question and gives the page to the
+  user; a profile closed to agents, or the switch for all, refuses every command, `status` too.
 - **Input.** The mouse goes through `Input.dispatchMouseEvent`. Keys do not: over CDP they land in the
   widget that has the window's focus, which is the message box, so they go through the guest's
   `sendInputEvent` and `insertText`. Both are trusted events. `select` and date fields are set by
@@ -747,8 +788,8 @@ window who has the page, where the pointer is and what is asked (`browser-agent`
 #### Security
 
 `will-attach-webview` lets in only our partitions and replaces the element's `webPreferences`:
-sandbox and context isolation on, no Node, no preload, no `webviewTag`. Each project has a partition
-of its own (`persist:qcc-browser-…`). What Electron allows by default is refused for each such session,
+sandbox and context isolation on, no Node, no preload, no `webviewTag`. Each project and each named
+profile has a partition of its own (`persist:qcc-browser-…`). What Electron allows by default is refused for each such session,
 as a new session has none of the app's handlers: every permission but `clipboard-sanitized-write`,
 navigation to anything but `http`, `https` and `about:blank` (redirects included), new windows (the
 address opens in the same page), downloads without a click. The schemes `qcc-app` and `qcc-plugin` are
