@@ -13,7 +13,7 @@ import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttach
 import { insertAt, listenComposer, readDraft, saveDraft } from "../../state/composerInput";
 import { composeMessage, notePictures } from "../../state/notes";
 import { type CardField, ComposerCards } from "./Cards";
-import { clearNotes, typeInNote, useThreadNotes } from "../../state/threadNotes";
+import { clearNotes, sendsCards, typeInNote, useThreadNotes } from "../../state/threadNotes";
 import { useWholeChips } from "./wholeChips";
 import {
   Context,
@@ -146,6 +146,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     const message = composeMessage(notes, text);
     if (!canSend) return;
     setSending(true);
+    sendsCards(thread.id, notes);
     const taken = await store().send(thread.id, message, mode, [], [...notePictures(notes), ...files.outgoing()]);
     setSending(false);
     if (taken) {

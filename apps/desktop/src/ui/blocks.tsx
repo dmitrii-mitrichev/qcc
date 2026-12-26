@@ -97,7 +97,7 @@ export function useBlockSlot(id: string): SlotId | null {
   return block ? placementOf(block, layout).slot : null;
 }
 
-const tabOf = (block: Block): ClosedTab => (block.scope === "thread" && block.menu?.tab) || blockTab(block.id);
+const tabOf = (block: Block, threadId: ThreadId): ClosedTab => (block.scope === "thread" && block.menu?.tab?.(threadId)) || blockTab(block.id);
 
 /**
  * Says whether it could: a block that is hidden or stands beside the composer is not opened
@@ -109,7 +109,7 @@ export function showThreadBlock(id: string, threadId: ThreadId | null = store().
   const place = placementOf(block, store().getState().blockLayout);
   if (place.slot === "thread.tabs") store().showCentre(threadId, id);
   else if (isPinned(place)) store().showTab(threadId, id);
-  else if (place.slot === "thread.panel") store().openTab(threadId, tabOf(block));
+  else if (place.slot === "thread.panel") store().openTab(threadId, tabOf(block, threadId));
   else return false;
   return true;
 }
@@ -118,7 +118,7 @@ export function showThreadBlock(id: string, threadId: ThreadId | null = store().
 export function openThreadBlock(id: string, threadId: ThreadId): void {
   if (showThreadBlock(id, threadId)) return;
   const block = ui.getSnapshot().blocks.find((candidate) => candidate.id === id);
-  if (block) store().openTab(threadId, tabOf(block));
+  if (block) store().openTab(threadId, tabOf(block, threadId));
 }
 
 /** Each block draws its own frame; one with nothing to show for the thread takes no room. */

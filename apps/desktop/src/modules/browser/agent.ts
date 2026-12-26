@@ -1,14 +1,14 @@
 // What the main process needs of the window while an agent uses a page (`electron/agent.cts`), and
 // the focus, which a press of the agent's would take from where the user types.
 
-import { type WindowRequest, browser } from "../../api/browser";
+import { type PageRef, type WindowRequest, browser } from "../../api/browser";
 import { providerName, threadTitle } from "../../state/selectors";
 import { store } from "../../state/store";
 import { showNotification } from "../../api/notifications";
-import { siteName } from "../../state/browser";
+import { type PageId, pageId, pageRef, siteName } from "../../state/browser";
 import { framesDrawn, takePicture } from "./capture";
 import { PAGE } from "./keys";
-import { isExpanded, makePage, pageFor, setAgent, setAgents, setSize, sleepPage, wakePage } from "./pages";
+import { adoptPage, closeForAgent, isExpanded, makePage, pagesFor, setAgent, setAgents, setSize, sleepPage, wakePage } from "./pages";
 
 /** How long a press waits for the user to end a word written with an input method. */
 const COMPOSED_MS = 3000;
@@ -17,25 +17,66 @@ const TAKEN_TURNS = 20;
 const TURN_MS = 2;
 
 let composing = false;
-/** The thread whose page is being pressed, and what had the focus before. */
-let pressed: { thread: string; kept: Element | null } | null = null;
+/** The page that is being pressed, and what had the focus before. */
+let pressed: { id: PageId; kept: Element | null } | null = null;
 
 /** The focus goes there and back within a few frames; nothing in the window is to act on it. */
-export const isAgentPressing = (thread: string): boolean => pressed?.thread === thread;
+export const isAgentPressing = (id: PageId): boolean => pressed?.id === id;
 
 const wait = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
-const pageElement = (thread: string) => document.querySelector<HTMLElement>(`[${PAGE}="${CSS.escape(thread)}"]`);
+const pageElement = (id: PageId) => document.querySelector<HTMLElement>(`[${PAGE}="${CSS.escape(id)}"]`);
 
-async function holdFocus(thread: string): Promise<void> {
+/** Resolves to the page the user types in, if it is one. */
+async function holdFocus(id: PageId): Promise<PageRef | null> {
   for (let waited = 0; composing && waited < COMPOSED_MS; waited += 50) await wait(50);
-  pressed = { thread, kept: document.activeElement };
+  const kept = document.activeElement;
+  pressed = { id, kept };
+  const typedIn = kept?.getAttribute(PAGE) ?? null;
+  return typedIn === null || typedIn === id ? null : pageRef(typedIn);
 }
 
-async function giveFocusBack(thread: string): Promise<void> {
+/** How long a key may take that was pressed while the focus was on its way. */
+const ON_ITS_WAY_MS = 150;
+
+/** What the user types while the focus passes through the window comes to it, where nobody waits for it. */
+function passKeysOn(page: HTMLElement): void {
+  const ref = pageRef(page.getAttribute(PAGE)!);
+  const pass = (event: KeyboardEvent) => {
+    const { key, shiftKey, ctrlKey, metaKey, altKey, isTrusted, target } = event;
+    // The window's own shortcuts work wherever they are pressed.
+    if (!isTrusted || ctrlKey || metaKey || altKey || target !== document.body) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    browser.press(ref, key, shiftKey).catch((error) => console.error("a key for the page:", error));
+  };
+  window.addEventListener("keydown", pass, true);
+  setTimeout(() => window.removeEventListener("keydown", pass, true), ON_ITS_WAY_MS);
+}
+
+/**
+ * From one page to another the focus does not come by itself: Chromium gives it to a page only from
+ * the document around it, which has to have it first (see researches/in-app-browser.md).
+ */
+function focusThroughWindow(page: HTMLElement): void {
+  passKeysOn(page);
+  const step = document.createElement("span");
+  step.tabIndex = -1;
+  step.style.cssText = "position:fixed;opacity:0";
+  document.body.append(step);
+  step.focus({ preventScroll: true });
+  page.focus({ preventScroll: true });
+  step.remove();
+}
+
+async function giveFocusBack(id: PageId): Promise<void> {
   const kept = pressed?.kept ?? null;
-  const page = pageElement(thread);
+  const page = pageElement(id);
   try {
     if (!page || kept === page) return;
+    if (kept instanceof HTMLElement && kept.hasAttribute(PAGE)) {
+      focusThroughWindow(kept);
+      return;
+    }
     for (let turn = 0; turn < TAKEN_TURNS; turn++) {
       if (document.activeElement === page) {
         if (kept instanceof HTMLElement && kept !== document.body && kept.isConnected) kept.focus({ preventScroll: true });
@@ -53,26 +94,33 @@ async function giveFocusBack(thread: string): Promise<void> {
 async function serve(request: WindowRequest): Promise<unknown> {
   const { thread } = request;
   switch (request.ask) {
-    case "page":
-      return pageFor(thread);
+    case "pages":
+      return pagesFor(thread);
     case "make":
-      return makePage(thread, request.url);
+      return makePage(thread, request.page, request.url);
+    case "adopt":
+      return adoptPage(thread, request.contents, request.own);
+    case "close":
+      return closeForAgent(request);
+  }
+  const id = pageId(request);
+  switch (request.ask) {
     case "wake": {
-      const shown = wakePage(thread);
+      const shown = wakePage(id);
       await framesDrawn();
       return shown;
     }
     case "sleep":
-      return sleepPage(thread);
+      return sleepPage(id);
     case "size":
-      setSize(thread, request.size, isExpanded(thread));
+      setSize(id, request.size, isExpanded(thread));
       return framesDrawn();
     case "picture":
-      return takePicture(thread, request.box ?? undefined);
+      return takePicture(id, request.box ?? undefined);
     case "hold-focus":
-      return holdFocus(thread);
+      return holdFocus(id);
     case "give-focus-back":
-      return giveFocusBack(thread);
+      return giveFocusBack(id);
   }
 }
 

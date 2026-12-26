@@ -12,6 +12,8 @@ export type EventName =
   | "notification-clicked"
   | "browser-page"
   | "browser-key"
+  | "browser-gone"
+  | "browser-open"
   | "browser-agent"
   | "browser-ask"
   | "browser-profiles";
@@ -24,10 +26,12 @@ export type PageFailure = { url: string; text: string; noAnswer: boolean; retryi
 /** An error of the console or a request that failed. Its text is the page's: never trusted. */
 export type PageProblem = { id: number; kind: "console" | "request"; text: string; where: string; count: number };
 
-/** `browser-page`: how a thread's page in the browser stands. */
-export type PageState = {
-  thread: string;
-  /** Tells one page of a thread from the next. */
+/** A page of a thread. `page` is the number its tab has, also for the agent; it is never given twice. */
+export type PageRef = { thread: string; page: string };
+
+/** `browser-page`: how a page of the browser stands. */
+export type PageState = PageRef & {
+  /** Tells the web contents of a page from those it had before. */
   contents: number;
   url: string;
   title: string;
@@ -42,9 +46,11 @@ export type PageState = {
   found: { active: number; total: number } | null;
 };
 
+/** `browser-gone`: a page in a window of its own was closed, by itself or by the user. */
+export type PageGone = PageRef;
+
 /** `browser-key`: one of the window's shortcuts, pressed while a page had the focus. */
-export type PageKey = {
-  thread: string;
+export type PageKey = PageRef & {
   type: string;
   key: string;
   code: string;
@@ -121,10 +127,12 @@ export type AllowedSite = { site: string; project: string; profile: string };
 /** An agent waits for the user to say whether it may use a site. */
 export type SiteQuestion = {
   id: number;
+  /** The tab it is about; null for one yet to be opened. */
+  page: string | null;
   /** An origin: `https://gitlab.com`. */
   site: string;
-  /** `open`: the agent named the address. `led`: the page went there. `read`: it is there already. */
-  reason: "open" | "led" | "read";
+  /** `open`: the agent named the address. `led`: the page went there. `opened`: it opens a tab there. `read`: it is there already. */
+  reason: "open" | "led" | "opened" | "read";
   /** The host that led there. */
   from: string | null;
   /** The profile keeps cookies of the site. */
@@ -133,16 +141,15 @@ export type SiteQuestion = {
   profile: string;
 };
 
-/** `browser-agent`: what the agent of a thread has to do with its page. */
+/** What the agent of a thread has to do with one of its pages. */
 export type PageAgent = {
-  thread: string;
-  /** Who acts on the page while the agent uses it; null when it does not. */
-  control: "agent" | "user" | null;
+  page: string;
+  /** Who acts on the page. The agent has one at a time; the user may have taken several from it. */
+  control: "agent" | "user";
   /** The agent's pointer, in fractions of the page's viewport. */
   cursor: { x: number; y: number } | null;
   /** Goes up with every click, to be shown. */
   presses: number;
-  question: SiteQuestion | null;
   /**
    * The user has the page and nothing of the agent's waits for it: it stays theirs only for what they
    * are writing to go with handing it back. With nothing written the window dismisses it.
@@ -150,29 +157,57 @@ export type PageAgent = {
   dismissible: boolean;
 };
 
+/** `browser-agent`: what the agent of a thread has to do with its pages; those not listed are the user's alone. */
+export type ThreadAgent = { thread: string; pages: readonly PageAgent[]; question: SiteQuestion | null };
+
 /** `browser-ask`: what the main process needs of the window to run an agent's command. */
 export type WindowRequest =
-  /** Of a thread and its page: `ThreadPage`. */
-  | { ask: "page"; thread: string }
-  /** Have the page's element, blank if it is new, and keep the address: nothing. */
-  | { ask: "make"; thread: string; url: string }
+  /** Of a thread and its pages: `ThreadPages`. */
+  | { ask: "pages"; thread: string }
+  /**
+   * Have the element of a page, blank if it is new, and keep the address: the page. `page`: null for
+   * a tab more, which is the agent's own and is not shown to the user.
+   */
+  | { ask: "make"; thread: string; page: string | null; url: string }
+  /** Have a tab for a page that has a window of its own already: the page. */
+  | { ask: "adopt"; thread: string; contents: number; own: boolean }
+  /** Close a tab the user is not looking at: whether it was. */
+  | { ask: "close"; thread: string; page: string }
   /** Have the page drawn though it is out of view, until told otherwise: whether it is in view. */
-  | { ask: "wake"; thread: string }
-  | { ask: "sleep"; thread: string }
-  | { ask: "size"; thread: string; size: "fit" | "desktop" | "tablet" | "phone" }
+  | ({ ask: "wake" } & PageRef)
+  | ({ ask: "sleep" } & PageRef)
+  | ({ ask: "size"; size: "fit" | "desktop" | "tablet" | "phone" } & PageRef)
   /** The page in its full detail, or a part of it: `Picture`. */
-  | { ask: "picture"; thread: string; box: { x: number; y: number; width: number; height: number } | null }
-  /** Before and after a press of the agent's, which would take the focus from where the user types. */
-  | { ask: "hold-focus"; thread: string }
-  | { ask: "give-focus-back"; thread: string };
+  | ({ ask: "picture"; box: { x: number; y: number; width: number; height: number } | null } & PageRef)
+  /**
+   * Before and after a press of the agent's, which would take the focus from where the user types. The
+   * first answers with the page they type in, a `PageRef`, or null for a place of the window's own.
+   */
+  | ({ ask: "hold-focus" } & PageRef)
+  | ({ ask: "give-focus-back" } & PageRef);
+
+/** `browser-open`: a page the user is at opens another address in a tab of its own. */
+export type PageOpened = { thread: string; url: string; background: boolean };
 
 export type ThreadPage = {
-  /** The project whose cookies it has, unless a profile is chosen. */
-  project: string;
-  /** The address the thread's page has or had last; empty for none. */
+  page: string;
+  /** The address it has or had last; empty for none. */
   url: string;
   /** Its element is there. */
   loaded: boolean;
+  /** The agent has opened it, and the user has not made it theirs. */
+  own: boolean;
+};
+
+export type ThreadPages = {
+  /** The project whose cookies they have, unless a profile is chosen. */
+  project: string;
+  /** In the order of the tabs. */
+  pages: readonly ThreadPage[];
+  /** The page the user looks at or did last; null for none. */
+  shown: string | null;
+  /** The page of the card in the user's last message. */
+  card: string | null;
 };
 
 /** Base64. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isLoopbackHost, pressesShortcut } from "./shared.mjs";
+import { isLoopbackHost, pressesShortcut, sameAddress } from "./shared.mjs";
 
 describe("isLoopbackHost", () => {
   it("knows this machine and nothing that only looks like it", () => {
@@ -36,4 +36,17 @@ describe("pressesShortcut", () => {
     expect(pressesShortcut(press(" ", ["ctrl"]), "Ctrl+Shift+Space")).toBe(false);
     expect(pressesShortcut(press("ArrowLeft", ["alt"]), "Alt+Left")).toBe(true);
   });
+});
+
+it("takes addresses for the same page whose difference is only where on it", () => {
+  const home = "http://localhost:5173/";
+  for (const same of ["http://localhost:5173", "http://localhost:5173/#part", "http://LOCALHOST:5173/#", "http://localhost:5173/#/"]) {
+    expect(sameAddress(home, same), same).toBe(true);
+  }
+  expect(sameAddress(`${home}a/`, `${home}a`)).toBe(true);
+  const others = [`${home}a`, `${home}?x=1`, "https://localhost:5173/", "http://127.0.0.1:5173/", "http://localhost:5174/", `${home}#/invoices`, "about:blank", ""];
+  for (const other of others) expect(sameAddress(home, other), other).toBe(false);
+  // Pages of an app that keeps its routes there.
+  expect(sameAddress(`${home}#/invoices`, `${home}#/invoices/`)).toBe(true);
+  expect(sameAddress(`${home}#/invoices`, `${home}#/clients`)).toBe(false);
 });

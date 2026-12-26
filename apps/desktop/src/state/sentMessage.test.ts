@@ -86,7 +86,7 @@ describe("the message of a page handed back", () => {
 
   it("reads back as what qcc says, folded, and the user's words as written", () => {
     for (const note of ["", "I logged in", "> not a quote", "--- and `this`"]) {
-      const message = parseQuoted(handBackMessage(note, moved))!;
+      const message = parseQuoted(handBackMessage("2", true, note, moved))!;
       expect(message.pairs).toHaveLength(1);
       expect(pageQuoteName(message.pairs[0]!.quote)).toBe("Page handed back");
       expect(message.pairs[0]!.answer).toBe("");

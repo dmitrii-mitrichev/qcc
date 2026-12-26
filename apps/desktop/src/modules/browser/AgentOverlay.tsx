@@ -5,11 +5,11 @@ import { HandIcon, MousePointer2Icon } from "lucide-react";
 import { useState } from "react";
 
 import { type PageAgent, browser } from "../../api/browser";
-import type { Fitted } from "../../state/browser";
+import { type Fitted, type PageId, pageRef } from "../../state/browser";
 import { agentMark } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { errorMessage } from "../../util/format";
-import { handBackNote, leaveHandBackNote, setHandBackNote, usePages } from "./pages";
+import { handBackNote, leaveHandBackNote, setHandBackNote, threadAgent, usePages } from "./pages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -57,12 +57,12 @@ function Cursor({ at, presses, fitted }: { at: { x: number; y: number }; presses
 }
 
 /** `touched` goes up when the user tries the page while the agent has it. */
-export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: number }) {
-  const name = useAgentName(agent.thread);
-  const note = usePages((state) => handBackNote(state, agent.thread));
+export function AgentPlate({ thread, id, agent, touched }: { thread: string; id: PageId; agent: PageAgent; touched: number }) {
+  const name = useAgentName(thread);
+  const note = usePages((state) => handBackNote(state, id));
+  const question = usePages((state) => threadAgent(state, thread)?.question ?? null);
   const [busy, setBusy] = useState(false);
-  const { control, question, thread } = agent;
-  if (!control) return null;
+  const { control } = agent;
   const taken = control === "user";
   const said = taken ? "You have the page" : question ? `${name} waits for your answer` : `${name} is using this page`;
   const press = (what: Promise<void>) => {
@@ -82,8 +82,8 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
           if (!taken || busy) return;
           // A message that could not be sent leaves what was written, whatever was heard meanwhile.
           press(
-            browser.handBack(thread, note).catch((error: unknown) => {
-              setHandBackNote(thread, note);
+            browser.handBack(pageRef(id), note).catch((error: unknown) => {
+              setHandBackNote(id, note);
               throw error;
             }),
           );
@@ -91,7 +91,7 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
         onBlur={(event) => {
           // Not for the focus moving to the button, or the whole window losing it.
           const stays = event.currentTarget.contains(event.relatedTarget) || event.currentTarget.contains(document.activeElement);
-          if (!stays && !busy) leaveHandBackNote(thread);
+          if (!stays && !busy) leaveHandBackNote(id);
         }}
       >
         <span aria-hidden className={cn("size-2 flex-none rounded-full", taken ? "border border-muted-foreground" : "bg-primary")} />
@@ -106,7 +106,7 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
             className="h-7 flex-1 rounded-full"
             placeholder="What you did…"
             aria-label={`Tell ${name} what you did with the page (optional)`}
-            onChange={(event) => setHandBackNote(thread, event.target.value)}
+            onChange={(event) => setHandBackNote(id, event.target.value)}
           />
         )}
         <Button
@@ -118,7 +118,7 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
           className={cn("flex-none rounded-full", touched > 0 && !taken && "animate-pulse border-primary [animation-iteration-count:2]")}
           disabled={busy}
           title={taken ? `Tell ${name} the page is its again, so that it goes on` : `${name} can still read the page, but no longer change it`}
-          onClick={taken ? undefined : () => press(browser.takeOver(thread))}
+          onClick={taken ? undefined : () => press(browser.takeOver(pageRef(id)))}
         >
           {!taken && <HandIcon />}
           {taken ? <span>Hand back<span className="@max-lg:sr-only"> to {name}</span></span> : "Take over"}

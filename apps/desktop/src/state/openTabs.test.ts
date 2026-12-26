@@ -12,6 +12,7 @@ import {
   close,
   closeAll,
   closeOthers,
+  drop,
   migrateTabs,
   move,
   open,
@@ -56,18 +57,25 @@ describe("open tabs", () => {
 
   it("opens one in the background without changing what is shown", () => {
     let state = open({}, "t1", file("a"));
-    state = open(state, "t1", pageTab, true);
+    state = open(state, "t1", pageTab(ONLY_PAGE), true);
     expect(ids(state)).toEqual(["a", ONLY_PAGE]);
     expect(active(state)).toBe(openTabId("file", "a"));
-    expect(open(state, "t1", pageTab, true)).toBe(state);
+    expect(open(state, "t1", pageTab(ONLY_PAGE), true)).toBe(state);
     // In a thread without tabs the panel keeps its first page.
-    expect(active(open({}, "t2", pageTab, true), "t2")).toBeNull();
+    expect(active(open({}, "t2", pageTab("1"), true), "t2")).toBeNull();
   });
 
   it("may have several of a kind, told apart by their keys", () => {
-    let state = open({}, "t1", pageTab);
-    state = open(state, "t1", { ...pageTab, key: "2" });
+    let state = open({}, "t1", pageTab(ONLY_PAGE));
+    state = open(state, "t1", pageTab("2"));
     expect(ids(state)).toEqual([ONLY_PAGE, "2"]);
+  });
+
+  it("drops what cannot be opened again from those closed lately too", () => {
+    let state = open(open({}, "t1", pageTab("1")), "t1", pageTab("2"));
+    state = close(state, "t1", [openTabId("page", "1")]);
+    state = drop(state, "t1", [openTabId("page", "1"), openTabId("page", "2")]);
+    expect(tabsOf(state, "t1")).toMatchObject({ open: [], active: null, closed: [] });
   });
 
   it("keeps each thread's tabs and the tab shown apart", () => {

@@ -8,6 +8,8 @@ const EVENTS: readonly EventName[] = [
   "notification-clicked",
   "browser-page",
   "browser-key",
+  "browser-gone",
+  "browser-open",
   "browser-agent",
   "browser-ask",
   "browser-profiles",

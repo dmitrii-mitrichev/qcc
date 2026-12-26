@@ -21,7 +21,7 @@ pub(super) struct Browser {
     hosts: Vec<Host>,
     pending: HashMap<u64, Pending>,
     last_request: u64,
-    /// Threads whose agent used its page in the turn that is running.
+    /// Threads whose agent used a page in the turn that is running.
     used: HashSet<ThreadId>,
 }
 
@@ -116,7 +116,7 @@ impl Core {
             self.thread_state(&thread_id),
             Some(ThreadState::Working | ThreadState::Waiting)
         );
-        if in_turn && command != BrowserCommand::Status {
+        if in_turn && !matches!(command, BrowserCommand::Status | BrowserCommand::Tabs) {
             self.browser.used.insert(thread_id.clone());
         }
         let timeout_ms = timeout_ms.unwrap_or(BROWSER_TIMEOUT_MS).min(BROWSER_TIMEOUT_MAX_MS);
@@ -169,7 +169,7 @@ impl Core {
             unreachable!("the request was just found");
         };
         let (mut report, picture) = match outcome {
-            BrowserOutcome::Done { report, picture } => (report, picture),
+            BrowserOutcome::Done { report, picture } => (*report, picture),
             BrowserOutcome::Failed { message } => {
                 let error = RpcError::new(codes::BROWSER_FAILED, message);
                 pending.responder.reply::<Empty>(Err(error));

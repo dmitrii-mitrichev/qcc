@@ -1026,6 +1026,11 @@ export class AppStore {
     this.closing(threadId, (state) => tabs.closeAll(state, threadId));
   };
 
+  /** Takes tabs away without the user having closed them, and so without telling anyone. */
+  dropTabs = (threadId: ThreadId, ids: readonly string[]) => {
+    this.setThreadTabs(tabs.drop(this.state.threadTabs, threadId, ids));
+  };
+
   /** Call only once every module has registered its tab kinds. */
   dropUnknownTabKinds = (known: (kind: string) => boolean) => {
     this.setThreadTabs(tabs.withKnownKinds(this.state.threadTabs, (kind) => kind === tabs.BLOCK_TAB || known(kind)));

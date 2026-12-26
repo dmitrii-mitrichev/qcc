@@ -9,14 +9,14 @@ import type { ItemRendererProps } from "../../ui/registry";
 export function PageStep({ item, thread, timing }: ItemRendererProps) {
   const step = browserStep(item);
   if (!step || item.type !== "command") return null;
-  const { text, failure, pictures } = step;
+  const { tab, text, failure, pictures } = step;
   return (
     <div className="min-w-0">
       <ItemTrace
         icon={<GlobeIcon />}
         title={
           <>
-            Page <span className="ml-1 text-faint">{failure ? `${text}: ${failure}` : text}</span>
+            {tab ? `Page in tab ${tab}` : "Page"} <span className="ml-1 text-faint">{failure ? `${text}: ${failure}` : text}</span>
           </>
         }
         hint={item.command}

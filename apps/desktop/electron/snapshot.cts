@@ -49,23 +49,48 @@ const clean = (said: string, limit = MAX_NAME): string => {
 
 const quoted = (said: string): string => `"${said.replaceAll('"', "'")}"`;
 
-/** The refs of a page. A number is never given twice, so an old ref cannot mean another element. */
+/** The numbers given out in a thread, with the page each is of. */
+export class RefNumbers {
+  private readonly pages = new Map<string, string>();
+
+  next(page: string): string {
+    const ref = `e${this.pages.size + 1}`;
+    this.pages.set(ref, page);
+    return ref;
+  }
+
+  pageOf(named: string): string | null {
+    return this.pages.get(refIn(named) ?? "") ?? null;
+  }
+}
+
+/** `e12`, also as it stands in the snapshot: `[ref=e12]`. */
+const refIn = (named: string): string | undefined => /^\W*(?:ref=)?(e\d+)\W*$/.exec(named)?.[1];
+
+/** The refs of a page. A number is never given twice in a thread, so an old ref cannot mean another element. */
 export class Refs {
-  private next = 1;
   private readonly elements = new Map<string, { node: number; label: string }>();
   private readonly refs = new Map<number, string>();
 
+  constructor(
+    private readonly page = "1",
+    private readonly numbers = new RefNumbers(),
+  ) {}
+
   give(node: number, label: string): string {
-    const ref = this.refs.get(node) ?? `e${this.next++}`;
+    const ref = this.refs.get(node) ?? this.numbers.next(this.page);
     this.refs.set(node, ref);
     this.elements.set(ref, { node, label });
     return ref;
   }
 
-  /** `e12`, also as it stands in the snapshot: `[ref=e12]`. */
   find(named: string): { node: number; label: string } {
-    const ref = /^\W*(?:ref=)?(e\d+)\W*$/.exec(named)?.[1];
+    const ref = refIn(named);
     if (!ref) throw `that is no ref. Refs look like e12 and come from \`qcc browser snapshot\``;
+    const page = this.numbers.pageOf(ref);
+    if (page !== null && page !== this.page) {
+      throw `${ref} is of tab ${page}, and you are on tab ${this.page}. Go there first (\`qcc browser use ${page}\`), or take a snapshot here`;
+    }
     const element = this.elements.get(ref);
     if (!element) throw stale(ref);
     return element;

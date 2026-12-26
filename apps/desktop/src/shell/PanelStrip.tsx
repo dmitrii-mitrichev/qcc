@@ -9,6 +9,7 @@ import { BlockMenu, BlockMenuItems } from "../ui/blocks";
 import type { Panel, PanelTab } from "../ui/panel";
 import type { Block, ThreadContext, ViewBadge } from "../ui/registry";
 import { PanelMenu } from "./PanelMenu";
+import { Said } from "./Said";
 import { TabStrip } from "./TabStrip";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,20 +62,25 @@ export function PanelStrip(props: {
         {tabs.map((shown) => (
           <Badged key={shown.tab.id} useBadge={shown.useBadge}>
             {(badge) => (
-              <Titled shown={shown} threadId={threadId}>
+              <Said say={shown.useTitle} otherwise={shown.title}>
                 {(title) => (
-                  <OpenTab
-                    shown={shown}
-                    title={title}
-                    badge={badge}
-                    threadId={threadId}
-                    active={shown === tab}
-                    dragged={dragged === shown.tab.id}
-                    marked={over === shown.tab.id}
-                    handlers={handlers(shown.tab.id)}
-                  />
+                  <Said say={shown.useHint} otherwise={shown.hint}>
+                    {(hint) => (
+                      <OpenTab
+                        shown={shown}
+                        title={title}
+                        hint={hint}
+                        badge={badge}
+                        threadId={threadId}
+                        active={shown === tab}
+                        dragged={dragged === shown.tab.id}
+                        marked={over === shown.tab.id}
+                        handlers={handlers(shown.tab.id)}
+                      />
+                    )}
+                  </Said>
                 )}
-              </Titled>
+              </Said>
             )}
           </Badged>
         ))}
@@ -143,21 +149,6 @@ function WithBadge({ useBadge, children }: { useBadge: () => ViewBadge | null; c
   return children(useBadge());
 }
 
-function Titled(props: { shown: PanelTab; threadId: ThreadId; children: (title: string) => ReactNode }) {
-  const { shown, threadId, children } = props;
-  if (!shown.useTitle) return children(shown.title);
-  return (
-    <WithTitle useTitle={shown.useTitle} threadId={threadId}>
-      {children}
-    </WithTitle>
-  );
-}
-
-function WithTitle(props: { useTitle: (threadId: string) => string; threadId: ThreadId; children: (title: string) => ReactNode }) {
-  const { useTitle, threadId, children } = props;
-  return children(useTitle(threadId));
-}
-
 function Mark({ badge, apart }: { badge: ViewBadge | null; apart: boolean }) {
   if (!badge) return null;
   const tone = badge.tone === "attention" ? "bg-(--blue) text-background" : "";
@@ -172,7 +163,8 @@ function Mark({ badge, apart }: { badge: ViewBadge | null; apart: boolean }) {
     );
   }
   if (!badge.dot) return null;
-  return <span aria-hidden className={cn("pointer-events-none size-2 flex-none rounded-full bg-primary", apart && "absolute top-1 right-1")} />;
+  const look = badge.dot === "hollow" ? "border border-muted-foreground" : "bg-primary";
+  return <span aria-hidden className={cn("pointer-events-none size-2 flex-none rounded-full", look, apart && "absolute top-1 right-1")} />;
 }
 
 /** With an icon it shows only that, its title in the tooltip. */
@@ -213,6 +205,7 @@ function PinnedTab({ block, badge, threadId }: { block: Block; badge: ViewBadge 
 function OpenTab(props: {
   shown: PanelTab;
   title: string;
+  hint: string;
   badge: ViewBadge | null;
   threadId: ThreadId;
   active: boolean;
@@ -221,8 +214,8 @@ function OpenTab(props: {
   marked: boolean;
   handlers: object;
 }) {
-  const { shown, title, badge, threadId, active, dragged, marked, handlers } = props;
-  const { tab, icon: Icon, hint } = shown;
+  const { shown, title, hint, badge, threadId, active, dragged, marked, handlers } = props;
+  const { tab, icon: Icon } = shown;
   const close = () => store().closeTabs(threadId, [tab.id]);
   const onMiddle = (event: MouseEvent) => {
     if (event.button !== 1) return;

@@ -1,14 +1,15 @@
-// The in-app browser as the window keeps it: one page per thread, how large it is drawn, which
+// The in-app browser as the window keeps it: the pages of each thread, how large each is drawn, which
 // pages stay loaded, and what the address field makes of what was typed.
 
-import { EACH_PROJECT, isLoopbackHost, toAddress } from "../../electron/shared.mjs";
-import type { BrowserProfiles, ColorScheme, LinkRule } from "../../electron/bridge.cjs";
+import { EACH_PROJECT, isLoopbackHost, sameAddress, toAddress } from "../../electron/shared.mjs";
+import type { BrowserProfiles, ColorScheme, LinkRule, PageRef } from "../../electron/bridge.cjs";
 import type { Thread } from "../api/protocol.gen";
 import type { ThreadOutputs } from "./liveOutput";
 import { folderOf, rootOf } from "./selectors";
+import { ONLY_PAGE } from "./openTabs";
 import type { Timeline } from "./timeline";
 
-export { EACH_PROJECT, toAddress };
+export { EACH_PROJECT, sameAddress, toAddress };
 export { chosenProfile, cookieJar } from "../../electron/shared.mjs";
 
 /** Until the main process has said what there is. */
@@ -40,31 +41,105 @@ export type SavedPage = {
   /** The size while the page fills the thread's view. */
   expandedSize: PageSize;
   scheme: ColorScheme;
+  /** The agent has opened it, and the user has not led it elsewhere since. */
+  own: boolean;
+  /** It has a window of its own, which does not outlive the app: nothing of it is brought back. */
+  apart: boolean;
 };
 
-export type SavedPages = Readonly<Record<string, SavedPage>>;
+/** The pages of a thread by the numbers of their tabs. */
+export type KeptPages = {
+  readonly pages: Readonly<Record<string, SavedPage>>;
+  /** The number the next one gets: none is given twice, as the agent goes by them. */
+  readonly next: number;
+  /** The page shown last; null for none. */
+  readonly last: string | null;
+};
 
-export const NEW_PAGE: SavedPage = { url: "", chosenSize: null, expandedSize: "fit", scheme: "system" };
+export type SavedPages = Readonly<Record<string, KeptPages>>;
+
+export const NEW_PAGE: SavedPage = { url: "", chosenSize: null, expandedSize: "fit", scheme: "system", own: false, apart: false };
+export const NO_PAGES: KeptPages = { pages: {}, next: 1, last: null };
+
+/** Names a page among those of all threads. */
+export type PageId = string;
+
+export const pageId = ({ thread, page }: PageRef): PageId => `${thread}/${page}`;
+
+export function pageRef(id: PageId): PageRef {
+  const at = id.lastIndexOf("/");
+  return { thread: id.slice(0, at), page: id.slice(at + 1) };
+}
 
 const isSize = (value: unknown): value is PageSize => PAGE_SIZES.some((size) => size.id === value);
 
+type Json = Record<string, unknown>;
+const isObject = (value: unknown): value is Json => typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parsePage(entry: Json): SavedPage {
+  const { url, chosenSize, size, expandedSize, scheme, own, apart } = entry;
+  // Kept as `size` before it could be set for all: then `desktop` was what nobody had chosen.
+  const chosen = chosenSize === undefined && size !== "desktop" ? size : chosenSize;
+  return {
+    url: typeof url === "string" && toAddress(url) === url ? url : "",
+    chosenSize: isSize(chosen) ? chosen : null,
+    expandedSize: isSize(expandedSize) ? expandedSize : NEW_PAGE.expandedSize,
+    scheme: scheme === "light" || scheme === "dark" ? scheme : "system",
+    own: own === true,
+    apart: apart === true,
+  };
+}
+
+const isNumber = (page: string): boolean => /^[1-9]\d{0,8}$/.test(page);
+
 /** Anything malformed is left out rather than trusted. */
 export function parsePages(value: unknown): SavedPages {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
-  const pages: Record<string, SavedPage> = {};
-  for (const [thread, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (!entry || typeof entry !== "object") continue;
-    const { url, chosenSize, size, expandedSize, scheme } = entry as Record<string, unknown>;
-    // Kept as `size` before it could be set for all: then `desktop` was what nobody had chosen.
-    const chosen = chosenSize === undefined && size !== "desktop" ? size : chosenSize;
-    pages[thread] = {
-      url: typeof url === "string" && toAddress(url) === url ? url : "",
-      chosenSize: isSize(chosen) ? chosen : null,
-      expandedSize: isSize(expandedSize) ? expandedSize : NEW_PAGE.expandedSize,
-      scheme: scheme === "light" || scheme === "dark" ? scheme : "system",
+  if (!isObject(value)) return {};
+  const threads: Record<string, KeptPages> = {};
+  for (const [thread, entry] of Object.entries(value)) {
+    if (!isObject(entry)) continue;
+    // A thread had one page and this was it, in the tab that is now the first.
+    const listed = isObject(entry.pages) ? entry.pages : { [ONLY_PAGE]: entry };
+    const pages: Record<string, SavedPage> = {};
+    for (const [page, saved] of Object.entries(listed)) if (isNumber(page) && isObject(saved)) pages[page] = parsePage(saved);
+    const { next, last } = entry;
+    const above = Math.max(0, ...Object.keys(pages).map(Number)) + 1;
+    threads[thread] = {
+      pages,
+      next: Number.isSafeInteger(next) ? Math.max(next as number, above) : above,
+      last: typeof last === "string" && last in pages ? last : (Object.keys(pages)[0] ?? null),
     };
   }
-  return pages;
+  return threads;
+}
+
+const NAME_CHARS = 30;
+const NEW_NAME = "New page";
+
+/** The end tells long ones apart. */
+const cutStart = (name: string): string => (name.length > NAME_CHARS ? `…${name.slice(1 - NAME_CHARS)}` : name);
+
+/**
+ * What the tabs of a thread are called: by the host, and where several have the same one, by the
+ * first of path, title and query that only one of them has.
+ */
+export function pageNames(pages: readonly { page: string; url: string; title: string }[]): ReadonlyMap<string, string> {
+  const read = pages.map(({ page, url, title }) => {
+    if (!/^https?:/.test(url) || !URL.canParse(url)) return { page, host: NEW_NAME, told: [] };
+    const { host, pathname, search, hash } = new URL(url);
+    const path = `${host}${pathname}${/^#!?\/./.test(hash) ? hash : ""}`;
+    return { page, host, told: [path, title, `${path}${search}`] };
+  });
+  return new Map(
+    read.map(({ page, host, told }) => {
+      const alike = read.filter((each) => each.host === host);
+      if (host === NEW_NAME || alike.length === 1) return [page, host];
+      const own = told.findIndex((name, at) => name !== "" && alike.filter((each) => each.told[at] === name).length === 1);
+      if (own >= 0) return [page, own === 1 ? told[own]! : cutStart(told[own]!)];
+      const same = alike.filter((each) => each.told[0] === told[0]);
+      return [page, `${cutStart(told[0]!)} (${same.findIndex((each) => each.page === page) + 1})`];
+    }),
+  );
 }
 
 export function isLoopback(url: string): boolean {
@@ -144,26 +219,29 @@ export function sizeLabel(size: PageSize, scale: number): string {
   return `${width ?? title} · ${Math.round(scale * 100)}%`;
 }
 
-/** How many pages stay loaded out of view; each is a process of its own. */
-export const KEPT_PAGES = 4;
+/** How many pages of all threads stay loaded out of view; each is a process of its own. */
+export const KEPT_PAGES = 6;
+
+/** Of one thread. A page that opens others or an agent that forgets its own is not to fill the strip. */
+export const MAX_TABS = 20;
 
 /**
- * The threads whose pages stay loaded: the one shown, those shown last, and those agents are at
+ * The pages that stay loaded: the one shown, those shown last, and those agents are at
  * work on, however many. `recent` is newest first.
  */
 export function keptPages(
-  loaded: readonly string[],
-  recent: readonly string[],
-  used: ReadonlySet<string> = new Set(),
+  loaded: readonly PageId[],
+  recent: readonly PageId[],
+  used: ReadonlySet<PageId> = new Set(),
   limit = KEPT_PAGES,
-): ReadonlySet<string> {
-  const rank = (thread: string) => {
-    const at = recent.indexOf(thread);
+): ReadonlySet<PageId> {
+  const rank = (page: PageId) => {
+    const at = recent.indexOf(page);
     return at === -1 ? recent.length : at;
   };
   // One more than are hidden: the page shown.
   const kept = [...loaded].sort((a, b) => rank(a) - rank(b)).slice(0, limit + 1);
-  return new Set([...kept, ...loaded.filter((thread) => used.has(thread))]);
+  return new Set([...kept, ...loaded.filter((page) => used.has(page))]);
 }
 
 const MENTIONED = 5;

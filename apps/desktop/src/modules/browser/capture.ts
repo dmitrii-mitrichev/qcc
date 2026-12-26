@@ -1,17 +1,18 @@
 // Pictures of a page at its own size, however small the panel draws it.
 
 import { type Box, type Picture, browser, pageOf } from "../../api/browser";
+import { type PageId, pageRef } from "../../state/browser";
 import { dataUrl } from "../../state/attachments";
 import { PAGE } from "./keys";
 import { type Still, drawnScale, setDrawing } from "./pages";
 
-/** By thread: a picture waits for the one before it, as both change how the page is drawn. */
-const last = new Map<string, Promise<unknown>>();
+/** By page: a picture waits for the one before it, as both change how the page is drawn. */
+const last = new Map<PageId, Promise<unknown>>();
 
 /** Of the page's viewport, or of a part of it. One out of view has to be awake. */
-export function takePicture(thread: string, box?: Box): Promise<Picture> {
-  const taken = (last.get(thread) ?? Promise.resolve()).then(() => take(thread, box));
-  last.set(thread, taken.catch(() => {}));
+export function takePicture(id: PageId, box?: Box): Promise<Picture> {
+  const taken = (last.get(id) ?? Promise.resolve()).then(() => take(id, box));
+  last.set(id, taken.catch(() => {}));
   return taken;
 }
 
@@ -19,33 +20,33 @@ export function takePicture(thread: string, box?: Box): Promise<Picture> {
  * Chromium keeps a scaled page only as sharp as it is on the screen. For the picture it is drawn in
  * full, which makes small text on the screen twitch: a still of the window lies over it meanwhile.
  */
-async function take(thread: string, box?: Box): Promise<Picture> {
-  const page = pageOf(thread);
-  if (drawnScale(thread) === 1) {
+async function take(id: PageId, box?: Box): Promise<Picture> {
+  const page = pageOf(pageRef(id));
+  if (drawnScale(id) === 1) {
     await page.drawn();
     return page.capture(box);
   }
-  const still = await stillOf(thread).catch(() => null);
+  const still = await stillOf(id).catch(() => null);
   try {
     if (still) {
-      setDrawing(thread, { still, full: false });
+      setDrawing(id, { still, full: false });
       await framesDrawn();
     }
-    setDrawing(thread, { still, full: true });
+    setDrawing(id, { still, full: true });
     await framesDrawn();
     await page.drawn();
     return await page.capture(box);
   } finally {
-    setDrawing(thread, { still, full: false });
+    setDrawing(id, { still, full: false });
     await framesDrawn();
     await page.drawn().catch(() => {});
-    setDrawing(thread, null);
+    setDrawing(id, null);
   }
 }
 
 /** Cut along the screen's pixels, so that it is drawn as it was taken. */
-async function stillOf(thread: string): Promise<Still | null> {
-  const frame = document.querySelector(`[${PAGE}="${CSS.escape(thread)}"]`)?.closest("[data-slot=page-frame]");
+async function stillOf(id: PageId): Promise<Still | null> {
+  const frame = document.querySelector(`[${PAGE}="${CSS.escape(id)}"]`)?.closest("[data-slot=page-frame]");
   if (!frame) return null;
   const ratio = window.devicePixelRatio;
   const { left, top, right, bottom } = frame.getBoundingClientRect();

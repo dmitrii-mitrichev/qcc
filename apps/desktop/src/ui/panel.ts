@@ -14,7 +14,8 @@ export type PanelTab = {
   title: string;
   hint: string;
   icon?: ComponentType<{ className?: string }>;
-  useTitle?: (threadId: string) => string;
+  useTitle?: () => string;
+  useHint?: () => string;
   useBadge?: () => ViewBadge | null;
 } & ({ block: Block } | { kind: TabKind });
 
@@ -30,6 +31,7 @@ export function shownTabs(
   kinds: ReadonlyMap<string, TabKind>,
   blocks: readonly Block[],
   layout: Layout,
+  threadId: string,
 ): PanelTab[] {
   return open.flatMap((tab): PanelTab[] => {
     if (tab.kind === BLOCK_TAB) {
@@ -41,9 +43,15 @@ export function shownTabs(
     }
     const kind = kinds.get(tab.kind);
     if (!kind || kind.hidden?.()) return [];
-    const { icon, useBadge, useTitle } = kind;
-    const title = kind.title(tab.params);
-    return [{ tab, kind, title, hint: kind.hint?.(tab.params) ?? title, icon, useBadge, ...(useTitle && { useTitle: (thread: string) => useTitle(tab.params, thread) }) }];
+    const { icon, useBadge, useTitle, useHint } = kind;
+    const { params } = tab;
+    const title = kind.title(params);
+    return [{
+      tab, kind, title, hint: kind.hint?.(params) ?? title, icon,
+      ...(useBadge && { useBadge: () => useBadge(params, threadId) }),
+      ...(useTitle && { useTitle: () => useTitle(params, threadId) }),
+      ...(useHint && { useHint: () => useHint(params, threadId) }),
+    }];
   });
 }
 
@@ -69,7 +77,7 @@ export function usePanel(context: ThreadContext, { open, active }: ThreadTabs) {
   );
   const here = placed.filter(({ block }) => blockApplies(block, context));
   const pinned = here.filter(({ place }) => isPinned(place)).map(({ block }) => block);
-  const tabs = shownTabs(open, kinds, blocks, layout).filter((shown) => !("block" in shown) || blockApplies(shown.block, context));
+  const tabs = shownTabs(open, kinds, blocks, layout, context.thread.id).filter((shown) => !("block" in shown) || blockApplies(shown.block, context));
   const offered = offeredBlocks(here.filter(({ place }) => !isPinned(place)).map(({ block }) => block), layout);
   const tab = tabs.find((shown) => shown.tab.id === active) ?? null;
   const asBlock = open.find((each) => each.id === active && each.kind === BLOCK_TAB)?.key;

@@ -1,4 +1,4 @@
-//! The page a thread has open in the desktop app's browser, driven by its agent.
+//! The pages a thread has open in the desktop app's browser, driven by its agent.
 //!
 //! The daemon has no browser: it passes a [`BrowserRun`] on to the app that called
 //! [`BrowserHost`], as a [`BROWSER_REQUEST`] with a number, and the app answers that
@@ -24,7 +24,7 @@ method!(
 );
 
 method!(
-    /// Run a command on a thread's page and wait for the outcome. Fails at once when no
+    /// Run a command on one of a thread's pages and wait for the outcome. Fails at once when no
     /// app is open.
     BrowserRun, "browser.run", BrowserRunParams => BrowserReport
 );
@@ -54,7 +54,7 @@ pub struct BrowserAnswerParams {
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum BrowserOutcome {
     Done {
-        report: BrowserReport,
+        report: Box<BrowserReport>,
         /// The picture taken, a PNG in base64. The daemon keeps it with the thread's
         /// attachments and names the file in [`BrowserReport::picture`].
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -73,14 +73,28 @@ pub struct BrowserPictureData {
     pub height: u32,
 }
 
-/// What an agent does with the page. `element` is a ref from the latest snapshot
-/// (`e12`).
+/// What an agent does with the thread's pages. All but `Tabs`, `Use` and `Close` are about
+/// the tab the agent is on. `element` is a ref from the latest snapshot of it (`e12`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum BrowserCommand {
     Status,
     Open {
         address: String,
+        /// In a tab of its own, whatever the agent has open already.
+        #[serde(default)]
+        new: bool,
+    },
+    /// List the thread's tabs.
+    Tabs,
+    /// Go on in this tab from here.
+    Use {
+        tab: String,
+    },
+    /// Close a tab the agent has opened itself. Absent: the one it is on.
+    Close {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tab: Option<String>,
     },
     Snapshot {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -197,13 +211,16 @@ pub enum BrowserSize {
     Phone,
 }
 
-/// The outcome of a command. What the page itself says is only ever in `page`,
-/// `element` and `content`: text of a website, which may be written to mislead an
+/// The outcome of a command. What a page itself says is only ever in `page`,
+/// `element`, `content` and the `address` and `title` of `tabs`: text of a website, which may be written to mislead an
 /// agent, and never words of qcc.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct BrowserReport {
     /// What happened, in qcc's words.
     pub message: String,
+    /// The tab it is about. Absent when the thread has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tab: Option<BrowserTabRef>,
     /// The page as the command left it. Absent when the thread has none open.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub page: Option<BrowserPage>,
@@ -215,6 +232,29 @@ pub struct BrowserReport {
     pub content: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub picture: Option<BrowserPicture>,
+    /// The answer to [`BrowserCommand::Tabs`], in the order the user sees.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tabs: Vec<BrowserTab>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct BrowserTabRef {
+    /// Short, and never given to another tab of the thread.
+    pub id: String,
+    /// How many tabs the thread has.
+    pub of: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct BrowserTab {
+    pub id: String,
+    /// What there is to say of it, in qcc's words: `yours`, `opened by you`.
+    pub notes: Vec<String>,
+    /// Absent for a site the agent has not been allowed, and for an empty tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

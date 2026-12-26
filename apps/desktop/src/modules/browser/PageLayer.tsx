@@ -2,10 +2,10 @@
 // an element moved to another parent would load its page anew. The one to be seen is put where
 // the browser's block is by CSS anchor positioning, so it moves with it in the same frame.
 
-import { type CSSProperties, useEffect, useRef, useState } from "react";
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { browser } from "../../api/browser";
-import { type Fitted, type Room, UNSEEN_ROOM, fitPage, pageTransform } from "../../state/browser";
+import { type Fitted, type Room, UNSEEN_ROOM, fitPage, pageId, pageRef, pageTransform } from "../../state/browser";
 import { useApp } from "../../state/store";
 import { AgentPlate, AgentSheet } from "./AgentOverlay";
 import { isAgentPressing } from "./agent";
@@ -44,20 +44,21 @@ const ANCHORED = {
 
 export function PageLayer() {
   const loaded = usePages((state) => state.loaded);
-  return loaded.map((page) => <PageFrame key={page.key} page={page} />);
+  return loaded.flatMap((page) => (page.apart ? [] : [<PageFrame key={page.key} page={page} />]));
 }
 
 function PageFrame({ page }: { page: LoadedPage }) {
-  const { thread } = page;
-  const place = usePages((state) => (state.place?.thread === thread ? state.place : null));
-  const status = usePages((state) => state.pages[thread]);
-  const tools = usePages((state) => toolsOf(state, thread));
+  const { id } = page;
+  const { thread } = pageRef(id);
+  const place = usePages((state) => (state.place?.id === id ? state.place : null));
+  const status = usePages((state) => state.pages[id]);
+  const tools = usePages((state) => toolsOf(state, id));
   const expanded = useApp((state) => state.expanded[thread] ?? false);
-  const size = usePages((state) => shownSize(state, thread, expanded));
-  const drawing = usePages((state) => state.drawing[thread]);
-  const keys = useBrowserKeys(thread);
-  const agent = usePages((state) => agentOf(state, thread));
-  const awake = usePages((state) => state.awake.has(thread));
+  const size = usePages((state) => shownSize(state, id, expanded));
+  const drawing = usePages((state) => state.drawing[id]);
+  const keys = useBrowserKeys(id);
+  const agent = usePages((state) => agentOf(state, id));
+  const awake = usePages((state) => state.awake.has(id));
   const [touched, setTouched] = useState(0);
   const last = useRef<Room | null>(null);
   if (place) last.current = place.room;
@@ -81,10 +82,10 @@ function PageFrame({ page }: { page: LoadedPage }) {
       {shown && status && (
         <>
           {agent && <AgentSheet agent={agent} fitted={fitted} onTouch={() => setTouched((times) => times + 1)} />}
-          {tools.picking && <Picker thread={thread} fitted={fitted} room={place.room} url={status.url} />}
-          {tools.finding && <FindBar thread={thread} found={status.found} />}
-          {tools.errors && <ErrorList thread={thread} page={status} />}
-          {agent && <AgentPlate agent={agent} touched={touched} />}
+          {tools.picking && <Picker id={id} fitted={fitted} room={place.room} url={status.url} />}
+          {tools.finding && <FindBar id={id} found={status.found} />}
+          {tools.errors && <ErrorList id={id} page={status} />}
+          {agent && <AgentPlate thread={thread} id={id} agent={agent} touched={touched} />}
         </>
       )}
       {drawing?.still && <StillPicture still={drawing.still} />}
@@ -99,22 +100,21 @@ function StillPicture({ still }: { still: Still }) {
 
 function Webview({ page, fitted, full }: { page: LoadedPage; fitted: Fitted; full: boolean }) {
   const element = useRef<WebviewElement | null>(null);
-  const { thread } = page;
+  const { id } = page;
 
-  useEffect(() => {
+  // In the same step as the element goes: without its page it has no id to give, and throws.
+  useLayoutEffect(() => {
     const webview = element.current!;
-    // Not before the page is attached: the element has no id to give until then.
+    // At `did-attach` it has none yet. This comes at once, as the page begins blank whatever its server does.
     const bind = () => void bindPage(page, webview.getWebContentsId());
     // A click in the page does not reach this document, where menus wait for one to close.
     const focused = () => {
-      if (isAgentPressing(page.thread)) return;
+      if (isAgentPressing(id)) return;
       webview.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
     };
-    webview.addEventListener("did-attach", bind);
     webview.addEventListener("dom-ready", bind);
     webview.addEventListener("focus", focused);
     return () => {
-      webview.removeEventListener("did-attach", bind);
       webview.removeEventListener("dom-ready", bind);
       webview.removeEventListener("focus", focused);
     };
@@ -124,7 +124,7 @@ function Webview({ page, fitted, full }: { page: LoadedPage; fitted: Fitted; ful
   useEffect(
     () =>
       browser.onKey((pressed) => {
-        if (pressed.thread !== thread) return;
+        if (pageId(pressed) !== id) return;
         const { type, key, code, control, meta, shift, alt, repeat } = pressed;
         element.current?.dispatchEvent(
           new KeyboardEvent(type === "keyUp" ? "keyup" : "keydown", {
@@ -132,7 +132,7 @@ function Webview({ page, fitted, full }: { page: LoadedPage; fitted: Fitted; ful
           }),
         );
       }),
-    [thread],
+    [id],
   );
 
   const { width, height, scale, left, top, framed } = fitted;
@@ -141,10 +141,10 @@ function Webview({ page, fitted, full }: { page: LoadedPage; fitted: Fitted; ful
       ref={(node: HTMLElement | null) => {
         element.current = node as WebviewElement | null;
       }}
-      {...{ [PAGE]: thread }}
+      {...{ [PAGE]: id }}
       partition={page.partition}
-      src={page.first}
-      // Only so that the app hears of them; it opens none (`electron/guests.cts`).
+      src="about:blank"
+      // So that the app hears of them; it decides about each (`electron/openings.cts`).
       allowpopups={"true" as unknown as boolean}
       className="absolute flex bg-white"
       style={{

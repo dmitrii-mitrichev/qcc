@@ -25,9 +25,9 @@ describe("the side panel's menu", () => {
 });
 
 describe("the side panel's tabs", () => {
-  const tabs = tabsOf(open(open(open({}, "t", blockTab("Files")), "t", pageTab), "t", blockTab("gone")), "t").open;
+  const tabs = tabsOf(open(open(open({}, "t", blockTab("Files")), "t", pageTab("1")), "t", blockTab("gone")), "t").open;
   const shown = (kinds: TabKind[], layout: Layout = {}) =>
-    shownTabs(tabs, new Map(kinds.map((kind) => [kind.kind, kind])), [block("Files")], layout).map(({ title }) => title);
+    shownTabs(tabs, new Map(kinds.map((kind) => [kind.kind, kind])), [block("Files")], layout, "t").map(({ title }) => title);
 
   it("are those somebody draws", () => {
     expect(tabs[0]!.kind).toBe(BLOCK_TAB);

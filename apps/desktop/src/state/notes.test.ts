@@ -317,6 +317,12 @@ describe("notes on a page", () => {
     expect(many).toContain("- and 5 earlier");
   });
 
+  it("says which tab it is of, as the agent calls it", () => {
+    const errors = { kind: "errors" as const, tab: "2", url: "http://localhost/", errors: [] };
+    expect(noteMarkdown(on(errors))).toBe("> Errors of the page http://localhost/\n> Browser tab: 2");
+    expect(noteMarkdown(on({ ...element, tab: "3" }))).toMatch(/of the page \S+\n> Browser tab: 3\n> Selector/);
+  });
+
   it("names each picture as the message does", () => {
     const picture = { mime: "image/png", data: "AAAA" };
     const notes = [note("a", "reply"), on({ ...element, picture }), on(element)];

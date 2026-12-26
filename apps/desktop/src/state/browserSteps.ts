@@ -1,4 +1,4 @@
-// Pure: what an agent did to its thread's page, read from the `qcc browser …` commands it ran, so
+// Pure: what an agent did to its thread's pages, read from the `qcc browser …` commands it ran, so
 // that the timeline tells it in words. What it cannot be sure of stays an ordinary command.
 
 import type { Item } from "../api/protocol.gen";
@@ -8,6 +8,8 @@ import { type ShellCommand, parseShell, unwrap } from "./shell";
 type CommandItem = Extract<Item, { type: "command" }>;
 
 export type BrowserStep = {
+  /** The tab it was in, when the thread had several; null too when one line went through more than one. */
+  tab: string | null;
   /** `clicked “New invoice”, took a screenshot`; while it runs, `clicking e3`. */
   text: string;
   /** Why the last of it failed, in qcc's words. */
@@ -21,6 +23,9 @@ type Told = { address: string | null; element: string | null };
 
 /** The page cannot know the word its block ends with, so what looks like an end inside is not one. */
 const BLOCK = /^--- page ([0-9a-f]{8}): [^\n]* ---\n([\s\S]*?)^--- end of page \1 ---$/gm;
+/** In qcc's words, before the block of the page. With one tab there is nothing to tell. */
+const TAB = /^Tab: (\d+)(?: of \d+)?$/gm;
+const FAILED_TAB = /^tab (\d+): /;
 const PICTURE = /^Picture: (.+) \(\d+x\d+\)$/gm;
 /** Beside `qcc browser` these change nothing worth telling. */
 const BESIDE = new Set(["cd", "sleep", "true", "echo", "export", "set"]);
@@ -107,6 +112,12 @@ function phrase(words: readonly string[], told: Told | undefined, tense: Tense):
   switch (command) {
     case "open":
       return `${verb("opening", "opened", "open")} ${shortAddress(told?.address ?? first ?? "a page")}`;
+    case "tabs":
+      return verb("looking at the tabs", "looked at the tabs", "look at the tabs");
+    case "use":
+      return `${verb("going", "went", "go")} to tab ${first ?? "another"}`;
+    case "close":
+      return `${verb("closing", "closed", "close")} ${first ? `tab ${first}` : "its tab"}`;
     case "status":
       return verb("checking the page", "checked the page", "check the page");
     case "snapshot":
@@ -157,14 +168,21 @@ function read(item: CommandItem): BrowserStep | null {
     phrase(words, told[index], index < done ? (running && index === commands.length - 1 ? "doing" : "done") : "failed"),
   );
   if (parts.some((part) => part === null)) return null;
-  const failure = failed ? (/^qcc: (.+)$/m.exec(rest)?.[1] ?? null) : null;
-  return { text: parts.join(", "), failure, pictures: [...rest.matchAll(PICTURE)].map((match) => match[1]!) };
+  const said = failed ? (/^qcc: (.+)$/m.exec(rest)?.[1] ?? null) : null;
+  const failure = said?.replace(FAILED_TAB, "") ?? null;
+  const tabs = new Set([...rest.matchAll(TAB)].filter(([line]) => line.includes(" of ")).map((match) => match[1]!));
+  const failedIn = FAILED_TAB.exec(said ?? "")?.[1];
+  if (failedIn) tabs.add(failedIn);
+  // Going to a tab or closing one names it already.
+  const named = commands.length === 1 && ["tabs", "use", "close"].includes(commands[0]![0]!);
+  const [tab = null] = tabs.size === 1 && !named ? tabs : [];
+  return { tab, text: parts.join(", "), failure, pictures: [...rest.matchAll(PICTURE)].map((match) => match[1]!) };
 }
 
 /** Items are replaced, never changed. */
 const steps = new WeakMap<Item, BrowserStep | null>();
 
-/** Null for anything but a command line about the thread's page. */
+/** Null for anything but a command line about the thread's pages. */
 export function browserStep(item: Item): BrowserStep | null {
   if (item.type !== "command") return null;
   const known = steps.get(item);

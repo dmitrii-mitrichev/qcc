@@ -13,7 +13,7 @@ import type { ThreadContext } from "../../ui/registry";
 import { openSettings } from "../settings/tabs";
 import { errorMessage } from "../../util/format";
 import { useAgentName } from "./AgentOverlay";
-import { agentOf, usePages } from "./pages";
+import { threadAgent, usePages } from "./pages";
 import { BROWSER_SETTINGS, useProfile } from "./profiles";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -27,12 +27,13 @@ function useProjectName(thread: Thread): string {
 const TITLES: Record<SiteQuestion["reason"], (agent: string, site: string) => string> = {
   open: (agent, site) => `${agent} wants to open ${site}`,
   led: (agent, site) => `${agent} was led to ${site}`,
+  opened: (agent, site) => `${agent} followed a link to ${site}`,
   read: (agent, site) => `${agent} wants to use the page of ${site}`,
 };
 
 /** Over the message box, as an agent's other questions: nothing until there is one. */
 export function SiteQuestionCard({ thread }: ThreadContext) {
-  const question = usePages((state) => agentOf(state, thread.id)?.question ?? null);
+  const question = usePages((state) => threadAgent(state, thread.id)?.question ?? null);
   return question && <Question key={question.id} thread={thread} question={question} />;
 }
 
@@ -59,6 +60,7 @@ function Question({ thread, question }: { thread: Thread; question: SiteQuestion
         <ItemTitle className="wrap-anywhere">{TITLES[question.reason](agent, site)}</ItemTitle>
         <ItemDescription className="line-clamp-none">
           {question.reason === "led" && question.from && <>A page of {question.from} goes on there. </>}
+          {question.reason === "opened" && question.from && <>A page of {question.from} opens it in a new tab. </>}
           {question.cookies
             ? `${cookies} keeps cookies of this site: if you are signed in there, the agent would act as you.`
             : `${cookies} has no cookies of this site: the agent would come as a visitor who is not signed in.`}
@@ -106,7 +108,7 @@ export function AllowedSites({ thread, close }: { thread: Thread; close: () => v
             {closed
               ? `None now: you have closed ${closed} to agents, for pages of this computer too. What is listed here holds again once you open it.`
               : `Pages of this computer are always allowed. For any other site an agent asks first, and may then read it and act on it with your sign-ins in ${
-                  own ? `the profile ${profile}, which this thread's page has now` : "this project's browser"
+                  own ? `the profile ${profile}, which this thread's pages have now` : "this project's browser"
                 }.`}
           </DialogDescription>
         </DialogHeader>

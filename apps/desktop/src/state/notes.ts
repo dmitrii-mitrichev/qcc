@@ -7,6 +7,9 @@ import { quoteMarkdown } from "./quote";
 /** Base64. */
 export type NotePicture = { mime: string; data: string };
 
+/** The number of the page's tab, by which the agent goes there. */
+type InTab = { tab?: string };
+
 /** An element of a page in the browser. All but `source` is what the page says of itself. */
 export type PageElement = {
   kind: "element";
@@ -23,10 +26,10 @@ export type PageElement = {
   /** Its file in the thread's directory, only when that is known for sure. */
   source?: string;
   picture?: NotePicture;
-};
+} & InTab;
 
 /** Errors of a page's console and requests that failed. */
-export type PageErrors = { kind: "errors"; url: string; errors: readonly { text: string; where: string; count: number }[] };
+export type PageErrors = InTab & { kind: "errors"; url: string; errors: readonly { text: string; where: string; count: number }[] };
 
 export type PageQuote = PageElement | PageErrors;
 
@@ -95,10 +98,12 @@ function pictureName(card: number): string {
 /** What the agent is told of a page: all of it quoted, as the page wrote most of it. */
 function pageLines(page: PageQuote, card: number): string[] {
   const on = plain(page.url, 500);
+  const tab = page.tab === undefined ? [] : [`Browser tab: ${plain(page.tab, 10)}`];
   if (page.kind === "errors") {
     const more = page.errors.length - ERRORS_SENT;
     return [
       `Errors of the page ${on}`,
+      ...tab,
       ...page.errors
         .slice(-ERRORS_SENT)
         .map(({ text, where, count }) =>
@@ -110,6 +115,7 @@ function pageLines(page: PageQuote, card: number): string[] {
   const styles = Object.entries(page.styles).map(([key, value]) => `${plain(key, 40)}: ${plain(value, 120)}`);
   return [
     `Element \`${plain(page.label, 80)}\` of the page ${on}`,
+    ...tab,
     `Selector: \`${plain(page.selector, 300)}\``,
     ...(page.text ? [`${page.field ? "Placeholder" : "Text"}: \`${plain(page.text, 200)}\``] : []),
     `Size: ${page.width} × ${page.height} px`,

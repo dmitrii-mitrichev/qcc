@@ -53,6 +53,20 @@ export function toAddress(typed: string): string | null {
   return new URL(`${loopback ? "http" : "https"}://${bare}`).href;
 }
 
+/**
+ * Whether two addresses are of one page: the fragment and a slash at the end do not count. A fragment
+ * that is a route of its own (`#/invoices`, `#!/invoices`) does, as it says which page of an app it is.
+ */
+export function sameAddress(a: string, b: string): boolean {
+  const plain = (address: string): string => {
+    if (!URL.canParse(address)) return address;
+    const { protocol, username, host, pathname, search, hash } = new URL(address);
+    const route = /^#!?\//.test(hash) ? hash.replace(/\/$/, "") : "";
+    return JSON.stringify([protocol, username, host, pathname.replace(/\/$/, ""), search, /^#!?$/.test(route) ? "" : route]);
+  };
+  return plain(a) === plain(b);
+}
+
 /** The profile everyone has: each project keeps cookies of its own. */
 export const EACH_PROJECT = "project";
 
@@ -86,14 +100,14 @@ export const HANDED_BACK = "Page handed back";
 export type Moved = { was: string; now: string } | "unshown" | null;
 
 /**
- * The message the user's Hand back sends. What qcc says is a quote and the user's own words stand
+ * The message the user's Hand back sends for a tab; `here`: the one the agent is on. What qcc says is a quote and the user's own words stand
  * under a rule, as in a message with cards, so neither the agent nor the timeline takes one for the
  * other.
  */
-export function handBackMessage(note: string, moved: Moved): string {
+export function handBackMessage(tab: string, here: boolean, note: string, moved: Moved): string {
   const said = [
     HANDED_BACK,
-    "The page beside this thread is yours again. Refs from before are stale: take a new `qcc browser snapshot` before you act.",
+    `Tab ${tab} beside this thread is yours again.${here ? "" : ` You are on another now: \`qcc browser use ${tab}\` goes there.`} Refs from before are stale: take a new \`qcc browser snapshot\` before you act.`,
     ...(moved === null ? [] : [moved === "unshown" ? "Its address changed meanwhile." : `Address: was ${moved.was}, now ${moved.now}`]),
     ...(note === "" ? [] : ["What the user says about it is under the line below."]),
   ];

@@ -98,7 +98,11 @@ const daemon = new Daemon(defaultSocket(process.env), launchDaemon, {
   },
 });
 
-const guests = new Guests(send, (thread, id) => agents?.gone(thread, id));
+const guests = new Guests({
+  send,
+  closed: ({ thread, page }, id, apart) => agents?.gone(thread, page, id, apart),
+  adopt: (thread, contents) => askWindow({ ask: "adopt", thread, contents, own: false }),
+});
 /** Made once the profile's folder is known. */
 let agents: Agents | null = null;
 
@@ -117,7 +121,7 @@ let lastAsked = 0;
 
 function askWindow(request: WindowRequest): Promise<unknown> {
   if (!window || window.isDestroyed()) return Promise.reject("the qcc window is closed. Ask the user to open it");
-  if (request.ask === "wake" || request.ask === "sleep") guests.keepDrawing(request.thread, request.ask === "wake");
+  if (request.ask === "wake" || request.ask === "sleep") guests.keepDrawing(request, request.ask === "wake");
   const id = ++lastAsked;
   return new Promise((done, fail) => {
     const late = setTimeout(() => {
@@ -151,7 +155,7 @@ function makeAgents(): Agents {
   const made: Agents = new Agents({
     profileOf: (thread, project) => profiles.of(thread, project),
     closed: (profile) => closedText(profiles, profile),
-    page: ({ thread, project, profile }) => guests.at(thread, cookieJar(profile, project)),
+    page: ({ thread, project, profile }, page) => guests.at({ thread, page }, cookieJar(profile, project)),
     permissions,
     hasCookies: ({ project, profile }, site) => guests.hasCookies(cookieJar(profile, project), site),
     ask: askWindow,

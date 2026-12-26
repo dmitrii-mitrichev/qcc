@@ -78,8 +78,8 @@ export type BlockMenuEntry = {
   letter?: string;
   /** Beside the title, from what the app knows already: a menu reads nothing. Called as a React hook. */
   useBrief?: (context: ThreadContext) => string | null;
-  /** The tab it opens; by default one that shows the block. */
-  tab?: ClosedTab;
+  /** The tab it opens, a new one if it likes; by default one that shows the block. Asked only when it is to be opened. */
+  tab?: (threadId: string) => ClosedTab;
   /** Left out of the menu, as something else in the panel links to it, unless the user has placed it there. */
   linked?: boolean;
 };
@@ -133,8 +133,10 @@ export type TabKind<P extends TabParams = TabParams> = {
   icon?: ComponentType<{ className?: string }>;
   /** Instead of `title`, for one that changes while the tab is open. Called as a React hook. */
   useTitle?: (params: P, threadId: string) => string;
+  /** Instead of `hint`, for one that changes too. Called as a React hook. */
+  useHint?: (params: P, threadId: string) => string;
   /** Called as a React hook. */
-  useBadge?: () => ViewBadge | null;
+  useBadge?: (params: P, threadId: string) => ViewBadge | null;
   /** Its content stands somewhere else for now, so the tab is not shown. */
   hidden?: () => boolean;
   render: ComponentType<TabProps<P>>;
@@ -142,8 +144,8 @@ export type TabKind<P extends TabParams = TabParams> = {
 
 export type ViewBadge = {
   count: number;
-  /** Something goes on there, with nothing to count: a dot marks it while `count` is 0. */
-  dot?: boolean;
+  /** Something goes on there, with nothing to count: a dot marks it while `count` is 0. Hollow: it waits. */
+  dot?: boolean | "hollow";
   tone?: "default" | "attention";
   /** Added to the tooltip. */
   label: string;

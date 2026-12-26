@@ -11,6 +11,9 @@ import {
   loopbackAddresses,
   mentionedPages,
   servedPages,
+  pageId,
+  pageNames,
+  pageRef,
   pageTransform,
   parsePages,
   placeNote,
@@ -62,21 +65,51 @@ it("shows an address without what goes without saying", () => {
   expect(shortAddress("about:blank")).toBe("");
 });
 
+it("names tabs by the host, and by more where that is the same", () => {
+  const names = (...pages: [url: string, title?: string][]) => [...pageNames(pages.map(([url, title = ""], index) => ({ page: String(index), url, title }))).values()];
+  expect(names(["http://localhost:5173/a"], ["http://localhost:5174/a"], [""], ["about:blank"])).toEqual(["localhost:5173", "localhost:5174", "New page", "New page"]);
+  expect(names(["http://localhost:5173/"], ["http://localhost:5173/invoices?q=1"], ["http://localhost:5173/#/login"])).toEqual([
+    "localhost:5173/", "localhost:5173/invoices", "localhost:5173/#/login",
+  ]);
+  expect(names(["http://a.test/x?id=1", "One"], ["http://a.test/x?id=2", "Two"])).toEqual(["One", "Two"]);
+  expect(names(["http://a.test/x?id=1", "Same"], ["http://a.test/x?id=2", "Same"])).toEqual(["a.test/x?id=1", "a.test/x?id=2"]);
+  expect(names(["http://a.test/"], ["http://a.test/x", "Same"], ["http://a.test/x", "Same"])).toEqual(["a.test/", "a.test/x (1)", "a.test/x (2)"]);
+  const [long] = names(["http://localhost:5173/projects/alpha/settings/members"], ["http://localhost:5173/"]);
+  expect(long).toMatch(/^….*settings\/members$/);
+});
+
+it("tells a page from others and its thread from its id", () => {
+  const ref = { thread: "thr_1", page: "12" };
+  expect(pageRef(pageId(ref))).toEqual(ref);
+});
+
 describe("parsePages", () => {
   it("brings back what was saved", () => {
-    const page = { url: "http://localhost:5173/", chosenSize: "phone", expandedSize: "desktop", scheme: "dark" };
-    expect(parsePages({ t1: page })).toEqual({ t1: page });
+    const page = { url: "http://localhost:5173/", chosenSize: "phone", expandedSize: "desktop", scheme: "dark", own: true, apart: false };
+    const saved = { t1: { pages: { "2": page, "5": NEW_PAGE }, next: 9, last: "5" } };
+    expect(parsePages(saved)).toEqual(saved);
+  });
+
+  it("makes the one page a thread had its first tab, as it was", () => {
+    const page = { url: "http://localhost:5173/a", chosenSize: "phone", expandedSize: "desktop", scheme: "dark" };
+    expect(parsePages({ t1: page })).toEqual({ t1: { pages: { "1": { ...page, own: false, apart: false } }, next: 2, last: "1" } });
+  });
+
+  it("gives no number twice, whatever is written there", () => {
+    const next = (value: unknown) => parsePages({ t: { pages: { "3": {}, "7": {}, x: {}, "-1": {} }, next: value, last: "4" } }).t;
+    expect(next(2)).toEqual({ pages: { "3": NEW_PAGE, "7": NEW_PAGE }, next: 8, last: "3" });
+    expect(next("many")!.next).toBe(8);
   });
 
   it("reads what was kept before a size could be set for all", () => {
-    const old = (size: string) => parsePages({ t: { url: "", size, expandedSize: "fit", scheme: "system" } }).t!.chosenSize;
+    const old = (size: string) => parsePages({ t: { url: "", size, expandedSize: "fit", scheme: "system" } }).t!.pages["1"]!.chosenSize;
     expect([old("phone"), old("desktop")]).toEqual(["phone", null]);
   });
 
   it("does not trust what it cannot read", () => {
     expect(parsePages(null)).toEqual({});
     expect(parsePages([1])).toEqual({});
-    expect(parsePages({ a: 1, b: { url: "file:///etc/passwd", size: "huge", scheme: 3 } })).toEqual({ b: NEW_PAGE });
+    expect(parsePages({ a: 1, b: { url: "file:///etc/passwd", size: "huge", scheme: 3 } })).toEqual({ b: { pages: { "1": NEW_PAGE }, next: 2, last: "1" } });
   });
 });
 

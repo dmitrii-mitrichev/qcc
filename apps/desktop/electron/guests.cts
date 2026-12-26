@@ -1,15 +1,20 @@
 // The pages of the in-app browser. This is the one place that holds their web contents, by the
-// thread each belongs to: the window's page asks here for everything it cannot do with the
-// `<webview>` element itself, and whoever else is to work with a thread's page finds it here.
+// thread and the tab each belongs to: the window's page asks here for everything it cannot do with
+// the `<webview>` element itself, and whoever else is to work with a page finds it here.
 
-import { app, session, webContents, type NativeImage, type Session, type WebContents, type WebPreferences } from "electron";
+import {
+  app, BrowserWindow, screen, session, webContents,
+  type BrowserWindowConstructorOptions, type HandlerDetails, type NativeImage, type Session, type WebContents, type WebPreferences,
+  type WindowOpenHandlerResponse,
+} from "electron";
 import { connect } from "node:net";
 import { join } from "node:path";
 
-import type { ColorScheme, PageFailure, PageProblem, PageState, Picture } from "./bridge.cjs";
+import type { ColorScheme, PageFailure, PageProblem, PageRef, PageState, Picture } from "./bridge.cjs";
 import type { AgentPage, Agents, Holder } from "./agent.cjs";
 import type { KeyEvent, Modifier } from "./drive.cjs";
 import { type Box, type Inspected, callOf, inspectAt, scrollAt, sourceAt } from "./inspect.cjs";
+import { Activation, MAX_WINDOWS, openingOf, windowSize } from "./openings.cjs";
 import {
   browserPartition,
   isBrowserPartition,
@@ -62,26 +67,60 @@ function cut(text: string): string {
   return text.length > MAX_PROBLEM_TEXT ? `${text.slice(0, MAX_PROBLEM_TEXT)}…` : text;
 }
 
+type Pressed = Pick<Input, "type" | "key" | "control" | "meta" | "shift" | "alt">;
+
+/** As if the user had pressed it there. */
+function pressIn(contents: WebContents, { type, key, control, meta, shift, alt }: Pressed): void {
+  const modifiers: Modifier[] = [];
+  if (control) modifiers.push("control");
+  if (meta) modifiers.push("meta");
+  if (shift) modifiers.push("shift");
+  if (alt) modifiers.push("alt");
+  const event = { keyCode: KEY_CODES[key] ?? key, modifiers };
+  contents.sendInputEvent({ ...event, type: type === "keyUp" ? "keyUp" : "keyDown" });
+  const writes = key === "Enter" ? "\r" : key.length === 1 && !control && !meta ? key : null;
+  if (type === "keyDown" && writes) contents.sendInputEvent({ ...event, type: "char", keyCode: writes });
+}
+
+/** What a page needs of all of them. */
+type Around = {
+  send: Send;
+  shortcuts: () => readonly string[];
+  opens: (from: Guest, asked: HandlerDetails) => WindowOpenHandlerResponse;
+  find: (page: PageRef) => Guest | null;
+};
+
+type Send = (event: "browser-page" | "browser-key" | "browser-gone" | "browser-open", payload: unknown) => void;
+
 class Guest implements AgentPage {
   thread: string | null = null;
+  /** The number of its tab. */
+  page: string | null = null;
+  readonly activation = new Activation();
   private wrong: PageFailure | null = null;
   private crashed = false;
   private problems: PageProblem[] = [];
   private found: { active: number; total: number } | null = null;
   private scheme: ColorScheme = "system";
   private nextProblem = 1;
-  private readonly held = new Set<string>();
+  private readonly heldKeys = new Set<string>();
   private telling: NodeJS.Timeout | null = null;
   private checking: NodeJS.Timeout | null = null;
+  /** Hears where the page goes. */
   private holder: Holder | null = null;
+  /** The agent acts on the page, and the user does not. */
+  private held = false;
+  /** Input of the agent's on its way to the page. */
+  private acting = 0;
   /** Keys the user pressed while a press of the agent's had the focus here. */
   private borrowed: Input[] | null = null;
   private left = 0;
 
   constructor(
     readonly contents: WebContents,
-    private readonly send: (event: "browser-page" | "browser-key", payload: unknown) => void,
-    private readonly shortcuts: () => readonly string[],
+    private readonly around: Around,
+    /** Of a page that has one of its own. */
+    readonly window: BrowserWindow | null = null,
   ) {
     const tell = () => this.tell();
     contents.on("did-start-loading", tell);
@@ -103,7 +142,7 @@ class Guest implements AgentPage {
       // A page that crashed took the debugger along, and with it the color scheme.
       if (!contents.debugger.isAttached()) {
         if (this.scheme !== "system") void this.setScheme(this.scheme).catch(() => {});
-        if (this.holder) void this.hold(this.holder).catch(() => {});
+        if (this.held) void this.hold(this.holder).catch(() => {});
       }
       this.tell();
     });
@@ -124,6 +163,17 @@ class Guest implements AgentPage {
       this.tell();
     });
     contents.on("before-input-event", (event, input) => this.pressed(event, input));
+    contents.on("input-event", (_, input) => {
+      this.activation.input(input);
+      // Where the user goes from here is up to them.
+      if (!this.held && !/^(mouse(Move|Enter|Leave)|pointer)/i.test(input.type)) this.holder = null;
+    });
+    if (window) {
+      // Over a tab the app lays a sheet; nothing can lie over a window.
+      contents.on("before-mouse-event", (event, { type }) => {
+        if (this.held && this.acting === 0 && /^(mouseDown|mouseUp|mouseWheel|contextMenu)$/.test(type)) event.preventDefault();
+      });
+    }
 
     const guard = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
       if (!mayGuestNavigate(event.url, event.isMainFrame)) return event.preventDefault();
@@ -141,13 +191,7 @@ class Guest implements AgentPage {
     contents.on("will-redirect", guard);
     // A page is asked no questions when it is left, as there is no dialog to answer them in.
     contents.on("will-prevent-unload", (event) => event.preventDefault());
-    // A link meant for a window of its own opens in this one.
-    contents.setWindowOpenHandler(({ url }) => {
-      if (!isPageUrl(url) || url === "about:blank") return { action: "deny" };
-      if (this.holder && !this.holder.mayGo(url)) this.holder.stopped(url);
-      else setImmediate(() => this.load(url));
-      return { action: "deny" };
-    });
+    contents.setWindowOpenHandler((asked) => this.around.opens(this, asked));
     contents.on("will-attach-webview", (event) => event.preventDefault());
     contents.on("select-bluetooth-device", (event, _, choose) => {
       event.preventDefault();
@@ -167,6 +211,7 @@ class Guest implements AgentPage {
     const { contents } = this;
     return {
       thread: this.thread ?? "",
+      page: this.page ?? "",
       contents: contents.id,
       url: contents.getURL(),
       title: contents.getTitle(),
@@ -186,7 +231,10 @@ class Guest implements AgentPage {
     if (this.telling) return;
     this.telling = setTimeout(() => {
       this.telling = null;
-      if (this.thread !== null && !this.gone) this.send("browser-page", this.state());
+      if (this.gone) return;
+      // Its title is the only place to say whose page it is.
+      this.window?.setTitle([hostOf(this.contents.getURL()), this.contents.getTitle()].filter((said) => said !== "").join(" — "));
+      if (this.page !== null) this.around.send("browser-page", this.state());
     }, TELL_AFTER_MS);
   }
 
@@ -265,23 +313,31 @@ class Guest implements AgentPage {
 
   /** The window has the first word on its own keys; it gets them as if they were pressed there. */
   private pressed(event: { preventDefault: () => void }, input: Input): void {
-    if (this.thread === null) return;
+    if (this.window) {
+      if (this.held) event.preventDefault();
+      else if (input.type === "keyDown" && pressesShortcut(input, "Ctrl+W")) {
+        event.preventDefault();
+        this.window.close();
+      }
+      return;
+    }
+    if (this.page === null) return;
     if (this.borrowed) {
       event.preventDefault();
       this.borrowed.push(input);
       return;
     }
     const { type, key, code, control, meta, shift, alt } = input;
-    const known = this.shortcuts().some((shortcut) => pressesShortcut(input, shortcut));
+    const known = this.around.shortcuts().some((shortcut) => pressesShortcut(input, shortcut));
     // Whoever listens for a key held down has to hear it let go.
-    if (type === "keyDown" ? !known : !this.held.delete(code)) {
+    if (type === "keyDown" ? !known : !this.heldKeys.delete(code)) {
       // What the user types would end up in what the agent is typing.
-      if (this.holder) event.preventDefault();
+      if (this.held) event.preventDefault();
       return;
     }
-    if (type === "keyDown") this.held.add(code);
+    if (type === "keyDown") this.heldKeys.add(code);
     event.preventDefault();
-    this.send("browser-key", { thread: this.thread, type, key, code, control, meta, shift, alt, repeat: input.isAutoRepeat });
+    this.around.send("browser-key", { thread: this.thread, page: this.page, type, key, code, control, meta, shift, alt, repeat: input.isAutoRepeat });
   }
 
   find(text: string, forward: boolean, next: boolean): void {
@@ -354,7 +410,11 @@ class Guest implements AgentPage {
     } catch (error) {
       throw `the page cannot be controlled now: ${(error as Error).message}. Ask the user to close its developer tools or to reload it`;
     }
-    return within(tools.sendCommand(method, params), limitMs);
+    const input = method.startsWith("Input.");
+    if (input) this.acting++;
+    return within(tools.sendCommand(method, params), limitMs).finally(() => {
+      if (input) this.acting--;
+    });
   }
 
   key({ type, keyCode, modifiers }: KeyEvent): void {
@@ -366,8 +426,34 @@ class Guest implements AgentPage {
     return within(this.contents.insertText(text));
   }
 
+  get apart(): boolean {
+    return this.window !== null;
+  }
+
+  isGone(): boolean {
+    return this.gone;
+  }
+
+  close(): void {
+    if (this.window) this.window.destroy();
+    else if (!this.gone) this.contents.close();
+  }
+
+  allowOpening(): void {
+    this.activation.allow();
+  }
+
+  get heldBy(): Holder | null {
+    return this.holder;
+  }
+
+  watch(by: Holder | null): void {
+    this.holder = by;
+  }
+
   async hold(by: Holder | null): Promise<void> {
     this.holder = by;
+    this.held = by !== null;
     if (this.gone || (!by && !this.contents.debugger.isAttached())) return;
     // The page behaves as if it had the focus, which stays where the user has it.
     await this.cdp("Emulation.setFocusEmulationEnabled", { enabled: by !== null });
@@ -375,23 +461,14 @@ class Guest implements AgentPage {
     await this.cdp(by ? "Page.enable" : "Page.disable");
   }
 
-  borrowFocus(): () => void {
+  borrowFocus(from: PageRef | null): () => void {
     this.borrowed = [];
     return () => {
       const keys = this.borrowed ?? [];
       this.borrowed = null;
-      const window = this.gone ? null : this.contents.hostWebContents;
-      for (const { type, key, control, meta, shift, alt } of window ? keys : []) {
-        const modifiers: Modifier[] = [];
-        if (control) modifiers.push("control");
-        if (meta) modifiers.push("meta");
-        if (shift) modifiers.push("shift");
-        if (alt) modifiers.push("alt");
-        const event = { keyCode: KEY_CODES[key] ?? key, modifiers };
-        window!.sendInputEvent({ ...event, type: type === "keyUp" ? "keyUp" : "keyDown" });
-        const writes = key === "Enter" ? "\r" : key.length === 1 && !control && !meta ? key : null;
-        if (type === "keyDown" && writes) window!.sendInputEvent({ ...event, type: "char", keyCode: writes });
-      }
+      const host = this.gone ? null : this.contents.hostWebContents;
+      const typedIn = from ? this.around.find(from)?.contents : host;
+      if (typedIn) keys.forEach((input) => pressIn(typedIn, input));
     };
   }
 
@@ -436,33 +513,46 @@ class Guest implements AgentPage {
   }
 }
 
+const hostOf = (url: string): string => (URL.canParse(url) ? new URL(url).host : "");
+
+/** What the app does about pages that open and close others. */
+export type Hearers = {
+  send: Send;
+  /** A page is gone; `apart`: it had a window of its own, so nothing brings it back. */
+  closed: (page: PageRef, id: number, apart: boolean) => void;
+  /** Gives a window of the user's a tab that stands for it. */
+  adopt: (thread: string, id: number) => Promise<unknown>;
+};
+
 export class Guests {
   private readonly guests = new Map<number, Guest>();
   /** The partitions the window asked for: a page of any other is not let in. */
   private readonly prepared = new Set<string>();
   private shortcuts: readonly string[] = [];
   private readonly drawn = new Set<string>();
+  /** The app's own page. */
+  private host: WebContents | null = null;
+  private readonly around: Around;
 
-  constructor(
-    private readonly send: (event: "browser-page" | "browser-key", payload: unknown) => void,
-    private readonly closed: (thread: string, id: number) => void,
-  ) {}
+  constructor(private readonly hearers: Hearers) {
+    this.around = { send: hearers.send, shortcuts: () => this.shortcuts, opens: (from, asked) => this.opens(from, asked), find: (page) => this.find(page) };
+  }
 
-  find(thread: string): Guest | null {
-    for (const guest of this.guests.values()) if (guest.thread === thread) return guest;
+  find({ thread, page }: PageRef): Guest | null {
+    for (const guest of this.guests.values()) if (guest.thread === thread && guest.page === page) return guest;
     return null;
   }
 
-  /** The page of a thread, but only one with these cookies: it may be on its way out for another. */
-  at(thread: string, jar: string): Guest | null {
-    const guest = this.find(thread);
+  /** The page of a tab, but only one with these cookies: it may be on its way out for another. */
+  at(ref: PageRef, jar: string): Guest | null {
+    const guest = this.find(ref);
     return guest && guest.contents.session === this.session(jar) ? guest : null;
   }
 
-  /** The page of a thread, if it is loaded. */
-  of(thread: string): Guest {
-    const guest = this.find(thread);
-    if (!guest) throw "this thread has no page open";
+  /** The page of a tab, if it is loaded. */
+  of(ref: PageRef): Guest {
+    const guest = this.find(ref);
+    if (!guest) throw "this tab has no page loaded";
     return guest;
   }
 
@@ -474,6 +564,7 @@ export class Guests {
 
   /** Lets the window's page have the browser's pages in it, and nothing else. */
   watch(window: WebContents): void {
+    this.host = window;
     window.on("will-attach-webview", (event, preferences: WebPreferences, params) => {
       const { partition, src } = params;
       if (!isBrowserPartition(partition) || !this.prepared.has(partition) || !isPageUrl(src ?? "")) {
@@ -483,26 +574,108 @@ export class Guests {
       lockGuestPreferences(preferences, partition);
     });
     window.on("did-attach-webview", (_, contents) => {
-      const { id } = contents;
-      this.guests.set(id, new Guest(contents, this.send, () => this.shortcuts));
-      contents.once("destroyed", () => {
-        const thread = this.guests.get(id)?.thread;
-        this.guests.delete(id);
-        if (thread) this.closed(thread, id);
-      });
+      this.follow(new Guest(contents, this.around));
     });
+  }
+
+  private follow(guest: Guest): void {
+    const { id } = guest.contents;
+    this.guests.set(id, guest);
+    guest.contents.once("destroyed", () => {
+      const { thread, page, apart } = guest;
+      this.guests.delete(id);
+      if (thread === null || page === null) return;
+      if (this.find({ thread, page }) === null) this.keepDrawing({ thread, page }, false);
+      this.hearers.closed({ thread, page }, id, apart);
+      if (apart) this.hearers.send("browser-gone", { thread, page });
+    });
+  }
+
+  /** A link or a script of a page asks for another one. Whose click it was is known by who has the page. */
+  private opens(from: Guest, { url, frameName, features, disposition }: HandlerDetails): WindowOpenHandlerResponse {
+    const { thread, heldBy } = from;
+    const kind = openingOf({ url, frameName, features });
+    if (kind === null || thread === null || (url !== "" && !isPageUrl(url)) || !from.activation.take()) return { action: "deny" };
+    if (kind === "tab") {
+      if (heldBy) heldBy.opens(url, null);
+      else this.hearers.send("browser-open", { thread, url, background: disposition === "background-tab" });
+      return { action: "deny" };
+    }
+    if ([...this.guests.values()].filter((guest) => guest.apart && guest.thread === thread).length >= MAX_WINDOWS) return { action: "deny" };
+    const webPreferences: WebPreferences = {};
+    const partition = [...this.prepared].find((each) => session.fromPartition(each) === from.contents.session);
+    if (!partition) return { action: "deny" };
+    lockGuestPreferences(webPreferences, partition);
+    return {
+      action: "allow",
+      // Without its opener it has nobody to answer to.
+      outlivesOpener: false,
+      overrideBrowserWindowOptions: { webPreferences },
+      createWindow: (options) => this.openWindow(from, url, options),
+    };
+  }
+
+  /** Before anything of the page is loaded, so that where it goes first is watched too. */
+  private openWindow(from: Guest, url: string, options: BrowserWindowConstructorOptions & { webContents?: WebContents }): WebContents {
+    const parent = from.window ?? BrowserWindow.fromWebContents(from.contents.hostWebContents!);
+    const { workAreaSize } = parent ? screen.getDisplayMatching(parent.getBounds()) : screen.getPrimaryDisplay();
+    // Of what the page asked for only the size: where it stands and how it looks is not its to say.
+    const window = new BrowserWindow({
+      ...windowSize(options, workAreaSize),
+      ...({ webContents: options.webContents } as object),
+      webPreferences: options.webPreferences,
+      ...(parent && { parent }),
+      show: false,
+      autoHideMenuBar: true,
+      backgroundColor: "#ffffff",
+      title: hostOf(url),
+    });
+    window.setMenu(null);
+    window.on("page-title-updated", (event) => event.preventDefault());
+    const { webContents: contents } = window;
+    const guest = new Guest(contents, this.around, window);
+    const { thread, heldBy } = from;
+    guest.thread = thread;
+    this.follow(guest);
+    if (heldBy) {
+      // The agent's stays out of the user's sight and focus until they ask to see it.
+      contents.setBackgroundThrottling(false);
+      guest.watch(heldBy.opens(url, guest));
+      return contents;
+    }
+    window.show();
+    this.hearers.adopt(thread!, contents.id).catch((error: unknown) => {
+      console.error("a page's window has no tab:", error);
+      guest.close();
+    });
+    return contents;
+  }
+
+  /** Brings the window of a page that has one to the user. */
+  show(ref: PageRef): void {
+    const { window } = this.of(ref);
+    if (window?.isMinimized()) window.restore();
+    window?.show();
+    window?.focus();
+  }
+
+  /** The tab is closed. The element of a page goes by itself, a window does not. */
+  letGo(ref: PageRef): void {
+    const guest = this.find(ref);
+    if (guest?.apart) guest.close();
   }
 
   /**
    * A window that is minimized or covered draws nothing, and neither do the pages in it. While an
    * agent works with one, both go on.
    */
-  keepDrawing(thread: string, on: boolean): void {
-    if (on) this.drawn.add(thread);
-    else this.drawn.delete(thread);
-    const contents = this.find(thread)?.contents;
+  keepDrawing(ref: PageRef, on: boolean): void {
+    const key = `${ref.thread}/${ref.page}`;
+    if (on) this.drawn.add(key);
+    else this.drawn.delete(key);
+    const contents = this.find(ref)?.contents;
     contents?.setBackgroundThrottling(!on);
-    contents?.hostWebContents?.setBackgroundThrottling(this.drawn.size === 0);
+    if (this.host && !this.host.isDestroyed()) this.host.setBackgroundThrottling(this.drawn.size === 0);
   }
 
   /** The session with the cookies of `jar` (`cookieJar` in `shared.mts`). */
@@ -544,13 +717,14 @@ export class Guests {
     });
   }
 
-  /** The window says which thread the page in its element belongs to. */
-  bind(window: WebContents | undefined, thread: string, id: number): void {
+  /** The window says which tab the page in its element belongs to, or stands for its window. */
+  bind(window: WebContents | undefined, { thread, page }: PageRef, id: number): void {
     const contents = webContents.fromId(id);
     const guest = this.guests.get(id);
-    if (!guest || !contents || contents.hostWebContents !== window) throw "no such page";
-    for (const other of this.guests.values()) if (other.thread === thread) other.thread = null;
+    if (!guest || !contents || (guest.apart ? guest.thread !== thread : contents.hostWebContents !== window)) throw "no such page";
+    for (const other of this.guests.values()) if (other !== guest && other.thread === thread && other.page === page) other.page = null;
     guest.thread = thread;
+    guest.page = page;
     guest.tell();
   }
 
@@ -580,8 +754,9 @@ export class Guests {
   async erase(jar: string): Promise<void> {
     const pages = this.session(jar);
     const open = () => [...this.guests.values()].filter(({ contents }) => contents.session === pages);
+    for (const guest of open()) if (guest.apart) guest.close();
     for (let waited = 0; open().length > 0 && waited < LEAVE_MS; waited += 50) await new Promise((done) => setTimeout(done, 50));
-    for (const { contents } of open()) contents.close();
+    for (const guest of open()) guest.close();
     await Promise.all([pages.clearStorageData(), pages.clearCache(), pages.clearAuthCache()]);
     await pages.cookies.flushStore();
   }
@@ -609,21 +784,22 @@ function box(value: unknown): Box | null {
 
 /** What the window's page may ask about the browser's pages. */
 export function browserCommands(guests: Guests, agents: Agents, window: () => WebContents | undefined): Record<string, (args: Args) => unknown> {
-  const page = (args: Args) => guests.of(text(args, "thread"));
+  const ref = (args: Args): PageRef => ({ thread: text(args, "thread"), page: text(args, "page") });
+  const page = (args: Args) => guests.of(ref(args));
   return {
     browser_prepare: (args) => guests.prepare(text(args, "jar")),
-    browser_bind: (args) => guests.bind(window(), text(args, "thread"), number(args, "contents")),
+    browser_bind: (args) => guests.bind(window(), ref(args), number(args, "contents")),
     browser_load: (args) => {
       const url = text(args, "url");
       if (!isPageUrl(url)) throw `not a page to open: ${url}`;
       const guest = page(args);
       // Who uses the bar has the page: the agent would find itself elsewhere.
-      agents.takeOver(text(args, "thread"));
+      agents.takeOver(text(args, "thread"), text(args, "page"));
       guest.load(url);
     },
     browser_go: (args) => {
       const guest = page(args);
-      agents.takeOver(text(args, "thread"));
+      agents.takeOver(text(args, "thread"), text(args, "page"));
       guest.go(text(args, "action"));
     },
     browser_find: (args) => page(args).find(text(args, "text").slice(0, 500), args.forward !== false, args.next === true),
@@ -642,6 +818,11 @@ export function browserCommands(guests: Guests, agents: Agents, window: () => We
     browser_source: (args) => page(args).source(number(args, "x"), number(args, "y")),
     browser_scroll: (args) =>
       page(args).scroll(number(args, "x"), number(args, "y"), number(args, "byX"), number(args, "byY")),
+    /** A key the user meant for the page they type in, caught by the window. */
+    browser_press: (args) => {
+      const pressed = { key: text(args, "key").slice(0, 20), shift: args.shift === true, control: false, meta: false, alt: false };
+      for (const type of ["keyDown", "keyUp"]) pressIn(page(args).contents, { type, ...pressed });
+    },
     browser_drawn: (args) => page(args).drawn(),
     browser_still: async (args) => {
       const [part, contents] = [box(args.box), window()];
@@ -662,10 +843,17 @@ export function browserCommands(guests: Guests, agents: Agents, window: () => We
       guests.setShortcuts(shortcuts.slice(0, 200));
     },
     browser_agents: () => agents.states(),
-    browser_take_over: (args) => agents.takeOver(text(args, "thread")),
-    browser_hand_back: (args) => agents.handBack(text(args, "thread"), text(args, "note").slice(0, 2000)),
-    browser_close: (args) => agents.closed(text(args, "thread")),
-    browser_dismiss: (args) => agents.dismiss(text(args, "thread")),
+    browser_take_over: (args) => agents.takeOver(text(args, "thread"), text(args, "page")),
+    browser_hand_back: (args) => agents.handBack(text(args, "thread"), text(args, "page"), text(args, "note").slice(0, 2000)),
+    /** The user closes the tab. */
+    browser_close: (args) => {
+      agents.closed(text(args, "thread"), text(args, "page"));
+      guests.letGo(ref(args));
+    },
+    /** The window has let go of a tab by itself, or for the agent. */
+    browser_let_go: (args) => guests.letGo(ref(args)),
+    browser_show_window: (args) => guests.show(ref(args)),
+    browser_dismiss: (args) => agents.dismiss(text(args, "thread"), text(args, "page")),
     browser_answer_site: (args) => {
       const answer = text(args, "answer");
       if (answer !== "thread" && answer !== "always" && answer !== "deny") throw "no such answer";

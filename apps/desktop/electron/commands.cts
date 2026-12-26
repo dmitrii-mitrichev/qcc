@@ -3,7 +3,10 @@
 
 export type Command =
   | { do: "status" }
-  | { do: "open"; address: string }
+  | { do: "open"; address: string; new?: boolean }
+  | { do: "tabs" }
+  | { do: "use"; tab: string }
+  | { do: "close"; tab?: string | null }
   | { do: "snapshot"; element?: string | null }
   | { do: "screenshot"; element?: string | null }
   | { do: "click"; element: string; button?: "left" | "right"; double?: boolean; accept?: boolean }
@@ -36,12 +39,16 @@ export type Request = {
   in_turn: boolean;
 };
 
-/** `message` is in qcc's words; everything else was written by the page. */
+export type Tab = { id: string; notes: string[]; address?: string | null; title?: string | null };
+
+/** `message`, `tab` and the `notes` of `tabs` are in qcc's words; everything else was written by the page. */
 export type Report = {
   message: string;
+  tab?: { id: string; of: number } | null;
   page?: { address: string; title: string; loading: boolean; width: number; height: number } | null;
   element?: string | null;
   content?: string | null;
+  tabs?: Tab[];
 };
 
 export type Outcome =

@@ -4,7 +4,7 @@
 import { type KeyboardEvent, type PointerEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { type Box, type Inspected, pageOf } from "../../api/browser";
-import { type Fitted, type Rect, type Room, placeNote } from "../../state/browser";
+import { type Fitted, type PageId, type Rect, type Room, pageRef, placeNote } from "../../state/browser";
 import type { NotePicture } from "../../state/notes";
 import { toThreadPath } from "../../state/filePaths";
 import { store } from "../../state/store";
@@ -50,8 +50,10 @@ async function knownSource(threadId: string, named: string | null): Promise<stri
   return found.find((file) => !file.dir)?.path ?? null;
 }
 
-export function Picker(props: { thread: string; url: string; fitted: Fitted; room: Room }) {
-  const { thread, url, fitted, room } = props;
+export function Picker(props: { id: PageId; url: string; fitted: Fitted; room: Room }) {
+  const { id, url, fitted, room } = props;
+  const ref = pageRef(id);
+  const { thread, page: tab } = ref;
   const [under, setUnder] = useState<Inspected | null>(null);
   const [picked, setPicked] = useState<Picked | null>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -77,7 +79,7 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
       while (next.current) {
         const { x, y } = next.current;
         next.current = null;
-        setUnder(await pageOf(thread).inspect(x, y));
+        setUnder(await pageOf(ref).inspect(x, y));
       }
     } catch {
       setUnder(null);
@@ -91,14 +93,14 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
     const point = at(event);
     if (!point) return;
     event.preventDefault();
-    const page = pageOf(thread);
+    const page = pageOf(ref);
     try {
       const element = await page.inspect(point.x, point.y);
       if (!element) return;
       setPicked({
         element,
         source: page.source(point.x, point.y).then((named) => knownSource(thread, named)).catch(() => null),
-        picture: takePicture(thread, inView(element.box)).then(({ mime, data }) => ({ mime, data }), () => null),
+        picture: takePicture(id, inView(element.box)).then(({ mime, data }) => ({ mime, data }), () => null),
       });
     } catch (error) {
       store().showError(`Cannot pick this element: ${String(error)}`);
@@ -113,7 +115,7 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
     addPageCard(
       thread,
       {
-        kind: "element", url, label, selector, text: said, width, height, styles,
+        kind: "element", tab, url, label, selector, text: said, width, height, styles,
         ...(field ? { field } : {}),
         ...(source ? { source } : {}),
         ...(picture ? { picture } : {}),
@@ -143,7 +145,7 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
         const point = at(event);
         if (!point || picked) return;
         const again = () => void look(point);
-        void pageOf(thread).scroll(point.x, point.y, event.deltaX / fitted.scale, event.deltaY / fitted.scale).then(again, () => {});
+        void pageOf(ref).scroll(point.x, point.y, event.deltaX / fitted.scale, event.deltaY / fitted.scale).then(again, () => {});
       }}
     >
       {marked && rect && <Mark label={marked.label} width={marked.width} height={marked.height} rect={rect} room={room} />}
@@ -156,7 +158,7 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
             setPicked(null);
             sheet.current?.focus();
           }}
-          stop={() => setTools(thread, { picking: false })}
+          stop={() => setTools(id, { picking: false })}
         />
       )}
     </div>

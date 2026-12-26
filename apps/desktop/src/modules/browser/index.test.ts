@@ -9,6 +9,8 @@ vi.mock("../../api/browser", () => ({
     setShortcuts: () => Promise.resolve(),
     onPage: () => () => {},
     onKey: () => () => {},
+    onOpen: () => () => {},
+    onGone: () => () => {},
     serve: () => () => {},
     onAgent: () => () => {},
     agents: () => Promise.resolve([]),

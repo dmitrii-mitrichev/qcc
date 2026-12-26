@@ -3,27 +3,27 @@ import { GlobeIcon } from "lucide-react";
 import { browser } from "../../api/browser";
 import { native } from "../../api/platform";
 import { placementOf } from "../../state/blocks";
-import { pageTab } from "../../state/openTabs";
+import { ONLY_PAGE, PAGE_TAB } from "../../state/openTabs";
 import { opensBeside } from "../../state/browser";
 import { store } from "../../state/store";
 import { type ThreadBlock, type UiModule, windowShortcuts } from "../../ui/registry";
 import { browserStep } from "../../state/browserSteps";
 import { startAgents } from "./agent";
 import { BrowserSettings } from "./BrowserSettings";
-import { BrowserChip, BrowserPanel } from "./BrowserPanel";
+import { BrowserChip, BrowserPanel, PageTab } from "./BrowserPanel";
 import { BROWSER_KEYS } from "./keys";
-import { usePageBrief, usePageTitle, usePagesGlance } from "./glance";
-import { PageBadge, usePageMark } from "./marks";
+import { usePageHint, usePageTitle, usePagesGlance } from "./glance";
+import { PageBadge, useBrowserMark, usePageMark } from "./marks";
 import { PageLayer } from "./PageLayer";
 import { PageStep } from "./PageStep";
 import { SiteQuestionCard } from "./SiteQuestion";
-import { BROWSER_BLOCK, browserProfiles, openLink, pageStandsElsewhere, startPages } from "./pages";
+import { BROWSER_BLOCK, browserProfiles, emptyTab, openLink, pageStandsElsewhere, startPages } from "./pages";
 import { BROWSER_SETTINGS } from "./profiles";
 
 /**
- * A page beside the chat, one per thread: the agent's dev server as it works on it. A click on an
+ * Pages beside the chat, each in a tab: the agent's dev server as it works on it. A click on an
  * element, a picture or an error of the page goes to the thread's next message, and the agent uses
- * the same page by `qcc browser`.
+ * the same pages by `qcc browser`.
  */
 export const browserModule: UiModule = {
   id: "core.browser",
@@ -45,23 +45,24 @@ export const browserModule: UiModule = {
       scope: "thread",
       placement: { slot: "thread.panel", order: 0 },
       icon: GlobeIcon,
-      menu: { title: "Page", letter: "B", useBrief: usePageBrief, tab: pageTab },
+      menu: { title: "Page", letter: "B", tab: emptyTab },
       useGlance: usePagesGlance,
       when: ({ thread }) => !thread.archived,
       render: BrowserPanel,
       chip: BrowserChip,
-      useBadge: usePageMark,
+      useBadge: useBrowserMark,
     };
     ui.block(block);
     ui.tabKind({
-      kind: pageTab.kind,
-      key: () => pageTab.key,
+      kind: PAGE_TAB,
+      key: ({ page = ONLY_PAGE }) => String(page),
       title: () => "Page",
       useTitle: usePageTitle,
+      useHint: usePageHint,
       icon: GlobeIcon,
       useBadge: usePageMark,
       hidden: pageStandsElsewhere,
-      render: BrowserPanel,
+      render: PageTab,
     });
     ui.block({
       id: "browser.question",
@@ -76,7 +77,7 @@ export const browserModule: UiModule = {
       id: BROWSER_SETTINGS,
       order: 40,
       title: "Browser",
-      hint: "The page beside a thread: whose sign-ins it uses and what agents may do there.",
+      hint: "The pages beside a thread: whose sign-ins it uses and what agents may do there.",
       render: BrowserSettings,
     });
     ui.threadBadge({ id: "browser.agent", order: 0, render: PageBadge });

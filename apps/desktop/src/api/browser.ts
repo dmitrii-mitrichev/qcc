@@ -15,12 +15,16 @@ import type {
   MissedReason,
   PageAgent,
   PageKey,
+  PageOpened,
+  PageRef,
   PageState,
   Picture,
   SiteAnswer,
   SitePermission,
   SiteQuestion,
+  ThreadAgent,
   ThreadPage,
+  ThreadPages,
   WindowRequest,
 } from "../../electron/bridge.cjs";
 import type { Box, Inspected } from "../../electron/inspect.cjs";
@@ -29,7 +33,7 @@ import { invoke, subscribe } from "./invoke";
 
 export type {
   AgentRule, AllowedSite, BrowserProfile, BrowserProfiles, ImportReport, ImportSites, ImportSource, LinkRule, MissedReason,
-  Box, ColorScheme, Inspected, PageAgent, PageKey, PageState, Picture, SiteAnswer, SitePermission, SiteQuestion, ThreadPage, WindowRequest,
+  Box, ColorScheme, Inspected, PageAgent, PageKey, PageOpened, PageRef, PageState, Picture, SiteAnswer, SitePermission, SiteQuestion, ThreadAgent, ThreadPage, ThreadPages, WindowRequest,
 };
 
 export type PageMove = "back" | "forward" | "reload" | "reload-all" | "stop";
@@ -53,9 +57,9 @@ export interface PageControl {
   clearProblems(): Promise<void>;
 }
 
-/** The page of a thread; every call fails while it has none loaded. */
-export function pageOf(thread: string): PageControl {
-  const ask = <T>(command: string, args: Record<string, unknown> = {}) => invoke<T>(command, { thread, ...args });
+/** The page of a tab; every call fails while it is not loaded. */
+export function pageOf({ thread, page }: PageRef): PageControl {
+  const ask = <T>(command: string, args: Record<string, unknown> = {}) => invoke<T>(command, { thread, page, ...args });
   return {
     load: (url) => ask("browser_load", { url }),
     go: (action) => ask("browser_go", { action }),
@@ -76,8 +80,8 @@ export const browser = {
   prepare: (jar: string) => invoke<string>("browser_prepare", { jar }),
   /** Forgets everything sites have kept in a jar, and reloads its pages. */
   clear: (jar: string) => invoke<void>("browser_clear", { jar }),
-  /** Says whose the page is that an element shows, by the id of its web contents. */
-  bind: (thread: string, contents: number) => invoke<void>("browser_bind", { thread, contents }),
+  /** Says which tab the page is of that an element or a window shows, by the id of its web contents. */
+  bind: ({ thread, page }: PageRef, contents: number) => invoke<void>("browser_bind", { thread, page, contents }),
   /** What a part of the window looks like; `part` is in the screen's pixels. */
   still: (part: Box) => invoke<Picture>("browser_still", { box: part }),
   /** The keys pages give up to the window; they come back through `onKey`. */
@@ -85,18 +89,27 @@ export const browser = {
   onPage: (handler: (page: PageState) => void) => subscribe("browser-page", handler),
   onKey: (handler: (key: PageKey) => void) => subscribe("browser-key", handler),
   /** Agents at work on pages, as they are now; what changes comes through `onAgent`. */
-  agents: () => invoke<PageAgent[]>("browser_agents"),
-  onAgent: (handler: (agent: PageAgent) => void) => subscribe("browser-agent", handler),
-  takeOver: (thread: string) => invoke<void>("browser_take_over", { thread }),
+  agents: () => invoke<ThreadAgent[]>("browser_agents"),
+  onAgent: (handler: (agent: ThreadAgent) => void) => subscribe("browser-agent", handler),
+  /** A page the user is at asks for a tab more. */
+  onOpen: (handler: (opened: PageOpened) => void) => subscribe("browser-open", handler),
+  /** A page that had a window of its own is gone. */
+  onGone: (handler: (page: PageRef) => void) => subscribe("browser-gone", handler),
+  showWindow: ({ thread, page }: PageRef) => invoke<void>("browser_show_window", { thread, page }),
+  /** Presses a key in a page, for the user, whose key came to the window instead. */
+  press: ({ thread, page }: PageRef, key: string, shift: boolean) => invoke<void>("browser_press", { thread, page, key, shift }),
+  takeOver: ({ thread, page }: PageRef) => invoke<void>("browser_take_over", { thread, page }),
   /** Sends the thread a message that the page is the agent's again, with the user's `note`. */
-  handBack: (thread: string, note: string) => invoke<void>("browser_hand_back", { thread, note }),
-  /** The user closes the page of a thread: an agent at work on it is told. The element goes after this. */
-  close: (thread: string) => invoke<void>("browser_close", { thread }),
+  handBack: ({ thread, page }: PageRef, note: string) => invoke<void>("browser_hand_back", { thread, page, note }),
+  /** The user closes a tab: an agent at work there is told. The element goes after this. */
+  close: ({ thread, page }: PageRef) => invoke<void>("browser_close", { thread, page }),
+  /** A tab is gone without the user having closed it: a window of its own goes with it. */
+  letGo: ({ thread, page }: PageRef) => invoke<void>("browser_let_go", { thread, page }),
   /** Lets the line under a page go, once nothing is written there (`PageAgent.dismissible`). */
-  dismiss: (thread: string) => invoke<void>("browser_dismiss", { thread }),
+  dismiss: ({ thread, page }: PageRef) => invoke<void>("browser_dismiss", { thread, page }),
   answerSite: (thread: string, question: number, answer: SiteAnswer) =>
     invoke<void>("browser_answer_site", { thread, question, answer }),
-  /** What agents may use with the thread's page as it is now. */
+  /** What agents may use with the profile the thread's pages have now. */
   sites: (thread: string, project: string) => invoke<SitePermission[]>("browser_sites", { thread, project }),
   revokeSite: (thread: string, project: string, { site, scope }: SitePermission) =>
     invoke<void>("browser_revoke_site", { thread, project, site, scope }),

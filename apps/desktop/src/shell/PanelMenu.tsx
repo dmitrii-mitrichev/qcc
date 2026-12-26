@@ -6,6 +6,7 @@ import { pressedLetter } from "../state/panelMenu";
 import { store, useApp } from "../state/store";
 import { showThreadBlock } from "../ui/blocks";
 import type { Offered, Panel } from "../ui/panel";
+import { Said } from "./Said";
 import { type ThreadContext, useUi } from "../ui/registry";
 import { Button } from "@/components/ui/button";
 import {
@@ -25,10 +26,9 @@ export function PanelMenu({ context, panel }: { context: ThreadContext; panel: P
   const threadId = context.thread.id;
   const kinds = useUi((snapshot) => snapshot.tabKinds);
   const lately = useApp((state) => tabsOf(state.threadTabs, threadId).closed);
-  const listed = new Set(panel.offered.map(({ block }) => tabIdOf(block)));
   const closed = lately.flatMap((tab) => {
     const kind = kinds.get(tab.kind);
-    return kind && !listed.has(openTabId(tab.kind, tab.key)) ? [{ tab, kind }] : [];
+    return kind ? [{ tab, kind }] : [];
   });
   return (
     <DropdownMenu open={open} onOpenChange={setOpen}>
@@ -69,7 +69,11 @@ export function PanelMenu({ context, panel }: { context: ThreadContext; panel: P
                 onClick={() => store().openTab(threadId, tab)}
               >
                 {kind.icon && <kind.icon className="text-muted-foreground" />}
-                <span className="min-w-0 truncate">{kind.title(tab.params)}</span>
+                <span className="min-w-0 truncate">
+                  <Said say={kind.useTitle && (() => kind.useTitle!(tab.params, threadId))} otherwise={kind.title(tab.params)}>
+                    {(title) => title}
+                  </Said>
+                </span>
               </DropdownMenuItem>
             ))}
           </DropdownMenuGroup>
@@ -77,11 +81,6 @@ export function PanelMenu({ context, panel }: { context: ThreadContext; panel: P
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-function tabIdOf(block: Offered["block"]): string | null {
-  const tab = block.scope === "thread" ? block.menu?.tab : undefined;
-  return tab ? openTabId(tab.kind, tab.key) : null;
 }
 
 function Brief({ entry: { block }, context }: { entry: Offered; context: ThreadContext }) {

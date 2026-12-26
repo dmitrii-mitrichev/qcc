@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 
-import { hostOf, mentionedPages, servedPages, shortAddress } from "../../state/browser";
+import { type PageId, hostOf, mentionedPages, pageId, pageNames, pageRef, servedPages, shortAddress } from "../../state/browser";
+import { ONLY_PAGE, type TabParams } from "../../state/openTabs";
 import { useApp } from "../../state/store";
 import type { Glance, GlanceCard, ThreadContext } from "../../ui/registry";
-import { openLink, savedPage, usePages } from "./pages";
+import { addressOf, currentPage, openLink, pagesOf, usePages } from "./pages";
 
 const CARDS = 3;
 
@@ -12,7 +13,7 @@ const hostOfPage = (url: string): string | null => (/^https?:/.test(url) ? hostO
 /** The pages a thread has to show: what its running commands serve, what it had open, what it spoke of. */
 export function usePagesGlance({ thread, timeline }: ThreadContext): Glance | null {
   const outputs = useApp((state) => state.outputs[thread.id]);
-  const last = usePages((state) => savedPage(state, thread.id).url);
+  const last = usePages((state) => addressOf(state, currentPage(state, thread.id)));
   const served = useMemo(() => servedPages(outputs), [outputs]);
   const mentioned = useMemo(() => mentionedPages(timeline), [timeline]);
   const cards = new Map<string, GlanceCard>();
@@ -29,11 +30,27 @@ export function usePagesGlance({ thread, timeline }: ThreadContext): Glance | nu
   return cards.size > 0 ? { cards: [...cards.values()] } : null;
 }
 
-export function usePageBrief({ thread }: ThreadContext): string | null {
-  return usePages((state) => hostOfPage(savedPage(state, thread.id).url));
+const nameOf = (state: Parameters<Parameters<typeof usePages>[0]>[0], id: PageId, pages: readonly PageId[]): string =>
+  pageNames(pages.map((each) => ({ page: each, url: addressOf(state, each), title: state.pages[each]?.title ?? "" }))).get(id) ??
+  hostOfPage(addressOf(state, id)) ??
+  "New page";
+
+/** What a page is called among those the thread has open. */
+export function usePageName(id: PageId): string {
+  const { thread } = pageRef(id);
+  // Only to be told when tabs come and go.
+  useApp((state) => state.threadTabs[thread]);
+  return usePages((state) => nameOf(state, id, pagesOf(thread)));
 }
 
-/** Of the tab with the page: where it is. */
-export function usePageTitle(_: unknown, thread: string): string {
-  return usePages((state) => hostOfPage(savedPage(state, thread).url)) ?? "New page";
+const idOf = ({ page = ONLY_PAGE }: TabParams, thread: string): PageId => pageId({ thread, page: String(page) });
+
+export function usePageTitle(params: TabParams, thread: string): string {
+  return usePageName(idOf(params, thread));
+}
+
+/** The whole address, under the title of the page. */
+export function usePageHint(params: TabParams, thread: string): string {
+  const id = idOf(params, thread);
+  return usePages((state) => [state.pages[id]?.title, addressOf(state, id)].filter(Boolean).join("\n") || "New page");
 }

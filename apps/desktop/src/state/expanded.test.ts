@@ -11,7 +11,7 @@ const file = { kind: "file", key: "a.rs", params: { path: "a.rs" } };
 function expandedIn(act: (store: AppStore) => void): boolean {
   const store = new AppStore(api, (run) => run());
   store.select("t");
-  store.openTab("t", pageTab);
+  store.openTab("t", pageTab("1"));
   store.expandPanel("t", true);
   act(store);
   return store.getState().expanded.t ?? false;
@@ -62,7 +62,7 @@ describe("a tab opened", () => {
 
   it("by the agent leaves the panel hidden", () => {
     const store = hidden();
-    store.addTab("t", pageTab);
+    store.addTab("t", pageTab("1"));
     expect(store.panelShown()).toBe(false);
     expect(store.getState().threadTabs.t?.open).toHaveLength(1);
   });

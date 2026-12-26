@@ -1,6 +1,7 @@
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
+  AppWindowIcon,
   CameraIcon,
   ChevronDownIcon,
   CodeXmlIcon,
@@ -12,6 +13,7 @@ import {
   GlobeIcon,
   LinkIcon,
   MonitorIcon,
+  PlusIcon,
   RotateCwIcon,
   SearchIcon,
   ShieldCheckIcon,
@@ -23,32 +25,41 @@ import {
 } from "lucide-react";
 import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react";
 
-import { type ColorScheme, type PageState, pageOf } from "../../api/browser";
+import { type ColorScheme, type PageState, browser, pageOf } from "../../api/browser";
 import type { Thread } from "../../api/protocol.gen";
-import { PAGE_SIZES, type PageSize, hostOf, mentionedPages, shortAddress, sizeLabel, toAddress } from "../../state/browser";
+import { PAGE_SIZES, type PageId, type PageSize, hostOf, mentionedPages, pageId, pageRef, shortAddress, sizeLabel, toAddress } from "../../state/browser";
 import { attachToComposer, insertIntoComposer } from "../../state/composerInput";
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
 import { openExternal } from "../../ui/kit/openExternal";
-import { openThreadBlock } from "../../ui/blocks";
-import { type ThreadContext, ui } from "../../ui/registry";
+import { type TabProps, type ThreadContext, ui } from "../../ui/registry";
 import { copyText } from "../../util/clipboard";
 import { errorMessage, plural } from "../../util/format";
+import { AgentPlate } from "./AgentOverlay";
 import { takePicture } from "./capture";
+import { usePageName } from "./glance";
 import { AllowedSites } from "./SiteQuestion";
 import { ProfileTag, useProfile } from "./profiles";
 import { ADDRESS_FIELD, DEV_TOOLS_KEY, FIND_KEY, focusPage, useBrowserKeys } from "./keys";
 import {
-  BROWSER_BLOCK,
+  addressOf,
+  agentOf,
   clearData,
+  currentPage,
+  emptyTab,
   fittedIn,
+  getPages,
   hasView,
+  isApart,
   leavePlace,
   openPage,
+  pageStandsElsewhere,
+  pagesOf,
   savedPage,
   setScheme,
   setSize,
   setTools,
+  showPage,
   showPlace,
   shownSize,
   toolsOf,
@@ -95,23 +106,71 @@ export function countProblems(page: PageState | undefined): number {
   return page?.problems.reduce((sum, problem) => sum + problem.count, 0) ?? 0;
 }
 
+/** A tab of the side panel with its page. */
+export function PageTab({ thread, timeline, tab }: TabProps) {
+  const id = pageId({ thread: thread.id, page: tab.key });
+  return <PageView key={id} id={id} thread={thread} timeline={timeline} />;
+}
+
+/** The browser where the user has placed it by itself: there the tabs are not shown, and its menu has the other pages. */
 export function BrowserPanel({ thread, timeline }: ThreadContext) {
-  const url = usePages((state) => savedPage(state, thread.id).url);
-  const page = usePages((state) => state.pages[thread.id]);
+  useApp((state) => state.threadTabs[thread.id]);
+  const id = usePages((state) => currentPage(state, thread.id));
+  return <PageView key={id} id={id} thread={thread} timeline={timeline} />;
+}
+
+type ViewProps = { id: PageId; thread: Thread };
+
+function PageView({ id, thread, timeline }: ViewProps & { timeline: Timeline | undefined }) {
+  const url = usePages((state) => addressOf(state, id));
+  const page = usePages((state) => state.pages[id]);
+  const apart = usePages((state) => isApart(state, id));
   const expanded = useApp((state) => state.expanded[thread.id] ?? false);
-  const keys = useBrowserKeys(thread.id);
+  const keys = useBrowserKeys(id);
+  if (apart) return <ApartView id={id} thread={thread} url={url} />;
   return (
     <div className={cn("flex min-w-0 flex-1 flex-col", expanded ? "min-h-0" : "min-h-80")} onKeyDown={keys}>
-      <Bar thread={thread} page={page} url={url} />
-      <PagePlace thread={thread}>
+      <Bar id={id} thread={thread} page={page} url={url} />
+      <PagePlace id={id} thread={thread}>
         {url === "" ? (
-          <NoPage thread={thread} timeline={timeline} />
+          <NoPage id={id} timeline={timeline} />
         ) : page?.crashed ? (
-          <Crashed thread={thread} />
+          <Crashed id={id} />
         ) : page?.failure ? (
-          <Failed thread={thread} failure={page.failure} />
+          <Failed id={id} failure={page.failure} />
         ) : null}
       </PagePlace>
+    </div>
+  );
+}
+
+/** A page that goes on speaking with the one that opened it has a window: a tab could not keep them together. */
+function ApartView({ id, thread, url }: ViewProps & { url: string }) {
+  const agent = usePages((state) => agentOf(state, id));
+  return (
+    <div className="relative flex min-h-80 min-w-0 flex-1 flex-col bg-background">
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia>
+            <AppWindowIcon className="size-6 text-muted-foreground" />
+          </EmptyMedia>
+          <EmptyTitle className="wrap-anywhere">{/^https?:/.test(url) ? hostOf(url) : "This page"} has a window of its own</EmptyTitle>
+          <EmptyDescription className="wrap-anywhere">
+            The page that opened it goes on speaking with it, as a sign-in does. The window closes with that page or with this tab.
+          </EmptyDescription>
+        </EmptyHeader>
+        {/^https?:/.test(url) && <p className="max-w-full truncate px-4 font-mono text-xs text-muted-foreground" title={url}>{shortAddress(url)}</p>}
+        <EmptyContent className="flex-row flex-wrap justify-center gap-2">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => browser.showWindow(pageRef(id)).catch((error: unknown) => store().showError(errorMessage(error)))}
+          >
+            <AppWindowIcon /> Show the window
+          </Button>
+        </EmptyContent>
+      </Empty>
+      {agent && <AgentPlate thread={thread.id} id={id} agent={agent} touched={0} />}
     </div>
   );
 }
@@ -125,7 +184,7 @@ export function BrowserChip({ thread }: ThreadContext) {
       size="xs"
       title="Open the browser in the side panel"
       className="bg-card text-muted-foreground"
-      onClick={() => openThreadBlock(BROWSER_BLOCK, thread.id)}
+      onClick={() => showPage(currentPage(getPages(), thread.id))}
     >
       <GlobeIcon /> Browser
     </Button>
@@ -133,22 +192,22 @@ export function BrowserChip({ thread }: ThreadContext) {
 }
 
 /** The room the page has. What it holds is seen while the page is not. */
-function PagePlace({ thread, children }: { thread: Thread; children: ReactNode }) {
+function PagePlace({ id, thread, children }: ViewProps & { children: ReactNode }) {
   const place = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const element = place.current!;
     const measure = () => {
       const { width, height } = element.getBoundingClientRect();
-      showPlace(thread, { width, height });
+      showPlace(thread, id, { width, height });
     };
     measure();
     const resized = new ResizeObserver(measure);
     resized.observe(element);
     return () => {
       resized.disconnect();
-      leavePlace(thread.id);
+      leavePlace(id);
     };
-  }, [thread.id, thread.project]);
+  }, [id, thread.project]);
   return (
     <div ref={place} className="flex min-h-0 flex-1 flex-col bg-background" style={{ anchorName: PAGE_ANCHOR } as CSSProperties}>
       {children}
@@ -156,12 +215,12 @@ function PagePlace({ thread, children }: { thread: Thread; children: ReactNode }
   );
 }
 
-function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefined; url: string }) {
+function Bar({ id, thread, page, url }: ViewProps & { page: PageState | undefined; url: string }) {
   const expanded = useApp((state) => state.expanded[thread.id] ?? false);
-  const size = usePages((state) => shownSize(state, thread.id, expanded));
-  const tools = usePages((state) => toolsOf(state, thread.id));
+  const size = usePages((state) => shownSize(state, id, expanded));
+  const tools = usePages((state) => toolsOf(state, id));
   const place = usePages((state) => state.place);
-  const control = pageOf(thread.id);
+  const control = pageOf(pageRef(id));
   const viewed = hasView(page);
   const problems = countProblems(page);
   const label = sizeLabel(size, fittedIn(place, size).scale);
@@ -191,7 +250,7 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
         >
           {page?.loading ? <XIcon /> : <RotateCwIcon />}
         </Button>
-        <Address thread={thread} url={url}>
+        <Address id={id} thread={thread} url={url}>
           {url !== "" && (
             <DropdownMenu>
               <DropdownMenuTrigger
@@ -209,7 +268,7 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
                 <ChevronDownIcon className={WIDE_ONLY} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
-                <SizeChoice thread={thread} size={size} expanded={expanded} />
+                <SizeChoice id={id} size={size} expanded={expanded} />
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -221,7 +280,7 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
           aria-pressed={tools.picking}
           className={cn(tools.picking && PRESSED)}
           disabled={!viewed}
-          onClick={() => setTools(thread.id, { picking: !tools.picking })}
+          onClick={() => setTools(id, { picking: !tools.picking })}
         >
           <SquareMousePointerIcon />
         </Button>
@@ -231,7 +290,7 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
           title="Screenshot to message"
           className={WIDE_ONLY}
           disabled={!viewed}
-          onClick={() => void screenshot(thread.id)}
+          onClick={() => void screenshot(id)}
         >
           <CameraIcon />
         </Button>
@@ -242,7 +301,7 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
           aria-pressed={tools.errors}
           className={cn(WIDE_ONLY, tools.errors && PRESSED)}
           disabled={!viewed}
-          onClick={() => setTools(thread.id, { errors: !tools.errors })}
+          onClick={() => setTools(id, { errors: !tools.errors })}
         >
           <TerminalIcon />
           {problems > 0 && (
@@ -251,7 +310,7 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
             </Badge>
           )}
         </Button>
-        <PageMenu thread={thread} page={page} url={url} size={size} expanded={expanded} problems={problems} />
+        <PageMenu id={id} thread={thread} page={page} url={url} size={size} expanded={expanded} problems={problems} />
       </div>
       {page?.loading && <span className="absolute inset-x-0 -bottom-px h-0.5 animate-pulse bg-primary" role="status" aria-label="Loading" />}
     </div>
@@ -260,16 +319,16 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
 
 const PRESSED = "bg-primary/20 text-primary hover:bg-primary/25 hover:text-primary dark:hover:bg-primary/25";
 
-async function screenshot(thread: string): Promise<void> {
+async function screenshot(id: PageId): Promise<void> {
   try {
-    const { mime, data } = await takePicture(thread);
-    attachToComposer(thread, { name: "page.png", mime, data });
+    const { mime, data } = await takePicture(id);
+    attachToComposer(pageRef(id).thread, { name: "page.png", mime, data });
   } catch (error) {
     store().showError(`Cannot take a screenshot: ${errorMessage(error)}`);
   }
 }
 
-function Address({ thread, url, children }: { thread: Thread; url: string; children: ReactNode }) {
+function Address({ id, thread, url, children }: ViewProps & { url: string; children: ReactNode }) {
   // Null while nobody types: the field shows where the page is.
   const [typed, setTyped] = useState<string | null>(null);
   const [wrong, setWrong] = useState(false);
@@ -280,9 +339,9 @@ function Address({ thread, url, children }: { thread: Thread; url: string; child
         event.preventDefault();
         const address = toAddress(typed ?? url);
         if (address === null) return setWrong(true);
-        openPage(thread.id, address);
+        openPage(id, address);
         event.currentTarget.querySelector("input")?.blur();
-        focusPage(thread.id);
+        focusPage(id);
       }}
     >
       <InputGroup className="h-7 bg-background">
@@ -290,7 +349,7 @@ function Address({ thread, url, children }: { thread: Thread; url: string; child
           <ProfileTag thread={thread} />
         </InputGroupAddon>
         <InputGroupInput
-          {...{ [ADDRESS_FIELD]: thread.id }}
+          {...{ [ADDRESS_FIELD]: id }}
           aria-label="Address"
           aria-invalid={wrong || undefined}
           title={wrong ? "Not a web address" : url || undefined}
@@ -316,7 +375,7 @@ function Address({ thread, url, children }: { thread: Thread; url: string; child
             if (event.key !== "Escape") return;
             event.stopPropagation();
             event.currentTarget.blur();
-            focusPage(thread.id);
+            focusPage(id);
           }}
         />
         {children && (
@@ -329,11 +388,11 @@ function Address({ thread, url, children }: { thread: Thread; url: string; child
   );
 }
 
-function SizeChoice({ thread, size, expanded }: { thread: Thread; size: PageSize; expanded: boolean }) {
+function SizeChoice({ id, size, expanded }: { id: PageId; size: PageSize; expanded: boolean }) {
   return (
-    <DropdownMenuRadioGroup value={size} onValueChange={(value: unknown) => setSize(thread.id, value as PageSize, expanded)}>
-      {PAGE_SIZES.map(({ id, title, width }) => (
-        <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+    <DropdownMenuRadioGroup value={size} onValueChange={(value: unknown) => setSize(id, value as PageSize, expanded)}>
+      {PAGE_SIZES.map(({ id: named, title, width }) => (
+        <DropdownMenuRadioItem key={named} value={named} closeOnClick>
           {title}
           {width !== null && <span className="ml-auto text-xs text-muted-foreground tabular-nums">{width}</span>}
         </DropdownMenuRadioItem>
@@ -342,16 +401,15 @@ function SizeChoice({ thread, size, expanded }: { thread: Thread; size: PageSize
   );
 }
 
-function PageMenu(props: {
-  thread: Thread;
+function PageMenu(props: ViewProps & {
   page: PageState | undefined;
   url: string;
   size: PageSize;
   expanded: boolean;
   problems: number;
 }) {
-  const { thread, page, url, size, expanded, problems } = props;
-  const scheme = usePages((state) => savedPage(state, thread.id).scheme);
+  const { id, thread, page, url, size, expanded, problems } = props;
+  const scheme = usePages((state) => savedPage(state, id).scheme);
   const { name, own } = useProfile(thread);
   const viewed = hasView(page);
   const chosen = PAGE_SIZES.find((each) => each.id === size)!;
@@ -362,12 +420,13 @@ function PageMenu(props: {
         <EllipsisVerticalIcon />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
+        {pageStandsElsewhere() && <OtherPages id={id} />}
         <DropdownMenuSub>
           <DropdownMenuSubTrigger className="[&>svg:last-child]:ml-1">
             <MonitorIcon /> Page size <span className={value}>{chosen.width ?? chosen.title}</span>
           </DropdownMenuSubTrigger>
           <DropdownMenuSubContent className="w-40">
-            <SizeChoice thread={thread} size={size} expanded={expanded} />
+            <SizeChoice id={id} size={size} expanded={expanded} />
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSub>
@@ -377,10 +436,10 @@ function PageMenu(props: {
           <DropdownMenuSubContent className="w-36">
             <DropdownMenuRadioGroup
               value={scheme}
-              onValueChange={(next: unknown) => setScheme(thread.id, next as ColorScheme)}
+              onValueChange={(next: unknown) => setScheme(id, next as ColorScheme)}
             >
-              {Object.entries(SCHEMES).map(([id, title]) => (
-                <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+              {Object.entries(SCHEMES).map(([named, title]) => (
+                <DropdownMenuRadioItem key={named} value={named} closeOnClick>
                   {title}
                 </DropdownMenuRadioItem>
               ))}
@@ -388,16 +447,16 @@ function PageMenu(props: {
           </DropdownMenuSubContent>
         </DropdownMenuSub>
         <DropdownMenuSeparator />
-        <DropdownMenuItem disabled={!viewed} onClick={() => void screenshot(thread.id)}>
+        <DropdownMenuItem disabled={!viewed} onClick={() => void screenshot(id)}>
           <CameraIcon /> Screenshot to message
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!viewed} onClick={() => setTools(thread.id, { errors: true })}>
+        <DropdownMenuItem disabled={!viewed} onClick={() => setTools(id, { errors: true })}>
           <TerminalIcon /> Console {problems > 0 && <span className={value}>{plural(problems, "error")}</span>}
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!viewed} onClick={() => setTools(thread.id, { finding: true })}>
+        <DropdownMenuItem disabled={!viewed} onClick={() => setTools(id, { finding: true })}>
           <SearchIcon /> Find on page <DropdownMenuShortcut>{FIND_KEY}</DropdownMenuShortcut>
         </DropdownMenuItem>
-        <DropdownMenuItem disabled={!page} onClick={() => void pageOf(thread.id).toggleDevTools()}>
+        <DropdownMenuItem disabled={!page} onClick={() => void pageOf(pageRef(id)).toggleDevTools()}>
           <CodeXmlIcon /> {page?.devTools ? "Close developer tools" : "Developer tools"}
           <DropdownMenuShortcut>{DEV_TOOLS_KEY}</DropdownMenuShortcut>
         </DropdownMenuItem>
@@ -418,6 +477,30 @@ function PageMenu(props: {
       </DropdownMenuContent>
     </DropdownMenu>
   );
+}
+
+/** The pages of the thread, where no strip of tabs has them. */
+function OtherPages({ id }: { id: PageId }) {
+  const { thread } = pageRef(id);
+  return (
+    <>
+      <DropdownMenuRadioGroup value={id} onValueChange={(next: unknown) => showPage(next as PageId)}>
+        {pagesOf(thread).map((each) => (
+          <DropdownMenuRadioItem key={each} value={each} closeOnClick>
+            <PageName id={each} />
+          </DropdownMenuRadioItem>
+        ))}
+      </DropdownMenuRadioGroup>
+      <DropdownMenuItem onClick={() => showPage(pageId({ thread, page: emptyTab(thread).key }))}>
+        <PlusIcon /> New page
+      </DropdownMenuItem>
+      <DropdownMenuSeparator />
+    </>
+  );
+}
+
+function PageName({ id }: { id: PageId }) {
+  return <span className="truncate">{usePageName(id)}</span>;
 }
 
 function ClearData({ thread, close }: { thread: Thread; close: () => void }) {
@@ -449,7 +532,7 @@ function ClearData({ thread, close }: { thread: Thread; close: () => void }) {
   );
 }
 
-function NoPage({ thread, timeline }: { thread: Thread; timeline: Timeline | undefined }) {
+function NoPage({ id, timeline }: { id: PageId; timeline: Timeline | undefined }) {
   const mentioned = useMemo(() => mentionedPages(timeline), [timeline]);
   return (
     <Empty>
@@ -470,7 +553,7 @@ function NoPage({ thread, timeline }: { thread: Thread; timeline: Timeline | und
               variant="ghost"
               className="w-full min-w-0 justify-start gap-2 font-mono text-xs font-normal"
               title={url}
-              onClick={() => openPage(thread.id, url)}
+              onClick={() => openPage(id, url)}
             >
               <LinkIcon className="size-3.5 text-muted-foreground" />
               <span className="truncate">{shortAddress(url)}</span>
@@ -482,7 +565,7 @@ function NoPage({ thread, timeline }: { thread: Thread; timeline: Timeline | und
   );
 }
 
-function Failed({ thread, failure }: { thread: Thread; failure: NonNullable<PageState["failure"]> }) {
+function Failed({ id, failure }: { id: PageId; failure: NonNullable<PageState["failure"]> }) {
   const host = hostOf(failure.url);
   const { retrying, noAnswer, text } = failure;
   return (
@@ -497,14 +580,14 @@ function Failed({ thread, failure }: { thread: Thread; failure: NonNullable<Page
         </EmptyDescription>
       </EmptyHeader>
       <EmptyContent className="flex-row flex-wrap justify-center gap-2">
-        <Button variant="outline" size="sm" onClick={() => void pageOf(thread.id).go("reload")}>
+        <Button variant="outline" size="sm" onClick={() => void pageOf(pageRef(id)).go("reload")}>
           <RotateCwIcon /> Try again
         </Button>
         {retrying && (
           <Button
             variant="outline"
             size="sm"
-            onClick={() => insertIntoComposer(thread.id, `${host} does not answer. Start its server, please.`)}
+            onClick={() => insertIntoComposer(pageRef(id).thread, `${host} does not answer. Start its server, please.`)}
           >
             Ask the agent to start it
           </Button>
@@ -514,7 +597,7 @@ function Failed({ thread, failure }: { thread: Thread; failure: NonNullable<Page
   );
 }
 
-function Crashed({ thread }: { thread: Thread }) {
+function Crashed({ id }: { id: PageId }) {
   return (
     <Empty>
       <EmptyHeader>
@@ -525,7 +608,7 @@ function Crashed({ thread }: { thread: Thread }) {
         <EmptyDescription>Its process ended. Reload to open it again.</EmptyDescription>
       </EmptyHeader>
       <EmptyContent>
-        <Button variant="outline" size="sm" onClick={() => void pageOf(thread.id).go("reload")}>
+        <Button variant="outline" size="sm" onClick={() => void pageOf(pageRef(id)).go("reload")}>
           <RotateCwIcon /> Reload
         </Button>
       </EmptyContent>

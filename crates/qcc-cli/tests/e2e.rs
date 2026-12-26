@@ -6423,12 +6423,19 @@ fn an_agent_drives_the_page_through_the_app() {
         });
         let done = json!({
             "outcome": "done",
-            "report": { "message": "Clicked e3.", "page": page, "element": "button \"Buy\"" },
+            "report": {
+                "message": "Clicked e3.", "tab": { "id": "2", "of": 2 }, "page": page,
+                "element": "button \"Buy\"",
+            },
         });
         app.answer(&request, done.clone()).await.unwrap();
         let click = click.await.unwrap();
         assert!(click.ok, "{}", click.stderr);
-        assert!(click.stdout.starts_with("Clicked e3.\n--- page "), "{}", click.stdout);
+        assert!(
+            click.stdout.starts_with("Clicked e3.\nTab: 2 of 2\n--- page "),
+            "{}",
+            click.stdout
+        );
         assert!(click.stdout.contains("\nelement: button \"Buy\"\n--- end of page "));
         let again = app.answer(&request, done).await.unwrap_err();
         assert!(again.contains("is not waiting for this connection"), "{again}");
@@ -6450,6 +6457,33 @@ fn an_agent_drives_the_page_through_the_app() {
         let kept = shot.json()["picture"]["path"].as_str().unwrap().to_owned();
         assert_eq!(std::fs::read(&kept).unwrap(), b"a picture");
         assert_eq!(std::fs::read(daemon.work.join("shot.png")).unwrap(), b"a picture");
+
+        let tabs = qcc_meanwhile(daemon, &["browser", "tabs", "--thread", thread]);
+        let request = app.next("browser.request").await;
+        assert_eq!(request["command"], json!({ "do": "tabs" }));
+        let done = json!({
+            "outcome": "done",
+            "report": { "message": "2 tabs.", "tabs": [
+                { "id": "1", "notes": ["yours"], "address": "http://localhost:5173/", "title": "Shop" },
+                { "id": "2", "notes": ["on another site"] },
+            ] },
+        });
+        app.answer(&request, done).await.unwrap();
+        let tabs = tabs.await.unwrap();
+        assert!(tabs.stdout.starts_with("2 tabs.\n  1  yours\n  2  on another site\n--- page "));
+        for (args, command) in [
+            (vec!["use", "2"], json!({ "do": "use", "tab": "2" })),
+            (vec!["close"], json!({ "do": "close" })),
+            (vec!["open", ":80", "--new"], json!({ "do": "open", "address": ":80", "new": true })),
+        ] {
+            let args = [&["browser", "--thread", thread], &args[..]].concat();
+            let running = qcc_meanwhile(daemon, &args);
+            let request = app.next("browser.request").await;
+            assert_eq!(request["command"], command);
+            let done = json!({ "outcome": "done", "report": { "message": "Done." } });
+            app.answer(&request, done).await.unwrap();
+            assert!(running.await.unwrap().ok);
+        }
 
         let refused = qcc_meanwhile(daemon, &["browser", "back", "--thread", thread]);
         let request = app.next("browser.request").await;

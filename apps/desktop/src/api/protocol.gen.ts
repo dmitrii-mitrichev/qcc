@@ -293,10 +293,18 @@ export type BrowserCancelledNotification = {
 };
 
 /**
- *  What an agent does with the page. `element` is a ref from the latest snapshot
- *  (`e12`).
+ *  What an agent does with the thread's pages. All but `Tabs`, `Use` and `Close` are about
+ *  the tab the agent is on. `element` is a ref from the latest snapshot of it (`e12`).
  */
-export type BrowserCommand = { do: "status" } | { do: "open"; address: string } | { do: "snapshot"; element?: string | null } | { do: "screenshot"; element?: string | null } | { do: "click"; element: string; button?: BrowserButton; double?: boolean; 
+export type BrowserCommand = { do: "status" } | { do: "open"; address: string; 
+/**  In a tab of its own, whatever the agent has open already. */
+new?: boolean } | 
+/**  List the thread's tabs. */
+{ do: "tabs" } | 
+/**  Go on in this tab from here. */
+{ do: "use"; tab: string } | 
+/**  Close a tab the agent has opened itself. Absent: the one it is on. */
+{ do: "close"; tab?: string | null } | { do: "snapshot"; element?: string | null } | { do: "screenshot"; element?: string | null } | { do: "click"; element: string; button?: BrowserButton; double?: boolean; 
 /**  Answer yes to a dialog the click opens instead of dismissing it. */
 accept?: boolean } | { do: "hover"; element: string } | { do: "type"; element: string; text: string; 
 /**  Keep what the field holds and add to its end. */
@@ -353,13 +361,15 @@ export type BrowserPictureData = {
 };
 
 /**
- *  The outcome of a command. What the page itself says is only ever in `page`,
- *  `element` and `content`: text of a website, which may be written to mislead an
+ *  The outcome of a command. What a page itself says is only ever in `page`,
+ *  `element`, `content` and the `address` and `title` of `tabs`: text of a website, which may be written to mislead an
  *  agent, and never words of qcc.
  */
 export type BrowserReport = {
 	/**  What happened, in qcc's words. */
 	message: string,
+	/**  The tab it is about. Absent when the thread has none. */
+	tab?: BrowserTabRef | null,
 	/**  The page as the command left it. Absent when the thread has none open. */
 	page?: BrowserPage | null,
 	/**  The element acted on, as the page names it: `button "New invoice"`. */
@@ -367,6 +377,8 @@ export type BrowserReport = {
 	/**  A snapshot, the console or the result of an eval. */
 	content?: string | null,
 	picture?: BrowserPicture | null,
+	/**  The answer to [`BrowserCommand::Tabs`], in the order the user sees. */
+	tabs?: BrowserTab[],
 };
 
 export type BrowserRequestNotification = {
@@ -393,6 +405,22 @@ export type BrowserRunParams = {
 export type BrowserSize = 
 /**  As wide as the panel it stands in. */
 "fit" | "desktop" | "tablet" | "phone";
+
+export type BrowserTab = {
+	id: string,
+	/**  What there is to say of it, in qcc's words: `yours`, `opened by you`. */
+	notes: string[],
+	/**  Absent for a site the agent has not been allowed, and for an empty tab. */
+	address?: string | null,
+	title?: string | null,
+};
+
+export type BrowserTabRef = {
+	/**  Short, and never given to another tab of the thread. */
+	id: string,
+	/**  How many tabs the thread has. */
+	of: number,
+};
 
 export type BrowserWait = 
 /**  The page has finished loading. */

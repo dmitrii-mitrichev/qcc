@@ -46,7 +46,7 @@ export function lookOf(profiles: BrowserProfiles, id: string): Look {
   return look === undefined ? { Icon: FolderGit2Icon, ...BRAND } : LOOKS[look % LOOKS.length]!;
 }
 
-/** The profile of the thread's page; `own`: one with a name, which other projects may use too. */
+/** The profile of the thread's pages; `own`: one with a name, which other projects may use too. */
 export function useProfile(thread: Thread): { name: string; own: boolean } {
   const threads = useApp((state) => state.threads);
   const name = usePages((state) => profileName(state.profiles, profileFor(state, thread, threads)));
@@ -84,7 +84,7 @@ export function ProfileTag({ thread }: { thread: Thread }) {
       {/* A click in the address field, where the menu hangs, would put the cursor there. */}
       <DropdownMenuContent align="start" className="w-64" onClick={(event) => event.stopPropagation()}>
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Profile of this thread's page</DropdownMenuLabel>
+          <DropdownMenuLabel>Profile of this thread's pages</DropdownMenuLabel>
           <DropdownMenuRadioGroup value={chosen} onValueChange={(id: unknown) => chooseProfile(thread, id as string, "thread")}>
             {[EACH_PROJECT, ...profiles.named.map(({ id }) => id)].map((id) => {
               const look = lookOf(profiles, id);

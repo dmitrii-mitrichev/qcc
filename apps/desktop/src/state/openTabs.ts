@@ -39,7 +39,7 @@ export const NO_TABS: ThreadTabs = { open: [], active: null, block: null, closed
 export const BLOCK_TAB = "block";
 /** The kind of a tab with a page of the browser. */
 export const PAGE_TAB = "page";
-/** Until a thread may have several pages, all of them have this key. */
+/** The key of the page a thread had when it could have only one. */
 export const ONLY_PAGE = "1";
 
 export const CLOSED_LIMIT = 5;
@@ -61,7 +61,11 @@ export function blockTab(block: string): ClosedTab {
   return { kind: BLOCK_TAB, key: block, params: {} };
 }
 
-export const pageTab: ClosedTab = { kind: PAGE_TAB, key: ONLY_PAGE, params: {} };
+/** `page`: the number the browser gave it. */
+export const pageTab = (page: string): ClosedTab => ({ kind: PAGE_TAB, key: page, params: { page } });
+
+/** The pages of the browser a thread has tabs for, in their order. */
+export const openPages = ({ open }: Pick<ThreadTabs, "open">): string[] => open.filter(({ kind }) => kind === PAGE_TAB).map(({ key }) => key);
 
 export function tabsOf(state: TabsByThread, threadId: string): ThreadTabs {
   return state[threadId] ?? NO_TABS;
@@ -121,6 +125,15 @@ export function close(state: TabsByThread, threadId: string, ids: readonly strin
   const lately = gone.filter((tab) => tab.kind !== BLOCK_TAB).map(({ kind, key, params }) => ({ kind, key, params }));
   const closed = [...lately.reverse(), ...tabs.closed].slice(0, CLOSED_LIMIT);
   return put(state, threadId, { ...tabs, open, active, closed });
+}
+
+/** Closes tabs that cannot be opened again. */
+export function drop(state: TabsByThread, threadId: string, ids: readonly string[]): TabsByThread {
+  const gone = new Set(ids);
+  const next = close(state, threadId, ids);
+  const tabs = tabsOf(next, threadId);
+  const closed = tabs.closed.filter(({ kind, key }) => !gone.has(openTabId(kind, key)));
+  return closed.length === tabs.closed.length ? next : put(next, threadId, { ...tabs, closed });
 }
 
 export function closeOthers(state: TabsByThread, threadId: string, keep: string): TabsByThread {
@@ -242,7 +255,7 @@ export function migrateTabs(value: unknown, layout: Layout, pages: readonly stri
     if (layout[id]?.slot === "thread.tabs") state = activateCentre(state, threadId, id);
     else if (id !== CONVERSATION && !layout[id]) state = open(state, threadId, blockTab(id), shown !== section);
   }
-  for (const threadId of pages) state = open(state, threadId, pageTab, true);
+  for (const threadId of pages) state = open(state, threadId, pageTab(ONLY_PAGE), true);
   return state;
 }
 

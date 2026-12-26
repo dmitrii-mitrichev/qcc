@@ -1,7 +1,7 @@
 import { CornerDownLeftIcon, XIcon } from "lucide-react";
 
 import { type PageState, pageOf } from "../../api/browser";
-import { hostOf } from "../../state/browser";
+import { type PageId, hostOf, pageRef } from "../../state/browser";
 import { addPageCard } from "../../state/threadNotes";
 import { plural } from "../../util/format";
 import { countProblems } from "./BrowserPanel";
@@ -10,14 +10,14 @@ import { Button } from "@/components/ui/button";
 
 type Problem = PageState["problems"][number];
 
-function send(thread: string, page: PageState, problems: readonly Problem[]): void {
+function send(page: PageState, problems: readonly Problem[]): void {
   const errors = problems.map(({ text, where, count }) => ({ text, where, count }));
   const count = problems.reduce((sum, problem) => sum + problem.count, 0);
-  addPageCard(thread, { kind: "errors", url: page.url, errors }, `${plural(count, "error")} · ${hostOf(page.url)}`, "", true);
+  addPageCard(page.thread, { kind: "errors", tab: page.page, url: page.url, errors }, `${plural(count, "error")} · ${hostOf(page.url)}`, "", true);
 }
 
 /** Errors of the page's console and requests that failed, over its lower part. */
-export function ErrorList({ thread, page }: { thread: string; page: PageState }) {
+export function ErrorList({ id, page }: { id: PageId; page: PageState }) {
   const { problems } = page;
   return (
     <section aria-label="Console" className="absolute inset-x-0 bottom-0 flex max-h-3/5 flex-col border-t bg-popover text-sm shadow-lg">
@@ -27,15 +27,15 @@ export function ErrorList({ thread, page }: { thread: string; page: PageState })
         </h3>
         {problems.length > 0 && (
           <>
-            <Button variant="ghost" size="xs" onClick={() => void pageOf(thread).clearProblems()}>
+            <Button variant="ghost" size="xs" onClick={() => void pageOf(pageRef(id)).clearProblems()}>
               Clear
             </Button>
-            <Button variant="outline" size="xs" onClick={() => send(thread, page, problems)}>
+            <Button variant="outline" size="xs" onClick={() => send(page, problems)}>
               Send to the agent
             </Button>
           </>
         )}
-        <Button variant="ghost" size="icon-xs" title="Close" onClick={() => setTools(thread, { errors: false })}>
+        <Button variant="ghost" size="icon-xs" title="Close" onClick={() => setTools(id, { errors: false })}>
           <XIcon />
         </Button>
       </header>
@@ -61,7 +61,7 @@ export function ErrorList({ thread, page }: { thread: string; page: PageState })
                 size="icon-xs"
                 title="Send this one to the agent"
                 className="opacity-0 group-hover/problem:opacity-100 focus-visible:opacity-100"
-                onClick={() => send(thread, page, [problem])}
+                onClick={() => send(page, [problem])}
               >
                 <CornerDownLeftIcon />
               </Button>

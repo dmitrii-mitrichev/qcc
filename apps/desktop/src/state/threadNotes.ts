@@ -207,6 +207,16 @@ export function deleteNote(threadId: string, id: string): void {
   });
 }
 
+/** By thread, the tab of the last card on a page in the user's last message; null when it had none. */
+const sentPages = new Map<string, string | null>();
+
+export const sentPage = (threadId: string): string | null => sentPages.get(threadId) ?? null;
+
+/** Said before the message goes out: the agent may act on it before the daemon has answered. */
+export function sendsCards(threadId: string, cards: readonly Note[]): void {
+  sentPages.set(threadId, cards.findLast((card) => card.page?.tab !== undefined)?.page?.tab ?? null);
+}
+
 /** `taken` went with a message; a card added while it was sending stays. */
 export function clearNotes(threadId: string, taken: readonly Note[]): void {
   if (taken.length === 0) return;
