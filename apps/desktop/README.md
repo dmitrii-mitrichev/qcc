@@ -387,8 +387,8 @@ shows the one that is there. The strip (`shell/PanelStrip.tsx`) has the pinned b
 tabs, the "+" menu and the button that expands the panel. A tab is closed by its cross, the middle
 button, `Ctrl+W` (`modules/tabs`) or its right-click menu, and dragged to another place; the strip
 scrolls sideways, and the pinned part stays in view. A block of the layout opens as a tab of the kind
-`block` with its id as the key (`blockTab`); a page of the browser is of the kind `page`, for now
-always with the key `ONLY_PAGE`. A module draws a kind of its own:
+`block` with its id as the key (`blockTab`); a page of the browser is of the kind `page` with its number
+as the key (`pageTab`). A module draws a kind of its own:
 
 ```tsx
 ui.tabKind<{ path: string; line?: number }>({
@@ -401,8 +401,8 @@ ui.tabKind<{ path: string; line?: number }>({
 });
 ```
 
-`useTitle` stands in for `title` where the name changes while the tab is open, `useBadge` puts a dot or
-a count on it, `hidden` keeps the tab out of the strip while its content stands elsewhere,
+`useTitle` and `useHint` stand in for `title` and `hint` where they change while the tab is open,
+`useBadge` puts a dot or a count on it, `hidden` keeps the tab out of the strip while its content stands elsewhere,
 and any module opens one without knowing who draws it:
 `ui.openTab(thread.id, { kind: "file", params: { path, line } })`. It says whether the
 kind is drawn at all, goes to the thread and shows its panel unless `{ select: false }`, and on a key
@@ -423,7 +423,7 @@ tabs kept (`qcc.thread-tabs`, the section shown, the pages); it runs once, when 
 The panel shows a tab, a pinned block or, with neither, its first page (`shell/PanelStart.tsx`): what
 there is in the thread and what can be opened. `ui/panel.ts` works out what the strip and the menu
 hold; `state/panelMenu.ts` gives the letters: a block's own (`menu.letter`) first, then for the others
-the first letter of the title if it is free. A block with `menu.linked` is reached from elsewhere (Context from the
+the first letter of the title if it is free. `menu.tab` says which tab an entry opens, a new one if it likes. A block with `menu.linked` is reached from elsewhere (Context from the
 summary), so the menu offers it only when the user placed it in the panel.
 
 `useGlance` is how the summary and the first page speak of a block without knowing it: a line for the
@@ -716,22 +716,38 @@ is how contributions that arrive at runtime stay current.
 
 ### In-app browser
 
-`modules/browser` shows a page beside a thread in a `<webview>`. `researches/in-app-browser.md`
+`modules/browser` shows the pages beside a thread, each in a `<webview>`. `researches/in-app-browser.md`
 (Russian) says why that and not `WebContentsView`, and what was measured.
 
 An element moved in the document loads its page again. So the `<webview>`s stand in a layer of the
-window (`PageLayer`, `ui.layer`) and never move; the page's tab draws only the bar and an empty place with
-a CSS `anchor-name`, and the layer puts the page of the thread shown there with anchor positioning,
+window (`PageLayer`, `ui.layer`) and never move; a page's tab draws only the bar and an empty place with
+a CSS `anchor-name`, and the layer puts the page shown there with anchor positioning,
 in the same frame as the panel's edge moves. An anchor in a portal drawn after the layer would not be
 found, so beside the composer the block is a chip that expands the page instead of a popover. The
 page's own size is laid out in full and scaled with `transform`. Pages keep their order in the
 document as others come and go.
 
-The page is a tab of the kind `page`. A page the agent opens makes the tab without showing it. Closing
-the tab unloads the page and tells the main process (`browser_close`): the agent's command that runs on
-it ends at once with the reason, and its later ones in the turn are refused until it opens a page
-itself. Where the user has placed the browser's block in another slot, it stands there and the tab is
-hidden.
+A page is a thread and a number (`PageRef`; the window's maps go by `PageId`, both in one string). The
+window gives the numbers out (`nextId` in `pages.ts`) and never one twice, as agents call tabs by them.
+The tabs of the kind `page` say which pages a thread has and in what order; what else is kept of each
+(address, sizes, scheme, who opened it) is in `qcc.browser-pages`. Before there were several, a thread's
+page was its whole entry there: `parsePages` makes it page 1, which is the key its tab always had. A page
+the agent opens makes the tab without showing it. Closing a tab unloads the page and tells the main
+process (`browser_close`): the agent's command that runs on it ends at once with the reason, and its
+later ones in the turn are refused until it opens a page or goes to another tab. Where the user has
+placed the browser's block in another slot, it stands there and shows one page (`currentPage`); the tabs
+are kept but hidden, and the ⋮ menu lists the pages.
+
+An element begins at `about:blank`, whoever opened it. At `did-attach` it cannot name its web contents yet
+and `getWebContentsId` throws, as it does once the element is out of the document; `dom-ready` comes at
+once for a blank page, however long the real one takes. Then it is bound and led to its address.
+
+**What a page opens** is decided in the main process (`electron/openings.cts`, `Guests.opens`), where one
+press of the user or the agent is good for one opening. A link or a plain `window.open` becomes a tab:
+the window is asked for one more page. What needs its opener becomes a `BrowserWindow` made of the web
+contents Chromium created for it: a `<webview>` cannot take these. It gets the locked preferences and the
+session of its opener, is a `Guest` like any other before anything is loaded in it, and has a tab that
+stands for it (`apart`), whose panel says where the page is. It closes with its opener or its tab.
 
 Out of view a page has `visibility: hidden` and its last size: it is not laid out anew, costs no
 frames, and cannot be captured. To capture one, draw it as `1px` by `1px` with `overflow: hidden`
@@ -749,9 +765,10 @@ hidden page drawn as `1px` by `1px` needs the same.
 | `state/browser.ts` | the rules: addresses, sizes and fitting, which pages stay loaded, what a thread mentioned, where the note stands |
 | `modules/browser/pages.ts` | which pages are loaded, where the one shown stands, what is open over it, what is saved |
 | `modules/browser/capture.ts` | pictures of a page at its own size, however small the panel draws it |
-| `api/browser.ts` | `pageOf(thread)`: `load`, `go`, `find`, `inspect`, `capture`, …; nothing else talks to a page, so what stands behind it can be replaced |
+| `api/browser.ts` | `pageOf(page)`: `load`, `go`, `find`, `inspect`, `capture`, …; nothing else talks to a page, so what stands behind it can be replaced |
 | `modules/browser/profiles.tsx`, `BrowserSettings.tsx`, `ImportDialog.tsx` | the profile in the address field, the settings tab, the import; their words are in `state/browserProfiles.ts` |
-| `electron/guests.cts` | the other side of it: `Guests.of(thread)` has the page's `webContents` |
+| `electron/guests.cts` | the other side of it: `Guests.of(page)` has the page's `webContents` |
+| `electron/openings.cts` | what a page may open: a tab, a window or nothing |
 
 The main process tells the state of each page (`browser-page`): address, title, history, failure,
 problems. When a loopback server refuses the connection, it asks the port every second and
@@ -772,8 +789,8 @@ the partition it always gave: the user's sign-ins are in it.
 
 The main process keeps profiles and choices and tells the window of every change
 (`browser-profiles`). An element keeps its partition for good, so `followProfiles` (`pages.ts`) makes the
-page of a thread anew when its jar is another. The main process does not wait for that:
-`Guests.at(thread, jar)` finds a page only with the session of the jar that is asked for, so no agent's
+pages of a thread anew when its jar is another: the one in view at once, the others when they are shown.
+The main process does not wait for that: `Guests.at(page, jar)` finds a page only with the session of the jar that is asked for, so no agent's
 command reaches the old page in between.
 
 A deleted profile is erased at once; its folder in `Partitions` can only be deleted while no session
@@ -807,8 +824,16 @@ the commands do.
 The main process does the work by itself (`Agents` in `agent.cts`). It asks the window (`browser-ask`,
 served by `modules/browser/agent.ts`) only for what only the window can do: make the `<webview>`, draw
 a hidden one, take a picture, set the size, and keep the focus where the user has it. It tells the
-window who has the page, where the pointer is and what is asked (`browser-agent`), from which
+window who has which page, where the pointer is and what is asked (`browser-agent`), from which
 `AgentOverlay`, `SiteQuestion` and the badges are drawn.
+
+- **Tabs.** A thread's `Session` has the tab commands are for (`current`) and a `Tab` for each page the
+  agent has had to do with: who has it, its refs, what it wanted to do. `pick` chooses the first one of a
+  turn, `goTo` changes it, `done` forgets it. A tab the agent leaves for another within the turn is no
+  longer held, so the user can use it, but still watched (`leave`): a window the agent works in could
+  lead its opener anywhere. The user's first press or key there ends that. What a click opens is told to
+  the holder of the page (`Holder.opens`) and dealt with in `settle`: the site is asked about before
+  anything is loaded, and the answer names the tab.
 
 - **Sites.** `permit` is asked before a page is loaded, before it is read or changed, and once more
   before the answer goes out. While the agent has the page, `will-frame-navigate` and `will-redirect`
@@ -823,8 +848,11 @@ window who has the page, where the pointer is and what is asked (`browser-agent`
   widget that has the window's focus, which is the message box, so they go through the guest's
   `sendInputEvent` and `insertText`. Both are trusted events. `select` and date fields are set by
   script. A press moves the focus into the page for a few milliseconds; `borrowFocus` hands what the
-  user types meanwhile back to the window.
-- **Refs** belong to DOM nodes (`backendNodeId`), are never given out twice, and end with the document.
+  user types meanwhile back to where they type, the window or another page. From page to page the focus
+  goes back only by way of an element of the window (`focusThroughWindow` in `agent.ts`), and a key
+  pressed in that moment is passed on to the page.
+- **Refs** belong to DOM nodes (`backendNodeId`), are never given out twice in a thread, so that one of
+  another tab is known for what it is, and end with the document.
 - **Text of the page** goes in fields of its own (`page`, `element`, `content`); `message` holds only
   our words. The CLI prints the former between marks with a random number the page cannot know.
 - A command from outside a turn has no `browser.done`, so the page is let go 10 seconds after it.
@@ -835,8 +863,9 @@ window who has the page, where the pointer is and what is asked (`browser-agent`
 sandbox and context isolation on, no Node, no preload, no `webviewTag`. Each project and each named
 profile has a partition of its own (`persist:qcc-browser-…`). What Electron allows by default is refused for each such session,
 as a new session has none of the app's handlers: every permission but `clipboard-sanitized-write`,
-navigation to anything but `http`, `https` and `about:blank` (redirects included), new windows (the
-address opens in the same page), downloads without a click. The schemes `qcc-app` and `qcc-plugin` are
+navigation to anything but `http`, `https` and `about:blank` (redirects included), tabs and windows
+without a press, more than four windows of a thread, downloads without a click. A window a page opens
+has the same preferences, session and guards, and nothing it asked for but its size. The schemes `qcc-app` and `qcc-plugin` are
 served to the app's session only, and commands are answered only to the app's own page. The rules are
 in `policy.cts`, with tests. What a page says of itself (names, text, errors) is cut where it is read
 and quoted in the message (`noteMarkdown`), so that it can neither end the quote nor write markdown.

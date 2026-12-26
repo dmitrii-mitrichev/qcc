@@ -736,7 +736,7 @@ thread header shows and hides it. Its strip has, from the left:
   one, and shows the panel if it was hidden. The tab shown closes with its cross or `Ctrl+W`, any tab
   with the middle mouse button; the right-click menu has Close, Close others and Close all. Drag a tab
   to move it. When the tabs no longer fit, the strip scrolls sideways;
-- **+**, with everything the panel can open: **Page** `B`, **Files** `F`, **Changes** `D`,
+- **+**, with everything the panel can open: **Page** `B` (one more page of the [browser](#browser)), **Files** `F`, **Changes** `D`,
   **Agents** `A` (in a thread that has started some), and plugins' sections such as **Merge
   requests** `M`. The letters work while the menu is open; a plugin's section gets the first letter of
   its title if nothing else has it. Beside some of them is what the app knows already: how many files
@@ -824,16 +824,34 @@ side panel in Settings → Layout.
 
 ### Browser
 
-A page beside the chat, one per thread: open the agent's dev server, look at what it made, point at
-an element and say what is wrong with it. It is a tab of the [side panel](#side-panel) named by its
-address; like every block, it can be moved over the conversation, above the composer or beside it (see
-[Block layout](#block-layout)). Closing the tab unloads the page. If an agent was at work on it, its
-command ends at once with the reason, and so do the next ones of that turn until it opens a page again.
+Pages beside the chat: open the agent's dev server, look at what it made, point at an element and say
+what is wrong with it. A thread may have several, each a tab of the [side panel](#side-panel) named by
+its address: by the host, and where two have the same one, by the path or the title too; the tooltip has
+the whole address. Each has a size, a scale and a color scheme of its own; the
+[profile](#browser-profiles) is the same for all pages of a thread.
+
+- **One more page**: **+** → **Page**, or a link with the middle mouse button or `Ctrl`/`Cmd`+click
+  (behind the one you are on), or one the site itself opens in a new tab (`target=_blank`,
+  `window.open`). A plain link stays in its tab.
+- **A window**: what a site opens to go on speaking with it, such as "Sign in with Google", gets a
+  small window of its own with the same profile. When you are done it closes itself, and the page
+  that opened it goes on. Its tab says so and brings the window to the front; closing the tab or the
+  page that opened it closes the window. See [below](#windows-of-their-own) for which these are.
+- A click or a key press opens one tab or window, and a site can open none by itself. A thread has
+  at most four windows; sites and agents open tabs up to 20.
+
+Closing a tab unloads its page. If an agent was at work on it, its command ends at once with the reason,
+and so do the next ones of that turn until it opens a page or goes to another tab; the other tabs live on.
+
+Like every block, the browser can be moved over the conversation, above the composer or beside it (see
+[Block layout](#block-layout)). It then shows one page at a time without tabs, and its ⋮ menu has the
+others.
 
 A click on a link to this computer in the timeline (`localhost`, `127.0.0.1`, `[::1]`,
-`*.localhost`) opens it there; other links open in the system browser. Settings → Browser makes that
+`*.localhost`) shows the tab that has this address, or opens one; other links open in the system browser. Settings → Browser makes that
 all links or none. The right-click menu of a link has the other way for both. If you hide the block,
-every link goes to the system browser. While a thread has no page, the tab lists the local addresses its messages and commands named.
+every link goes to the system browser. A tab without a page lists the local addresses the thread's
+messages and commands named.
 
 The address field takes an address with or without a scheme (`http` is added for this computer,
 `https` for the rest) or a port alone (`:5173`). The page is laid out for the size you choose and
@@ -851,7 +869,7 @@ the [profile](#browser-profiles) the page has).
 **Pick an element** marks what is under the pointer with its name and size. A click opens a note:
 Enter adds it to the message as a card, next to the [notes on replies](#replies-and-notes), and you
 can pick the next one; the wheel scrolls the page meanwhile, `Esc` stops. The agent gets the page's
-address, a CSS selector, the element's text, size and main styles, its picture as an attachment and
+address and the number of its tab, a CSS selector, the element's text, size and main styles, its picture as an attachment and
 your note; of a field it gets the placeholder, never what you typed. When a development build says which file the element is written in (React, Vue, Svelte)
 and that file is in the thread's directory, the card and the message name it. The camera button
 attaches a picture of what is in view. The console button counts the page's console errors and failed
@@ -867,18 +885,31 @@ While the focus is in the browser, `Ctrl+L` goes to the address, `Ctrl+R` or `F5
 The window's own shortcuts (`Ctrl+B`, `Ctrl+K`…) work from the page too, so a page does not get
 those keys.
 
-A page is not loaded again when you switch tabs or threads, hide the panel or expand it; only
-closing its tab lets go of it. The four
-shown last stay loaded out of view; an older one is let go and is loaded from its address when you
-come back. The address, size and color scheme of each thread survive a restart.
+A page is not loaded again when you switch tabs or threads, move its tab, hide the panel or expand it.
+Of all threads together, the six pages shown last stay loaded out of view; an older one is let go and is
+loaded from its address when you come back. One an agent is at work on stays, and so do a window and the
+pages of its thread. The tabs of a thread, their order and the address, size and color scheme of each
+survive a restart; windows do not.
 
 A page is a stranger to qcc: it runs in a sandbox, cannot reach the app, the daemon or your files,
 and is refused the camera, the microphone, notifications and the rest; it may only put text on the
-clipboard. A link that would open a new window opens in the same page. A download asks where to
-save the file.
+clipboard. That holds for windows of their own as well. A download asks where to save the file.
 
 The browser is part of the desktop app only: in a [remote browser](remote-access.md) there is no
 such block, and links open in a new tab as before.
+
+#### Windows of their own
+
+A page and the one that opened it can speak with each other only if Chromium has made the second for the
+first, and a tab beside the chat is not made that way. So qcc goes by what the site asks for:
+
+- `window.open` with a size, a `popup` or a name, or an empty one that the script fills, is a window:
+  sign-ins open theirs like that. `window.opener`, `postMessage` and `window.close()` work there.
+- A link with `target=_blank` and a plain `window.open(address)` cannot be told apart. They are tabs:
+  the page does not know who opened it, and the script gets `null`, as from a blocked popup. A
+  sign-in that is written so does not get its answer; open it in the system browser.
+
+The window's title begins with the host it is at.
 
 #### Browser profiles
 
@@ -891,14 +922,15 @@ their pages, or [imported](#importing-sign-ins-from-your-browser) ones.
 The mark at the left of the address field says which profile the page has: an icon for the separate
 cookies of the project, a color and a name for a profile of your own. A click on it opens a menu:
 
-- choose the profile of **this thread's page**;
+- choose the profile of **this thread's pages**;
 - **Use** *name* **for all of** *project*: for its threads that have not chosen their own, those to come
   included;
 - **Manage profiles…** opens Settings → Browser.
 
 A thread uses the profile chosen for it, else its project's, else the default one. A thread an agent
-started does not take over the choice of the thread it came from. Choosing another profile loads the
-page anew at the same address; if an agent had the page, you have it then.
+started does not take over the choice of the thread it came from. Choosing another profile loads all
+pages of the thread anew at the same addresses and closes their windows; if an agent had a page, you
+have it then.
 
 The ⋮ menu of a profile in Settings makes it the default, renames it, imports into it again, clears
 its data or deletes it. Deleting erases its cookies and site data and what you allowed agents with it;
@@ -935,25 +967,42 @@ they are kept as in any browser, in the app's own folder.
 
 #### Agents in the browser
 
-An agent can use the page of its thread too: open the dev server after a change, read the page, click,
+An agent can use the pages of its thread too: open the dev server after a change, read the page, click,
 type and look at a screenshot. It does so with [`qcc browser`](cli.md#qcc-browser), which the bundled
-`qcc-browser` skill explains to every agent; you can run the same commands with `--thread`. The page is
-the one you see, with the same address, size and sign-ins. In the timeline its commands read as steps,
+`qcc-browser` skill explains to every agent; you can run the same commands with `--thread`. The pages are
+the ones you see, with the same address, size and sign-ins. In the timeline its commands read as steps,
 such as **Page** *clicked “New invoice”*, with the screenshots under them; a click on a step shows the
-command.
+command. In a thread with several tabs a step names its own: **Page in tab 2**.
 
-While the agent uses the page, a frame stands around it, a pointer shows where the agent clicks, and a
-line at the bottom says who has the page. The Browser tab has a dot, and the thread a globe in the
-sidebar. The agent never switches your tab, panel or thread and does not take the focus: a page you do
+The agent works in one tab at a time, and the others are yours meanwhile: you can type in one while it
+clicks in another.
+
+- It opens an address in a tab of its own, behind the one you are on, and goes on in that tab from
+  address to address. A page that is open at the address already it takes as it is, yours too, without
+  loading it again. Two addresses are of the same page if they differ only in a slash at the end or in
+  the part after `#`, unless that is a route such as `#/invoices`. It never leads a tab of yours
+  elsewhere by `open`. A tab you send to an address from its address field is yours from then on.
+- Without having opened or chosen a tab in a turn, it begins with the page of the card in your last
+  message, else with the one you look at or did last.
+- It can list the thread's tabs, go to another, open one more, and close those it has opened, but not
+  the one you are looking at. Of a page on a site you have not allowed it learns only that it is on
+  another site.
+- What its click opens is its own too and stays behind; a window stays hidden until you press
+  **Show the window** in its tab.
+
+While the agent uses a page, a frame stands around it, a pointer shows where the agent clicks, and a
+line at the bottom says who has the page. Its tab has a dot, hollow while you have the page in place of
+the agent, and the thread has a globe in the sidebar. The agent never switches your tab, panel or thread and does not take the focus: a page you do
 not look at is loaded and photographed out of view, also with the window minimized. The app has to be
 open, though; without it `qcc browser` says so.
 
-Your clicks do not reach the page meanwhile, so that the two of you do not fight over it. **Take over**
+Your clicks do not reach that page meanwhile, so that the two of you do not fight over it. **Take over**
 gives it to you: the agent's command stops, and those that would change the page fail with "the user
 took over the page", while reading it still works. Going to another address, back or reloading from the
-bar takes over as well.
+bar takes over as well. This is about the one tab: the agent may go on in another, but opening the same
+address once more is refused too.
 
-**Hand back** returns the page to the agent and tells it so. In the field beside the button you can
+**Hand back** returns the page to the agent and tells it so, with the number of the tab. In the field beside the button you can
 write what you did, such as "signed in, open the invoices"; `Enter` or the button sends it, and the
 field may stay empty. The agent gets it as a message from you: steered into the running turn, queued
 behind it for an agent that cannot take a message mid-turn, or as the start of a new one. With your
@@ -962,7 +1011,8 @@ from what to what, without the query and the fragment, and naming no site the ag
 Nothing of what you typed or clicked is told, and handing back allows no site. In the timeline the
 message shows your words under **Page handed back**, which unfolds into the rest.
 
-The page stays yours past the end of the agent's turn, with **Hand back**, in two cases:
+At the end of a turn the agent lets go of its page, and all tabs stay. One you took over stays yours past
+the end of the turn, with **Hand back**, in two cases:
 
 - your taking over got in the agent's way: a command was refused or cut short, or the agent was told
   that it has not the page;
@@ -983,19 +1033,19 @@ or a reload of its window.
 
 Pages of this computer (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are free for agents. For any
 other site a card over the message box asks you first, whether the agent named the address, a page
-redirected or linked there, or you had opened it yourself:
+redirected or linked there or opens it in a new tab or a window, or you had opened it yourself:
 
 - **Allow in this thread** lasts until the app closes;
 - **Always in** *project* is kept for all threads of the project, or of the folder without one, as long
   as they use the same profile;
 - **Deny** holds until the agent's turn ends.
 
-What you allow holds for the profile the page has: in another one, with other sign-ins, you are asked
+What you allow holds for all tabs of the thread and for the profile they have: in another one, with other sign-ins, you are asked
 again. The card says whether the profile has cookies of the site: if you are signed in there, the
 agent acts as you. A site is a scheme, a host and a port; `http` also covers `https` of the same host.
 The command waits for your answer, up to 100 seconds unless the agent chose another limit, and then
 tells the agent that there is none; the card stays, and an answer given later counts for the next try.
-**Sites agents may use** in the ⋮ menu lists what is allowed for the page and takes it back;
+**Sites agents may use** in the ⋮ menu lists what is allowed for the thread and takes it back;
 Settings → Browser lists the sites you always allow in every project. If you hide the
 **Site permission** block, nobody asks you and other sites stay closed to agents.
 
@@ -1013,6 +1063,8 @@ Know the limits of this:
   runs as you can edit the app's files, where the answers and profiles are kept
   (`browser-permissions.json` and `browser-profiles.json` in the app's folder). No command or call of
   the daemon gives a permission, chooses a profile, changes its rule or starts an import.
+- A page the agent has used in a turn cannot be led to another site by itself, by a redirect or by a
+  window it opened, until the turn ends or you do something in it. Your own pages go where they like.
 - Permission is for the page, not for what is embedded in it: a frame of another site is left out of
   snapshots but is visible in a screenshot.
 - Snapshots say whether a field is filled, never with what. `qcc browser eval` runs the agent's own
