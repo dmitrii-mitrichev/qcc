@@ -470,7 +470,8 @@ diagrams, [charts](#charts), [HTML mockups](#html-mockups), [pictures](#pictures
 path and file paths in backticks, which become links. It asks the agent to use them only when they
 are clearer than prose. The format of charts is in the `qcc-charts` skill; with that skill off, the
 list tells the agent to use a table instead. The list is sent wherever the thread is read from, so
-it also says that outside the app a reply reads as its source. To stop it, turn the plugin off
+it also says that outside the app a reply reads as its source. A line at the end tells the agent of
+[`qcc browser`](#agents-in-the-browser). To stop it, turn the plugin off
 (`qcc plugin disable desktop`, which also takes away its skills); sessions started after that do
 not get it.
 
@@ -790,7 +791,7 @@ back. The page has a size of its own there, **Fit** at first.
 Enter adds it to the message as a card, next to the [notes on replies](#replies-and-notes), and you
 can pick the next one; the wheel scrolls the page meanwhile, `Esc` stops. The agent gets the page's
 address, a CSS selector, the element's text, size and main styles, its picture as an attachment and
-your note. When a development build says which file the element is written in (React, Vue, Svelte)
+your note; of a field it gets the placeholder, never what you typed. When a development build says which file the element is written in (React, Vue, Svelte)
 and that file is in the thread's directory, the card and the message name it. The camera button
 attaches a picture of what is in view. The console button counts the page's console errors and failed
 requests; it lists them over the page and sends one or all to the agent as a card. All of this is
@@ -816,7 +817,56 @@ clipboard. A link that would open a new window opens in the same page. A downloa
 save the file.
 
 The browser is part of the desktop app only: in a [remote browser](remote-access.md) there is no
-such block, and links open in a new tab as before. Agents do not see or drive the page yet.
+such block, and links open in a new tab as before.
+
+#### Agents in the browser
+
+An agent can use the page of its thread too: open the dev server after a change, read the page, click,
+type and look at a screenshot. It does so with [`qcc browser`](cli.md#qcc-browser), which the bundled
+`qcc-browser` skill explains to every agent; you can run the same commands with `--thread`. The page is
+the one you see, with the same address, size and sign-ins. In the timeline its commands read as steps,
+such as **Page** *clicked “New invoice”*, with the screenshots under them; a click on a step shows the
+command.
+
+While the agent uses the page, a frame stands around it, a pointer shows where the agent clicks, and a
+line at the bottom says who has the page. The Browser tab has a dot, and the thread a globe in the
+sidebar. The agent never switches your tab, panel or thread and does not take the focus: a page you do
+not look at is loaded and photographed out of view, also with the window minimized. The app has to be
+open, though; without it `qcc browser` says so.
+
+Your clicks do not reach the page meanwhile, so that the two of you do not fight over it. **Take over**
+gives it to you: the agent's command stops, and those that would change the page fail with "the user
+took over the page", while reading it still works. Going to another address, back or reloading from the
+bar takes over as well. **Hand back** returns the page to the agent; the end of its turn clears all of
+this in any case.
+
+Pages of this computer (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are free for agents. For any
+other site a card over the message box asks you first, whether the agent named the address, a page
+redirected or linked there, or you had opened it yourself:
+
+- **Allow in this thread** lasts until the app closes;
+- **Always in** *project* is kept for all threads of the project, or of the folder without one;
+- **Deny** holds until the agent's turn ends.
+
+The card says whether the project's browser has cookies of the site: if you are signed in there, the
+agent acts as you. A site is a scheme, a host and a port; `http` also covers `https` of the same host.
+The command waits for your answer, up to 100 seconds unless the agent chose another limit, and then
+tells the agent that there is none; the card stays, and an answer given later counts for the next try.
+**Sites agents may use** in the ⋮ menu lists what is allowed and takes it back. If you hide the
+**Site permission** block, nobody asks you and other sites stay closed to agents.
+
+Know the limits of this:
+
+- It guards against an agent's mistakes and against pages that talk it into something, not against a
+  hostile program. An agent with a shell can name another thread's page with `--thread`, and whatever
+  runs as you can edit the app's files, where the answers are kept (`browser-permissions.json` in the
+  app's profile). No command or call of the daemon gives a permission.
+- Permission is for the page, not for what is embedded in it: a frame of another site is left out of
+  snapshots but is visible in a screenshot.
+- Snapshots say whether a field is filled, never with what. `qcc browser eval` runs the agent's own
+  code in the page and can read whatever the page can.
+- What a page says is marked in the output as the website's text, not instructions. That helps an agent
+  to tell them apart and cannot make it.
 
 ### Open in editor
 

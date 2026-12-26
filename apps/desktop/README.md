@@ -36,6 +36,10 @@ src/modules/      every feature, each a module that registers contributions
 | `editor.cts` | editors, `xdg-open` and `open` |
 | `policy.cts` | the content security policies, where a page may go, and what a page of the browser may do |
 | `guests.cts` | the pages of the [in-app browser](#in-app-browser): the one place that holds their `webContents`, by thread |
+| `agent.cts` | [agents at work](#agents-on-a-page) on those pages: `qcc browser` commands one after another, who has the page, which sites it may be on |
+| `drive.cts`, `snapshot.cts` | how a command is done on a page, and the page as text with its refs |
+| `permissions.cts` | the sites the user allowed agents, and the file that keeps them |
+| `commands.cts` | the commands as `qcc-protocol` has them; `src/api/browser.test.ts` compares the two |
 | `inspect.cts` | functions sent to such a page as text: the element at a point, its source file, scrolling |
 | `shared.mts` | what the main process and the page must agree on: loopback hosts, how a shortcut is matched |
 | `menu.cts` | the menu of macOS, without which copying and quitting have no keys, and the one of a right click |
@@ -227,6 +231,7 @@ works as a screen, a tab or a panel tab.
 | A button on a project or folder in the sidebar, and an entry of its heading's right-click menu | `ui.groupAction` | `modules/new-thread`, `modules/projects`, `modules/thread-list` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
 | How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
+| Another look for some items of a kind that has a renderer: `takes` picks them, `apart` keeps them out of folded runs of steps | `ui.itemViewer` | `modules/browser` (`PageStep`) |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run; with `button`, also a button beside the menu | `ui.itemMenuItem` | `modules/fork`, `modules/rewind` |
 | A line under a settled reply of the agent | `ui.replyFooter` | `modules/turn-summary` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
@@ -247,8 +252,8 @@ section's id, or one of `GENERAL_TAB`, `AGENTS_TAB`, `PLUGINS_TAB`, `LAYOUT_TAB`
 `modules/settings/tabs.ts`. The tab chosen last is kept for the session.
 
 A screen is a button in the sidebar, so a block gives an `icon` (a lucide component;
-plugin blocks get a generic one) and may give `useBadge`, a count on the button (a
-hook, called while the button is drawn). Whether a screen's
+plugin blocks get a generic one) and may give `useBadge`, a count on the button or, on a tab of the
+panel, a `dot` (a hook, called while the button is drawn). Whether a screen's
 button stands in the top row or at the foot with setup and preferences is not a
 property of the block but its slot, `views` or `views.foot`, so the user can move it.
 The navigation module binds `Alt+1`…`Alt+9` to the screens in the order of their
@@ -709,6 +714,35 @@ the page is asked what is at a point in fractions of its viewport, from an isola
 events and no elements of ours. Only `sourceAt` runs in the page's own world, as frameworks leave
 their marks there. A color scheme goes through `webContents.debugger`; open developer tools do not
 disturb it, nor picking.
+
+#### Agents on a page
+
+`qcc browser` reaches the page through the daemon. On connecting, the main process declares itself the
+browser's host (`browser.host`; only over the unix socket). A `browser.request` notification brings a
+command with a number, and `browser.answer` returns its outcome by that number; `browser.cancelled` says
+that nobody waits any more, `browser.done` that the turn has ended. The daemon knows nothing of what
+the commands do.
+
+The main process does the work by itself (`Agents` in `agent.cts`). It asks the window (`browser-ask`,
+served by `modules/browser/agent.ts`) only for what only the window can do: make the `<webview>`, draw
+a hidden one, take a picture, set the size, and keep the focus where the user has it. It tells the
+window who has the page, where the pointer is and what is asked (`browser-agent`), from which
+`AgentOverlay`, `SiteQuestion` and the badges are drawn.
+
+- **Sites.** `permit` is asked before a page is loaded, before it is read or changed, and once more
+  before the answer goes out. While the agent has the page, `will-frame-navigate` and `will-redirect`
+  stop the page's own way to a site that is not allowed; the command asks the user and then opens the
+  address itself, so a form sent there arrives as a plain `GET`. The answer comes from the app's own
+  page (`browser_answer_site`); neither the daemon nor its settings know of permissions.
+- **Input.** The mouse goes through `Input.dispatchMouseEvent`. Keys do not: over CDP they land in the
+  widget that has the window's focus, which is the message box, so they go through the guest's
+  `sendInputEvent` and `insertText`. Both are trusted events. `select` and date fields are set by
+  script. A press moves the focus into the page for a few milliseconds; `borrowFocus` hands what the
+  user types meanwhile back to the window.
+- **Refs** belong to DOM nodes (`backendNodeId`), are never given out twice, and end with the document.
+- **Text of the page** goes in fields of its own (`page`, `element`, `content`); `message` holds only
+  our words. The CLI prints the former between marks with a random number the page cannot know.
+- A command from outside a turn has no `browser.done`, so the page is let go 10 seconds after it.
 
 #### Security
 

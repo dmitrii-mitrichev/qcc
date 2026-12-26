@@ -158,7 +158,8 @@ that needs a value itself asks for it with the `secrets` import, below. `plugins
 same way: its `qcc-desktop` skill teaches agents to rearrange the app with
 [`qcc desktop`](desktop.md#settings-kept-by-the-daemon). It also offers `qcc-charts`, which tells
 them what the app draws from a reply: [charts](desktop.md#charts), Mermaid diagrams, HTML pages and
-pictures. With the `session-context` permission it also starts every session with a
+pictures, and `qcc-browser`, about [the page beside the thread](desktop.md#agents-in-the-browser).
+With the `session-context` permission it also starts every session with a
 [short list](desktop.md#what-agents-are-told) of what the timeline draws.
 `plugins/plugin-dev` offers `qcc-plugins`, a condensed version of this guide for agents: how to
 write, build, install, reload and check a third-party plugin, with the SDK taken from this
