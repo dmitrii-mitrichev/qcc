@@ -361,12 +361,14 @@ not in an agent's reply) has no number in the timeline and is otherwise the same
 
 With two cards or more, a menu over them picks their order:
 
-- **As in the reply** (the default): by where the quoted passages are in the thread.
+- **As in the reply** (the default): by where the quoted passages are in the thread. Offered with
+  two or more notes on the thread's replies; notes on a web page have no place there.
 - **As added**: the order you made them in.
 - **Custom**: your own. Drag a card by its handle, or press Alt+↑ or Alt+↓ on it, and the order
   becomes custom; a card made after that goes to the end.
 
-The numbers and the message that is sent follow the order of the cards.
+The numbers and the message that is sent follow the order of the cards. With only one order to pick,
+there is no menu.
 
 Cards are not sent by themselves: they go out with your next message, and you can send with
 nothing else typed (the button says how many there are, as in **Send · 3 notes**). Each card

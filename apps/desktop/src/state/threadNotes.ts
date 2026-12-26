@@ -15,6 +15,7 @@ import {
   addReply,
   arrangeNotes,
   editNote,
+  hasReplyOrder,
   keepSent,
   marksOn,
   moveNote,
@@ -50,6 +51,11 @@ function read(threadId: string): ThreadNotes {
   return threads.get(threadId) ?? EMPTY;
 }
 
+/** The chosen order, or as added while the notes have none in the reply. */
+export function orderOf({ order, notes }: Pick<ThreadNotes, "order" | "notes">): CardOrder {
+  return order === "reply" && !hasReplyOrder(notes) ? "added" : order;
+}
+
 function sameList(a: readonly Note[], b: readonly Note[]): boolean {
   return a.length === b.length && a.every((note, index) => note === b[index]);
 }
@@ -61,7 +67,7 @@ function write(threadId: string, change: (current: ThreadNotes) => ThreadNotes):
   if (next.notes.length === 0 && (next.manual.length > 0 || next.order === "custom")) {
     next = { ...next, manual: [], order: next.order === "custom" ? "reply" : next.order };
   }
-  const cards = arrangeNotes(next.notes, next.order, next.manual, positions.get(threadId) ?? NOWHERE);
+  const cards = arrangeNotes(next.notes, orderOf(next), next.manual, positions.get(threadId) ?? NOWHERE);
   if (!sameList(cards, current.cards)) next = { ...next, cards };
   if (next === current) return;
   threads.set(threadId, next);

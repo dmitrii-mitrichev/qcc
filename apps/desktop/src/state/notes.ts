@@ -180,6 +180,11 @@ export function removeNote(notes: readonly Note[], id: string): readonly Note[] 
 
 export type CardOrder = "reply" | "added" | "custom";
 
+/** The order of the reply says nothing of cards on a page: it takes two on the timeline to be one. */
+export function hasReplyOrder(notes: readonly Note[]): boolean {
+  return notes.filter((note) => !note.page).length > 1;
+}
+
 /** Where each timeline entry is, by its key. */
 export type EntryPositions = ReadonlyMap<string, number>;
 

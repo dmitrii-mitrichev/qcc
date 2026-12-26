@@ -9,10 +9,10 @@ import {
 } from "react";
 
 import { dataUrl } from "../../state/attachments";
-import { type CardOrder, type Note, dropIndex, excerpt } from "../../state/notes";
+import { type CardOrder, type Note, dropIndex, excerpt, hasReplyOrder } from "../../state/notes";
 import { showPicture } from "../../ui/kit";
 import { NumberBadge } from "./NumberBadge";
-import { deleteNote, moveCard, revealEntry, setCardOrder, takeFocus, useThreadNotes } from "../../state/threadNotes";
+import { deleteNote, moveCard, orderOf, revealEntry, setCardOrder, takeFocus, useThreadNotes } from "../../state/threadNotes";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -54,7 +54,9 @@ type Drag = {
 
 /** The cards of a thread's next message, inside the composer's frame. */
 export function ComposerCards({ threadId, field }: { threadId: string; field: CardField }) {
-  const { cards, order, manual, focus } = useThreadNotes(threadId);
+  const state = useThreadNotes(threadId);
+  const { cards, notes, manual, focus } = state;
+  const order = orderOf(state);
   const list = useRef<HTMLOListElement>(null);
   const inputs = useRef(new Map<string, HTMLTextAreaElement>());
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -135,12 +137,16 @@ export function ComposerCards({ threadId, field }: { threadId: string; field: Ca
     moveCard(threadId, id, to);
   };
 
-  const options: CardOrder[] = manual.length > 0 ? ["reply", "added", "custom"] : ["reply", "added"];
+  const options: CardOrder[] = [
+    ...(hasReplyOrder(notes) ? (["reply"] as const) : []),
+    "added",
+    ...(manual.length > 0 ? (["custom"] as const) : []),
+  ];
   return (
     <section aria-label="Notes" className="flex min-w-0 flex-col">
       <div className="flex min-h-10 items-center justify-between gap-2 border-b px-3.5 py-1.5 text-xs text-muted-foreground">
         <h3>{cards.length === 1 ? "1 note" : `${cards.length} notes`}</h3>
-        {cards.length > 1 && (
+        {cards.length > 1 && options.length > 1 && (
           <DropdownMenu>
             <DropdownMenuTrigger
               render={<Button type="button" variant="outline" size="xs" aria-label={`Order: ${ORDERS[order]}`} />}
