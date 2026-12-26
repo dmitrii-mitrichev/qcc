@@ -90,6 +90,8 @@ export const browser = {
   takeOver: (thread: string) => invoke<void>("browser_take_over", { thread }),
   /** Sends the thread a message that the page is the agent's again, with the user's `note`. */
   handBack: (thread: string, note: string) => invoke<void>("browser_hand_back", { thread, note }),
+  /** Lets the line under a page go, once nothing is written there (`PageAgent.dismissible`). */
+  dismiss: (thread: string) => invoke<void>("browser_dismiss", { thread }),
   answerSite: (thread: string, question: number, answer: SiteAnswer) =>
     invoke<void>("browser_answer_site", { thread, question, answer }),
   /** What agents may use with the thread's page as it is now. */

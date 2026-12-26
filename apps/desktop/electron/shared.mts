@@ -73,6 +73,12 @@ export function cookieJar(profile: string, project: string): string {
   return profile === EACH_PROJECT ? project : `own:${profile}`;
 }
 
+/**
+ * Whether the line under a page the user has may go: nothing of the agent's waits for it, and nothing
+ * is written there. Only the window can tell, as the text lives there.
+ */
+export const holdsNothing = (agent: { dismissible: boolean }, note: string): boolean => agent.dismissible && note.trim() === "";
+
 /** The first line of what qcc says in the message of a Hand back, which the timeline knows it by. */
 export const HANDED_BACK = "Page handed back";
 

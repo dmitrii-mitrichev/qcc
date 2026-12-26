@@ -8,7 +8,7 @@ import { type AgentPage, type Holder, Agents } from "./agent.cjs";
 import type { PageAgent, PageFailure } from "./bridge.cjs";
 import type { Command, Outcome } from "./commands.cjs";
 import { Permissions } from "./permissions.cjs";
-import { EACH_PROJECT } from "./shared.mjs";
+import { EACH_PROJECT, holdsNothing } from "./shared.mjs";
 
 const HOME = "http://localhost:5173/";
 const OUTSIDE = "https://gitlab.com/";
@@ -78,6 +78,8 @@ let made: string;
 /** The messages sent for the user, to thread t1. */
 let sent: string[];
 let sendFails: boolean;
+/** What is written in the window under the page of t1. */
+let note: string;
 const answers = new Map<number, Outcome>();
 let last = 0;
 
@@ -85,7 +87,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "qcc-agent-"));
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
   [page, known, state, cookies, profile, closed, made] = [null, "", null, false, EACH_PROJECT, {}, ""];
-  [sent, sendFails] = [[], false];
+  [sent, sendFails, note] = [[], false, ""];
   answers.clear();
   permissions = new Permissions(join(dir, "sites.json"));
   agents = new Agents({
@@ -100,7 +102,11 @@ beforeEach(() => {
       if (request.ask === "picture") return Promise.resolve({ mime: "image/png", data: "AAAA", width: 8, height: 6 });
       return Promise.resolve(null);
     },
-    tell: (agent) => (state = agent),
+    tell: (agent) => {
+      state = agent;
+      // As the window does (`setAgent`), at once.
+      if (holdsNothing(agent, note)) agents.dismiss(agent.thread);
+    },
     send: (thread, text) => {
       if (sendFails) return Promise.reject(new Error("the daemon said no"));
       expect(thread).toBe("t1");
@@ -649,5 +655,156 @@ describe("handing the page back", () => {
     sendFails = false;
     await handBack("hello");
     expect(sent).toHaveLength(1);
+  });
+});
+
+describe("a note being written under the page", () => {
+  const taken = async () => {
+    await run(open(HOME));
+    agents.takeOver("t1");
+  };
+  const handBack = async () => {
+    await agents.handBack("t1", note);
+    note = "";
+  };
+  /** The user erases the field and leaves it. */
+  const erase = () => {
+    note = "";
+    agents.dismiss("t1");
+  };
+  const waits = () => expect(state).toMatchObject({ control: "user", dismissible: true });
+  const released = () => expect(state!.control).toBeNull();
+
+  beforeEach(taken);
+
+  it("holds the page past the turn though the takeover was in nobody's way", async () => {
+    note = "signed in";
+    agents.done("t1");
+    waits();
+    await pass(600_000);
+    waits();
+    await handBack();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.endsWith("\n\n---\n\nsigned in")).toBe(true);
+    released();
+    expect(await run(press)).toBe("Pressed the key.");
+  });
+
+  it("holds nothing once erased, before the turn ends or after", async () => {
+    note = "x";
+    note = "";
+    agents.done("t1");
+    released();
+    await run(press);
+    agents.takeOver("t1");
+    note = "x";
+    agents.done("t1");
+    erase();
+    released();
+    await handBack();
+    expect(sent).toEqual([]);
+  });
+
+  it("is not held by blanks", () => {
+    note = "  ";
+    agents.done("t1");
+    released();
+  });
+
+  it("is kept when a command from outside a turn would let go after a while", async () => {
+    await agents.handBack("t1", "");
+    agents.done("t1");
+    await run(press, { inTurn: false });
+    agents.takeOver("t1");
+    await run({ do: "console" }, { inTurn: false });
+    note = "typing";
+    await pass(60_000);
+    waits();
+    erase();
+    released();
+  });
+
+  it("is kept when the wait for an answer about a site runs out", async () => {
+    await run({ do: "console" });
+    page!.leadTo(OUTSIDE);
+    send({ do: "console" }, { inTurn: false, timeout: 3000 });
+    await pass(3000);
+    expect(state).toMatchObject({ control: "user", dismissible: false });
+    note = "typing";
+    await pass(300_000);
+    waits();
+    expect(state!.question).toBeNull();
+  });
+
+  it("is kept when the user writes to the thread, though the page waits for them no longer", async () => {
+    await run(press);
+    note = "typing";
+    agents.done("t1");
+    expect(state).toMatchObject({ control: "user", dismissible: false });
+    agents.userWrote("t1");
+    waits();
+    erase();
+    released();
+  });
+
+  it("stays when a later turn is refused, and dismissing is no longer taken", async () => {
+    note = "typing";
+    agents.done("t1");
+    waits();
+    expect(await run(press)).toMatch(/^the user took over/);
+    expect(state).toMatchObject({ control: "user", dismissible: false });
+    note = "";
+    agents.dismiss("t1");
+    expect(state).toMatchObject({ control: "user", dismissible: false });
+  });
+
+  it("is not dismissed while the agent asks about a site", async () => {
+    note = "typing";
+    agents.done("t1");
+    page!.leadTo(OUTSIDE);
+    send({ do: "console" });
+    await pass();
+    expect(state).toMatchObject({ control: "user", dismissible: false });
+    agents.dismiss("t1");
+    expect(state!.question).not.toBeNull();
+  });
+
+  it("is kept through a switch of profile, a page let go and a daemon that is gone", async () => {
+    await run(press);
+    note = "typing";
+    agents.done("t1");
+    profile = "aa";
+    agents.profilesChanged();
+    waits();
+    page = null;
+    agents.gone("t1", 7);
+    waits();
+    agents.reset();
+    waits();
+    await handBack();
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("typing");
+  });
+
+  it("is kept when the daemon goes in the middle of a turn", () => {
+    note = "typing";
+    agents.reset();
+    waits();
+  });
+
+  it("goes with a profile closed to agents, and with an archived thread", async () => {
+    note = "typing";
+    agents.done("t1");
+    closed = { "": "turned off" };
+    agents.profilesChanged();
+    released();
+    closed = {};
+    note = "";
+    await run(press);
+    agents.takeOver("t1");
+    note = "typing";
+    agents.done("t1");
+    agents.archived("t1");
+    released();
   });
 });

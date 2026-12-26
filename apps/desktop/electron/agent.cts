@@ -90,7 +90,10 @@ const ARCHIVED = "the thread was archived";
 type Taken = {
   /** Where it was when they got it; empty if the thread had no page yet. */
   url: string;
-  /** A command of the agent's was refused or cut short, or it was told that it has not the page. */
+  /**
+   * A command of the agent's was refused or cut short, or it was told that it has not the page: the
+   * page waits for the user. Not so any more once what kept the agent from it has lost its meaning.
+   */
   hindered: boolean;
   /** The turn is over, and the page waits for the user to hand it back. */
   ended: boolean;
@@ -164,8 +167,13 @@ export class Agents {
     this.around.tell(this.state(session));
   }
 
-  private state({ thread, control, cursor, presses, question }: Session): PageAgent {
-    return { thread, control, cursor, presses, question };
+  private state(session: Session): PageAgent {
+    const { thread, control, cursor, presses, question } = session;
+    return { thread, control, cursor, presses, question, dismissible: this.dismissible(session) };
+  }
+
+  private dismissible({ control, taken, question }: Session): boolean {
+    return control === "user" && taken?.ended === true && !taken.hindered && question === null;
   }
 
   /** For a window that has just opened. */
@@ -207,23 +215,19 @@ export class Agents {
     stop?.abort("nobody waits for this");
   }
 
-  /**
-   * The agent's turn is over: the page is the user's again. If they took it and that got in the
-   * agent's way, it stays theirs until they hand it back, so that the agent can go on then.
-   */
+  /** The agent's turn is over: the page is the user's again. */
   done(thread: string): void {
     const session = this.sessions.get(thread);
     if (!session) return;
     session.turns++;
     session.running?.stop.abort(ENDED);
-    if (session.control === "user" && session.taken?.hindered) this.keep(session, session.taken);
-    else this.release(session);
+    this.lapse(session);
   }
 
   /** The daemon is gone, and with it everyone who asked. */
   reset(): void {
     for (const request of [...this.requests.keys()]) this.cancelled(request);
-    for (const session of this.sessions.values()) this.release(session);
+    for (const session of this.sessions.values()) this.lapse(session);
   }
 
   // ----- what the user does -----
@@ -275,12 +279,22 @@ export class Agents {
   }
 
   /**
-   * The user has written to the thread from this window. A page that waited for them after a turn is
-   * no longer held back: the next turn is theirs, and may need it.
+   * The user has written to the thread from this window. A page that waited for them after a turn
+   * waits no longer, as the next turn is theirs and may need it; what they have begun to write to go
+   * with handing it back stays.
    */
   userWrote(thread: string): void {
     const session = this.sessions.get(thread);
-    if (session?.taken?.ended) this.release(session);
+    if (session?.taken?.ended) this.unhinder(session, session.taken);
+  }
+
+  /** The window has nothing written under a page that nothing else holds. */
+  dismiss(thread: string): void {
+    const session = this.sessions.get(thread);
+    if (!session) return;
+    if (this.dismissible(session)) this.release(session);
+    // The window has taken the line away already: it is told that it stays.
+    else if (session.taken) this.tell(session);
   }
 
   archived(thread: string): void {
@@ -335,10 +349,9 @@ export class Agents {
       const profile = this.around.profileOf(place.thread, place.project);
       const closed = this.around.closed(profile);
       if (profile !== place.profile) {
-        // What waited for the user was about the page of the old cookies.
-        const waited = session.taken?.ended === true;
         this.switched(session, { ...place, profile });
-        if (waited) this.release(session);
+        // What the agent was kept from after its turn was the page of the old cookies.
+        if (session.taken?.ended) this.unhinder(session, session.taken);
       }
       if (closed === null) continue;
       session.running?.stop.abort(closed);
@@ -370,8 +383,8 @@ export class Agents {
   gone(thread: string, id: number): void {
     const session = this.sessions.get(thread);
     if (!session) return;
-    // Closed for good, not made anew: nothing is left to hand back.
-    if (session.taken?.ended && session.place && !this.around.page(session.place)) return this.release(session);
+    // Closed, not made anew: nothing of the agent's waits for it any more.
+    if (session.taken?.ended && session.place && !this.around.page(session.place)) this.unhinder(session, session.taken);
     if (session.held?.id !== id) return;
     session.held = null;
     session.refs.clear();
@@ -401,16 +414,32 @@ export class Agents {
     if (control || question) this.tell(session);
   }
 
-  /** The turn is over and the page stays the user's. */
-  private keep(session: Session, taken: Taken): void {
+  /**
+   * The agent is through with the page. One the user has is not taken from under their hands: it
+   * stays theirs if the agent waits for it, or if the window finds something written under it.
+   */
+  private lapse(session: Session): void {
+    const { control, taken } = session;
+    if (control !== "user" || !taken) return this.release(session);
     taken.ended = true;
     if (session.idle) clearTimeout(session.idle);
     session.idle = null;
     session.refused.clear();
-    const { question } = session;
     this.drop(session);
     this.sleepSoon(session, 0);
-    if (question) this.tell(session);
+    this.tell(session);
+  }
+
+  private hinder(session: Session): void {
+    const { taken } = session;
+    if (!taken || taken.hindered) return;
+    taken.hindered = true;
+    if (taken.ended) this.tell(session);
+  }
+
+  private unhinder(session: Session, taken: Taken): void {
+    taken.hindered = false;
+    this.tell(session);
   }
 
   private drop(session: Session): void {
@@ -425,7 +454,7 @@ export class Agents {
     // A page that waits for the user does so however long it takes.
     if (inTurn || session.control === null || session.taken?.ended) return;
     const after = session.question ? IDLE_ASKED_MS : session.control === "user" ? IDLE_TAKEN_MS : IDLE_MS;
-    session.idle = setTimeout(() => this.release(session), after);
+    session.idle = setTimeout(() => this.lapse(session), after);
   }
 
   private sleepSoon(session: Session, after: number): void {
@@ -521,11 +550,11 @@ export class Agents {
     if (closed !== null) throw closed;
     if (command.do === "status") {
       // It learns that it has not the page, and may end its turn over that.
-      if (session.taken) session.taken.hindered = true;
+      this.hinder(session);
       return done(await this.status(run, about));
     }
     if (session.control === "user" && !reads) {
-      if (session.taken) session.taken.hindered = true;
+      this.hinder(session);
       throw TAKEN;
     }
     if (session.control === null) {

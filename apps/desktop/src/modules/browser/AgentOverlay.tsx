@@ -9,7 +9,7 @@ import type { Fitted } from "../../state/browser";
 import { agentMark } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { errorMessage } from "../../util/format";
-import { handBackNote, setHandBackNote, usePages } from "./pages";
+import { handBackNote, leaveHandBackNote, setHandBackNote, usePages } from "./pages";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -79,7 +79,19 @@ export function AgentPlate({ agent, touched }: { agent: PageAgent; touched: numb
         )}
         onSubmit={(event) => {
           event.preventDefault();
-          if (taken && !busy) press(browser.handBack(thread, note));
+          if (!taken || busy) return;
+          // A message that could not be sent leaves what was written, whatever was heard meanwhile.
+          press(
+            browser.handBack(thread, note).catch((error: unknown) => {
+              setHandBackNote(thread, note);
+              throw error;
+            }),
+          );
+        }}
+        onBlur={(event) => {
+          // Not for the focus moving to the button, or the whole window losing it.
+          const stays = event.currentTarget.contains(event.relatedTarget) || event.currentTarget.contains(document.activeElement);
+          if (!stays && !busy) leaveHandBackNote(thread);
         }}
       >
         <span aria-hidden className={cn("size-2 flex-none rounded-full", taken ? "border border-muted-foreground" : "bg-primary")} />

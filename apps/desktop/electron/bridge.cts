@@ -143,6 +143,11 @@ export type PageAgent = {
   /** Goes up with every click, to be shown. */
   presses: number;
   question: SiteQuestion | null;
+  /**
+   * The user has the page and nothing of the agent's waits for it: it stays theirs only for what they
+   * are writing to go with handing it back. With nothing written the window dismisses it.
+   */
+  dismissible: boolean;
 };
 
 /** `browser-ask`: what the main process needs of the window to run an agent's command. */

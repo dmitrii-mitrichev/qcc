@@ -902,14 +902,24 @@ from what to what, without the query and the fragment, and naming no site the ag
 Nothing of what you typed or clicked is told, and handing back allows no site. In the timeline the
 message shows your words under **Page handed back**, which unfolds into the rest.
 
-When your taking over got in the agent's way (a command refused or cut short, or the agent was told
-that it has not the page) and its turn then ends, the page stays yours and **Hand back** stays: press
-it once you have done your part, and the agent goes on. Nothing else gives it the page back, neither
-its own commands nor a turn that qcc or another agent starts. This ends without a message to the agent
-when you send the thread a message from the app yourself (the next turn may use the page), switch its
-profile or close it to agents, or the thread is archived. A message sent with `qcc thread send` or
-from a [remote browser](remote-access.md) does not end it. If your taking over was in nobody's way,
-the end of the turn clears everything, as there is nothing to hand back.
+The page stays yours past the end of the agent's turn, with **Hand back**, in two cases:
+
+- your taking over got in the agent's way: a command was refused or cut short, or the agent was told
+  that it has not the page;
+- you have started to write what you did. Text in the field is never taken away by the end of a turn,
+  or by the wait for a command from outside a turn running out.
+
+Press **Hand back** once you have done your part, and the agent goes on. Nothing else gives it the
+page back, neither its own commands nor a turn that qcc or another agent starts. Otherwise the end of
+the turn clears everything, as there is nothing to hand back.
+
+A page that waits for the agent's sake stops doing so, without a message to it, when you send the
+thread a message from the app yourself (the next turn may use the page), switch its profile or the
+page is let go. What you have written stays even then, and so does the page with you, until you hand
+it back or erase the text and leave the field. Closing the profile to agents and archiving the thread
+remove the line with its text. A message sent with `qcc thread send` or from a
+[remote browser](remote-access.md) changes nothing. The text is not kept across a restart of the app
+or a reload of its window.
 
 Pages of this computer (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are free for agents. For any
 other site a card over the message box asks you first, whether the agent named the address, a page

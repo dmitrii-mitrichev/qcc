@@ -21,6 +21,7 @@ import {
   projectKey,
 } from "../../state/browser";
 import { store } from "../../state/store";
+import { holdsNothing } from "../../../electron/shared.mjs";
 import { showThreadBlock } from "../../ui/blocks";
 import { errorMessage } from "../../util/format";
 import { readJson, saveJson } from "../../util/storage";
@@ -293,11 +294,15 @@ export const agentOf = (from: State, thread: string): PageAgent | null => from.a
 export function setAgent(agent: PageAgent): void {
   const own = new Set([agent.thread]);
   const others = without(state.agents, own);
+  // With the line go the field and the keys that could still write into it, all before another event.
+  const dismissed = holdsNothing(agent, handBackNote(state, agent.thread));
+  const kept = !dismissed && (agent.control !== null || agent.question !== null);
   set({
-    agents: agent.control || agent.question ? { ...others, [agent.thread]: agent } : others,
+    agents: kept ? { ...others, [agent.thread]: agent } : others,
     // A note was for this time the user had the page.
-    handBackNotes: agent.control === "user" ? state.handBackNotes : without(state.handBackNotes, own),
+    handBackNotes: kept && agent.control === "user" ? state.handBackNotes : without(state.handBackNotes, own),
   });
+  if (dismissed) browser.dismiss(agent.thread).catch(fail);
 }
 
 export const handBackNote = (from: State, thread: string): string => from.handBackNotes[thread] ?? "";
@@ -307,7 +312,14 @@ export function setHandBackNote(thread: string, note: string): void {
 }
 
 export function setAgents(agents: readonly PageAgent[]): void {
-  set({ agents: Object.fromEntries(agents.map((agent) => [agent.thread, agent])) });
+  set({ agents: {} });
+  agents.forEach(setAgent);
+}
+
+/** The user has left the field of the note: an empty one that only held the line takes it away. */
+export function leaveHandBackNote(thread: string): void {
+  const agent = agentOf(state, thread);
+  if (agent && holdsNothing(agent, handBackNote(state, thread))) setAgent(agent);
 }
 
 /** The page of a thread as an agent's command finds it. */
