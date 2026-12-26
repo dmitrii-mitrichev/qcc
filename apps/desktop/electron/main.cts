@@ -21,6 +21,7 @@ import { extname, isAbsolute, join } from "node:path";
 import type { Reply } from "./bridge.cjs";
 import { Daemon } from "./daemon.cjs";
 import { detectEditor, openInEditor, openWithDefaultApp } from "./editor.cjs";
+import { browserCommands, Guests } from "./guests.cjs";
 import { defaultSocket, launchDaemon, leaveLaunchersCgroup } from "./launch.cjs";
 import { applicationMenu, showTextMenu } from "./menu.cjs";
 import {
@@ -77,6 +78,8 @@ const daemon = new Daemon(defaultSocket(process.env), launchDaemon, {
   state: (state) => send("daemon-state", state),
   notification: (notification) => send("daemon-notification", notification),
 });
+
+const guests = new Guests(send);
 
 /** Kept until they go away, or their clicks are lost with them. */
 const notifications = new Set<Notification>();
@@ -167,6 +170,7 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (typeof factor !== "number" || !(factor >= 0.25 && factor <= 5)) throw "no such zoom";
     window?.webContents.setZoomFactor(factor);
   },
+  ...browserCommands(guests, () => window?.webContents),
 };
 
 function fromAppPage(frame: WebFrameMain | null): boolean {
@@ -279,13 +283,15 @@ function openWindow(): void {
       // Chromium's checker downloads its dictionaries from the network.
       spellcheck: false,
       devTools: !app.isPackaged,
+      // The pages of the in-app browser; `guests` decides which may come in.
+      webviewTag: true,
     },
   });
   const contents = window.webContents;
   contents.setWindowOpenHandler(() => ({ action: "deny" }));
   contents.on("will-navigate", (event) => event.preventDefault());
   contents.on("will-redirect", (event) => event.preventDefault());
-  contents.on("will-attach-webview", (event) => event.preventDefault());
+  guests.watch(contents);
   contents.on("will-frame-navigate", (event) => {
     if (!event.isMainFrame && !mayFrameNavigate(event.url)) event.preventDefault();
   });

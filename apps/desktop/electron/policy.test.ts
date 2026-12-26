@@ -1,6 +1,19 @@
 import { describe, expect, it } from "vitest";
 
-import { APP_CSP, bundleFile, devCsp, isAppUrl, isExternalUrl, mayFrameNavigate } from "./policy.cjs";
+import {
+  APP_CSP,
+  browserPartition,
+  bundleFile,
+  devCsp,
+  isAppUrl,
+  isBrowserPartition,
+  isExternalUrl,
+  isPageUrl,
+  lockGuestPreferences,
+  mayFrameNavigate,
+  mayGuestNavigate,
+  mayGuestUse,
+} from "./policy.cjs";
 
 describe("what the window may do", () => {
   it("lets the page load only its own files", () => {
@@ -31,5 +44,64 @@ describe("what the window may do", () => {
     expect(isExternalUrl("https://example.com/")).toBe(true);
     expect(isExternalUrl("file:///etc/passwd")).toBe(false);
     expect(isExternalUrl("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("what a page of the in-app browser may do", () => {
+  it("gives every project a session of its own and knows its own sessions", () => {
+    const [one, other] = [browserPartition("prj_1"), browserPartition("folder:/home/me/My Work")];
+    expect(one).toBe("persist:qcc-browser-prj_1");
+    expect(other).not.toBe(browserPartition("folder:/home/me/my work"));
+    for (const partition of [one, other]) expect(isBrowserPartition(partition)).toBe(true);
+    for (const partition of ["", "persist:other", "qcc-browser-prj_1", "persist:qcc-browser-", "persist:qcc-browser-../x", undefined]) {
+      expect(isBrowserPartition(partition)).toBe(false);
+    }
+  });
+
+  it("goes only to web pages", () => {
+    for (const url of ["http://localhost:5173/", "https://example.com/a?b", "about:blank"]) {
+      expect(isPageUrl(url)).toBe(true);
+      expect(mayGuestNavigate(url, true)).toBe(true);
+    }
+    const others = ["qcc-app://app/index.html", "qcc-plugin://echo/index.html", "file:///etc/passwd", "data:text/html,x", "javascript:1", "chrome://gpu", "about:srcdoc", "http://", ""];
+    for (const url of others) expect(mayGuestNavigate(url, true)).toBe(false);
+  });
+
+  it("lets a page fill its own frames but not with the app's or the machine's files", () => {
+    for (const url of ["about:srcdoc", "blob:http://localhost/1", "data:text/html,x"]) expect(mayGuestNavigate(url, false)).toBe(true);
+    for (const url of ["qcc-app://app/index.html", "qcc-plugin://echo/", "file:///etc/passwd"]) {
+      expect(mayGuestNavigate(url, false)).toBe(false);
+    }
+  });
+
+  it("refuses every permission but writing text to the clipboard", () => {
+    expect(mayGuestUse("clipboard-sanitized-write")).toBe(true);
+    for (const permission of ["media", "geolocation", "notifications", "clipboard-read", "openExternal", "fileSystem", "hid", "unknown"]) {
+      expect(mayGuestUse(permission)).toBe(false);
+    }
+  });
+
+  it("drops what the element asked for", () => {
+    const preferences = {
+      preload: "/tmp/evil.js",
+      nodeIntegration: true,
+      contextIsolation: false,
+      sandbox: false,
+      webSecurity: false,
+      webviewTag: true,
+      additionalArguments: ["--x"],
+      session: {} as never,
+      partition: "persist:other",
+    };
+    lockGuestPreferences(preferences, "persist:qcc-browser-a");
+    expect(preferences).toMatchObject({
+      partition: "persist:qcc-browser-a",
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      webSecurity: true,
+      webviewTag: false,
+    });
+    for (const key of ["preload", "additionalArguments", "session"]) expect(preferences).not.toHaveProperty(key);
   });
 });

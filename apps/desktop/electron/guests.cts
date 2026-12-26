@@ -1,0 +1,437 @@
+// The pages of the in-app browser. This is the one place that holds their web contents, by the
+// thread each belongs to: the window's page asks here for everything it cannot do with the
+// `<webview>` element itself, and whoever else is to work with a thread's page finds it here.
+
+import { app, session, webContents, type Session, type WebContents, type WebPreferences } from "electron";
+import { connect } from "node:net";
+import { join } from "node:path";
+
+import type { ColorScheme, PageFailure, PageProblem, PageState, Picture } from "./bridge.cjs";
+import { type Box, type Inspected, callOf, inspectAt, scrollAt, sourceAt } from "./inspect.cjs";
+import {
+  browserPartition,
+  isBrowserPartition,
+  isPageUrl,
+  lockGuestPreferences,
+  mayGuestNavigate,
+  mayGuestUse,
+} from "./policy.cjs";
+import { isLoopbackHost, pressesShortcut } from "./shared.mjs";
+
+const MAX_PROBLEMS = 100;
+const MAX_PROBLEM_TEXT = 1000;
+/** A page may be stuck in a loop of its own, and then it answers nothing. */
+const ANSWER_MS = 3000;
+const SERVER_CHECK_MS = 1000;
+/** Changes of a page's state come in bursts. */
+const TELL_AFTER_MS = 30;
+/** Our questions to a page run in a world its scripts do not see. */
+const WORLD = 1001;
+/** The longer side of a picture sent to an agent. */
+const MAX_PICTURE_SIDE = 2000;
+
+/** Chromium's codes for a server that is not there (yet). */
+const NO_ANSWER = new Set([-7, -100, -101, -102, -104, -105, -106, -109, -118, -324]);
+const ABORTED = -3;
+
+type Input = { type: string; key: string; code: string; control: boolean; meta: boolean; shift: boolean; alt: boolean; isAutoRepeat: boolean };
+
+function within<T>(answer: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise<never>((_, fail) => {
+    timer = setTimeout(() => fail("the page does not answer"), ANSWER_MS);
+  });
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
+function cut(text: string): string {
+  return text.length > MAX_PROBLEM_TEXT ? `${text.slice(0, MAX_PROBLEM_TEXT)}…` : text;
+}
+
+class Guest {
+  thread: string | null = null;
+  private failure: PageFailure | null = null;
+  private crashed = false;
+  private problems: PageProblem[] = [];
+  private found: { active: number; total: number } | null = null;
+  private scheme: ColorScheme = "system";
+  private nextProblem = 1;
+  private readonly held = new Set<string>();
+  private telling: NodeJS.Timeout | null = null;
+  private checking: NodeJS.Timeout | null = null;
+
+  constructor(
+    readonly contents: WebContents,
+    private readonly send: (event: "browser-page" | "browser-key", payload: unknown) => void,
+    private readonly shortcuts: () => readonly string[],
+  ) {
+    const tell = () => this.tell();
+    contents.on("did-start-loading", tell);
+    contents.on("did-stop-loading", tell);
+    contents.on("page-title-updated", tell);
+    contents.on("devtools-opened", tell);
+    contents.on("devtools-closed", tell);
+    contents.on("did-navigate-in-page", tell);
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) this.problems = [];
+    });
+    contents.on("did-navigate", () => {
+      this.failure = null;
+      this.crashed = false;
+      this.found = null;
+      this.stopChecking();
+      // A page that crashed took the debugger along, and with it the color scheme.
+      if (this.scheme !== "system" && !contents.debugger.isAttached()) void this.setScheme(this.scheme).catch(() => {});
+      this.tell();
+    });
+    contents.on("did-fail-load", (_, code, text, url, mainFrame) => {
+      if (!mainFrame || code === ABORTED) return;
+      this.failed(code, text, url);
+    });
+    contents.on("render-process-gone", (_, { reason }) => {
+      if (reason === "clean-exit") return;
+      this.crashed = true;
+      this.tell();
+    });
+    contents.on("console-message", ({ level, message, sourceId, lineNumber }) => {
+      if (level === "error") this.problem("console", message, sourceId ? `${sourceId}:${lineNumber}` : "");
+    });
+    contents.on("found-in-page", (_, { activeMatchOrdinal, matches }) => {
+      this.found = { active: activeMatchOrdinal, total: matches };
+      this.tell();
+    });
+    contents.on("before-input-event", (event, input) => this.key(event, input));
+
+    const guard = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
+      if (!mayGuestNavigate(event.url, event.isMainFrame)) event.preventDefault();
+    };
+    contents.on("will-frame-navigate", guard);
+    contents.on("will-redirect", guard);
+    // A page is asked no questions when it is left, as there is no dialog to answer them in.
+    contents.on("will-prevent-unload", (event) => event.preventDefault());
+    // A link meant for a window of its own opens in this one.
+    contents.setWindowOpenHandler(({ url }) => {
+      if (isPageUrl(url) && url !== "about:blank") setImmediate(() => this.load(url));
+      return { action: "deny" };
+    });
+    contents.on("will-attach-webview", (event) => event.preventDefault());
+    contents.on("select-bluetooth-device", (event, _, choose) => {
+      event.preventDefault();
+      choose("");
+    });
+    contents.once("destroyed", () => {
+      this.stopChecking();
+      if (this.telling) clearTimeout(this.telling);
+    });
+  }
+
+  private get gone(): boolean {
+    return this.contents.isDestroyed();
+  }
+
+  state(): PageState {
+    const { contents } = this;
+    return {
+      thread: this.thread ?? "",
+      contents: contents.id,
+      url: contents.getURL(),
+      title: contents.getTitle(),
+      loading: contents.isLoadingMainFrame(),
+      canGoBack: contents.navigationHistory.canGoBack(),
+      canGoForward: contents.navigationHistory.canGoForward(),
+      failure: this.failure,
+      crashed: this.crashed,
+      devTools: contents.isDevToolsOpened(),
+      scheme: this.scheme,
+      problems: this.problems,
+      found: this.found,
+    };
+  }
+
+  tell(): void {
+    if (this.telling) return;
+    this.telling = setTimeout(() => {
+      this.telling = null;
+      if (this.thread !== null && !this.gone) this.send("browser-page", this.state());
+    }, TELL_AFTER_MS);
+  }
+
+  load(url: string): void {
+    if (this.gone || !isPageUrl(url)) return;
+    this.stopChecking();
+    // It rejects with what `did-fail-load` tells.
+    this.contents.loadURL(url).catch(() => {});
+  }
+
+  go(action: string): void {
+    const { contents } = this;
+    if (action === "back") contents.navigationHistory.goBack();
+    else if (action === "forward") contents.navigationHistory.goForward();
+    else if (action === "reload") contents.reload();
+    else if (action === "reload-all") contents.reloadIgnoringCache();
+    else if (action === "stop") contents.stop();
+    else throw `no such move: ${action}`;
+  }
+
+  private failed(code: number, text: string, url: string): void {
+    const noAnswer = NO_ANSWER.has(code);
+    const { hostname, port, protocol } = URL.canParse(url) ? new URL(url) : new URL("about:blank");
+    const retrying = noAnswer && isLoopbackHost(hostname);
+    this.failure = { url, text, noAnswer, retrying };
+    this.tell();
+    if (retrying) this.check(hostname, Number(port) || (protocol === "https:" ? 443 : 80));
+  }
+
+  /** Asks whether the server is back without a request it would see. */
+  private check(hostname: string, port: number): void {
+    this.stopChecking();
+    const host = hostname.endsWith("localhost") ? "localhost" : hostname.replace(/^\[|\]$/g, "");
+    this.checking = setTimeout(() => {
+      const socket = connect({ host, port });
+      const settle = (answers: boolean) => {
+        socket.destroy();
+        if (this.gone || this.failure === null || this.checking === null) return;
+        if (answers) this.contents.reload();
+        else this.check(hostname, port);
+      };
+      socket.setTimeout(SERVER_CHECK_MS, () => settle(false));
+      socket.once("connect", () => settle(true));
+      socket.once("error", () => settle(false));
+    }, SERVER_CHECK_MS);
+  }
+
+  private stopChecking(): void {
+    if (this.checking) clearTimeout(this.checking);
+    this.checking = null;
+  }
+
+  problem(kind: PageProblem["kind"], text: string, where: string): void {
+    const last = this.problems.at(-1);
+    const said = { kind, text: cut(text), where: cut(where) };
+    if (last && last.kind === kind && last.text === said.text && last.where === said.where) {
+      this.problems = [...this.problems.slice(0, -1), { ...last, count: last.count + 1 }];
+    } else {
+      this.problems = [...this.problems, { id: this.nextProblem++, count: 1, ...said }].slice(-MAX_PROBLEMS);
+    }
+    this.tell();
+  }
+
+  clearProblems(): void {
+    this.problems = [];
+    this.tell();
+  }
+
+  /** The window has the first word on its own keys; it gets them as if they were pressed there. */
+  private key(event: { preventDefault: () => void }, input: Input): void {
+    if (this.thread === null) return;
+    const { type, key, code, control, meta, shift, alt } = input;
+    const known = this.shortcuts().some((shortcut) => pressesShortcut(input, shortcut));
+    // Whoever listens for a key held down has to hear it let go.
+    if (type === "keyDown" ? !known : !this.held.delete(code)) return;
+    if (type === "keyDown") this.held.add(code);
+    event.preventDefault();
+    this.send("browser-key", { thread: this.thread, type, key, code, control, meta, shift, alt, repeat: input.isAutoRepeat });
+  }
+
+  find(text: string, forward: boolean, next: boolean): void {
+    if (text !== "") return void this.contents.findInPage(text, { forward, findNext: !next });
+    this.contents.stopFindInPage("clearSelection");
+    this.found = null;
+    this.tell();
+  }
+
+  async setScheme(scheme: ColorScheme): Promise<void> {
+    this.scheme = scheme;
+    const { debugger: tools } = this.contents;
+    if (scheme === "system" && !tools.isAttached()) return;
+    if (!tools.isAttached()) tools.attach("1.3");
+    const value = scheme === "system" ? "" : scheme;
+    await within(tools.sendCommand("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }] }));
+    this.tell();
+  }
+
+  private ask(code: string): Promise<unknown> {
+    return within(this.contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]));
+  }
+
+  inspect(x: number, y: number): Promise<Inspected | null> {
+    return this.ask(callOf(inspectAt, x, y)) as Promise<Inspected | null>;
+  }
+
+  async source(x: number, y: number): Promise<string | null> {
+    const file: unknown = await within(this.contents.executeJavaScript(callOf(sourceAt, x, y)));
+    return typeof file === "string" ? file.slice(0, 400) : null;
+  }
+
+  async scroll(x: number, y: number, byX: number, byY: number): Promise<void> {
+    await this.ask(callOf(scrollAt, x, y, byX, byY));
+  }
+
+  /** The page as it is drawn, whole or a part of it with a little of what is around. */
+  async capture(box: Box | null): Promise<Picture> {
+    let image = await within(this.contents.capturePage());
+    // The size is in the screen's pixels, whatever the scale of the window.
+    const { width, height } = image.getSize();
+    if (width === 0 || height === 0) throw "the page is not drawn";
+    if (box) {
+      const around = 8 * (width / 1280);
+      const left = Math.max(0, Math.floor(box.x * width - around));
+      const top = Math.max(0, Math.floor(box.y * height - around));
+      const right = Math.min(width, Math.ceil((box.x + box.width) * width + around));
+      const bottom = Math.min(height, Math.ceil((box.y + box.height) * height + around));
+      if (right <= left || bottom <= top) throw "this is not in view";
+      image = image.crop({ x: left, y: top, width: right - left, height: bottom - top });
+    }
+    const size = image.getSize();
+    if (Math.max(size.width, size.height) > MAX_PICTURE_SIDE) {
+      image = image.resize(size.width >= size.height ? { width: MAX_PICTURE_SIDE } : { height: MAX_PICTURE_SIDE });
+    }
+    return { ...image.getSize(), mime: "image/png", data: image.toPNG().toString("base64") };
+  }
+}
+
+export class Guests {
+  private readonly guests = new Map<number, Guest>();
+  /** The partitions the window asked for: a page of any other is not let in. */
+  private readonly prepared = new Set<string>();
+  private shortcuts: readonly string[] = [];
+
+  constructor(private readonly send: (event: "browser-page" | "browser-key", payload: unknown) => void) {}
+
+  /** The page of a thread, if it is loaded. */
+  of(thread: string): Guest {
+    for (const guest of this.guests.values()) if (guest.thread === thread) return guest;
+    throw "this thread has no page open";
+  }
+
+  /** Lets the window's page have the browser's pages in it, and nothing else. */
+  watch(window: WebContents): void {
+    window.on("will-attach-webview", (event, preferences: WebPreferences, params) => {
+      const { partition, src } = params;
+      if (!isBrowserPartition(partition) || !this.prepared.has(partition) || !isPageUrl(src ?? "")) {
+        event.preventDefault();
+        return;
+      }
+      lockGuestPreferences(preferences, partition);
+    });
+    window.on("did-attach-webview", (_, contents) => {
+      const { id } = contents;
+      this.guests.set(id, new Guest(contents, this.send, () => this.shortcuts));
+      contents.once("destroyed", () => this.guests.delete(id));
+    });
+  }
+
+  /** Sets up the profile's session before a page of it is made. */
+  prepare(profile: string): string {
+    const partition = browserPartition(profile);
+    if (this.prepared.has(partition)) return partition;
+    this.restrict(session.fromPartition(partition));
+    this.prepared.add(partition);
+    return partition;
+  }
+
+  private restrict(pages: Session): void {
+    pages.setPermissionRequestHandler((_, permission, grant) => grant(mayGuestUse(permission)));
+    pages.setPermissionCheckHandler((_, permission) => mayGuestUse(permission));
+    pages.setDevicePermissionHandler(() => false);
+    pages.setDisplayMediaRequestHandler((_, answer) => answer({}));
+    // Sites serve their ordinary pages to an ordinary Chrome.
+    pages.setUserAgent(pages.getUserAgent().replace(/ (Electron|qcc[\w-]*)\/\S+/g, ""));
+    pages.on("will-download", (event, item) => {
+      // Asks where to save, and only for what the user clicked.
+      if (!item.hasUserGesture()) return event.preventDefault();
+      item.setSaveDialogOptions({ defaultPath: join(app.getPath("downloads"), item.getFilename()) });
+    });
+    const told = (contents: number | undefined, text: string, url: string) => {
+      if (contents !== undefined && !url.endsWith("/favicon.ico")) this.guests.get(contents)?.problem("request", text, url);
+    };
+    pages.webRequest.onCompleted(({ statusCode, method, url, webContentsId }) => {
+      if (statusCode >= 400) told(webContentsId, `${method} ${statusCode}`, url);
+    });
+    pages.webRequest.onErrorOccurred(({ error, method, url, webContentsId, resourceType }) => {
+      // A page that does not open says so itself; what was called off is no failure.
+      if (resourceType === "mainFrame" || /ERR_(ABORTED|CACHE_MISS)$/.test(error)) return;
+      told(webContentsId, `${method} ${error.replace(/^net::/, "")}`, url);
+    });
+  }
+
+  /** The window says which thread the page in its element belongs to. */
+  bind(window: WebContents | undefined, thread: string, id: number): void {
+    const contents = webContents.fromId(id);
+    const guest = this.guests.get(id);
+    if (!guest || !contents || contents.hostWebContents !== window) throw "no such page";
+    for (const other of this.guests.values()) if (other.thread === thread) other.thread = null;
+    guest.thread = thread;
+    guest.tell();
+  }
+
+  setShortcuts(shortcuts: readonly string[]): void {
+    this.shortcuts = shortcuts;
+  }
+
+  async clear(profile: string): Promise<void> {
+    const partition = this.prepare(profile);
+    const pages = session.fromPartition(partition);
+    await Promise.all([pages.clearStorageData(), pages.clearCache(), pages.clearAuthCache()]);
+    for (const { contents } of this.guests.values()) if (contents.session === pages) contents.reload();
+  }
+}
+
+type Args = Record<string, unknown>;
+
+function text(args: Args, key: string): string {
+  const value = args[key];
+  if (typeof value !== "string") throw `${key} is not a string`;
+  return value;
+}
+
+function number(args: Args, key: string): number {
+  const value = args[key];
+  if (typeof value !== "number" || !Number.isFinite(value)) throw `${key} is not a number`;
+  return value;
+}
+
+function box(value: unknown): Box | null {
+  if (value === null || value === undefined) return null;
+  const args = value as Args;
+  return { x: number(args, "x"), y: number(args, "y"), width: number(args, "width"), height: number(args, "height") };
+}
+
+/** What the window's page may ask about the browser's pages. */
+export function browserCommands(guests: Guests, window: () => WebContents | undefined): Record<string, (args: Args) => unknown> {
+  const page = (args: Args) => guests.of(text(args, "thread"));
+  return {
+    browser_prepare: (args) => guests.prepare(text(args, "profile")),
+    browser_bind: (args) => guests.bind(window(), text(args, "thread"), number(args, "contents")),
+    browser_load: (args) => {
+      const url = text(args, "url");
+      if (!isPageUrl(url)) throw `not a page to open: ${url}`;
+      page(args).load(url);
+    },
+    browser_go: (args) => page(args).go(text(args, "action")),
+    browser_find: (args) => page(args).find(text(args, "text").slice(0, 500), args.forward !== false, args.next === true),
+    browser_scheme: (args) => {
+      const scheme = text(args, "scheme");
+      if (scheme !== "system" && scheme !== "light" && scheme !== "dark") throw "no such color scheme";
+      return page(args).setScheme(scheme);
+    },
+    browser_devtools: (args) => {
+      const { contents } = page(args);
+      if (contents.isDevToolsOpened()) contents.closeDevTools();
+      // Beside the page there is no room for them, and Electron docks them only in windows.
+      else contents.openDevTools({ mode: "detach" });
+    },
+    browser_inspect: (args) => page(args).inspect(number(args, "x"), number(args, "y")),
+    browser_source: (args) => page(args).source(number(args, "x"), number(args, "y")),
+    browser_scroll: (args) =>
+      page(args).scroll(number(args, "x"), number(args, "y"), number(args, "byX"), number(args, "byY")),
+    browser_capture: (args) => page(args).capture(box(args.box)),
+    browser_clear_problems: (args) => page(args).clearProblems(),
+    browser_clear: (args) => guests.clear(text(args, "profile")),
+    browser_shortcuts: (args) => {
+      const { shortcuts } = args;
+      if (!Array.isArray(shortcuts) || !shortcuts.every((each) => typeof each === "string")) throw "no list of shortcuts";
+      guests.setShortcuts(shortcuts.slice(0, 200));
+    },
+  };
+}

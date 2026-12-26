@@ -2,7 +2,13 @@ import { contextBridge, ipcRenderer, webUtils } from "electron";
 
 import type { DesktopBridge, EventName, Reply } from "./bridge.cjs";
 
-const EVENTS: readonly EventName[] = ["daemon-state", "daemon-notification", "notification-clicked"];
+const EVENTS: readonly EventName[] = [
+  "daemon-state",
+  "daemon-notification",
+  "notification-clicked",
+  "browser-page",
+  "browser-key",
+];
 
 const bridge: DesktopBridge = {
   invoke: (command, args) => ipcRenderer.invoke("qcc:invoke", command, args) as Promise<Reply>,

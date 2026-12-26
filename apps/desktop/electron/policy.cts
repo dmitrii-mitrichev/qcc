@@ -1,6 +1,9 @@
 // What the window and the pages in it may do.
 
+import { createHash } from "node:crypto";
 import { resolve, sep } from "node:path";
+
+import type { WebPreferences } from "electron";
 
 export const APP_SCHEME = "qcc-app";
 export const APP_URL = `${APP_SCHEME}://app/index.html`;
@@ -53,4 +56,64 @@ export function bundleFile(root: string, url: string): string | null {
   }
   const file = resolve(root, `.${path === "/" ? "/index.html" : path}`);
   return file.startsWith(resolve(root) + sep) ? file : null;
+}
+
+// The pages of the in-app browser. They are strangers to the app: whatever they are, they get a
+// session of their own, no script of ours and no way to it.
+
+const BROWSER_PARTITION = "persist:qcc-browser-";
+
+/** Cookies do not tell ports of localhost apart, so every project has a profile of its own. */
+export function browserPartition(profile: string): string {
+  const name = /^[a-z0-9_]{1,64}$/.test(profile)
+    ? profile
+    : `x-${createHash("sha256").update(profile).digest("hex").slice(0, 32)}`;
+  return BROWSER_PARTITION + name;
+}
+
+export function isBrowserPartition(partition: unknown): partition is string {
+  return typeof partition === "string" && /^persist:qcc-browser-[a-z0-9_-]{1,64}$/.test(partition);
+}
+
+/** What the browser may show as its page. */
+export function isPageUrl(url: string): boolean {
+  if (url === "about:blank") return true;
+  return /^https?:\/\//i.test(url) && URL.canParse(url);
+}
+
+/** Frames of a page may also be written in place, which gives them no more than the page has. */
+export function mayGuestNavigate(url: string, mainFrame: boolean): boolean {
+  return isPageUrl(url) || (!mainFrame && /^(about|blob|data):/i.test(url));
+}
+
+/** Electron grants a page everything unless told otherwise. */
+export function mayGuestUse(permission: string): boolean {
+  return permission === "clipboard-sanitized-write";
+}
+
+/**
+ * Whatever the element asked for is dropped, so its attributes cannot loosen anything. Popups are
+ * "allowed" only for the window's open handler to hear of them; it opens none.
+ */
+export function lockGuestPreferences(preferences: WebPreferences & { disablePopups?: boolean }, partition: string): void {
+  for (const key of Object.keys(preferences)) delete (preferences as Record<string, unknown>)[key];
+  Object.assign(preferences, {
+    partition,
+    sandbox: true,
+    contextIsolation: true,
+    nodeIntegration: false,
+    nodeIntegrationInSubFrames: false,
+    nodeIntegrationInWorker: false,
+    webSecurity: true,
+    allowRunningInsecureContent: false,
+    experimentalFeatures: false,
+    plugins: false,
+    webviewTag: false,
+    navigateOnDragDrop: false,
+    spellcheck: false,
+    safeDialogs: true,
+    disableHtmlFullscreenWindowResize: true,
+    devTools: true,
+    disablePopups: false,
+  });
 }
