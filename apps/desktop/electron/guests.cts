@@ -7,6 +7,8 @@ import { connect } from "node:net";
 import { join } from "node:path";
 
 import type { ColorScheme, PageFailure, PageProblem, PageState, Picture } from "./bridge.cjs";
+import type { AgentPage, Agents, Holder } from "./agent.cjs";
+import type { KeyEvent, Modifier } from "./drive.cjs";
 import { type Box, type Inspected, callOf, inspectAt, scrollAt, sourceAt } from "./inspect.cjs";
 import {
   browserPartition,
@@ -31,15 +33,21 @@ const WORLD = 1001;
 const MAX_PICTURE_SIDE = 2000;
 
 /** Chromium's codes for a server that is not there (yet). */
+const CLOSED = "the page was closed";
 const NO_ANSWER = new Set([-7, -100, -101, -102, -104, -105, -106, -109, -118, -324]);
 const ABORTED = -3;
 
+/** Chromium's names of keys that Electron calls otherwise. */
+const KEY_CODES: Record<string, string> = {
+  Enter: "Return", " ": "Space", ArrowUp: "Up", ArrowDown: "Down", ArrowLeft: "Left", ArrowRight: "Right",
+};
+
 type Input = { type: string; key: string; code: string; control: boolean; meta: boolean; shift: boolean; alt: boolean; isAutoRepeat: boolean };
 
-function within<T>(answer: Promise<T>): Promise<T> {
+function within<T>(answer: Promise<T>, limitMs = ANSWER_MS): Promise<T> {
   let timer: NodeJS.Timeout;
   const late = new Promise<never>((_, fail) => {
-    timer = setTimeout(() => fail("the page does not answer"), ANSWER_MS);
+    timer = setTimeout(() => fail("the page does not answer"), limitMs);
   });
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
 }
@@ -52,9 +60,9 @@ function cut(text: string): string {
   return text.length > MAX_PROBLEM_TEXT ? `${text.slice(0, MAX_PROBLEM_TEXT)}…` : text;
 }
 
-class Guest {
+class Guest implements AgentPage {
   thread: string | null = null;
-  private failure: PageFailure | null = null;
+  private wrong: PageFailure | null = null;
   private crashed = false;
   private problems: PageProblem[] = [];
   private found: { active: number; total: number } | null = null;
@@ -63,6 +71,10 @@ class Guest {
   private readonly held = new Set<string>();
   private telling: NodeJS.Timeout | null = null;
   private checking: NodeJS.Timeout | null = null;
+  private holder: Holder | null = null;
+  /** Keys the user pressed while a press of the agent's had the focus here. */
+  private borrowed: Input[] | null = null;
+  private left = 0;
 
   constructor(
     readonly contents: WebContents,
@@ -77,15 +89,20 @@ class Guest {
     contents.on("devtools-closed", tell);
     contents.on("did-navigate-in-page", tell);
     contents.on("did-start-navigation", (details) => {
-      if (details.isMainFrame && !details.isSameDocument) this.problems = [];
+      if (!details.isMainFrame || details.isSameDocument) return;
+      this.problems = [];
+      this.left++;
     });
     contents.on("did-navigate", () => {
-      this.failure = null;
+      this.wrong = null;
       this.crashed = false;
       this.found = null;
       this.stopChecking();
       // A page that crashed took the debugger along, and with it the color scheme.
-      if (this.scheme !== "system" && !contents.debugger.isAttached()) void this.setScheme(this.scheme).catch(() => {});
+      if (!contents.debugger.isAttached()) {
+        if (this.scheme !== "system") void this.setScheme(this.scheme).catch(() => {});
+        if (this.holder) void this.hold(this.holder).catch(() => {});
+      }
       this.tell();
     });
     contents.on("did-fail-load", (_, code, text, url, mainFrame) => {
@@ -104,18 +121,29 @@ class Guest {
       this.found = { active: activeMatchOrdinal, total: matches };
       this.tell();
     });
-    contents.on("before-input-event", (event, input) => this.key(event, input));
+    contents.on("before-input-event", (event, input) => this.pressed(event, input));
 
     const guard = (event: { url: string; isMainFrame: boolean; preventDefault: () => void }) => {
-      if (!mayGuestNavigate(event.url, event.isMainFrame)) event.preventDefault();
+      if (!mayGuestNavigate(event.url, event.isMainFrame)) return event.preventDefault();
+      if (!event.isMainFrame || !this.holder || this.holder.mayGo(event.url)) return;
+      event.preventDefault();
+      this.holder.stopped(event.url);
     };
+    contents.debugger.on("message", (_, method, params: { type?: string }) => {
+      if (method !== "Page.javascriptDialogOpening") return;
+      // `beforeunload` has the user's word for leaving already.
+      const accept = params.type === "beforeunload" || (this.holder?.dialog(params.type ?? "dialog") ?? false);
+      contents.debugger.sendCommand("Page.handleJavaScriptDialog", { accept }).catch(() => {});
+    });
     contents.on("will-frame-navigate", guard);
     contents.on("will-redirect", guard);
     // A page is asked no questions when it is left, as there is no dialog to answer them in.
     contents.on("will-prevent-unload", (event) => event.preventDefault());
     // A link meant for a window of its own opens in this one.
     contents.setWindowOpenHandler(({ url }) => {
-      if (isPageUrl(url) && url !== "about:blank") setImmediate(() => this.load(url));
+      if (!isPageUrl(url) || url === "about:blank") return { action: "deny" };
+      if (this.holder && !this.holder.mayGo(url)) this.holder.stopped(url);
+      else setImmediate(() => this.load(url));
       return { action: "deny" };
     });
     contents.on("will-attach-webview", (event) => event.preventDefault());
@@ -143,7 +171,7 @@ class Guest {
       loading: contents.isLoadingMainFrame(),
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
-      failure: this.failure,
+      failure: this.wrong,
       crashed: this.crashed,
       devTools: contents.isDevToolsOpened(),
       scheme: this.scheme,
@@ -161,10 +189,18 @@ class Guest {
   }
 
   load(url: string): void {
+    void this.open(url);
+  }
+
+  async open(url: string): Promise<void> {
     if (this.gone || !isPageUrl(url)) return;
     this.stopChecking();
     // It rejects with what `did-fail-load` tells.
-    this.contents.loadURL(url).catch(() => {});
+    await this.contents.loadURL(url).catch(() => {});
+    if (this.gone) return;
+    // The blank page an agent's begins with is nothing to go back to.
+    const { navigationHistory: history } = this.contents;
+    if (history.getActiveIndex() > 0 && history.getEntryAtIndex(0)?.url === "about:blank") history.removeEntryAtIndex(0);
   }
 
   go(action: string): void {
@@ -181,7 +217,7 @@ class Guest {
     const noAnswer = NO_ANSWER.has(code);
     const { hostname, port, protocol } = URL.canParse(url) ? new URL(url) : new URL("about:blank");
     const retrying = noAnswer && isLoopbackHost(hostname);
-    this.failure = { url, text, noAnswer, retrying };
+    this.wrong = { url, text, noAnswer, retrying };
     this.tell();
     if (retrying) this.check(hostname, Number(port) || (protocol === "https:" ? 443 : 80));
   }
@@ -194,7 +230,7 @@ class Guest {
       const socket = connect({ host, port });
       const settle = (answers: boolean) => {
         socket.destroy();
-        if (this.gone || this.failure === null || this.checking === null) return;
+        if (this.gone || this.wrong === null || this.checking === null) return;
         if (answers) this.contents.reload();
         else this.check(hostname, port);
       };
@@ -226,12 +262,21 @@ class Guest {
   }
 
   /** The window has the first word on its own keys; it gets them as if they were pressed there. */
-  private key(event: { preventDefault: () => void }, input: Input): void {
+  private pressed(event: { preventDefault: () => void }, input: Input): void {
     if (this.thread === null) return;
+    if (this.borrowed) {
+      event.preventDefault();
+      this.borrowed.push(input);
+      return;
+    }
     const { type, key, code, control, meta, shift, alt } = input;
     const known = this.shortcuts().some((shortcut) => pressesShortcut(input, shortcut));
     // Whoever listens for a key held down has to hear it let go.
-    if (type === "keyDown" ? !known : !this.held.delete(code)) return;
+    if (type === "keyDown" ? !known : !this.held.delete(code)) {
+      // What the user types would end up in what the agent is typing.
+      if (this.holder) event.preventDefault();
+      return;
+    }
     if (type === "keyDown") this.held.add(code);
     event.preventDefault();
     this.send("browser-key", { thread: this.thread, type, key, code, control, meta, shift, alt, repeat: input.isAutoRepeat });
@@ -254,8 +299,98 @@ class Guest {
     this.tell();
   }
 
-  private ask(code: string): Promise<unknown> {
+  ask(code: string): Promise<unknown> {
+    if (this.gone) throw CLOSED;
     return within(this.contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code }]));
+  }
+
+  // ----- what an agent needs (`agent.cts`) -----
+
+  get id(): number {
+    return this.contents.id;
+  }
+
+  url(): string {
+    return this.wrong?.url ?? (this.gone ? "" : this.contents.getURL());
+  }
+
+  title(): string {
+    return this.gone ? "" : this.contents.getTitle();
+  }
+
+  isLoading(): boolean {
+    return !this.gone && this.contents.isLoadingMainFrame();
+  }
+
+  isCrashed(): boolean {
+    return this.crashed;
+  }
+
+  failure(): PageFailure | null {
+    return this.wrong;
+  }
+
+  problemsNow(): readonly PageProblem[] {
+    return this.problems;
+  }
+
+  documents(): number {
+    return this.left;
+  }
+
+  historyUrl(step: -1 | 1): string | null {
+    const { navigationHistory: history } = this.contents;
+    return history.getEntryAtIndex(history.getActiveIndex() + step)?.url ?? null;
+  }
+
+  /** Commands of the DevTools protocol. The developer tools may be open meanwhile: Chromium lets both in. */
+  async cdp(method: string, params: Record<string, unknown> = {}, limitMs = ANSWER_MS): Promise<any> {
+    if (this.gone) throw CLOSED;
+    const { debugger: tools } = this.contents;
+    try {
+      if (!tools.isAttached()) tools.attach("1.3");
+    } catch (error) {
+      throw `the page cannot be controlled now: ${(error as Error).message}. Ask the user to close its developer tools or to reload it`;
+    }
+    return within(tools.sendCommand(method, params), limitMs);
+  }
+
+  key({ type, keyCode, modifiers }: KeyEvent): void {
+    // Electron hands a key the page has no use for to the window otherwise, whose shortcut it may be.
+    this.contents.sendInputEvent({ type, keyCode, modifiers, skipIfUnhandled: true } as Electron.KeyboardInputEvent);
+  }
+
+  insertText(text: string): Promise<void> {
+    return within(this.contents.insertText(text));
+  }
+
+  async hold(by: Holder | null): Promise<void> {
+    this.holder = by;
+    if (this.gone || (!by && !this.contents.debugger.isAttached())) return;
+    // The page behaves as if it had the focus, which stays where the user has it.
+    await this.cdp("Emulation.setFocusEmulationEnabled", { enabled: by !== null });
+    // While this is on, the page's dialogs are ours to answer; off, they are the user's again.
+    await this.cdp(by ? "Page.enable" : "Page.disable");
+  }
+
+  borrowFocus(): () => void {
+    this.borrowed = [];
+    return () => {
+      const keys = this.borrowed ?? [];
+      this.borrowed = null;
+      const window = this.gone ? null : this.contents.hostWebContents;
+      for (const { type, key, control, meta, shift, alt } of window ? keys : []) {
+        const modifiers: Modifier[] = [];
+        if (control) modifiers.push("control");
+        if (meta) modifiers.push("meta");
+        if (shift) modifiers.push("shift");
+        if (alt) modifiers.push("alt");
+        const event = { keyCode: KEY_CODES[key] ?? key, modifiers };
+        window!.sendInputEvent({ ...event, type: type === "keyUp" ? "keyUp" : "keyDown" });
+        const writes = key === "Enter" ? "\r" : key.length === 1 && !control && !meta ? key : null;
+        if (type === "keyDown" && writes) window!.sendInputEvent({ ...event, type: "char", keyCode: writes });
+      }
+    };
   }
 
   inspect(x: number, y: number): Promise<Inspected | null> {
@@ -304,13 +439,29 @@ export class Guests {
   /** The partitions the window asked for: a page of any other is not let in. */
   private readonly prepared = new Set<string>();
   private shortcuts: readonly string[] = [];
+  private readonly drawn = new Set<string>();
 
-  constructor(private readonly send: (event: "browser-page" | "browser-key", payload: unknown) => void) {}
+  constructor(
+    private readonly send: (event: "browser-page" | "browser-key", payload: unknown) => void,
+    private readonly closed: (thread: string, id: number) => void,
+  ) {}
+
+  find(thread: string): Guest | null {
+    for (const guest of this.guests.values()) if (guest.thread === thread) return guest;
+    return null;
+  }
 
   /** The page of a thread, if it is loaded. */
   of(thread: string): Guest {
-    for (const guest of this.guests.values()) if (guest.thread === thread) return guest;
-    throw "this thread has no page open";
+    const guest = this.find(thread);
+    if (!guest) throw "this thread has no page open";
+    return guest;
+  }
+
+  /** `site` is an origin. What only goes over TLS counts too: the site sends who comes there. */
+  async hasCookies(profile: string, site: string): Promise<boolean> {
+    const { cookies } = session.fromPartition(this.prepare(profile));
+    return (await cookies.get({ url: site.replace(/^http:/, "https:") })).length > 0 || (await cookies.get({ url: site })).length > 0;
   }
 
   /** Lets the window's page have the browser's pages in it, and nothing else. */
@@ -326,8 +477,24 @@ export class Guests {
     window.on("did-attach-webview", (_, contents) => {
       const { id } = contents;
       this.guests.set(id, new Guest(contents, this.send, () => this.shortcuts));
-      contents.once("destroyed", () => this.guests.delete(id));
+      contents.once("destroyed", () => {
+        const thread = this.guests.get(id)?.thread;
+        this.guests.delete(id);
+        if (thread) this.closed(thread, id);
+      });
     });
+  }
+
+  /**
+   * A window that is minimized or covered draws nothing, and neither do the pages in it. While an
+   * agent works with one, both go on.
+   */
+  keepDrawing(thread: string, on: boolean): void {
+    if (on) this.drawn.add(thread);
+    else this.drawn.delete(thread);
+    const contents = this.find(thread)?.contents;
+    contents?.setBackgroundThrottling(!on);
+    contents?.hostWebContents?.setBackgroundThrottling(this.drawn.size === 0);
   }
 
   /** Sets up the profile's session before a page of it is made. */
@@ -407,7 +574,7 @@ function box(value: unknown): Box | null {
 }
 
 /** What the window's page may ask about the browser's pages. */
-export function browserCommands(guests: Guests, window: () => WebContents | undefined): Record<string, (args: Args) => unknown> {
+export function browserCommands(guests: Guests, agents: Agents, window: () => WebContents | undefined): Record<string, (args: Args) => unknown> {
   const page = (args: Args) => guests.of(text(args, "thread"));
   return {
     browser_prepare: (args) => guests.prepare(text(args, "profile")),
@@ -415,9 +582,16 @@ export function browserCommands(guests: Guests, window: () => WebContents | unde
     browser_load: (args) => {
       const url = text(args, "url");
       if (!isPageUrl(url)) throw `not a page to open: ${url}`;
-      page(args).load(url);
+      const guest = page(args);
+      // Who uses the bar has the page: the agent would find itself elsewhere.
+      agents.takeOver(text(args, "thread"));
+      guest.load(url);
     },
-    browser_go: (args) => page(args).go(text(args, "action")),
+    browser_go: (args) => {
+      const guest = page(args);
+      agents.takeOver(text(args, "thread"));
+      guest.go(text(args, "action"));
+    },
     browser_find: (args) => page(args).find(text(args, "text").slice(0, 500), args.forward !== false, args.next === true),
     browser_scheme: (args) => {
       const scheme = text(args, "scheme");
@@ -452,6 +626,14 @@ export function browserCommands(guests: Guests, window: () => WebContents | unde
       const { shortcuts } = args;
       if (!Array.isArray(shortcuts) || !shortcuts.every((each) => typeof each === "string")) throw "no list of shortcuts";
       guests.setShortcuts(shortcuts.slice(0, 200));
+    },
+    browser_agents: () => agents.states(),
+    browser_take_over: (args) => agents.takeOver(text(args, "thread")),
+    browser_hand_back: (args) => agents.handBack(text(args, "thread")),
+    browser_answer_site: (args) => {
+      const answer = text(args, "answer");
+      if (answer !== "thread" && answer !== "always" && answer !== "deny") throw "no such answer";
+      agents.answerSite(text(args, "thread"), number(args, "question"), answer);
     },
   };
 }

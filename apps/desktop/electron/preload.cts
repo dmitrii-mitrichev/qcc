@@ -8,6 +8,8 @@ const EVENTS: readonly EventName[] = [
   "notification-clicked",
   "browser-page",
   "browser-key",
+  "browser-agent",
+  "browser-ask",
 ];
 
 const bridge: DesktopBridge = {

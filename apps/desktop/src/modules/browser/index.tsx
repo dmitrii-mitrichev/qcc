@@ -6,18 +6,32 @@ import { placementOf } from "../../state/blocks";
 import { isLoopback } from "../../state/browser";
 import { store } from "../../state/store";
 import { type ThreadBlock, type UiModule, windowShortcuts } from "../../ui/registry";
+import { browserStep } from "../../state/browserSteps";
+import { startAgents } from "./agent";
 import { BrowserChip, BrowserPanel } from "./BrowserPanel";
 import { BROWSER_KEYS } from "./keys";
+import { PageBadge, usePageMark } from "./marks";
 import { PageLayer } from "./PageLayer";
+import { PageStep } from "./PageStep";
+import { SiteQuestionCard } from "./SiteQuestion";
 import { BROWSER_BLOCK, openLink, startPages } from "./pages";
 
 /**
  * A page beside the chat, one per thread: the agent's dev server as it works on it. A click on an
- * element, a picture or an error of the page goes to the thread's next message.
+ * element, a picture or an error of the page goes to the thread's next message, and the agent uses
+ * the same page by `qcc browser`.
  */
 export const browserModule: UiModule = {
   id: "core.browser",
   activate(ui) {
+    // What agents did to their pages reads the same wherever the timeline is.
+    ui.itemViewer({
+      id: "browser.steps",
+      order: 0,
+      takes: (item) => browserStep(item) !== null,
+      apart: (item) => (browserStep(item)?.pictures.length ?? 0) > 0,
+      render: PageStep,
+    });
     // Pages live in the app's own window; a phone or another browser has tabs for that.
     if (!native) return;
     const block: ThreadBlock = {
@@ -30,8 +44,19 @@ export const browserModule: UiModule = {
       when: ({ thread }) => !thread.archived,
       render: BrowserPanel,
       chip: BrowserChip,
+      useBadge: usePageMark,
     };
     ui.block(block);
+    ui.block({
+      id: "browser.question",
+      title: "Site permission",
+      hint: "Asks before an agent uses a site in the browser. Hidden, such requests go unanswered",
+      scope: "thread",
+      placement: { slot: "thread.dock", order: 20 },
+      when: ({ thread }) => !thread.archived,
+      render: SiteQuestionCard,
+    });
+    ui.threadBadge({ id: "browser.agent", order: 0, render: PageBadge });
     ui.layer({ id: "browser.pages", order: 0, render: PageLayer });
     ui.linkTarget({
       id: "browser",
@@ -53,9 +78,11 @@ export const browserModule: UiModule = {
     tellShortcuts();
     const stopUi = ui.subscribe(tellShortcuts);
     const stopPages = startPages();
+    const stopAgents = startAgents();
     return () => {
       stopUi();
       stopPages();
+      stopAgents();
     };
   },
 };

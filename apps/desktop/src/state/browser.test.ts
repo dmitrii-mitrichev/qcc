@@ -92,8 +92,10 @@ describe("fitPage", () => {
 });
 
 it("keeps the pages shown last, and those never shown go first", () => {
-  expect(keptPages(["a", "b", "c", "d"], ["d", "a", "b"], 2)).toEqual(new Set(["d", "a", "b"]));
-  expect(keptPages(["a", "b"], [], 4)).toEqual(new Set(["a", "b"]));
+  expect(keptPages(["a", "b", "c", "d"], ["d", "a", "b"], new Set(), 2)).toEqual(new Set(["d", "a", "b"]));
+  expect(keptPages(["a", "b"], [], new Set(), 4)).toEqual(new Set(["a", "b"]));
+  // However many agents are at work, none loses its page.
+  expect(keptPages(["a", "b", "c"], ["c"], new Set(["a", "b"]), 0)).toEqual(new Set(["a", "b", "c"]));
 });
 
 it("shares cookies inside a project only", () => {

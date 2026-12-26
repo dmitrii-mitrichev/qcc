@@ -2,16 +2,18 @@
 // an element moved to another parent would load its page anew. The one to be seen is put where
 // the browser's block is by CSS anchor positioning, so it moves with it in the same frame.
 
-import { type CSSProperties, useEffect, useRef } from "react";
+import { type CSSProperties, useEffect, useRef, useState } from "react";
 
 import { browser } from "../../api/browser";
-import { type Fitted, pageTransform } from "../../state/browser";
+import { type Fitted, type Room, UNSEEN_ROOM, fitPage, pageTransform } from "../../state/browser";
 import { useApp } from "../../state/store";
+import { AgentPlate, AgentSheet } from "./AgentOverlay";
+import { isAgentPressing } from "./agent";
 import { PAGE_ANCHOR } from "./BrowserPanel";
 import { ErrorList } from "./ErrorList";
 import { FindBar } from "./FindBar";
 import { PAGE, useBrowserKeys } from "./keys";
-import { BROWSER_BLOCK, type LoadedPage, type Still, bindPage, fittedIn, hasView, shownSize, toolsOf, usePages } from "./pages";
+import { BROWSER_BLOCK, type LoadedPage, type Still, agentOf, bindPage, hasView, shownSize, toolsOf, usePages } from "./pages";
 import { Picker } from "./Picker";
 import { cn } from "@/lib/utils";
 
@@ -20,10 +22,17 @@ type WebviewElement = HTMLElement & { getWebContentsId(): number };
 /**
  * Out of view a page stays in the window and keeps its size, so it is neither loaded again nor
  * laid out anew, but Chromium stops drawing it: it costs no frames, and a picture of it cannot be
- * taken either. For that it would have to be drawn: `width: 1px; height: 1px` instead of the
- * hidden visibility is enough, with `full` drawing for the detail (see researches/in-app-browser.md).
+ * taken either.
  */
 const HIDDEN: CSSProperties = { visibility: "hidden", left: 0, top: 0, width: "100%", height: "100%" };
+
+/**
+ * Out of view while an agent works with it: one pixel of it is enough for Chromium to go on
+ * drawing the whole page, if it is scaled down with `full` detail. At its own size it would be cut
+ * where the window ends (see researches/in-app-browser.md).
+ */
+const AWAKE: CSSProperties = { left: 0, top: 0, width: 1, height: 1, zIndex: -1, opacity: 0.01 };
+const AWAKE_SCALE = 0.3;
 
 const ANCHORED = {
   positionAnchor: PAGE_ANCHOR,
@@ -47,27 +56,35 @@ function PageFrame({ page }: { page: LoadedPage }) {
   const size = usePages((state) => shownSize(state, thread, expanded));
   const drawing = usePages((state) => state.drawing[thread]);
   const keys = useBrowserKeys(thread);
-  const last = useRef<Fitted | null>(null);
-  if (place) last.current = fittedIn(place, size);
-  const fitted = last.current ?? { width: 1280, height: 800, scale: 1, left: 0, top: 0, framed: false };
+  const agent = usePages((state) => agentOf(state, thread));
+  const awake = usePages((state) => state.awake.has(thread));
+  const [touched, setTouched] = useState(0);
+  const last = useRef<Room | null>(null);
+  if (place) last.current = place.room;
   const shown = place !== null && hasView(status);
+  const unseen = awake && !shown;
+  const own = fitPage(size, last.current ?? UNSEEN_ROOM);
+  const fitted = unseen ? { ...own, left: 0, top: 0, scale: AWAKE_SCALE } : own;
+  const full = unseen || (drawing?.full ?? false);
   return (
     <div
       data-slot="page-frame"
       className={cn("fixed z-25 overflow-hidden bg-background", !shown && "pointer-events-none")}
-      style={shown ? ANCHORED : HIDDEN}
+      style={shown ? ANCHORED : unseen ? AWAKE : HIDDEN}
       inert={!shown}
       onKeyDown={keys}
     >
       {/* On its own: the frame's `overflow` would flatten what `preserve-3d` keeps. */}
-      <div className="absolute inset-0" style={{ transformStyle: drawing?.full ? "preserve-3d" : undefined }}>
-        <Webview page={page} fitted={fitted} full={drawing?.full ?? false} />
+      <div className="absolute inset-0" style={{ transformStyle: full ? "preserve-3d" : undefined }}>
+        <Webview page={page} fitted={fitted} full={full} />
       </div>
       {shown && status && (
         <>
+          {agent && <AgentSheet agent={agent} fitted={fitted} onTouch={() => setTouched((times) => times + 1)} />}
           {tools.picking && <Picker thread={thread} fitted={fitted} room={place.room} url={status.url} />}
           {tools.finding && <FindBar thread={thread} found={status.found} />}
           {tools.errors && <ErrorList thread={thread} page={status} />}
+          {agent && <AgentPlate agent={agent} touched={touched} />}
         </>
       )}
       {drawing?.still && <StillPicture still={drawing.still} />}
@@ -89,7 +106,10 @@ function Webview({ page, fitted, full }: { page: LoadedPage; fitted: Fitted; ful
     // Not before the page is attached: the element has no id to give until then.
     const bind = () => void bindPage(page, webview.getWebContentsId());
     // A click in the page does not reach this document, where menus wait for one to close.
-    const focused = () => webview.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    const focused = () => {
+      if (isAgentPressing(page.thread)) return;
+      webview.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    };
     webview.addEventListener("did-attach", bind);
     webview.addEventListener("dom-ready", bind);
     webview.addEventListener("focus", focused);

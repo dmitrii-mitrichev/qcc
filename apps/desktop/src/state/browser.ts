@@ -1,11 +1,13 @@
 // The in-app browser as the window keeps it: one page per thread, how large it is drawn, which
 // pages stay loaded, and what the address field makes of what was typed.
 
-import { isLoopbackHost } from "../../electron/shared.mjs";
+import { isLoopbackHost, toAddress } from "../../electron/shared.mjs";
 import type { ColorScheme } from "../../electron/bridge.cjs";
 import type { Thread } from "../api/protocol.gen";
 import { folderOf, rootOf } from "./selectors";
 import type { Timeline } from "./timeline";
+
+export { toAddress };
 
 /** `fit`: as wide as there is room. The others have a width of their own and are scaled down to it. */
 export type PageSize = "fit" | "desktop" | "tablet" | "phone";
@@ -53,28 +55,15 @@ export function isLoopback(url: string): boolean {
   return /^https?:\/\//i.test(url) && URL.canParse(url) && isLoopbackHost(new URL(url).hostname);
 }
 
-/** The address meant by what was typed, or null: `localhost:5173`, `:5173`, `example.com/a`. */
-export function toAddress(typed: string): string | null {
-  const text = typed.trim();
-  if (text === "" || /\s/.test(text)) return null;
-  if (text === "about:blank") return text;
-  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
-    return /^https?:/i.test(text) && URL.canParse(text) ? new URL(text).href : null;
-  }
-  const bare = /^:\d/.test(text) ? `localhost${text}` : text;
-  // `javascript:…` and the like: a scheme, not a host with a port.
-  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(bare)) return null;
-  if (!URL.canParse(`http://${bare}`)) return null;
-  const { hostname } = new URL(`http://${bare}`);
-  const loopback = isLoopbackHost(hostname);
-  if (!loopback && !hostname.includes(".") && !hostname.startsWith("[")) return null;
-  return new URL(`${loopback ? "http" : "https"}://${bare}`).href;
-}
-
 /** As the address field shows it while nobody types there. */
 export function shortAddress(url: string): string {
   if (url === "about:blank") return "";
   return url.replace(/^https?:\/\//i, "").replace(/^([^/?#]+)\/$/, "$1");
+}
+
+/** A site by its host, with the scheme where it is not encrypted: `gitlab.com`, `http://192.168.1.5`. */
+export function siteName(site: string): string {
+  return site.replace(/^https:\/\//, "");
 }
 
 /** `localhost:5173`. */
@@ -89,6 +78,9 @@ export function profileOf(thread: Thread, threads: Readonly<Record<string, Threa
 }
 
 export type Room = { width: number; height: number };
+
+/** For a page that was never shown. */
+export const UNSEEN_ROOM: Room = { width: 720, height: 800 };
 
 /** Where a page stands in the room it has: its own size, how much it is scaled, and its corner. */
 export type Fitted = { width: number; height: number; scale: number; left: number; top: number; framed: boolean };
@@ -135,15 +127,22 @@ export function sizeLabel(size: PageSize, scale: number): string {
 export const KEPT_PAGES = 4;
 
 /**
- * The threads whose pages stay loaded: the one shown and those shown last. `shown` is newest first.
+ * The threads whose pages stay loaded: the one shown, those shown last, and those agents are at
+ * work on, however many. `recent` is newest first.
  */
-export function keptPages(loaded: readonly string[], recent: readonly string[], limit = KEPT_PAGES): ReadonlySet<string> {
+export function keptPages(
+  loaded: readonly string[],
+  recent: readonly string[],
+  used: ReadonlySet<string> = new Set(),
+  limit = KEPT_PAGES,
+): ReadonlySet<string> {
   const rank = (thread: string) => {
     const at = recent.indexOf(thread);
     return at === -1 ? recent.length : at;
   };
   // One more than are hidden: the page shown.
-  return new Set([...loaded].sort((a, b) => rank(a) - rank(b)).slice(0, limit + 1));
+  const kept = [...loaded].sort((a, b) => rank(a) - rank(b)).slice(0, limit + 1);
+  return new Set([...kept, ...loaded.filter((thread) => used.has(thread))]);
 }
 
 const MENTIONED = 5;

@@ -34,3 +34,21 @@ export function pressesShortcut(input: Keys, shortcut: string): boolean {
     input.alt === parts.includes("alt")
   );
 }
+
+/** The address meant by what was typed, or null: `localhost:5173`, `:5173`, `example.com/a`. */
+export function toAddress(typed: string): string | null {
+  const text = typed.trim();
+  if (text === "" || /\s/.test(text)) return null;
+  if (text === "about:blank") return text;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(text)) {
+    return /^https?:/i.test(text) && URL.canParse(text) ? new URL(text).href : null;
+  }
+  const bare = /^:\d/.test(text) ? `localhost${text}` : text;
+  // `javascript:…` and the like: a scheme, not a host with a port.
+  if (/^[a-z][a-z0-9+.-]*:(?!\d)/i.test(bare)) return null;
+  if (!URL.canParse(`http://${bare}`)) return null;
+  const { hostname } = new URL(`http://${bare}`);
+  const loopback = isLoopbackHost(hostname);
+  if (!loopback && !hostname.includes(".") && !hostname.startsWith("[")) return null;
+  return new URL(`${loopback ? "http" : "https"}://${bare}`).href;
+}

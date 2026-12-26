@@ -1,0 +1,306 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { type AgentPage, type Holder, Agents } from "./agent.cjs";
+import type { PageAgent, PageFailure } from "./bridge.cjs";
+import type { Command, Outcome } from "./commands.cjs";
+import { Permissions } from "./permissions.cjs";
+
+const HOME = "http://localhost:5173/";
+const OUTSIDE = "https://gitlab.com/";
+
+/** Stands for a guest: a held page goes only where its holder lets it. */
+class FakePage implements AgentPage {
+  readonly id = 7;
+  history = ["about:blank"];
+  at = 0;
+  holder: Holder | null = null;
+  holds = 0;
+  keys: string[] = [];
+  /** Where the server sends whoever asks for an address. */
+  redirects = new Map<string, string>();
+  /** Never resolves, as a script that hangs. */
+  stuck = false;
+  failed: PageFailure | null = null;
+
+  url = () => this.history[this.at]!;
+  title = () => "Title";
+  failure = () => this.failed;
+  isCrashed = () => false;
+  isLoading = () => false;
+  problemsNow = () => [{ id: 1, kind: "console" as const, text: "boom", where: "app.js:1", count: 2 }];
+  documents = () => this.history.length * 100 + this.at;
+  historyUrl = (step: -1 | 1) => this.history[this.at + step] ?? null;
+  borrowFocus = () => () => {};
+  insertText = () => Promise.resolve();
+  key = ({ type, keyCode }: { type: string; keyCode: string }) => {
+    if (type === "keyDown") this.keys.push(keyCode);
+  };
+
+  leadTo(url: string): void {
+    const end = this.redirects.get(url) ?? url;
+    for (const each of [url, end]) {
+      if (this.holder && !this.holder.mayGo(each)) return this.holder.stopped(each);
+    }
+    this.history = [...this.history.slice(0, this.at + 1), end];
+    this.at++;
+  }
+  open = (url: string) => Promise.resolve(this.leadTo(url));
+  go = (action: string) => {
+    this.at += action === "back" ? -1 : action === "forward" ? 1 : 0;
+  };
+  hold = (by: Holder | null) => {
+    this.holder = by;
+    this.holds++;
+    return Promise.resolve();
+  };
+  cdp = (method: string) => (this.stuck && method === "Runtime.enable" ? new Promise<never>(() => {}) : Promise.resolve({ result: { type: "string", value: "said" } }));
+  ask = (code: string) => Promise.resolve(code.startsWith("[innerWidth") ? [800, 600] : true);
+}
+
+let dir: string;
+let page: FakePage | null;
+let known: string;
+let agents: Agents;
+let permissions: Permissions;
+let state: PageAgent | null;
+let cookies: boolean;
+const answers = new Map<number, Outcome>();
+let last = 0;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "qcc-agent-"));
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+  [page, known, state, cookies] = [null, "", null, false];
+  answers.clear();
+  permissions = new Permissions(join(dir, "sites.json"));
+  agents = new Agents({
+    page: () => page,
+    permissions,
+    hasCookies: () => Promise.resolve(cookies),
+    ask: (request) => {
+      if (request.ask === "page") return Promise.resolve({ profile: "p1", url: page?.url() ?? known, loaded: page !== null });
+      if (request.ask === "make") page ??= new FakePage();
+      if (request.ask === "picture") return Promise.resolve({ mime: "image/png", data: "AAAA", width: 8, height: 6 });
+      return Promise.resolve(null);
+    },
+    tell: (agent) => (state = agent),
+    answer: (request, outcome) => answers.set(request, outcome),
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function send(command: Command, { inTurn = true, timeout = 60_000 } = {}): number {
+  agents.request({ request: ++last, thread_id: "t1", command, timeout_ms: timeout, in_turn: inTurn });
+  return last;
+}
+const pass = (ms = 2000) => vi.advanceTimersByTimeAsync(ms);
+function said(request: number): string | undefined {
+  const outcome = answers.get(request);
+  return outcome && (outcome.outcome === "done" ? outcome.report.message : outcome.message);
+}
+async function run(command: Command, options = {}): Promise<string | undefined> {
+  const request = send(command, options);
+  await pass();
+  return said(request);
+}
+const open = (address: string): Command => ({ do: "open", address });
+const press: Command = { do: "press", key: "a" };
+const reply = (answer: "thread" | "always" | "deny") => agents.answerSite("t1", state!.question!.id, answer);
+
+describe("sites", () => {
+  it("opens this machine's pages without a question", async () => {
+    expect(await run(open("localhost:5173"))).toBe("Opened the page.");
+    expect(page!.url()).toBe(HOME);
+    expect(state).toMatchObject({ control: "agent", question: null });
+  });
+
+  it("loads nothing of another site until the user has said yes", async () => {
+    cookies = true;
+    const request = send(open(OUTSIDE));
+    await pass();
+    expect(page).toBeNull();
+    expect(state!.question).toMatchObject({ site: "https://gitlab.com", reason: "open", cookies: true });
+    reply("thread");
+    await pass();
+    expect(said(request)).toBe("Opened the page.");
+    expect(page!.url()).toBe(OUTSIDE);
+    expect(state!.question).toBeNull();
+    expect(new Permissions(join(dir, "sites.json")).allows("t1", "p1", OUTSIDE)).toBe(false);
+  });
+
+  it("does not ask twice in a turn what was refused", async () => {
+    const request = send(open(OUTSIDE));
+    await pass();
+    reply("deny");
+    await pass();
+    expect(said(request)).toMatch(/did not allow gitlab\.com/);
+    expect(await run(open(`${OUTSIDE}other`))).toMatch(/did not allow/);
+    expect(state!.question).toBeNull();
+    agents.done("t1");
+    send(open(OUTSIDE));
+    await pass();
+    expect(state!.question).not.toBeNull();
+  });
+
+  it("asks about the site a redirect leads to, and stays where it was if refused", async () => {
+    await run(open(HOME));
+    page!.redirects.set(`${HOME}out`, OUTSIDE);
+    const request = send(open(`${HOME}out`));
+    await pass();
+    expect(state!.question).toMatchObject({ site: "https://gitlab.com", reason: "led", from: "localhost:5173" });
+    expect(page!.url()).toBe(HOME);
+    reply("deny");
+    await pass();
+    expect(said(request)).toMatch(/wanted to go on to gitlab\.com.*stayed where it was/);
+    expect(page!.url()).toBe(HOME);
+  });
+
+  it("says that nobody answered before the daemon gives up, and keeps the question", async () => {
+    const request = send(open(OUTSIDE), { timeout: 10_000 });
+    await pass(8000);
+    expect(said(request)).toBeUndefined();
+    await pass(1000);
+    expect(said(request)).toMatch(/has not answered yet/);
+    expect(state!.question).not.toBeNull();
+    reply("always");
+    expect(await run(open(OUTSIDE))).toBe("Opened the page.");
+    expect(permissions.list("t9", "p1")).toEqual([{ site: "https://gitlab.com", scope: "always" }]);
+  });
+
+  it("reads nothing of a site the user went to on their own", async () => {
+    await run(open(HOME));
+    agents.takeOver("t1");
+    page!.leadTo(OUTSIDE);
+    const request = send({ do: "console" });
+    await pass();
+    expect(state!.question).toMatchObject({ reason: "read" });
+    reply("deny");
+    await pass();
+    expect(answers.get(request)).toMatchObject({ outcome: "failed" });
+    expect(JSON.stringify(answers.get(request))).not.toContain("boom");
+    const status = await run({ do: "status" });
+    expect(status).toMatch(/did not allow/);
+  });
+
+  it("asks again once a permission is taken back", async () => {
+    permissions.allow("t1", "p1", "https://gitlab.com", "always");
+    expect(await run(open(OUTSIDE))).toBe("Opened the page.");
+    permissions.revoke("t1", "p1", { site: "https://gitlab.com", scope: "always" });
+    send({ do: "console" });
+    await pass();
+    expect(state!.question).toMatchObject({ site: "https://gitlab.com", reason: "read" });
+  });
+
+  it("takes an answer only to the question that is open", async () => {
+    send(open(OUTSIDE));
+    await pass();
+    const { id } = state!.question!;
+    expect(() => agents.answerSite("t1", id + 1, "always")).toThrow();
+    expect(() => agents.answerSite("t2", id, "always")).toThrow();
+    reply("deny");
+    expect(() => agents.answerSite("t1", id, "always")).toThrow();
+    expect(permissions.list("t1", "p1")).toEqual([]);
+  });
+
+  it("refuses addresses that are no web pages", async () => {
+    for (const address of ["file:///etc/passwd", "javascript:alert(1)", "chrome://settings"]) {
+      expect(answers.get(send(open(address)))).toBeUndefined();
+      await pass();
+      expect(answers.get(last), address).toMatchObject({ outcome: "failed" });
+    }
+    expect(page).toBeNull();
+  });
+});
+
+describe("control", () => {
+  beforeEach(async () => {
+    await run(open(HOME));
+  });
+
+  it("goes to the user, who leaves the agent to read, and back", async () => {
+    agents.takeOver("t1");
+    expect(state!.control).toBe("user");
+    expect(page!.holder).toBeNull();
+    expect(await run(press)).toMatch(/^the user took over the page/);
+    expect(page!.keys).toEqual([]);
+    expect(await run({ do: "console" })).toMatch(/Errors and failed requests/);
+    expect(await run({ do: "screenshot" })).toMatch(/Took a picture/);
+    expect(await run({ do: "status" })).toMatch(/took it over/);
+    agents.handBack("t1");
+    expect(await run(press)).toBe("Pressed the key.");
+    expect(page!.holder).not.toBeNull();
+  });
+
+  it("stops the command that is changing the page", async () => {
+    page!.stuck = true;
+    const request = send({ do: "eval", code: "1" });
+    await pass();
+    expect(said(request)).toBeUndefined();
+    agents.takeOver("t1");
+    await pass(0);
+    expect(said(request)).toMatch(/^the user took over/);
+  });
+
+  it("ends with the turn, and the next one starts with the agent", async () => {
+    agents.takeOver("t1");
+    agents.done("t1");
+    expect(state).toMatchObject({ control: null, cursor: null, question: null });
+    expect(await run(press)).toBe("Pressed the key.");
+    expect(state!.control).toBe("agent");
+    await pass(60_000);
+    expect(state!.control).toBe("agent");
+    agents.done("t1");
+    expect(page!.holder).toBeNull();
+  });
+
+  it("ends by itself for a command from outside a turn", async () => {
+    await run(press, { inTurn: false });
+    expect(state!.control).toBe("agent");
+    await pass(10_000);
+    expect(state!.control).toBeNull();
+    expect(page!.holder).toBeNull();
+  });
+
+  it("answers nothing that is no longer waited for, and runs what comes next", async () => {
+    page!.stuck = true;
+    const request = send({ do: "eval", code: "1" });
+    const waiting = send(press);
+    const next = send({ do: "console" });
+    await pass();
+    agents.cancelled(waiting);
+    agents.cancelled(request);
+    await pass();
+    expect(answers.has(request)).toBe(false);
+    expect(answers.has(waiting)).toBe(false);
+    expect(page!.keys).toEqual([]);
+    expect(answers.get(next)).toMatchObject({ outcome: "done" });
+  });
+
+  it("lets go of every page when the daemon is gone", () => {
+    send(open(OUTSIDE));
+    agents.reset();
+    expect(state).toMatchObject({ control: null, question: null });
+    expect(agents.states()).toEqual([]);
+  });
+});
+
+it("gives a picture with its size", async () => {
+  await run(open(HOME));
+  const request = send({ do: "screenshot" });
+  await pass();
+  expect(answers.get(request)).toMatchObject({ outcome: "done", picture: { data: "AAAA", width: 8, height: 6 } });
+});
+
+it("knows no page before one is opened, and loads again the one the thread had", async () => {
+  expect(await run({ do: "snapshot" })).toMatch(/no page open.*qcc browser open/);
+  known = HOME;
+  expect(await run({ do: "console" })).toMatch(/Errors/);
+  expect(page!.url()).toBe(HOME);
+});

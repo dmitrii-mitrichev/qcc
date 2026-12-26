@@ -6,11 +6,11 @@ use std::process::ExitCode;
 
 use anyhow::{Context, bail};
 use clap::{Args, Subcommand, ValueEnum};
-use qcc_client::Client;
 use qcc_client::protocol::methods::{
     BROWSER_TIMEOUT_MS, BrowserButton, BrowserCommand, BrowserDirection, BrowserReport, BrowserRun,
     BrowserRunParams, BrowserSize, BrowserWait,
 };
+use qcc_client::{Client, ClientError};
 use qcc_domain::ThreadId;
 
 use crate::secret::current_thread;
@@ -274,8 +274,13 @@ pub(crate) async fn run(
         if matches!(action, Action::Wait(_)) { WAIT_SECONDS * 1000 } else { BROWSER_TIMEOUT_MS };
     let timeout_ms = Some(timeout.map_or(default, |seconds| seconds.max(1).saturating_mul(1000)));
     let command = command(action)?;
-    let report =
-        client.call::<BrowserRun>(BrowserRunParams { thread_id, command, timeout_ms }).await?;
+    let params = BrowserRunParams { thread_id, command, timeout_ms };
+    let report = match client.call::<BrowserRun>(params).await {
+        Ok(report) => report,
+        // Written for the agent to read; the number would only distract it.
+        Err(ClientError::Rpc(error)) => bail!(error.message),
+        Err(error) => return Err(error.into()),
+    };
     if let (Some(to), Some(picture)) = (&copy_to, &report.picture) {
         std::fs::copy(&picture.path, to)
             .with_context(|| format!("cannot copy {} to {}", picture.path, to.display()))?;

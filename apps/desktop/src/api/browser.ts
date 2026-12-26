@@ -2,11 +2,25 @@
 // page (`modules/browser/PageView.tsx`) speaks to it through this, so that what stands behind it,
 // today Electron's `<webview>`, can be replaced.
 
-import type { ColorScheme, PageKey, PageState, Picture } from "../../electron/bridge.cjs";
+import type {
+  ColorScheme,
+  PageAgent,
+  PageKey,
+  PageState,
+  Picture,
+  SiteAnswer,
+  SitePermission,
+  SiteQuestion,
+  ThreadPage,
+  WindowRequest,
+} from "../../electron/bridge.cjs";
 import type { Box, Inspected } from "../../electron/inspect.cjs";
+import { errorMessage } from "../util/format";
 import { invoke, subscribe } from "./invoke";
 
-export type { Box, ColorScheme, Inspected, PageKey, PageState, Picture };
+export type {
+  Box, ColorScheme, Inspected, PageAgent, PageKey, PageState, Picture, SiteAnswer, SitePermission, SiteQuestion, ThreadPage, WindowRequest,
+};
 
 export type PageMove = "back" | "forward" | "reload" | "reload-all" | "stop";
 
@@ -60,4 +74,22 @@ export const browser = {
   setShortcuts: (shortcuts: readonly string[]) => invoke<void>("browser_shortcuts", { shortcuts }),
   onPage: (handler: (page: PageState) => void) => subscribe("browser-page", handler),
   onKey: (handler: (key: PageKey) => void) => subscribe("browser-key", handler),
+  /** Agents at work on pages, as they are now; what changes comes through `onAgent`. */
+  agents: () => invoke<PageAgent[]>("browser_agents"),
+  onAgent: (handler: (agent: PageAgent) => void) => subscribe("browser-agent", handler),
+  takeOver: (thread: string) => invoke<void>("browser_take_over", { thread }),
+  handBack: (thread: string) => invoke<void>("browser_hand_back", { thread }),
+  answerSite: (thread: string, question: number, answer: SiteAnswer) =>
+    invoke<void>("browser_answer_site", { thread, question, answer }),
+  sites: (thread: string, profile: string) => invoke<SitePermission[]>("browser_sites", { thread, profile }),
+  revokeSite: (thread: string, profile: string, { site, scope }: SitePermission) =>
+    invoke<void>("browser_revoke_site", { thread, profile, site, scope }),
+  /** Does for the main process what only the window can; whatever `serve` throws, it is told. */
+  serve: (serve: (request: WindowRequest) => Promise<unknown>) =>
+    subscribe<{ id: number; request: WindowRequest }>("browser-ask", ({ id, request }) => {
+      serve(request)
+        .then((value) => ({ value }), (error: unknown) => ({ error: errorMessage(error) }))
+        .then((answer) => invoke("browser_answered", { id, ...answer }))
+        .catch((error) => console.error("the browser's answer:", error));
+    }),
 };

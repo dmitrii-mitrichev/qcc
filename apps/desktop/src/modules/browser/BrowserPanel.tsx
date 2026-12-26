@@ -16,6 +16,7 @@ import {
   MonitorIcon,
   RotateCwIcon,
   SearchIcon,
+  ShieldCheckIcon,
   SquareMousePointerIcon,
   SunMoonIcon,
   TerminalIcon,
@@ -35,6 +36,7 @@ import { type ThreadContext, ui } from "../../ui/registry";
 import { copyText } from "../../util/clipboard";
 import { errorMessage, plural } from "../../util/format";
 import { takePicture } from "./capture";
+import { AllowedSites } from "./SiteQuestion";
 import { ADDRESS_FIELD, DEV_TOOLS_KEY, FIND_KEY, focusPage, useBrowserKeys } from "./keys";
 import {
   BROWSER_BLOCK,
@@ -415,6 +417,9 @@ function PageMenu(props: {
           <CopyIcon /> Copy address
         </DropdownMenuItem>
         <DropdownMenuSeparator />
+        <DropdownMenuItem onClick={() => ui.showDialog(({ close }) => <AllowedSites thread={thread} close={close} />)}>
+          <ShieldCheckIcon /> Sites agents may use
+        </DropdownMenuItem>
         <DropdownMenuItem onClick={() => ui.showDialog(({ close }) => <ClearData thread={thread} close={close} />)}>
           <EraserIcon /> Clear this project's browser data
         </DropdownMenuItem>

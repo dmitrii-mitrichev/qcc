@@ -11,7 +11,9 @@ export type EventName =
   | "daemon-notification"
   | "notification-clicked"
   | "browser-page"
-  | "browser-key";
+  | "browser-key"
+  | "browser-agent"
+  | "browser-ask";
 
 export type ColorScheme = "system" | "light" | "dark";
 
@@ -50,6 +52,60 @@ export type PageKey = {
   shift: boolean;
   alt: boolean;
   repeat: boolean;
+};
+
+/** `thread`: until the app closes. `always`: in every thread of the project. */
+export type SiteAnswer = "thread" | "always" | "deny";
+
+export type SitePermission = { site: string; scope: "thread" | "always" };
+
+/** An agent waits for the user to say whether it may use a site. */
+export type SiteQuestion = {
+  id: number;
+  /** An origin: `https://gitlab.com`. */
+  site: string;
+  /** `open`: the agent named the address. `led`: the page went there. `read`: it is there already. */
+  reason: "open" | "led" | "read";
+  /** The host that led there. */
+  from: string | null;
+  /** The profile keeps cookies of the site. */
+  cookies: boolean;
+};
+
+/** `browser-agent`: what the agent of a thread has to do with its page. */
+export type PageAgent = {
+  thread: string;
+  /** Who acts on the page while the agent uses it; null when it does not. */
+  control: "agent" | "user" | null;
+  /** The agent's pointer, in fractions of the page's viewport. */
+  cursor: { x: number; y: number } | null;
+  /** Goes up with every click, to be shown. */
+  presses: number;
+  question: SiteQuestion | null;
+};
+
+/** `browser-ask`: what the main process needs of the window to run an agent's command. */
+export type WindowRequest =
+  /** Of a thread and its page: `ThreadPage`. */
+  | { ask: "page"; thread: string }
+  /** Have the page's element, blank if it is new, and keep the address: nothing. */
+  | { ask: "make"; thread: string; url: string }
+  /** Have the page drawn though it is out of view, until told otherwise: whether it is in view. */
+  | { ask: "wake"; thread: string }
+  | { ask: "sleep"; thread: string }
+  | { ask: "size"; thread: string; size: "fit" | "desktop" | "tablet" | "phone" }
+  /** The page in its full detail, or a part of it: `Picture`. */
+  | { ask: "picture"; thread: string; box: { x: number; y: number; width: number; height: number } | null }
+  /** Before and after a press of the agent's, which would take the focus from where the user types. */
+  | { ask: "hold-focus"; thread: string }
+  | { ask: "give-focus-back"; thread: string };
+
+export type ThreadPage = {
+  profile: string;
+  /** The address the thread's page has or had last; empty for none. */
+  url: string;
+  /** Its element is there. */
+  loaded: boolean;
 };
 
 /** Base64. */

@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { type PageState, browser, pageOf } from "../../api/browser";
+import { type PageAgent, type PageState, browser, pageOf } from "../../api/browser";
 import type { Thread } from "../../api/protocol.gen";
 import {
   type Fitted,
@@ -25,8 +25,11 @@ import { readJson, saveJson } from "../../util/storage";
 export const BROWSER_BLOCK = "browser.page";
 const SAVED = "qcc.browser-pages";
 
-/** One element with a page in it. `first` is where it starts; later addresses go through `pageOf`. */
-export type LoadedPage = { thread: string; key: string; partition: string; profile: string; first: string };
+/**
+ * One element with a page in it. `first` is where it starts; later addresses go through `pageOf`.
+ * `made`: for an agent, whose address the main process loads itself.
+ */
+export type LoadedPage = { thread: string; key: string; partition: string; profile: string; first: string; made: boolean };
 
 /** What is open over a page. */
 export type Tools = { picking: boolean; finding: boolean; errors: boolean };
@@ -50,14 +53,20 @@ type State = {
   place: Place | null;
   tools: Readonly<Record<string, Tools>>;
   drawing: Readonly<Record<string, Drawing>>;
+  /** Threads whose agents use their pages, or wait for the user to allow a site. */
+  agents: Readonly<Record<string, PageAgent>>;
+  /** Threads whose pages are drawn though nobody sees them. */
+  awake: ReadonlySet<string>;
 };
 
-let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {} };
+let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, awake: new Set() };
 /** The threads whose pages were shown, the latest first. */
 let recent: readonly string[] = [];
 /** The web contents of each thread's page: news of one that was replaced is dropped. */
 const contents = new Map<string, number>();
 const loading = new Set<string>();
+/** Who waits for the page of a thread to have its element. */
+const binding = new Map<string, { bound: () => void; failed: (error: unknown) => void }>();
 const watchers = new Set<() => void>();
 let counter = 0;
 
@@ -104,7 +113,8 @@ function unload(threads: ReadonlySet<string>): void {
 }
 
 function trim(): void {
-  const kept = keptPages(state.loaded.map((page) => page.thread), recent);
+  const used = new Set([...state.awake, ...Object.keys(state.agents)]);
+  const kept = keptPages(state.loaded.map((page) => page.thread), recent, used);
   unload(new Set(state.loaded.map((page) => page.thread).filter((thread) => !kept.has(thread))));
 }
 
@@ -112,7 +122,7 @@ function fail(error: unknown): void {
   store().showError(`The browser: ${errorMessage(error)}`);
 }
 
-async function load(threadId: string, url: string): Promise<void> {
+async function load(threadId: string, url: string, made = false): Promise<void> {
   const { threads } = store().getState();
   const thread = threads[threadId];
   if (!thread || loading.has(threadId)) return;
@@ -120,7 +130,7 @@ async function load(threadId: string, url: string): Promise<void> {
   try {
     const profile = profileOf(thread, threads);
     const partition = await browser.prepare(profile);
-    const page: LoadedPage = { thread: threadId, key: `page-${++counter}`, partition, profile, first: url };
+    const page: LoadedPage = { thread: threadId, key: `page-${++counter}`, partition, profile, first: url, made };
     contents.delete(threadId);
     set({
       loaded: [...state.loaded.filter((each) => each.thread !== threadId), page],
@@ -128,6 +138,7 @@ async function load(threadId: string, url: string): Promise<void> {
     });
     trim();
   } catch (error) {
+    if (made) throw error;
     fail(error);
   } finally {
     loading.delete(threadId);
@@ -198,10 +209,12 @@ export function fittedIn(place: Place | null, size: PageSize): Fitted {
   return fitPage(size, place?.room ?? { width: 1, height: 1 });
 }
 
+export const isExpanded = (thread: string): boolean => store().getState().expanded[thread] === BROWSER_BLOCK;
+
 /** Of the page of a thread as it stands now; 1 for one that is not shown. */
 export function drawnScale(thread: string): number {
   if (state.place?.thread !== thread) return 1;
-  return fittedIn(state.place, shownSize(state, thread, store().getState().expanded[thread] === BROWSER_BLOCK)).scale;
+  return fittedIn(state.place, shownSize(state, thread, isExpanded(thread))).scale;
 }
 
 export function setDrawing(thread: string, drawing: Drawing | null): void {
@@ -223,10 +236,62 @@ export async function bindPage(page: LoadedPage, id: number): Promise<void> {
     const { url, scheme } = savedPage(state, page.thread);
     if (scheme !== "system") await pageOf(page.thread).setScheme(scheme);
     // Another address was asked for while the page was being made.
-    if (url !== "" && url !== page.first) await pageOf(page.thread).load(url);
+    if (!page.made && url !== "" && url !== page.first) await pageOf(page.thread).load(url);
+    binding.get(page.thread)?.bound();
   } catch (error) {
-    fail(error);
+    if (page.made) binding.get(page.thread)?.failed(error);
+    else fail(error);
   }
+}
+
+// ----- agents at work on pages (`electron/agent.cts`) -----
+
+export const agentOf = (from: State, thread: string): PageAgent | null => from.agents[thread] ?? null;
+
+export function setAgent(agent: PageAgent): void {
+  const others = without(state.agents, new Set([agent.thread]));
+  set({ agents: agent.control || agent.question ? { ...others, [agent.thread]: agent } : others });
+}
+
+export function setAgents(agents: readonly PageAgent[]): void {
+  set({ agents: Object.fromEntries(agents.map((agent) => [agent.thread, agent])) });
+}
+
+/** The page of a thread as an agent's command finds it. */
+export function pageFor(threadId: string): { profile: string; url: string; loaded: boolean } {
+  const { threads } = store().getState();
+  const thread = threads[threadId];
+  if (!thread || thread.archived) throw new Error("the app does not know this thread");
+  const profile = profileOf(thread, threads);
+  const page = state.loaded.find((each) => each.thread === threadId);
+  return { profile, url: savedPage(state, threadId).url, loaded: page?.profile === profile && contents.has(threadId) };
+}
+
+/** Resolves once the thread's page has its element: blank if it is new, for `url` to be loaded into. */
+export async function makePage(thread: string, url: string): Promise<void> {
+  const { loaded } = pageFor(thread);
+  save(thread, { url });
+  if (loaded) return;
+  const bound = new Promise<void>((done, fail) => binding.set(thread, { bound: done, failed: fail }));
+  try {
+    await load(thread, "about:blank", true);
+    await bound;
+  } finally {
+    binding.delete(thread);
+  }
+}
+
+/** Whether the page is in view. */
+export function wakePage(thread: string): boolean {
+  const shown = state.place?.thread === thread;
+  recent = [...recent.slice(0, 1), thread, ...recent.slice(1).filter((each) => each !== thread)].slice(0, 50);
+  if (!state.awake.has(thread)) set({ awake: new Set(state.awake).add(thread) });
+  return shown;
+}
+
+export function sleepPage(thread: string): void {
+  if (!state.awake.has(thread)) return;
+  set({ awake: new Set([...state.awake].filter((each) => each !== thread)) });
 }
 
 export function clearProfile(thread: Thread): void {

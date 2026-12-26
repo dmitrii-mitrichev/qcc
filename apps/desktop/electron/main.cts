@@ -18,12 +18,15 @@ import {
 import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, join } from "node:path";
 
-import type { Reply } from "./bridge.cjs";
+import { Agents } from "./agent.cjs";
+import type { Reply, SitePermission, WindowRequest } from "./bridge.cjs";
+import type { Request as BrowserRequest } from "./commands.cjs";
 import { Daemon } from "./daemon.cjs";
 import { detectEditor, openInEditor, openWithDefaultApp } from "./editor.cjs";
 import { browserCommands, Guests } from "./guests.cjs";
 import { defaultSocket, launchDaemon, leaveLaunchersCgroup } from "./launch.cjs";
 import { applicationMenu, showTextMenu } from "./menu.cjs";
+import { Permissions } from "./permissions.cjs";
 import {
   APP_CSP,
   APP_SCHEME,
@@ -75,11 +78,82 @@ function showWindow(): void {
 }
 
 const daemon = new Daemon(defaultSocket(process.env), launchDaemon, {
-  state: (state) => send("daemon-state", state),
-  notification: (notification) => send("daemon-notification", notification),
+  state: (state) => {
+    if (state.status === "connected") {
+      daemon.call("browser.host", {}).catch((error) => console.error("agents cannot use the browser:", error));
+    } else {
+      agents?.reset();
+    }
+    send("daemon-state", state);
+  },
+  notification: (notification) => {
+    if (!browserNotification(notification.method, notification.params)) send("daemon-notification", notification);
+  },
 });
 
-const guests = new Guests(send);
+const guests = new Guests(send, (thread, id) => agents?.gone(thread, id));
+/** Made once the profile's folder is known. */
+let agents: Agents | null = null;
+
+/** What the daemon asks of the browser is dealt with here; the window only draws it. */
+function browserNotification(method: string, params: unknown): boolean {
+  if (method === "browser.request") agents?.request(params as BrowserRequest);
+  else if (method === "browser.cancelled") agents?.cancelled((params as { request: number }).request);
+  else if (method === "browser.done") agents?.done((params as { thread_id: string }).thread_id);
+  else return false;
+  return true;
+}
+
+const WINDOW_ANSWER_MS = 8000;
+const asked = new Map<number, { done: (value: unknown) => void; fail: (error: string) => void }>();
+let lastAsked = 0;
+
+function askWindow(request: WindowRequest): Promise<unknown> {
+  if (!window || window.isDestroyed()) return Promise.reject("the qcc window is closed. Ask the user to open it");
+  if (request.ask === "wake" || request.ask === "sleep") guests.keepDrawing(request.thread, request.ask === "wake");
+  const id = ++lastAsked;
+  return new Promise((done, fail) => {
+    const late = setTimeout(() => {
+      asked.delete(id);
+      fail("the qcc window does not answer");
+    }, WINDOW_ANSWER_MS);
+    const settle = <T,>(by: (value: T) => void) => (value: T) => {
+      clearTimeout(late);
+      asked.delete(id);
+      by(value);
+    };
+    asked.set(id, { done: settle(done), fail: settle(fail) });
+    send("browser-ask", { id, request });
+  });
+}
+
+function makeAgents(): Agents {
+  const permissions = new Permissions(join(app.getPath("userData"), "browser-permissions.json"));
+  const made = new Agents({
+    page: (thread) => guests.find(thread),
+    permissions,
+    hasCookies: (profile, site) => guests.hasCookies(profile, site),
+    ask: askWindow,
+    tell: (agent) => send("browser-agent", agent),
+    answer: (request, outcome) => {
+      // Refused when the daemon has given up on it meanwhile.
+      daemon.call("browser.answer", { request, outcome }).catch(() => {});
+    },
+  });
+  Object.assign(commands, browserCommands(guests, made, () => window?.webContents), {
+    browser_answered: (args: Args) => {
+      const waiting = typeof args.id === "number" ? asked.get(args.id) : undefined;
+      if (typeof args.error === "string") waiting?.fail(args.error);
+      else waiting?.done(args.value);
+    },
+    browser_sites: (args: Args) => permissions.list(text(args, "thread"), text(args, "profile")),
+    browser_revoke_site: (args: Args) => {
+      const scope: SitePermission["scope"] = args.scope === "always" ? "always" : "thread";
+      permissions.revoke(text(args, "thread"), text(args, "profile"), { site: text(args, "site"), scope });
+    },
+  });
+  return made;
+}
 
 /** Kept until they go away, or their clicks are lost with them. */
 const notifications = new Set<Notification>();
@@ -170,7 +244,6 @@ const commands: Record<string, (args: Args) => unknown> = {
     if (typeof factor !== "number" || !(factor >= 0.25 && factor <= 5)) throw "no such zoom";
     window?.webContents.setZoomFactor(factor);
   },
-  ...browserCommands(guests, () => window?.webContents),
 };
 
 function fromAppPage(frame: WebFrameMain | null): boolean {
@@ -363,6 +436,7 @@ if (!app.requestSingleInstanceLock()) {
       event.returnValue = app.isPackaged && fromAppPage(event.senderFrame) ? tauriStorage() : {};
     });
     Menu.setApplicationMenu(applicationMenu(process.platform));
+    agents = makeAgents();
     daemon.start();
     openWindow();
   });

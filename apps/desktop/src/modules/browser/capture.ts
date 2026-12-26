@@ -8,7 +8,7 @@ import { type Still, drawnScale, setDrawing } from "./pages";
 /** By thread: a picture waits for the one before it, as both change how the page is drawn. */
 const last = new Map<string, Promise<unknown>>();
 
-/** Of what is in view, or of a part of it. */
+/** Of the page's viewport, or of a part of it. One out of view has to be awake. */
 export function takePicture(thread: string, box?: Box): Promise<Picture> {
   const taken = (last.get(thread) ?? Promise.resolve()).then(() => take(thread, box));
   last.set(thread, taken.catch(() => {}));
@@ -21,7 +21,10 @@ export function takePicture(thread: string, box?: Box): Promise<Picture> {
  */
 async function take(thread: string, box?: Box): Promise<Picture> {
   const page = pageOf(thread);
-  if (drawnScale(thread) === 1) return page.capture(box);
+  if (drawnScale(thread) === 1) {
+    await page.drawn();
+    return page.capture(box);
+  }
   const still = await stillOf(thread).catch(() => null);
   try {
     if (still) {
@@ -59,8 +62,8 @@ async function stillOf(thread: string): Promise<Still | null> {
 
 const FRAMES_MS = 300;
 
-/** What was changed is on the screen. A window out of sight draws nothing, so not for ever. */
-function framesDrawn(): Promise<void> {
+/** What was changed is drawn. A window out of sight draws nothing, so not for ever. */
+export function framesDrawn(): Promise<void> {
   return new Promise((done) => {
     setTimeout(done, FRAMES_MS);
     requestAnimationFrame(() => requestAnimationFrame(() => done()));
