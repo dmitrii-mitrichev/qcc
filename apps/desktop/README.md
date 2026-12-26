@@ -34,7 +34,10 @@ src/modules/      every feature, each a module that registers contributions
 | `daemon.cts`, `launch.cts` | the connection, and starting `qccd`: `QCC_DAEMON_BIN`, else the one beside the app, else from `PATH` |
 | `env.cts` | takes what Electron, an AppImage and our launchers put in the environment out of the daemon's and the editors' |
 | `editor.cts` | editors, `xdg-open` and `open` |
-| `policy.cts` | the content security policies and where a page may go |
+| `policy.cts` | the content security policies, where a page may go, and what a page of the browser may do |
+| `guests.cts` | the pages of the [in-app browser](#in-app-browser): the one place that holds their `webContents`, by thread |
+| `inspect.cts` | functions sent to such a page as text: the element at a point, its source file, scrolling |
+| `shared.mts` | what the main process and the page must agree on: loopback hosts, how a shortcut is matched |
 | `menu.cts` | the menu of macOS, without which copying and quitting have no keys, and the one of a right click |
 | `releases.cts` | asks GitHub for the latest release |
 | `tauriStorage.cts` | takes over what the window kept up to 0.12, when it was Tauri's; may go once nobody updates from there |
@@ -44,7 +47,8 @@ Modules reach it through `src/api/backend.ts` only. A new command is an entry in
 
 What keeps a page harmless stays as it is: `sandbox` and `contextIsolation` on, no Node in the page,
 a content security policy without the network, no navigation, no new windows, commands from the
-app's own frame only. A packaged app also has Electron's fuses set (`electron/build/package.mjs`):
+app's own frame only. The pages of the in-app browser are not the app's and have rules of their
+own ([below](#security)). A packaged app also has Electron's fuses set (`electron/build/package.mjs`):
 no `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, code only from `app.asar`. It has no
 developer tools; under `./dev desktop` they open with Ctrl+F12.
 
@@ -175,6 +179,11 @@ draws slots with (`useSlot`) and `placeBlock`. The slot ids are the protocol's
 `DesktopSlot`: the daemon and `qcc desktop layout` check places against the same set
 (`crates/qcc-protocol/src/desktop.rs` mirrors `arrange` and `moveBlock`).
 
+A block can fill the thread's view: `store().expandBlock(thread, id)` draws it, whatever slot it
+stands in, instead of the tabs and the panel, until the user goes to one of them. Under it stays what
+the thread's other tabs and panels leave there (`whenCovered`): the timeline leaves the last reply
+and the composer.
+
 ### Settings in the daemon
 
 The layout and the other preferences (widths, scales, editor, example plugins, ignored
@@ -222,6 +231,10 @@ works as a screen, a tab or a panel tab.
 | A line under a settled reply of the agent | `ui.replyFooter` | `modules/turn-summary` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
 | Text put into a thread's composer at the caret of the field last written in (`insertIntoComposer`); kept in the thread's draft while no composer is drawn | `state/composerInput.ts` | `modules/voice-input` |
+| A file attached to a thread's next message (`attachToComposer`), and a card on something in a page (`addPageCard`) | `state/composerInput.ts`, `state/threadNotes.ts` | `modules/browser` |
+| Something drawn once for the window that must outlive every screen, over them and under menus and dialogs | `ui.layer` | `modules/browser` |
+| Where links of a thread's texts go instead of the system browser; also an entry of their right-click menu | `ui.linkTarget` | `modules/browser` |
+| A key the module listens for on the window by itself, so that a page inside the window gives it up; commands' shortcuts are known already | `ui.listensFor` | `modules/voice-input` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
@@ -654,6 +667,52 @@ thresholds are in `state/durations.ts`); the last reply of an ended turn also ge
 List it in `src/modules/index.ts` and it is part of the app. `ui.deactivate(id)` takes
 out everything the module registered; activating the same id again replaces it, which
 is how contributions that arrive at runtime stay current.
+
+### In-app browser
+
+`modules/browser` shows a page beside a thread in a `<webview>`. `researches/in-app-browser.md`
+(Russian) says why that and not `WebContentsView`, and what was measured.
+
+An element moved in the document loads its page again. So the `<webview>`s stand in a layer of the
+window (`PageLayer`, `ui.layer`) and never move; the block draws only the bar and an empty place with
+a CSS `anchor-name`, and the layer puts the page of the thread shown there with anchor positioning,
+in the same frame as the panel's edge moves. An anchor in a portal drawn after the layer would not be
+found, so beside the composer the block is a chip that expands the page instead of a popover. The
+page's own size is laid out in full and scaled with `transform`. Pages keep their order in the
+document as others come and go.
+
+Out of view a page has `visibility: hidden` and its last size: it is not laid out anew, costs no
+frames, and cannot be captured. To capture one, draw it as `1px` by `1px` with `overflow: hidden`
+instead; with `opacity: 0` or outside the window it is not drawn either.
+
+| Piece | |
+| --- | --- |
+| `state/browser.ts` | the rules: addresses, sizes and fitting, which pages stay loaded, what a thread mentioned, where the note stands |
+| `modules/browser/pages.ts` | which pages are loaded, where the one shown stands, what is open over it, what is saved |
+| `api/browser.ts` | `pageOf(thread)`: `load`, `go`, `find`, `inspect`, `capture`, …; nothing else talks to a page, so what stands behind it can be replaced |
+| `electron/guests.cts` | the other side of it: `Guests.of(thread)` has the page's `webContents` |
+
+The main process tells the state of each page (`browser-page`): address, title, history, failure,
+problems. When a loopback server refuses the connection, it asks the port every second and
+reloads the page when it answers. Keys the window acts on (`windowShortcuts` and the browser's own)
+are taken from the page in `before-input-event` and pressed again on its `<webview>` element, from
+where they go the way of any other key. Picking draws its marks in the window, over the page:
+the page is asked what is at a point in fractions of its viewport, from an isolated world, and gets no
+events and no elements of ours. Only `sourceAt` runs in the page's own world, as frameworks leave
+their marks there. A color scheme goes through `webContents.debugger`; open developer tools do not
+disturb it, nor picking.
+
+#### Security
+
+`will-attach-webview` lets in only our partitions and replaces the element's `webPreferences`:
+sandbox and context isolation on, no Node, no preload, no `webviewTag`. Each project has a partition
+of its own (`persist:qcc-browser-…`). What Electron allows by default is refused for each such session,
+as a new session has none of the app's handlers: every permission but `clipboard-sanitized-write`,
+navigation to anything but `http`, `https` and `about:blank` (redirects included), new windows (the
+address opens in the same page), downloads without a click. The schemes `qcc-app` and `qcc-plugin` are
+served to the app's session only, and commands are answered only to the app's own page. The rules are
+in `policy.cts`, with tests. What a page says of itself (names, text, errors) is cut where it is read
+and quoted in the message (`noteMarkdown`), so that it can neither end the quote nor write markdown.
 
 ### Voice input
 

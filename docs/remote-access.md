@@ -223,6 +223,7 @@ What needs the desktop app's backend is left out in a browser:
 - opening a thread or a file in your editor or another program;
 - system notifications (a page over plain HTTP may not show them);
 - the update check and the About tab;
+- the in-app browser: links open in a new tab;
 - Browse… buttons for folders and programs: type the path instead;
 - dropping files from the computer's file manager onto the composer;
 - plugin views drawn from a plugin's own web page (views made of qcc's UI nodes work).

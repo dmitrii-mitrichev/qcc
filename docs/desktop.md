@@ -744,6 +744,7 @@ scrolled where it was left (until the app restarts). Tabs:
   from (and the one that started it on the user's behalf), a click opens it. Below, the thread's
   MCP servers (see [MCP servers](#mcp-servers)). The agent, model, effort and permissions are
   beside the composer.
+- "Browser": a page beside the thread, such as its dev server (see [Browser](#browser)).
 - "Pull requests" (the `github` plugin): the pull requests of the thread's branch on GitHub, with
   their state, checks, mergeability, reviews and unresolved review threads; like "Merge requests"
   below, it says why when it cannot show them (see [GitHub](github.md)).
@@ -759,6 +760,61 @@ scrolled where it was left (until the app restarts). Tabs:
 
 In a narrow window the panel opens over the thread, and `Esc` closes it. This is the default
 layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).
+
+### Browser
+
+A page beside the chat, one per thread: open the agent's dev server, look at what it made, point at
+an element and say what is wrong with it. It is a tab of the right panel; like every block, it can
+be moved to the thread's tabs, above the composer or beside it (see [Block layout](#block-layout)).
+
+A click on a link to this computer in the timeline (`localhost`, `127.0.0.1`, `[::1]`,
+`*.localhost`) opens it there; other links open in the system browser. The right-click menu of a
+link has the other way for both. If you hide the block, every link goes to the system browser. While
+a thread has no page, the tab lists the local addresses its messages and commands named.
+
+The address field takes an address with or without a scheme (`http` is added for this computer,
+`https` for the rest) or a port alone (`:5173`). The page is laid out for the size you choose and
+scaled down to the panel, never up: **Desktop** 1280 (the default), **Tablet** 768, **Phone** 390,
+or **Fit**, as wide as there is room. The address field shows both, as in `1280 · 62%`; the scale is
+relative to the interface's own. In a narrow panel the buttons that do not fit are in the ⋮ menu,
+together with the page's color scheme (the system's, light or dark), find on page, developer tools,
+**Open in the system browser**, **Copy address** and **Clear this project's browser data**.
+
+**Expand** gives the page the thread's whole view. Under it stay the agent's last reply on one line
+and the message box with its cards; **Show chat**, the same button or `Ctrl+B` brings the thread
+back. The page has a size of its own there, **Fit** at first.
+
+**Pick an element** marks what is under the pointer with its name and size. A click opens a note:
+Enter adds it to the message as a card, next to the [notes on replies](#replies-and-notes), and you
+can pick the next one; the wheel scrolls the page meanwhile, `Esc` stops. The agent gets the page's
+address, a CSS selector, the element's text, size and main styles, its picture as an attachment and
+your note. When a development build says which file the element is written in (React, Vue, Svelte)
+and that file is in the thread's directory, the card and the message name it. The camera button
+attaches a picture of what is in view. The console button counts the page's console errors and failed
+requests; it lists them over the page and sends one or all to the agent as a card. All of this is
+the page's word, so it is cut to a sensible length and sent as a quote.
+
+When a server on this computer does not answer, the tab says so and the page comes back by itself
+once it does; **Ask the agent to start it** puts the request in the message box for you to send. A
+page that crashed has a **Reload** button.
+
+While the focus is in the browser, `Ctrl+L` goes to the address, `Ctrl+R` or `F5` reloads,
+`Ctrl+Shift+R` reloads past the cache, `Ctrl+F` finds on the page and `F12` opens developer tools.
+The window's own shortcuts (`Ctrl+B`, `Ctrl+K`…) work from the page too, so a page does not get
+those keys.
+
+A page is not loaded again when you switch tabs or threads, hide the panel or expand it. The four
+shown last stay loaded out of view; an older one is let go and is loaded from its address when you
+come back. The address, size and color scheme of each thread survive a restart. Cookies and sign-ins
+are kept for each project apart from the others and from your own browser.
+
+A page is a stranger to qcc: it runs in a sandbox, cannot reach the app, the daemon or your files,
+and is refused the camera, the microphone, notifications and the rest; it may only put text on the
+clipboard. A link that would open a new window opens in the same page. A download asks where to
+save the file.
+
+The browser is part of the desktop app only: in a [remote browser](remote-access.md) there is no
+such block, and links open in a new tab as before. Agents do not see or drive the page yet.
 
 ### Open in editor
 
