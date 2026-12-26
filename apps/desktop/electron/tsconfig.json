@@ -13,6 +13,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["*.cts"],
+  "include": ["*.cts", "import/*.cts"],
   "exclude": ["*.test.cts"]
 }

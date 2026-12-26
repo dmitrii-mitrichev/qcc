@@ -54,6 +54,30 @@ export type PageKey = {
   repeat: boolean;
 };
 
+/** A profile of another browser. No paths: `profile` is an id of ours. */
+export type ImportSource = { browser: string; browserName: string; profile: string; profileName: string };
+
+/**
+ * Why a cookie was left behind. `apart`: of a container or of a site inside another. `bound`: only
+ * the other browser itself can open it. `no-key`: the system's keyring did not give the key.
+ */
+export type MissedReason = "expired" | "apart" | "bound" | "no-key" | "unreadable" | "refused";
+
+export type ImportSites = {
+  sites: readonly string[];
+  /** Sites that cannot be imported, as only the other browser itself can open their cookies. */
+  bound: number;
+};
+
+export type ImportReport = {
+  profile: string;
+  sites: number;
+  cookies: number;
+  /** Of these, how many have no date to end on and go when qcc closes. */
+  session: number;
+  missed: readonly { reason: MissedReason; count: number }[];
+};
+
 /** `thread`: until the app closes. `always`: in every thread of the project. */
 export type SiteAnswer = "thread" | "always" | "deny";
 
