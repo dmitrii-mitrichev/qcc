@@ -664,6 +664,7 @@ export function browserCommands(guests: Guests, agents: Agents, window: () => We
     browser_agents: () => agents.states(),
     browser_take_over: (args) => agents.takeOver(text(args, "thread")),
     browser_hand_back: (args) => agents.handBack(text(args, "thread"), text(args, "note").slice(0, 2000)),
+    browser_close: (args) => agents.closed(text(args, "thread")),
     browser_dismiss: (args) => agents.dismiss(text(args, "thread")),
     browser_answer_site: (args) => {
       const answer = text(args, "answer");

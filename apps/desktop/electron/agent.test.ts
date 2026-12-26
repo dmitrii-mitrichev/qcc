@@ -428,6 +428,50 @@ describe("profiles", () => {
   });
 });
 
+describe("a page the user closes", () => {
+  const close = () => {
+    agents.closed("t1");
+    [page, known] = [null, ""];
+  };
+
+  beforeEach(async () => {
+    await run(open(HOME));
+  });
+
+  it("stops the command that is at work there, with the reason", async () => {
+    page!.stuck = true;
+    const request = send({ do: "eval", code: "1" });
+    await pass();
+    close();
+    await pass(0);
+    expect(said(request)).toMatch(/^the user closed this page/);
+    expect(state).toMatchObject({ control: null });
+  });
+
+  it("is refused for the rest of the turn, unless the agent opens one again", async () => {
+    close();
+    expect(await run(press)).toMatch(/^the user closed this page/);
+    expect(await run({ do: "snapshot" })).toMatch(/^the user closed this page/);
+    expect(await run(open(HOME))).toMatch(/^Opened/);
+    expect(await run(press)).toBe("Pressed the key.");
+  });
+
+  it("is forgotten with the turn", async () => {
+    close();
+    agents.done("t1");
+    expect(await run(press)).not.toMatch(/closed this page/);
+  });
+
+  it("answers the question about a site that was open", async () => {
+    const request = send(open(OUTSIDE));
+    await pass();
+    close();
+    await pass(0);
+    expect(said(request)).toMatch(/^the user closed this page/);
+    expect(state!.question).toBeNull();
+  });
+});
+
 it("gives a picture with its size", async () => {
   await run(open(HOME));
   const request = send({ do: "screenshot" });

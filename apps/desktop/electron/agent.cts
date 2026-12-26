@@ -65,6 +65,10 @@ const SWITCHED =
   "were doing was cut short. Go on with what does not need the page, or end your turn and say what is left to do there; a " +
   "message tells you if they hand it back. Reading the page still works, but sites may have to be allowed anew";
 
+const CLOSED_BY_USER =
+  "the user closed this page. Go on without it; open one again (`qcc browser open <address>`) only if what they asked for " +
+  "cannot be done otherwise";
+
 /** These leave the page as it is, and work while the user has it. */
 const READS: ReadonlySet<Command["do"]> = new Set(["status", "snapshot", "screenshot", "console", "wait"]);
 /** With a page that did not open. */
@@ -119,6 +123,8 @@ class Session {
   accept = false;
   queue: Promise<void> = Promise.resolve();
   running: { stop: AbortController; reads: boolean } | null = null;
+  /** The user has closed the page, and no other was opened in this turn. */
+  closed = false;
   /** Goes up with the end of a turn. */
   turns = 0;
   document: string | null = null;
@@ -220,6 +226,7 @@ export class Agents {
     const session = this.sessions.get(thread);
     if (!session) return;
     session.turns++;
+    session.closed = false;
     session.running?.stop.abort(ENDED);
     this.lapse(session);
   }
@@ -301,6 +308,16 @@ export class Agents {
     const session = this.sessions.get(thread);
     if (!session) return;
     session.running?.stop.abort(ARCHIVED);
+    this.release(session);
+  }
+
+  /** The user closes the page: whatever the agent was doing with it is over. */
+  closed(thread: string): void {
+    const session = this.sessions.get(thread);
+    if (!session) return;
+    session.closed = true;
+    session.running?.stop.abort(CLOSED_BY_USER);
+    session.refs.clear();
     this.release(session);
   }
 
@@ -553,6 +570,8 @@ export class Agents {
       this.hinder(session);
       return done(await this.status(run, about));
     }
+    if (about.loaded || command.do === "open") session.closed = false;
+    if (session.closed) throw CLOSED_BY_USER;
     if (session.control === "user" && !reads) {
       this.hinder(session);
       throw TAKEN;
