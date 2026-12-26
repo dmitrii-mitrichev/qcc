@@ -36,7 +36,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/component
 import { cn } from "@/lib/utils";
 import { StopButton } from "../../ui/kit";
 import { Button } from "@/components/ui/button";
-import { revealEntry } from "../timeline/threadNotes";
+import { revealEntry } from "../../state/threadNotes";
 import { Segments, toneText } from "../subthreads/Progress";
 import { SubthreadRow } from "../subthreads/SubthreadsTrace";
 import { WAIT_ICONS } from "./waitIcons";

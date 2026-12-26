@@ -1,4 +1,4 @@
-import { ArrowUpDownIcon, ChevronDownIcon, GripVerticalIcon, XIcon } from "lucide-react";
+import { ArrowUpDownIcon, ChevronDownIcon, GlobeIcon, GripVerticalIcon, TerminalIcon, XIcon } from "lucide-react";
 import {
   type ClipboardEvent,
   type KeyboardEvent,
@@ -8,9 +8,11 @@ import {
   useState,
 } from "react";
 
+import { dataUrl } from "../../state/attachments";
 import { type CardOrder, type Note, dropIndex, excerpt } from "../../state/notes";
+import { showPicture } from "../../ui/kit";
 import { NumberBadge } from "./NumberBadge";
-import { deleteNote, moveCard, revealEntry, setCardOrder, takeFocus, useThreadNotes } from "./threadNotes";
+import { deleteNote, moveCard, revealEntry, setCardOrder, takeFocus, useThreadNotes } from "../../state/threadNotes";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -184,6 +186,7 @@ export function ComposerCards({ threadId, field }: { threadId: string; field: Ca
                 <GripVerticalIcon className="size-3.5" />
               </button>
               <NumberBadge number={index + 1} className="mt-0.5" />
+              {card.page && <PagePicture card={card} />}
               <div className="min-w-0 flex-1">
                 <CardQuote threadId={threadId} card={card} />
                 <CardText card={card} inputs={inputs.current} field={field} />
@@ -217,7 +220,37 @@ export function ComposerCards({ threadId, field }: { threadId: string; field: Ca
   );
 }
 
+function PagePicture({ card }: { card: Note }) {
+  const picture = card.page?.kind === "element" ? card.page.picture : undefined;
+  if (!picture) {
+    return (
+      <span className="grid h-10 w-10 flex-none place-items-center rounded-control border bg-background text-muted-foreground">
+        {card.page?.kind === "errors" ? <TerminalIcon className="size-4" /> : <GlobeIcon className="size-4" />}
+      </span>
+    );
+  }
+  const url = dataUrl(picture.mime, picture.data);
+  return (
+    <button
+      type="button"
+      data-slot="card-picture"
+      className="h-10 w-[74px] flex-none overflow-hidden rounded-control border bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      title="Show the picture"
+      onClick={() => showPicture(card.quote, url)}
+    >
+      <img src={url} alt="" draggable={false} className="size-full object-contain" />
+    </button>
+  );
+}
+
 function CardQuote({ threadId, card }: { threadId: string; card: Note }) {
+  if (card.page) {
+    return (
+      <p className="truncate font-mono text-xs text-muted-foreground" title={card.page.url}>
+        {card.quote}
+      </p>
+    );
+  }
   return (
     <button
       type="button"
@@ -260,7 +293,7 @@ function CardText(props: { card: Note; inputs: Map<string, HTMLTextAreaElement>;
       rows={1}
       className="timeline-text-input block field-sizing-content max-h-40 w-full resize-none bg-transparent text-base text-foreground outline-none placeholder:text-muted-foreground md:text-sm"
       aria-label="Note text"
-      placeholder="Write a reply…"
+      placeholder={card.page ? "Write a note…" : "Write a reply…"}
       value={card.text}
       role="combobox"
       aria-autocomplete="list"

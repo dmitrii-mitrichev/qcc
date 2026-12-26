@@ -11,9 +11,9 @@ import { type ThreadContext, useUi } from "../../ui/registry";
 import { fromAttachment, toNewAttachment } from "../../state/attachments";
 import { ComposerAttachmentList, useComposerAttachments } from "./ComposerAttachments";
 import { insertAt, listenComposer, readDraft, saveDraft } from "../../state/composerInput";
-import { composeMessage } from "../../state/notes";
+import { composeMessage, notePictures } from "../../state/notes";
 import { type CardField, ComposerCards } from "./Cards";
-import { clearNotes, typeInNote, useThreadNotes } from "./threadNotes";
+import { clearNotes, typeInNote, useThreadNotes } from "../../state/threadNotes";
 import { useWholeChips } from "./wholeChips";
 import {
   Context,
@@ -146,7 +146,7 @@ export function Composer(props: { thread: Thread; timeline: Timeline; provider?:
     const message = composeMessage(notes, text);
     if (!canSend) return;
     setSending(true);
-    const taken = await store().send(thread.id, message, mode, [], files.outgoing());
+    const taken = await store().send(thread.id, message, mode, [], [...notePictures(notes), ...files.outgoing()]);
     setSending(false);
     if (taken) {
       setText("");

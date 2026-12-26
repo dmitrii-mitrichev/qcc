@@ -2,7 +2,7 @@ import { MessageSquarePlusIcon, QuoteIcon } from "lucide-react";
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 
 import { visibleLength } from "../../state/noteAnchor";
-import { startNote, startReply } from "./threadNotes";
+import { startNote, startReply } from "../../state/threadNotes";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 

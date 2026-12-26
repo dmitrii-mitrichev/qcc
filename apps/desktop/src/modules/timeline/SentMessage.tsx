@@ -1,7 +1,8 @@
 import { ArrowUpRightIcon } from "lucide-react";
 
+import { pageQuoteName } from "../../state/notes";
 import type { QuotedMessage } from "../../state/sentMessage";
-import { revealEntry } from "./threadNotes";
+import { revealEntry } from "../../state/threadNotes";
 
 /** Where the last word starts; the end for one too long to hold together. */
 function lastWord(quote: string): number {
@@ -16,6 +17,9 @@ export function SentPairs(props: { threadId: string; entryKey: string; message: 
     <div className="flex min-w-0 flex-col gap-3">
       {message.pairs.map((pair, index) => (
         <div key={index} className="flex min-w-0 flex-col">
+          {pageQuoteName(pair.quote) !== null ? (
+            <PageQuoteLine quote={pair.quote} name={pageQuoteName(pair.quote)!} />
+          ) : (
           <button
             type="button"
             data-slot="sent-quote"
@@ -33,10 +37,23 @@ export function SentPairs(props: { threadId: string; entryKey: string; message: 
               <ArrowUpRightIcon className="ml-1 inline size-3 align-[-1px]" aria-hidden />
             </span>
           </button>
+          )}
           {pair.answer !== "" && <div className="pl-[11px] whitespace-pre-wrap">{pair.answer}</div>}
         </div>
       ))}
       {message.tail !== "" && <div className="border-t pt-3 whitespace-pre-wrap">{message.tail}</div>}
     </div>
+  );
+}
+
+/** What was sent of a page in the browser: its name, and all of it on a click. */
+function PageQuoteLine({ quote, name }: { quote: string; name: string }) {
+  return (
+    <details className="border-l-[3px] border-primary pl-2 text-xs text-muted-foreground">
+      <summary className="cursor-pointer truncate font-mono marker:content-none hover:text-foreground" title="Show what was sent">
+        {name}
+      </summary>
+      <div className="mt-1 wrap-anywhere whitespace-pre-wrap">{quote}</div>
+    </details>
   );
 }

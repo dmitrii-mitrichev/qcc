@@ -10,12 +10,14 @@ import {
   dataUrl,
   fromAttachment,
   fromFile,
+  fromNewAttachment,
   filePaths,
   fromPath,
   isPicture,
   problem,
   toNewAttachment,
 } from "../../state/attachments";
+import { listenComposerFiles } from "../../state/composerInput";
 import { AttachmentTile, showPicture } from "../../ui/kit";
 
 const drafts = new Map<string, readonly DraftAttachment[]>();
@@ -112,6 +114,8 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
       dropTargets.splice(dropTargets.indexOf(me), 1);
     };
   }, [add]);
+
+  useEffect(() => listenComposerFiles(threadId, (files) => add(files.map(fromNewAttachment))), [threadId, add]);
 
   const set = (next: readonly DraftAttachment[]) => {
     drafts.set(threadId, next);

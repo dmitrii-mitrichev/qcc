@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { insertAt, insertIntoComposer, listenComposer, readDraft, saveDraft } from "./composerInput";
+import { attachToComposer, insertAt, insertIntoComposer, listenComposer, listenComposerFiles, readDraft, saveDraft } from "./composerInput";
 
 describe("insertAt", () => {
   it("puts text at the caret with spaces where words would run together", () => {
@@ -39,5 +39,24 @@ describe("the composer channel", () => {
     saveDraft("t2", "draft");
     insertIntoComposer("t2", "spoken");
     expect(readDraft("t2")).toBe("draft spoken");
+  });
+});
+
+describe("files for the composer", () => {
+  it("are given to the drawn one, and kept while there is none", () => {
+    const got: string[] = [];
+    const take = (files: readonly { name?: string | null }[]) => got.push(...files.map((file) => file.name ?? ""));
+    attachToComposer("f1", { name: "a.png" });
+    attachToComposer("f1", { name: "b.png" });
+    attachToComposer("f2", { name: "other.png" });
+    const stop = listenComposerFiles("f1", take);
+    expect(got).toEqual(["a.png", "b.png"]);
+    attachToComposer("f1", { name: "c.png" });
+    expect(got).toEqual(["a.png", "b.png", "c.png"]);
+    stop();
+    attachToComposer("f1", { name: "d.png" });
+    expect(got).toHaveLength(3);
+    listenComposerFiles("f1", take)();
+    expect(got.at(-1)).toBe("d.png");
   });
 });

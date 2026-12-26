@@ -9,7 +9,9 @@ import {
   type EntryPositions,
   type Note,
   type NoteMark,
+  type PageQuote,
   addNote,
+  addPageNote,
   addReply,
   arrangeNotes,
   editNote,
@@ -18,7 +20,7 @@ import {
   moveNote,
   removeNote,
   typeNote,
-} from "../../state/notes";
+} from "./notes";
 
 /** `noteId` is null for a new note. */
 export type NoteDraft = { entryKey: string; noteId: string | null; quote: string; fragment: boolean; at?: number };
@@ -127,6 +129,16 @@ export function startNote(threadId: string, draft: Omit<NoteDraft, "noteId">): v
 export function startReply(threadId: string, reply: Omit<NoteDraft, "noteId">): void {
   const id = nextId();
   write(threadId, (current) => ({ ...current, notes: addReply(current.notes, { ...reply, id }), focus: id }));
+}
+
+/** A card on a page in the browser; with `focus` the composer goes to it for its text. */
+export function addPageCard(threadId: string, page: PageQuote, name: string, text: string, focus = false): void {
+  const id = nextId();
+  write(threadId, (current) => ({
+    ...current,
+    notes: addPageNote(current.notes, { id, entryKey: "", quote: name, fragment: false, text, page }),
+    focus: focus ? id : current.focus,
+  }));
 }
 
 export function takeFocus(threadId: string): void {

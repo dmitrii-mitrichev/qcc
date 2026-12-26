@@ -71,6 +71,15 @@ export function fromAttachment(attachment: Attachment): DraftAttachment {
   return { key: nextKey(), name, mime, size, source: { path } };
 }
 
+/** One another module made (a picture of a page). */
+export function fromNewAttachment(file: NewAttachment): DraftAttachment {
+  const name = file.name ?? "";
+  const mime = file.mime ?? mimeFromName(name);
+  if (file.path) return { key: nextKey(), name, mime, size: null, source: { path: file.path } };
+  const data = file.data ?? "";
+  return { key: nextKey(), name, mime, size: Math.floor((data.length * 3) / 4), source: { data } };
+}
+
 /** Base64 of bytes, in chunks: a spread of a large array overflows the stack. */
 export function toBase64(bytes: Uint8Array): string {
   let binary = "";

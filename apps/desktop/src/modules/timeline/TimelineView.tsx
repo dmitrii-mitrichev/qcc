@@ -34,7 +34,7 @@ import { findQuote } from "../../state/noteAnchor";
 import { excerpt } from "../../state/notes";
 import { parseQuoted, quotedPassage, replyQuoting } from "../../state/sentMessage";
 import { SentPairs } from "./SentMessage";
-import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentNotes } from "./threadNotes";
+import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentNotes } from "../../state/threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";

@@ -12,7 +12,7 @@ import {
 
 import { findQuote } from "../../state/noteAnchor";
 import { DRAFT_MARK, type NoteMark } from "../../state/notes";
-import { type NoteDraft, closeDraft, editSavedNote, setAnchored, useEntryMarks, useNoteDraft } from "./threadNotes";
+import { type NoteDraft, closeDraft, editSavedNote, setAnchored, useEntryMarks, useNoteDraft } from "../../state/threadNotes";
 import { NumberBadge } from "./NumberBadge";
 import { NoteEditor, useNoteTarget } from "./Notes";
 import { Button } from "@/components/ui/button";

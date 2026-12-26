@@ -1,6 +1,8 @@
 // How modules put text into a thread's composer without knowing who draws it: the composer
 // listens while drawn, and whatever comes meanwhile waits in that thread's draft.
 
+import type { NewAttachment } from "../api/protocol.gen";
+
 /** Puts `text` in at the caret. */
 type Listener = (text: string) => void;
 
@@ -33,6 +35,29 @@ export function insertIntoComposer(threadId: string, text: string): void {
   }
   const draft = readDraft(threadId);
   saveDraft(threadId, insertAt(draft, draft.length, draft.length, text).text);
+}
+
+type FileListener = (files: readonly NewAttachment[]) => void;
+
+const fileListeners = new Map<string, FileListener>();
+const waitingFiles = new Map<string, readonly NewAttachment[]>();
+
+/** What came while the composer was not drawn is given at once. */
+export function listenComposerFiles(threadId: string, listener: FileListener): () => void {
+  fileListeners.set(threadId, listener);
+  const waiting = waitingFiles.get(threadId);
+  waitingFiles.delete(threadId);
+  if (waiting) listener(waiting);
+  return () => {
+    if (fileListeners.get(threadId) === listener) fileListeners.delete(threadId);
+  };
+}
+
+/** Attaches a file to the thread's next message. */
+export function attachToComposer(threadId: string, file: NewAttachment): void {
+  const listener = fileListeners.get(threadId);
+  if (listener) listener([file]);
+  else waitingFiles.set(threadId, [...(waitingFiles.get(threadId) ?? []), file]);
 }
 
 /**
