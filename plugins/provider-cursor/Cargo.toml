@@ -20,4 +20,6 @@ qcc-plugin-testkit.workspace = true
 serde_json.workspace = true
 
 # Generated component glue needs `unsafe`, which the workspace lints forbid.
-[lints]
+[lints.clippy]
+dbg_macro = "warn"
+todo = "warn"

@@ -9,11 +9,11 @@ qcc has no agent loop of its own. Real agent CLIs do the work, each through a pr
 | `opencode`    | `opencode acp` (shared ACP bridge) | opencode 1.19.4, 2.0.32      |
 | `codex`       | `codex app-server`                | codex-cli 0.166.0            |
 | `agy`         | `agy acp` (shared ACP bridge)      | Antigravity CLI 1.5.27       |
-| `cursor`      | `agent acp` (shared ACP bridge)    | Cursor Agent 2026.12.15      |
+| `cursor`      | `agent acp` (shared ACP bridge)    | Cursor Agent / grok 2.0.25   |
 | `echo`        | test agent, example plugin        | —                            |
 
-Cursor continues a thread with ACP `session/load`. It offers `loadSession`, and it does not offer
-`session/resume` or `session/fork`. Loading succeeds after the session has finished a turn.
+Cursor continues a thread with ACP `session/resume` on the unified CLI (falling back to
+`session/load` on the classic `cursor` channel). It does not offer `session/fork`.
 
 `echo` is not a real agent. It repeats the text it receives, and on commands (`/slow`, `/ask`,
 `/approve`, `/fail`, …) it imitates what real agents do. It is the daemon's test provider and an
@@ -153,7 +153,7 @@ qcc plugin set provider-echo greeting      # restore the default
 
 Servers configured in qcc are given to every new session of any agent, **in addition to** the
 ones named in the agent's own configuration (`~/.claude.json`, `~/.codex/config.toml`, the opencode
-config, `~/.gemini/config/mcp_config.json`). qcc manages only its own servers: it turns them on and
+config, `~/.gemini/config/mcp_config.json`, `~/.cursor/mcp.json`, `~/.grok/config.toml`). qcc manages only its own servers: it turns them on and
 off for all agents and for a single thread (see [below](#turning-a-server-off-in-one-thread)).
 Servers from the agent's config are shown with their status, but qcc does not toggle them; that is
 done in the agent itself.
@@ -369,12 +369,11 @@ ACP `mode` config option (`default` and `accept-edits`), while `full` passes
 `--dangerously-skip-permissions` and auto-approves any permission request in the bridge.
 
 Cursor (`agent`) offers `ask` and `full` (and its own configuration, with no mode set). It does
-not offer `read-only`, `accept-edits` or `auto`. Its ACP modes are `agent`, `plan` and `ask`:
-`plan` and Cursor's `ask` do not edit, and qcc's `ask` is the mode that can, so both `ask` and
-`full` set the session mode to `agent`. Every session also passes `--trust`, because Cursor
-refuses `session/new` in a workspace it has not been told to trust. `full` adds `--force`, which
-allows commands unless Cursor's own rules deny them, and the bridge approves a permission request
-that still arrives.
+not offer `read-only`, `accept-edits` or `auto`. Sessions start in its default agent mode. Every
+session passes `--trust`, because classic Cursor Agent refuses `session/new` in a workspace it has
+not been told to trust. `--trust` trusts project rules, skills, hooks and MCP servers in the
+working directory, so qcc prints a warning in the timeline when a session starts. `full` adds
+`--force`, and the bridge approves any permission request that still arrives.
 
 A thread keeps a mode an agent no longer offers (opencode once had `read-only` and
 `accept-edits`). When its session starts it moves to the nearest stricter mode the agent has
@@ -420,8 +419,9 @@ that nobody answered.
 
 Codex asks the same way with its `request_user_input` tool (in plan mode): its questions become one
 request, a question without options takes only words, and the answers go back by question id as
-Codex's own UI gives them (the chosen label, then one's own words as `user_note: …`). opencode,
-Antigravity and Cursor have no tool that asks the user.
+Codex's own UI gives them (the chosen label, then one's own words as `user_note: …`). opencode and
+Antigravity have no tool that asks the user; qcc does not support Cursor's custom question and plan
+requests.
 
 ## Messages during a turn
 
@@ -864,8 +864,9 @@ in the folders above it, which opencode also reads) and `~/.config/opencode/skil
 `~/.agents/skills`, `~/.claude/skills`. opencode's own skills (`customize-opencode` in 1.x,
 `opencode` and `report` in 2.0) are not listed. Antigravity's skills are read from `.agents/skills`
 and `.agent/skills` in the working directory and `~/.agents/skills` and `~/.gemini/config/skills`.
-Cursor's skills are read from `.cursor/skills` and `.agents/skills` in the working directory and
-`~/.cursor/skills` and `~/.agents/skills`.
+Cursor's skills are read from `.cursor/skills`, `.agents/skills`, `.claude/skills` and
+`.grok/skills` in the working directory and `~/.cursor/skills`, `~/.agents/skills`,
+`~/.claude/skills` and `~/.grok/skills`.
 Turning these skills on and off is up to the agent's own configuration.
 
 Each skill also says whether the user has it or the agent comes with it (`origin`: `installed` or

@@ -13,4 +13,4 @@ process = ["agent"]
 # Skills are listed without a session: the project's from a thread's directory,
 # the user's from these home folders.
 files = true
-home-files = [".cursor/skills", ".agents/skills"]
+home-files = [".cursor/skills", ".agents/skills", ".claude/skills", ".grok/skills"]

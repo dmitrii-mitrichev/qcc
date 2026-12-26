@@ -9,8 +9,12 @@ const CURSOR_CATALOG: Catalog = Catalog {
     skills: &[
         Location { place: Place::Project, path: ".cursor/skills" },
         Location { place: Place::Project, path: ".agents/skills" },
+        Location { place: Place::Project, path: ".claude/skills" },
+        Location { place: Place::Project, path: ".grok/skills" },
         Location { place: Place::Home, path: ".cursor/skills" },
         Location { place: Place::Home, path: ".agents/skills" },
+        Location { place: Place::Home, path: ".claude/skills" },
+        Location { place: Place::Home, path: ".grok/skills" },
     ],
     commands: &[],
     configs: &[],
@@ -21,14 +25,6 @@ const CURSOR_CATALOG: Catalog = Catalog {
 /// about interactively is refused. `--force` is Full: nothing is asked.
 fn extra_args(mode: Option<PermissionMode>) -> &'static [&'static str] {
     if mode == Some(PermissionMode::Full) { &["--trust", "--force"] } else { &["--trust"] }
-}
-
-fn session_mode(mode: PermissionMode) -> Option<&'static str> {
-    match mode {
-        // Cursor's `agent` mode is the one that can edit and run commands.
-        PermissionMode::Ask | PermissionMode::Full => Some("agent"),
-        PermissionMode::ReadOnly | PermissionMode::AcceptEdits | PermissionMode::Auto => None,
-    }
 }
 
 const AGENTS: &[Agent] = &[Agent {
@@ -42,10 +38,15 @@ const AGENTS: &[Agent] = &[Agent {
     models: None,
     permission_modes: &[PermissionMode::Ask, PermissionMode::Full],
     permission_env: None,
-    session_mode: Some(session_mode),
+    start_warning: Some(
+        "Cursor runs with --trust: project rules, skills, hooks and MCP servers in this folder are trusted automatically.",
+    ),
+    // Both unified `agent` (grok 2.0.25+, which starts in its default Agent mode and does not
+    // expose a `mode` configOption) and classic Cursor Agent already default to Agent mode.
+    session_mode: None,
     server_password_env: None,
     session_usage: None,
-    // Handshake lists `list` only: no `fork`.
+    // Handshake lists `list`, `resume` and `close`, but no `fork`.
     fork: false,
     compact_command: None,
     untitled_prefix: None,

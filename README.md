@@ -238,7 +238,7 @@ temporary daemon.
 | Codex       | `codex`       | `codex app-server`       | codex-cli 0.166.0   |
 | opencode    | `opencode`    | `opencode acp`           | opencode 1.19.4, 2.0.32 |
 | Antigravity | `agy`         | `agy acp`                | Antigravity CLI 1.5.27  |
-| Cursor      | `cursor`      | `agent acp`              | Cursor Agent 2026.12.15 |
+| Cursor      | `cursor`      | `agent acp`              | Cursor Agent / grok 2.0.25 |
 
 ## Documentation
 
