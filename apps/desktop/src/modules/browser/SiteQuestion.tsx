@@ -87,6 +87,9 @@ export function AllowedSites({ thread, close }: { thread: Thread; close: () => v
   const project = useApp((state) => projectKey(thread, state.threads));
   const name = useProjectName(thread);
   const { name: profile, own } = useProfile(thread);
+  const closed = usePages(({ profiles }) =>
+    !profiles.agents ? "the browser" : profiles.named.some(({ name, agents }) => own && name === profile && agents === "never") ? `the profile ${profile}` : null,
+  );
   const read = useCallback(
     () => browser.sites(thread.id, project).then(setSites, (error: unknown) => store().showError(errorMessage(error))),
     [thread.id, project, profile],
@@ -100,8 +103,11 @@ export function AllowedSites({ thread, close }: { thread: Thread; close: () => v
         <DialogHeader>
           <DialogTitle>Sites agents may use</DialogTitle>
           <DialogDescription>
-            Pages of this computer are always allowed. For any other site an agent asks first, and may then read it and act on it with
-            your sign-ins in {own ? `the profile ${profile}, which this thread's page has now` : "this project's browser"}.
+            {closed
+              ? `None now: you have closed ${closed} to agents, for pages of this computer too. What is listed here holds again once you open it.`
+              : `Pages of this computer are always allowed. For any other site an agent asks first, and may then read it and act on it with your sign-ins in ${
+                  own ? `the profile ${profile}, which this thread's page has now` : "this project's browser"
+                }.`}
           </DialogDescription>
         </DialogHeader>
         {sites?.length === 0 && <p className="text-sm text-muted-foreground">None allowed yet.</p>}
