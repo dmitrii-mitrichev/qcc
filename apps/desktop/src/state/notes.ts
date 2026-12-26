@@ -14,6 +14,8 @@ export type PageElement = {
   label: string;
   selector: string;
   text: string;
+  /** `text` is the placeholder of an empty or filled field; what the field holds is not told. */
+  field?: boolean;
   width: number;
   height: number;
   styles: Readonly<Record<string, string>>;
@@ -108,7 +110,7 @@ function pageLines(page: PageQuote, card: number): string[] {
   return [
     `Element \`${plain(page.label, 80)}\` of the page ${on}`,
     `Selector: \`${plain(page.selector, 300)}\``,
-    ...(page.text ? [`Text: \`${plain(page.text, 200)}\``] : []),
+    ...(page.text ? [`${page.field ? "Placeholder" : "Text"}: \`${plain(page.text, 200)}\``] : []),
     `Size: ${page.width} × ${page.height} px`,
     ...(styles.length > 0 ? [`Styles: \`${styles.join("; ")}\``] : []),
     ...(page.source ? [`Source file: ${plain(page.source, 300)}`] : []),

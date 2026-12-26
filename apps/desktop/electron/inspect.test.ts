@@ -48,7 +48,7 @@ describe("inspectAt", () => {
 
   it("does not tell what was typed", () => {
     const found = inspect("input");
-    expect(found.text).toBe("Password");
+    expect(found).toMatchObject({ text: "Password", field: true });
     expect(JSON.stringify(found)).not.toContain("hunter2");
   });
 

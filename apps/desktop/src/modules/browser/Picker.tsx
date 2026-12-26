@@ -109,11 +109,12 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
     if (!picked) return;
     const { element } = picked;
     const [source, picture] = await Promise.all([picked.source, picked.picture]);
-    const { label, selector, text: said, width, height, styles } = element;
+    const { label, selector, text: said, field, width, height, styles } = element;
     addPageCard(
       thread,
       {
         kind: "element", url, label, selector, text: said, width, height, styles,
+        ...(field ? { field } : {}),
         ...(source ? { source } : {}),
         ...(picture ? { picture } : {}),
       },

@@ -9,7 +9,9 @@ export type Inspected = {
   /** `button.new-invoice`. */
   label: string;
   selector: string;
+  /** Of a field its placeholder. */
   text: string;
+  field: boolean;
   box: Box;
   /** In the page's CSS pixels. */
   width: number;
@@ -80,6 +82,7 @@ export function inspectAt(left: number, top: number): Inspected | null {
     label: cut(element.localName + classes(element).slice(0, 2).map((each) => `.${each}`).join(""), 80),
     selector: cut(selectorOf(element), 300),
     text: cut(text.slice(0, 2000).replace(/\s+/g, " ").trim(), 200),
+    field,
     box: { x: x / innerWidth, y: y / innerHeight, width: width / innerWidth, height: height / innerHeight },
     width: Math.round(width),
     height: Math.round(height),
