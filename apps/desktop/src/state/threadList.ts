@@ -88,6 +88,14 @@ export function activityText({ running, waiting }: { running: number; waiting: n
   return parts.join(" · ");
 }
 
+/** What a button too small for `activityText` marks; those waiting for the user come first. */
+export type ActivityMark = { kind: "waiting"; count: number } | { kind: "running" } | null;
+
+export function activityMark({ running, waiting }: { running: number; waiting: number }): ActivityMark {
+  if (waiting > 0) return { kind: "waiting", count: waiting };
+  return running > 0 ? { kind: "running" } : null;
+}
+
 const PINNED_THREADS = "qcc.pinned-threads";
 const PINNED_GROUPS = "qcc.pinned-groups";
 
@@ -127,6 +135,10 @@ export const listPrefs = {
   },
   openSearch() {
     update({ query: prefs.query ?? "", focusSearch: prefs.focusSearch + 1 });
+  },
+  /** A request already answered: the field drawn again must not take the focus for it. */
+  dropSearchFocus() {
+    if (prefs.focusSearch > 0) update({ focusSearch: 0 });
   },
   pinThread(id: ThreadId, existing: ReadonlySet<string> | null) {
     const threads = togglePin(prefs.pins.threads, id, existing);

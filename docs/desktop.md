@@ -44,6 +44,19 @@ configuration (Automations, MCP servers, Skills, Settings) and the archived thre
 `Alt+1` … `Alt+9` open screens in the order of the buttons, `Ctrl+,` opens the settings. With no
 thread open the app shows the first screen in the list, Metrics unless you rearranged them.
 
+### Collapsing the sidebar
+
+The button left of "qcc" in the sidebar's header (`Ctrl+Shift+B`, "Show or hide the thread list" in
+the palette) collapses the sidebar into a narrow rail of icons; the same button, in the same spot,
+expands it again to the width it had. From the top the rail has: that button, a new thread, the
+search (expands the sidebar with the cursor in the field, as `Ctrl+Shift+F` does), the agents at
+work (opens their list; a number counts those waiting for you, a dot says some are only working,
+and it is greyed out when there are neither), and the buttons of the screens, with configuration at
+the bottom under the "Update to vX.Y.Z" icon while a release is out. The screens' buttons keep
+their counts, shortcuts and right-click menus. Sections such as "Usage limits" and the archived
+threads switch show only in the expanded sidebar. The window remembers whether it is collapsed. A
+phone has no rail.
+
 ### Thread list
 
 The sidebar lists every thread. Its dot is the thread's state in the same colors as everywhere
@@ -83,7 +96,7 @@ pin button of a group's heading (on hover, or a right click on the heading) puts
 folder first in the list. Pins are kept in this window.
 
 At the foot of the sidebar `● 2 waiting ● 3 running` counts the agents waiting for you and those
-working, in every project; a click lists them (waiting first, with the project and what each is
+working, in every project (in the collapsed sidebar, the speech bubble icon); a click lists them (waiting first, with the project and what each is
 doing) and opens the one you pick. On a phone the same line stands above every screen.
 
 ### Metrics

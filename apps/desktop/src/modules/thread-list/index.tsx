@@ -7,7 +7,7 @@ import { groupKeys } from "../../state/groups";
 import { store } from "../../state/store";
 import { listPrefs } from "../../state/threadList";
 import type { UiModule } from "../../ui/registry";
-import { ActivityFoot, ActivityStrip } from "./Activity";
+import { ActivityFoot, ActivityRail, ActivityStrip } from "./Activity";
 
 /** Until the daemon has said what exists, every pin is kept. */
 function connected(): boolean {
@@ -37,8 +37,17 @@ export const threadListModule: UiModule = {
         listPrefs.pinGroup(group.key, connected() ? groupKeys(threads, projects) : null);
       },
     });
-    ui.command({ id: "thread.find", title: "Find a thread…", shortcut: "Ctrl+Shift+F", run: () => listPrefs.openSearch() });
+    ui.command({
+      id: "thread.find",
+      title: "Find a thread…",
+      shortcut: "Ctrl+Shift+F",
+      run: () => {
+        store().setSidebarCollapsed(false);
+        listPrefs.openSearch();
+      },
+    });
     ui.sidebarFootItem({ id: "activity", order: 0, render: ActivityFoot });
+    ui.railItem({ id: "activity", order: 0, render: ActivityRail });
     ui.narrowBarItem({ id: "activity", order: 0, render: ActivityStrip });
   },
 };

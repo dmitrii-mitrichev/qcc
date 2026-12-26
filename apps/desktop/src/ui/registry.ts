@@ -381,6 +381,21 @@ export type SidebarFootItem = {
   id: string;
   order: number;
   render: ComponentType;
+  /**
+   * The same in the collapsed sidebar's rail: an icon button with a tooltip to its right.
+   * Without one the item is left out there.
+   */
+  rail?: ComponentType;
+};
+
+/**
+ * A button of the collapsed sidebar's rail, above the screens', in `order`: what stands for
+ * something the expanded sidebar shows. Draws an icon button with a tooltip to its right.
+ */
+export type RailItem = {
+  id: string;
+  order: number;
+  render: ComponentType;
 };
 
 /**
@@ -458,6 +473,7 @@ type Snapshot = {
   sourceDecorators: readonly SourceDecorator[];
   settingsSections: readonly SettingsSection[];
   sidebarFoot: readonly SidebarFootItem[];
+  rail: readonly RailItem[];
   narrowBar: readonly NarrowBarItem[];
   projectSections: readonly ProjectSection[];
   layers: readonly WindowLayer[];
@@ -490,6 +506,7 @@ export class UiRegistry {
     sourceDecorators: [],
     settingsSections: [],
     sidebarFoot: [],
+    rail: [],
     narrowBar: [],
     projectSections: [],
     layers: [],
@@ -646,6 +663,11 @@ export class UiRegistry {
       sidebarFoot: [...this.snapshot.sidebarFoot.filter((other) => other.id !== item.id), item].sort(byOrder),
     });
     return this.track(() => this.update({ sidebarFoot: this.snapshot.sidebarFoot.filter((other) => other !== item) }));
+  }
+
+  railItem(item: RailItem): () => void {
+    this.update({ rail: [...this.snapshot.rail.filter((other) => other.id !== item.id), item].sort(byOrder) });
+    return this.track(() => this.update({ rail: this.snapshot.rail.filter((other) => other !== item) }));
   }
 
   narrowBarItem(item: NarrowBarItem): () => void {

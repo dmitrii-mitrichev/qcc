@@ -4,6 +4,8 @@
 export type Bounds = { min: number; max: number; initial: number };
 
 export const SIDEBAR: Bounds = { min: 200, max: 520, initial: 280 };
+/** The collapsed sidebar: a rail of icons, its right border included. */
+export const RAIL_WIDTH = 46;
 
 /** Diffs want room, so it may grow wide. */
 export const SIDE_PANEL_WIDTH: Bounds = { min: 260, max: 1000, initial: 300 };

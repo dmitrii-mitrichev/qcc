@@ -92,6 +92,8 @@ import { type Outputs, applyOutput, dropFinished, outputsFrom, withThread } from
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
 import { noteUiChange, type UiChanges } from "./uiChanges";
 import * as tabs from "./openTabs";
+import { readSidebarCollapsed, saveSidebarCollapsed } from "./sidebar";
+import { listPrefs } from "./threadList";
 
 const SEEN = "qcc.seen";
 const COLLAPSED = "qcc.collapsed-families";
@@ -219,6 +221,7 @@ export type AppState = {
   sidePanel: SidePanel;
   threadTabs: tabs.TabsByThread;
   sidebarWidth: number;
+  sidebarCollapsed: boolean;
   blockLayout: Layout;
   /** The side panel covers the thread in a narrow window. Not remembered. */
   sideOverlay: boolean;
@@ -288,6 +291,7 @@ export class AppStore {
     sidePanel: readSidePanel(this.startingView.sidePanelWidth),
     threadTabs: tabs.parseTabs(readJson(THREAD_TABS)),
     sidebarWidth: this.startingView.sidebarWidth,
+    sidebarCollapsed: readSidebarCollapsed(),
     blockLayout: this.startingView.blockLayout,
     sideOverlay: false,
     expanded: {},
@@ -844,6 +848,15 @@ export class AppStore {
     if (save) this.setDesktop({ sidebar_width: sidebarWidth });
     else if (sidebarWidth !== this.state.sidebarWidth) this.set({ sidebarWidth });
   };
+
+  setSidebarCollapsed = (sidebarCollapsed: boolean) => {
+    if (sidebarCollapsed === this.state.sidebarCollapsed) return;
+    if (sidebarCollapsed) listPrefs.dropSearchFocus();
+    saveSidebarCollapsed(sidebarCollapsed);
+    this.set({ sidebarCollapsed });
+  };
+
+  toggleSidebar = () => this.setSidebarCollapsed(!this.state.sidebarCollapsed);
 
   setBlockLayout = (blockLayout: Layout) => {
     this.setDesktop({ layout: blockLayout as DesktopSettings["layout"] });

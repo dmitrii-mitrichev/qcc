@@ -38,6 +38,15 @@ describe("UiRegistry", () => {
     expect(ui.getSnapshot().sidebarFoot.map((item) => item.id)).toEqual(["late"]);
   });
 
+  it("orders the rail's buttons and takes them out with their module", () => {
+    const ui = new UiRegistry();
+    ui.activate({ id: "a", activate: (ui) => void ui.railItem({ id: "late", order: 50, render: Nothing }) });
+    ui.activate({ id: "b", activate: (ui) => void ui.railItem({ id: "early", order: 10, render: Nothing }) });
+    expect(ui.getSnapshot().rail.map((item) => item.id)).toEqual(["early", "late"]);
+    ui.deactivate("b");
+    expect(ui.getSnapshot().rail.map((item) => item.id)).toEqual(["late"]);
+  });
+
   it("orders project sections and takes them out with their module", () => {
     const ui = new UiRegistry();
     ui.activate({ id: "a", activate: (ui) => void ui.projectSection({ id: "late", order: 50, title: "Late", render: Nothing }) });

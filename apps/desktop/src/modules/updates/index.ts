@@ -4,7 +4,7 @@
 import { native } from "../../api/platform";
 import type { UiModule } from "../../ui/registry";
 import { checkForUpdates, startChecking } from "./checker";
-import { AboutSettings, UpdateButton } from "./views";
+import { AboutSettings, UpdateButton, UpdateRailButton } from "./views";
 
 export const updatesModule: UiModule = {
   id: "core.updates",
@@ -18,7 +18,7 @@ export const updatesModule: UiModule = {
       hint: "The version of this app and whether a newer one is out.",
       render: AboutSettings,
     });
-    ui.sidebarFootItem({ id: "updates.available", order: 10, render: UpdateButton });
+    ui.sidebarFootItem({ id: "updates.available", order: 10, render: UpdateButton, rail: UpdateRailButton });
     ui.command({ id: "updates.check", title: "Check for updates", run: () => void checkForUpdates() });
     return startChecking();
   },

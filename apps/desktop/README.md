@@ -191,6 +191,16 @@ stands in, instead of the tabs and the panel, until the user goes to one of them
 the thread's other tabs and panels leave there (`whenCovered`): the timeline leaves the last reply
 and the composer.
 
+### The collapsed sidebar
+
+`store().toggleSidebar()` (the button in the sidebar's header, `Ctrl+Shift+B`) swaps
+`shell/Sidebar.tsx` for `shell/Rail.tsx`, a column `RAIL_WIDTH` wide. Like the side panel's being
+open it is the window's own (`state/sidebar.ts`, local storage), and the width chosen for the list
+stays as it was. The rail is not a slot of its own: it draws the `views` and `views.foot` blocks
+with the sidebar's buttons (`shell/ViewButton.tsx`), the `railItem`s, and the `rail` faces of the
+`sidebarFootItem`s. The `sidebar` slot's sections are not shown there. The sidebar unmounts, so
+what it should come back with lives outside it (the search's query, where the list was scrolled).
+
 ### Settings in the daemon
 
 The layout and the other preferences (widths, scales, editor, example plugins, ignored
@@ -246,7 +256,8 @@ works as a screen, a tab or a panel tab.
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
-| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
+| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say; its `rail` is the icon-sized face the collapsed sidebar draws, and without one it is left out there | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
+| A button of the collapsed sidebar's rail, above the screens' | `ui.railItem` | `modules/thread-list` |
 | The same on a phone, above every screen | `ui.narrowBarItem` | `modules/thread-list` |
 | A tab of a project's dialog, after General | `ui.projectSection` | `modules/secrets` |
 
@@ -840,7 +851,7 @@ the daemon state says the page is not paired) and the "This device" tab. In test
 false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugin-ui/index.test.ts`).
 
 Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
-one column: the sidebar, or what was opened from it with a button back. Under the list and the screens (not a thread) `shell/PhoneTabs.tsx` draws the bottom tabs:
+one column: the sidebar (never collapsed there), or what was opened from it with a button back. Under the list and the screens (not a thread) `shell/PhoneTabs.tsx` draws the bottom tabs:
 Threads and the `views.foot` slot, with More for what passes five; which tab is lit and what a
 press does is `state/phoneTabs.ts`. A press on the shown screen's tab remounts it (its `key`), so a
 screen that keeps what it opened inside in React state returns to its root. A thread opened there

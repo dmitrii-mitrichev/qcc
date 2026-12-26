@@ -4,6 +4,7 @@ import type { Release } from "../../state/updates";
 import { relativeTime } from "../../util/format";
 import { useNow } from "../../util/useNow";
 import { Button } from "@/components/ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { openExternal } from "../../ui/kit/openExternal";
 import { checkForUpdates, useUpdates } from "./checker";
 
@@ -26,6 +27,20 @@ export function UpdateButton() {
         <ArrowUpCircleIcon /> Update to v{update.version}
       </Button>
     </div>
+  );
+}
+
+export function UpdateRailButton() {
+  const { update } = useUpdates();
+  if (!update) return null;
+  const label = `Update to v${update.version}`;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<Button size="icon-sm" aria-label={label} onClick={() => openRelease(update)} />}>
+        <ArrowUpCircleIcon />
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 

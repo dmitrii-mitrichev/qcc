@@ -48,6 +48,9 @@ export function useThreadDrag() {
     document.body.style.removeProperty("cursor");
   }, []);
 
+  // The list can be collapsed away in the middle of a drag.
+  useEffect(() => () => void document.body.style.removeProperty("cursor"), []);
+
   useEffect(() => {
     const move = (event: PointerEvent) => {
       const current = press.current;
