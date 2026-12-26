@@ -1,4 +1,4 @@
-// The tab bar itself is the shell's.
+// The line of tabs itself is the shell's.
 
 import { isOpenTabId, tabsOf } from "../../state/openTabs";
 import { store } from "../../state/store";
@@ -6,7 +6,7 @@ import type { UiModule } from "../../ui/registry";
 
 function shownOpenTab(): { threadId: string; id: string } | null {
   const { selected, threadTabs } = store().getState();
-  if (!selected) return null;
+  if (!selected || !store().panelShown()) return null;
   const { active } = tabsOf(threadTabs, selected);
   return active !== null && isOpenTabId(active) ? { threadId: selected, id: active } : null;
 }

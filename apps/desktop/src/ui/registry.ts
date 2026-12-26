@@ -8,7 +8,7 @@ import { pressesShortcut } from "../../electron/shared.mjs";
 import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
 import type { Found, Word, WordChars } from "../state/sourceText";
-import type { OpenTab, TabParams } from "../state/openTabs";
+import type { ClosedTab, OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
 import type { Timing } from "../state/durations";
 import type { ThreadGroup } from "../state/selectors";
@@ -62,8 +62,49 @@ export type ThreadBlock = BlockBase & {
   summary?: ComponentType<ThreadContext>;
   /** Beside the composer, drawn instead of the chip and popover made from `summary` and `render`. */
   chip?: ComponentType<ThreadContext>;
-  /** What stays of it, under the block the user expanded over the whole thread (`store().expandBlock`). */
+  /** What stays of it under a side panel expanded over the whole thread (`store().expandPanel`). */
   whenCovered?: ComponentType<ThreadContext>;
+  /** How the side panel's "+" menu offers it. */
+  menu?: BlockMenuEntry;
+  /** Called as a React hook where the thread is told of in short. Null: nothing worth telling. */
+  useGlance?: (context: ThreadContext) => Glance | null;
+};
+
+export type BlockMenuEntry = {
+  /** Instead of the block's own title. */
+  title?: string;
+  /** The key that opens it while the menu is open, a capital Latin letter. Without one the block
+   *  gets the first letter of its title if nothing else has it. */
+  letter?: string;
+  /** Beside the title, from what the app knows already: a menu reads nothing. Called as a React hook. */
+  useBrief?: (context: ThreadContext) => string | null;
+  /** The tab it opens; by default one that shows the block. */
+  tab?: ClosedTab;
+  /** Left out of the menu, as something else in the panel links to it, unless the user has placed it there. */
+  linked?: boolean;
+};
+
+export type Glance = {
+  /** A line of the thread's summary. */
+  work?: WorkLine;
+  /** What a side panel without tabs offers to open. */
+  cards?: readonly GlanceCard[];
+};
+
+/** `value` links to the block, `note` stands after it. `order` among the other lines. */
+export type WorkLine = { label: string; value: string; note?: ReactNode; tone?: GlanceTone; order: number };
+
+export type GlanceTone = "success" | "warning" | "danger";
+
+export const GLANCE_TONE: Record<GlanceTone, string> = { success: "text-(--green)", warning: "text-(--orange)", danger: "text-(--red)" };
+
+export type GlanceCard = {
+  key: string;
+  title: string;
+  text?: ReactNode;
+  tone?: GlanceTone;
+  /** Instead of showing the block. */
+  open?: () => void;
 };
 
 export type Block = AppBlock | ThreadBlock;
@@ -90,6 +131,12 @@ export type TabKind<P extends TabParams = TabParams> = {
   title: (params: P) => string;
   hint?: (params: P) => string;
   icon?: ComponentType<{ className?: string }>;
+  /** Instead of `title`, for one that changes while the tab is open. Called as a React hook. */
+  useTitle?: (params: P, threadId: string) => string;
+  /** Called as a React hook. */
+  useBadge?: () => ViewBadge | null;
+  /** Its content stands somewhere else for now, so the tab is not shown. */
+  hidden?: () => boolean;
   render: ComponentType<TabProps<P>>;
 };
 

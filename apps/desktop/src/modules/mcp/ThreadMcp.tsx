@@ -130,8 +130,8 @@ function ServerRow({ row, thread, live }: { row: ThreadMcpRow; thread: Thread; l
         : null;
   const signIn = !!server?.oauth && row.status?.state === "needs-auth" && !row.off;
   return (
-    <li className="flex flex-col">
-      <div className="flex items-center gap-item pr-3">
+    <li className="@container flex flex-col">
+      <div className="flex flex-wrap items-center gap-x-item pr-3">
         <button type="button" data-slot="mcp-row" className={MCP_ROW_BUTTON} aria-label={`${row.name}: details`} onClick={() => openMcpDetails(row.name)}>
           <McpServerIcon server={server} className={cn(row.off && "opacity-60")} />
           <span className="flex min-w-0 flex-1 flex-col">
@@ -143,7 +143,11 @@ function ServerRow({ row, thread, live }: { row: ThreadMcpRow; thread: Thread; l
           </span>
           <ChevronRightIcon className="size-4 flex-none text-faint" />
         </button>
-        {signIn && <McpSignInButton name={row.name} size="xs" />}
+        {signIn && (
+          <span className="@max-xs:order-last @max-xs:basis-full @max-xs:pb-2 @max-xs:pl-14">
+            <McpSignInButton name={row.name} size="xs" />
+          </span>
+        )}
         {/* An agent's own server kept off earlier can be let go, not turned off again. */}
         {(row.ours || row.off) && (
           <Switch

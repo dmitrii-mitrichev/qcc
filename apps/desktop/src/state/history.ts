@@ -7,8 +7,15 @@ import type { TabParams } from "./openTabs";
 /** `open` reopens the tab should it have been closed since. */
 export type TabPlace = { id: string; open?: { kind: string; key: string; params: TabParams } };
 
-/** `tab`: null is the thread's first block; absent, the thread as it is. */
-export type Place = { thread: ThreadId | null; view: string | null; tab?: TabPlace | null };
+/** `tab` and `panel`: what the side panel shows, null its first page, and whether it is in view.
+ *  `centre`: the tab over the conversation. Absent, the thread as it is. */
+export type Place = {
+  thread: ThreadId | null;
+  view: string | null;
+  tab?: TabPlace | null;
+  centre?: string | null;
+  panel?: boolean;
+};
 
 export type History = { readonly places: readonly Place[]; readonly index: number };
 
@@ -19,11 +26,11 @@ export const startHistory: History = { places: [{ thread: null, view: null }], i
 export function sameTab(a: Place | undefined, b: Place): boolean {
   if (a === undefined || a.thread !== b.thread) return false;
   if (a.thread === null) return a.view === b.view;
-  return (a.tab?.id ?? null) === (b.tab?.id ?? null);
+  return (a.tab?.id ?? null) === (b.tab?.id ?? null) && (a.centre ?? null) === (b.centre ?? null);
 }
 
 export function samePlace(a: Place | undefined, b: Place): boolean {
-  return sameTab(a, b) && sameParams(a?.tab?.open?.params, b.tab?.open?.params);
+  return sameTab(a, b) && a?.panel === b.panel && sameParams(a?.tab?.open?.params, b.tab?.open?.params);
 }
 
 function sameParams(a: TabParams | undefined, b: TabParams | undefined): boolean {

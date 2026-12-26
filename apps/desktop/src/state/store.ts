@@ -57,7 +57,7 @@ import type {
 import type { ColorPreview } from "./projectColor";
 import { type Stayed, stayedAfter } from "./archive";
 import { withAutomation } from "./automations";
-import { type Layout, currentBlockId, parseLayout } from "./blocks";
+import { type Layout, parseLayout } from "./blocks";
 import {
   type CatalogBlock,
   type DesktopKey,
@@ -73,7 +73,7 @@ import {
 } from "./desktopSettings";
 import { type History, type Place, type TabPlace, amend, settle, startHistory, step, visit } from "./history";
 import { limitProviders, mergeLimits, wantsRefresh } from "./limits";
-import { SIDEBAR, SIDE_PANEL_WIDTH, clampWidth } from "./layout";
+import { NARROW, SIDEBAR, SIDE_PANEL_WIDTH, clampWidth, panelFitsBeside, threadRoom } from "./layout";
 import { type Seen, markSeen, markUnseen, seenEverything } from "./reads";
 import { groupKeys, pruneFolded, withFolded } from "./groups";
 import { AgentCatalogs } from "./agentCatalog";
@@ -92,7 +92,7 @@ import { type Outputs, applyOutput, dropFinished, outputsFrom, withThread } from
 import { type Timeline, applyEvents, emptyTimeline } from "./timeline";
 import { noteUiChange, type UiChanges } from "./uiChanges";
 import * as tabs from "./openTabs";
-import { readSidebarCollapsed, saveSidebarCollapsed } from "./sidebar";
+import { readSidebarCollapsed, saveSidebarCollapsed, sidebarColumn } from "./sidebar";
 import { listPrefs } from "./threadList";
 
 const SEEN = "qcc.seen";
@@ -100,26 +100,43 @@ const COLLAPSED = "qcc.collapsed-families";
 const FOLDED_GROUPS = "qcc.collapsed-groups";
 const ARCHIVED_GROUPS = "qcc.archived-groups";
 const SIDE_PANEL = "qcc.side-panel";
-const THREAD_TABS = "qcc.thread-tabs";
+const PANEL_TABS = "qcc.panel-tabs";
+/** Of the versions that had these tabs over the conversation. */
+const OLD_THREAD_TABS = "qcc.thread-tabs";
+const BROWSER_PAGES = "qcc.browser-pages";
 
-export type SidePanel = { open: boolean; tab: string | null; width: number };
+/** `width`: null while the user has not chosen one. */
+export type SidePanel = { open: boolean; width: number | null };
 
-/** Narrower than this, the side panel covers the thread on demand instead of squeezing it. */
-export const SIDE_PANEL_BESIDE = "(min-width: 1100px)";
-
-function panelFitsBeside(): boolean {
-  return globalThis.matchMedia?.(SIDE_PANEL_BESIDE).matches ?? true;
+/** What the window leaves to a thread; null where there is no window. */
+export function roomForThread(state: Pick<AppState, "sidebarCollapsed" | "sidebarWidth">): number | null {
+  const { innerWidth, matchMedia } = globalThis;
+  if (innerWidth === undefined || matchMedia === undefined) return null;
+  if (matchMedia(NARROW).matches) return innerWidth;
+  return threadRoom(innerWidth, sidebarColumn(state.sidebarCollapsed, state.sidebarWidth));
 }
 
-/** Whether it is open and on which tab is this window's; its width is a setting. */
-function readSidePanel(width: number): SidePanel {
-  const saved = readJson(SIDE_PANEL);
-  if (saved && typeof saved === "object") {
-    const { open, tab } = saved as Record<string, unknown>;
-    // A tab that was retired opens the one that took its place.
-    return { open: open !== false, tab: typeof tab === "string" ? currentBlockId(tab) : null, width };
-  }
-  return { open: true, tab: null, width };
+/** Otherwise it covers the thread on demand instead of squeezing it. */
+export function panelStandsBeside(state: Pick<AppState, "sidebarCollapsed" | "sidebarWidth">): boolean {
+  if (globalThis.matchMedia?.(NARROW).matches) return false;
+  return panelFitsBeside(roomForThread(state) ?? Number.POSITIVE_INFINITY);
+}
+
+/** Whether it is open is this window's; its width is a setting. */
+function readSidePanel(width: number | null): SidePanel {
+  const saved = readJson(SIDE_PANEL) as { open?: unknown } | null;
+  return { open: saved?.open !== false, width };
+}
+
+function readPanelTabs(layout: Layout): tabs.TabsByThread {
+  const saved = readJson(PANEL_TABS);
+  if (saved !== null) return tabs.parseTabs(saved);
+  const pages = Object.entries((readJson(BROWSER_PAGES) ?? {}) as Record<string, { url?: unknown } | null>);
+  const open = pages.filter(([, page]) => typeof page?.url === "string" && page.url !== "").map(([thread]) => thread);
+  const moved = tabs.migrateTabs(readJson(OLD_THREAD_TABS), layout, open);
+  saveJson(PANEL_TABS, tabs.serializeTabs(moved));
+  localStore()?.removeItem(OLD_THREAD_TABS);
+  return moved;
 }
 
 function localStore(): Storage | undefined {
@@ -144,7 +161,7 @@ function fromDesktop(desktop: DesktopSettings) {
   return {
     blockLayout: parseLayout(desktop.layout ?? null),
     sidebarWidth: clampWidth(desktop.sidebar_width ?? null, SIDEBAR),
-    sidePanelWidth: clampWidth(desktop.side_panel_width ?? null, SIDE_PANEL_WIDTH),
+    sidePanelWidth: typeof desktop.side_panel_width === "number" ? clampWidth(desktop.side_panel_width, SIDE_PANEL_WIDTH) : null,
     showExamples: desktop.show_example_plugins ?? false,
   };
 }
@@ -219,14 +236,15 @@ export type AppState = {
    *  the groups picked by `ThreadGroup.key` (remembered). */
   archivedShown: ArchivedShown;
   sidePanel: SidePanel;
+  /** The tabs of each thread's side panel. */
   threadTabs: tabs.TabsByThread;
   sidebarWidth: number;
   sidebarCollapsed: boolean;
   blockLayout: Layout;
   /** The side panel covers the thread in a narrow window. Not remembered. */
   sideOverlay: boolean;
-  /** The block that fills a thread's view instead of its tabs and panel. Not remembered. */
-  expanded: Readonly<Record<ThreadId, string>>;
+  /** Threads whose side panel fills their view, over the conversation. Not remembered. */
+  expanded: Readonly<Record<ThreadId, true>>;
   /** Skills plugins offer; whether one is off lives in the settings. */
   skills: readonly SkillStatus[];
   agentSkills: Readonly<Record<ProviderId, AgentSkillList>>;
@@ -289,7 +307,7 @@ export class AppStore {
     foldedGroups: readStringSet(FOLDED_GROUPS),
     archivedShown: { all: false, groups: readStringSet(ARCHIVED_GROUPS) },
     sidePanel: readSidePanel(this.startingView.sidePanelWidth),
-    threadTabs: tabs.parseTabs(readJson(THREAD_TABS)),
+    threadTabs: readPanelTabs(this.startingView.blockLayout),
     sidebarWidth: this.startingView.sidebarWidth,
     sidebarCollapsed: readSidebarCollapsed(),
     blockLayout: this.startingView.blockLayout,
@@ -312,6 +330,7 @@ export class AppStore {
   private watch: number | null = null;
   private followed = new Map<ThreadId, Followed>();
   private archiveRuns = new Map<number, ThreadId>();
+  private closedListeners = new Set<(threadId: ThreadId, closed: readonly tabs.OpenTab[]) => void>();
   /** By path: attachments never change. */
   private attachmentUrls = new Map<string, Promise<string | null>>();
   /** Settings changed here that the daemon has not confirmed yet. */
@@ -834,13 +853,23 @@ export class AppStore {
 
   setShowExamples = (show: boolean) => this.setDesktop({ show_example_plugins: show || null });
 
-  setSidePanel = (patch: Partial<SidePanel>) => {
-    const { width, ...rest } = patch;
-    const sidePanel = { ...this.state.sidePanel, ...rest };
-    saveJson(SIDE_PANEL, { open: sidePanel.open, tab: sidePanel.tab });
-    this.set({ sidePanel });
-    if (width !== undefined) this.setSidePanelWidth(width);
-  };
+  private setPanelOpen(open: boolean) {
+    if (open === this.state.sidePanel.open) return;
+    saveJson(SIDE_PANEL, { open });
+    this.set({ sidePanel: { ...this.state.sidePanel, open } });
+  }
+
+  /** Whether the side panel is in view in the thread shown. */
+  panelShown(): boolean {
+    const { selected, expanded } = this.state;
+    if (selected !== null && expanded[selected]) return true;
+    return panelStandsBeside(this.state) ? this.state.sidePanel.open : this.state.sideOverlay;
+  }
+
+  private showPanel(shown: boolean) {
+    if (panelStandsBeside(this.state)) this.setPanelOpen(shown);
+    else if (this.state.sideOverlay !== shown) this.set({ sideOverlay: shown });
+  }
 
   /** A drag passes `save = false` and saves once, when it ends. */
   setSidebarWidth = (width: number, save = true) => {
@@ -862,34 +891,42 @@ export class AppStore {
     this.setDesktop({ layout: blockLayout as DesktopSettings["layout"] });
   };
 
-  setSidePanelWidth = (width: number, save = true) => {
-    const clamped = clampWidth(width, SIDE_PANEL_WIDTH);
-    if (save) this.setDesktop({ side_panel_width: clamped });
-    else if (clamped !== this.state.sidePanel.width) this.set({ sidePanel: { ...this.state.sidePanel, width: clamped } });
+  /** Null goes back to the width it has by itself. */
+  setSidePanelWidth = (chosen: number | null, save = true) => {
+    const width = chosen === null ? null : clampWidth(chosen, SIDE_PANEL_WIDTH);
+    if (save) this.setDesktop({ side_panel_width: width });
+    else if (width !== this.state.sidePanel.width) this.set({ sidePanel: { ...this.state.sidePanel, width } });
   };
 
   private setThreadTabs(threadTabs: tabs.TabsByThread) {
     if (threadTabs === this.state.threadTabs) return;
-    saveJson(THREAD_TABS, tabs.serializeTabs(threadTabs));
+    saveJson(PANEL_TABS, tabs.serializeTabs(threadTabs));
     this.set({ threadTabs });
   }
 
-  openThreadTab = (tab: string | null) => {
-    if (this.state.selected) this.showTab(this.state.selected, tab);
-  };
-
-  /** On the shown thread this is a history entry for back and forward. */
-  showTab = (threadId: ThreadId, id: string | null) => {
-    this.expandBlock(threadId, null);
-    const change = (state: tabs.TabsByThread) => tabs.activate(state, threadId, id);
-    if (threadId === this.state.selected) this.goToThread(threadId, change);
-    else this.setThreadTabs(change(this.state.threadTabs));
+  /** Shows a tab over the conversation, null the first one. */
+  showCentre = (threadId: ThreadId, block: string | null) => {
+    this.showChat(threadId);
+    this.change(threadId, (state) => tabs.activateCentre(state, threadId, block));
   };
 
   /**
-   * A tab with the same key is shown instead of opening a second. With `record` (the
-   * default) it becomes a history entry; unrecorded, the current entry is amended so
-   * a tab's own switches stay one place.
+   * Shows an open tab or a pinned block of the side panel, null its first page. On the shown
+   * thread this is a history entry for back and forward, and the panel comes into view.
+   */
+  showTab = (threadId: ThreadId, id: string | null) => {
+    this.change(threadId, (state) => tabs.activate(state, threadId, id), true);
+  };
+
+  private change(threadId: ThreadId, change: (state: tabs.TabsByThread) => tabs.TabsByThread, reveal = false) {
+    if (threadId === this.state.selected) this.goToThread(threadId, change, reveal);
+    else this.setThreadTabs(change(this.state.threadTabs));
+  }
+
+  /**
+   * Opens a tab in the side panel and brings that into view; a tab with the same key is shown
+   * instead of opening a second. With `record` (the default) it becomes a history entry;
+   * unrecorded, the current entry is amended so a tab's own switches stay one place.
    */
   openTab = (
     threadId: ThreadId,
@@ -898,14 +935,24 @@ export class AppStore {
   ) => {
     const change = (state: tabs.TabsByThread) => tabs.open(state, threadId, tab);
     const shown = threadId === this.state.selected;
-    this.expandBlock(threadId, null);
     if ((options.record ?? true) && (shown || options.select)) {
-      this.goToThread(threadId, change);
+      this.goToThread(threadId, change, true);
       return;
     }
     this.setThreadTabs(change(this.state.threadTabs));
-    if (shown) this.set({ history: amend(this.state.history, this.here()) });
-    else if (options.select) this.select(threadId);
+    if (shown) {
+      this.showPanel(true);
+      this.set({ history: amend(this.state.history, this.here()) });
+    } else if (options.select) this.select(threadId);
+  };
+
+  /** Adds a tab the user did not ask for: what they look at stays as it is. */
+  addTab = (threadId: ThreadId, tab: tabs.ClosedTab) => {
+    this.setThreadTabs(tabs.open(this.state.threadTabs, threadId, tab, true));
+  };
+
+  moveTab = (threadId: ThreadId, id: string, before: string | null) => {
+    this.setThreadTabs(tabs.move(this.state.threadTabs, threadId, id, before));
   };
 
   /**
@@ -931,60 +978,81 @@ export class AppStore {
   }
 
   private here(): Place {
-    const { selected, view } = this.state;
-    return selected === null ? { thread: null, view } : { thread: selected, view, tab: this.tabPlace(selected) };
+    const { selected, view, threadTabs } = this.state;
+    if (selected === null) return { thread: null, view };
+    const { block } = tabs.tabsOf(threadTabs, selected);
+    return { thread: selected, view, tab: this.tabPlace(selected), centre: block, panel: this.panelShown() };
   }
 
-  private goToThread(threadId: ThreadId, change: (state: tabs.TabsByThread) => tabs.TabsByThread = (state) => state) {
+  private goToThread(
+    threadId: ThreadId,
+    change: (state: tabs.TabsByThread) => tabs.TabsByThread = (state) => state,
+    reveal = false,
+  ) {
     this.set({ history: settle(this.state.history, this.here()) });
     // Only a tab opened or shown here is new: one shown already is where it is.
     const before = this.state.threadTabs;
     this.setThreadTabs(change(before));
+    if (reveal) this.showPanel(true);
     const changed = this.state.threadTabs !== before;
-    this.go({ thread: threadId, view: this.state.view, tab: this.tabPlace(threadId, !changed) }, true);
+    const { block } = tabs.tabsOf(this.state.threadTabs, threadId);
+    const tab = this.tabPlace(threadId, !changed);
+    this.go({ thread: threadId, view: this.state.view, tab, centre: block, panel: this.panelShown() }, true);
+  }
+
+  /** Told of the tabs the user closes. */
+  onTabsClosed = (listener: (threadId: ThreadId, closed: readonly tabs.OpenTab[]) => void): (() => void) => {
+    this.closedListeners.add(listener);
+    return () => this.closedListeners.delete(listener);
+  };
+
+  private closing(threadId: ThreadId, change: (state: tabs.TabsByThread) => tabs.TabsByThread) {
+    const before = tabs.tabsOf(this.state.threadTabs, threadId).open;
+    this.setThreadTabs(change(this.state.threadTabs));
+    const left = new Set(tabs.tabsOf(this.state.threadTabs, threadId).open);
+    const closed = before.filter((tab) => !left.has(tab));
+    if (closed.length > 0) for (const listener of this.closedListeners) listener(threadId, closed);
   }
 
   closeTabs = (threadId: ThreadId, ids: readonly string[]) => {
-    this.setThreadTabs(tabs.close(this.state.threadTabs, threadId, ids));
+    this.closing(threadId, (state) => tabs.close(state, threadId, ids));
   };
 
   closeOtherTabs = (threadId: ThreadId, keep: string) => {
-    this.setThreadTabs(tabs.closeOthers(this.state.threadTabs, threadId, keep));
+    this.closing(threadId, (state) => tabs.closeOthers(state, threadId, keep));
   };
 
   closeAllTabs = (threadId: ThreadId) => {
-    this.setThreadTabs(tabs.closeAll(this.state.threadTabs, threadId));
+    this.closing(threadId, (state) => tabs.closeAll(state, threadId));
   };
 
   /** Call only once every module has registered its tab kinds. */
   dropUnknownTabKinds = (known: (kind: string) => boolean) => {
-    this.setThreadTabs(tabs.withKnownKinds(this.state.threadTabs, known));
+    this.setThreadTabs(tabs.withKnownKinds(this.state.threadTabs, (kind) => kind === tabs.BLOCK_TAB || known(kind)));
   };
 
-  /** Lets a block fill the thread's view; null, or going to a tab or panel, brings the rest back. */
-  expandBlock = (threadId: ThreadId, block: string | null) => {
-    if ((this.state.expanded[threadId] ?? null) === block) return;
+  /** Lets the side panel fill the thread's view, or puts it back beside the conversation. */
+  expandPanel = (threadId: ThreadId, expand: boolean) => {
+    if ((this.state.expanded[threadId] ?? false) === expand) return;
     const { [threadId]: _, ...others } = this.state.expanded;
-    this.set({ expanded: block === null ? others : { ...others, [threadId]: block } });
+    this.set({ expanded: expand ? { ...others, [threadId]: true } : others });
   };
 
-  openSidePanel = (tab: string) => {
-    const { selected, expanded } = this.state;
-    if (selected !== null && expanded[selected] !== tab) this.expandBlock(selected, null);
-    this.setSidePanel({ tab, ...(panelFitsBeside() ? { open: true } : {}) });
-    if (!panelFitsBeside()) this.set({ sideOverlay: true });
+  /** Takes away what covers the conversation. */
+  showChat = (threadId: ThreadId) => {
+    this.expandPanel(threadId, false);
+    if (!panelStandsBeside(this.state)) this.set({ sideOverlay: false });
   };
 
   toggleSidePanel = () => {
     const { selected, expanded } = this.state;
-    if (selected !== null && expanded[selected] !== undefined) {
-      // The panel is out of view under the block: what is asked for is to see it.
-      this.expandBlock(selected, null);
-      if (panelFitsBeside()) this.setSidePanel({ open: true });
+    if (selected !== null && expanded[selected]) {
+      // Hiding what covers the conversation is asking for the two side by side.
+      this.expandPanel(selected, false);
+      this.showPanel(panelStandsBeside(this.state));
       return;
     }
-    if (panelFitsBeside()) this.setSidePanel({ open: !this.state.sidePanel.open });
-    else this.set({ sideOverlay: !this.state.sideOverlay });
+    this.showPanel(!this.panelShown());
   };
 
   toggleCollapsed = (threadId: ThreadId) => {
@@ -1041,14 +1109,20 @@ export class AppStore {
     this.set({ history: next.history });
     const { place } = next;
     if (place.thread !== null && place.tab !== undefined) {
-      const threadId = place.thread;
-      const { tab } = place;
-      this.expandBlock(threadId, null);
+      const { thread, tab, centre = null, panel } = place;
+      const { threadTabs } = this.state;
       this.setThreadTabs(
-        tab?.open
-          ? tabs.open(this.state.threadTabs, threadId, tab.open)
-          : tabs.activate(this.state.threadTabs, threadId, tab?.id ?? null),
+        tabs.activateCentre(
+          tab?.open ? tabs.open(threadTabs, thread, tab.open) : tabs.activate(threadTabs, thread, tab?.id ?? null),
+          thread,
+          centre,
+        ),
       );
+      // Open or not is one for all threads: only going about within one changes it.
+      if (panel !== undefined && thread === this.state.selected) {
+        if (!panel) this.expandPanel(thread, false);
+        this.showPanel(panel);
+      }
     }
     this.go(place, false);
   };

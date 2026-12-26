@@ -81,6 +81,9 @@ function percent(text: string | null): number | null {
   return rounded === 100 ? null : rounded;
 }
 
+/** The side panel's width in the versions that saved it though the user had not changed it. */
+const OLD_PANEL_WIDTH = 300;
+
 function width(value: unknown, bounds: { min: number; max: number; initial: number }): number | null {
   if (typeof value !== "number" || !Number.isFinite(value)) return null;
   return clampWidth(value, bounds);
@@ -95,7 +98,8 @@ export function readLegacy(storage: Pick<Storage, "getItem">): DesktopSettings {
       return null;
     }
   };
-  const panel = json(get(LEGACY.sidePanel));
+  const saved = json(get(LEGACY.sidePanel));
+  const panel = saved && typeof saved === "object" ? (saved as Record<string, unknown>).width : null;
   const editor = get(LEGACY.editor)?.trim();
   const showExamples = get(LEGACY.showExamples);
   const showIgnored = json(get(LEGACY.showIgnored));
@@ -107,7 +111,7 @@ export function readLegacy(storage: Pick<Storage, "getItem">): DesktopSettings {
     {
       layout: parseLayout(json(get(LEGACY.layout))),
       sidebar_width: width(json(get(LEGACY.sidebarWidth)), SIDEBAR),
-      side_panel_width: panel && typeof panel === "object" ? width((panel as Record<string, unknown>).width, SIDE_PANEL_WIDTH) : null,
+      side_panel_width: panel === OLD_PANEL_WIDTH ? null : width(panel, SIDE_PANEL_WIDTH),
       zoom: percent(get(LEGACY.zoom)),
       timeline_text: percent(get(LEGACY.timelineText)),
       editor: editor || null,
@@ -122,7 +126,7 @@ export function readLegacy(storage: Pick<Storage, "getItem">): DesktopSettings {
 }
 
 /** Once the daemon has the settings, the old keys are let go. The side panel's key keeps what
- *  is not a setting: whether it is open and on which tab. */
+ *  is not a setting: whether it is open. */
 export function dropLegacy(storage: Storage): void {
   try {
     const panel = json(storage.getItem(LEGACY.sidePanel));

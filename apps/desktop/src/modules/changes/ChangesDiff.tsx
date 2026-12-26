@@ -14,10 +14,12 @@ import {
 import {
   type CSSProperties,
   type ReactNode,
+  type Ref,
   memo,
   useCallback,
   useEffect,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -85,6 +87,9 @@ const UNDER_HEADER = 31 + LINE_HEIGHT;
 
 export type FileActions = (path: string, changed: ChangedFile | undefined) => ReactNode;
 
+/** `jump` brings a file into view. */
+export type DiffHandle = { jump: (path: string) => void };
+
 type Anchor = { key: string; offset: number; header: string; headerOffset: number };
 
 export function ChangesDiff({
@@ -97,18 +102,23 @@ export function ChangesDiff({
   inset,
   focus,
   fileActions,
+  handle,
+  onCurrent,
 }: {
   thread: Thread;
   reader: ThreadChangesReader;
   state: ChangesState;
   review: Review;
-  /** Content before the diff; `jump` brings a file into view. */
-  lead: (jump: (path: string) => void) => ReactNode;
+  /** Content before the diff. */
+  lead: ReactNode;
   /** Stays above the diff as it scrolls; `go` brings a comment into view. */
   bar?: (go: (stop: CommentStop) => void) => ReactNode;
   inset: number;
   focus?: ChangesFocus | null;
   fileActions?: FileActions;
+  handle?: Ref<DiffHandle>;
+  /** Told of the file at the top of the view as it changes. */
+  onCurrent?: (path: string | null) => void;
 }) {
   const owner = useId();
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -244,6 +254,10 @@ export function ChangesDiff({
     };
   }, [sessions, virtualizer]);
 
+  // The last files are too short to reach the top of the view: one jumped to is the current one
+  // until the view is scrolled further.
+  const landed = useRef<{ path: string; top: number } | null>(null);
+  const [, setJumps] = useState(0);
   const jump = useCallback(
     (path: string) => {
       const element = scrollRef.current;
@@ -254,9 +268,12 @@ export function ChangesDiff({
       // Anchored to its header from now on, as diffs above and below it are read in.
       anchor.current = { key, offset: 0, header: key, headerOffset: 0 };
       element.scrollTop = start;
+      landed.current = { path, top: element.scrollTop };
+      setJumps((count) => count + 1);
     },
     [virtualizer],
   );
+  useImperativeHandle(handle, () => ({ jump }), [jump]);
   const toggle = useCallback((path: string, open: boolean) => {
     setOpened((current) => new Map(current).set(path, open));
   }, []);
@@ -448,7 +465,11 @@ export function ChangesDiff({
     });
     return spans;
   }, [rows]);
-  const stuck = stuckHeader(rows, fileSpans, virtualizer.measurementsCache, virtualizer.scrollOffset ?? 0);
+  const top = virtualizer.scrollOffset ?? 0;
+  const currentPath =
+    landed.current && Math.abs(landed.current.top - top) < 1 ? landed.current.path : (rowAt(rows, virtualizer.measurementsCache, top)?.path ?? null);
+  useEffect(() => onCurrent?.(currentPath), [onCurrent, currentPath]);
+  const stuck = stuckHeader(rows, fileSpans, virtualizer.measurementsCache, top);
 
   const gutter = `calc(${extent.digits}ch + 12px)`;
   const width = `max(100%, calc(${2 * inset + 2}px + 2 * ${gutter} + ${extent.columns + 3}ch + 12px))`;
@@ -523,8 +544,8 @@ export function ChangesDiff({
             if (item.index === 0) {
               return (
                 <div key={item.key} data-index={0} ref={virtualizer.measureElement} className="absolute top-0 left-0 w-full" style={place}>
-                  <div className="sticky left-0 py-3 font-sans text-sm leading-normal" style={pinned}>
-                    {lead(jump)}
+                  <div className="sticky left-0 py-1.5 font-sans text-sm leading-normal" style={pinned}>
+                    {lead}
                   </div>
                 </div>
               );
@@ -585,9 +606,21 @@ export function ChangesDiff({
   );
 }
 
+/** `measured[i + 1]` is `rows[i]`: the first item is the lead. */
+function rowAt(rows: readonly DiffRow[], measured: readonly { end: number }[], top: number): DiffRow | undefined {
+  let low = 1;
+  let high = measured.length - 1;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if (measured[middle]!.end > top) high = middle;
+    else low = middle + 1;
+  }
+  return rows[low - 1];
+}
+
 /**
  * The file header to draw stuck at `top` and how far the next file pushes it up; none
- * while the lead is in view. `measured[i + 1]` is `rows[i]` (the first item is the lead).
+ * while the lead is in view.
  */
 function stuckHeader(
   rows: readonly DiffRow[],
@@ -596,14 +629,7 @@ function stuckHeader(
   top: number,
 ): { index: number; shift: number } | null {
   if (top <= 0 || measured.length < 2) return null;
-  let low = 1;
-  let high = measured.length - 1;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if (measured[middle]!.end > top) high = middle;
-    else low = middle + 1;
-  }
-  const row = rows[low - 1];
+  const row = rowAt(rows, measured, top);
   const span = row && spans.get(row.path);
   const header = span && measured[span.header + 1];
   const end = span && measured[span.end + 1];

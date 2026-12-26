@@ -22,7 +22,8 @@ export const filesModule: UiModule = {
       title: "Files",
       hint: "The files of the thread's directory",
       scope: "thread",
-      placement: { slot: "thread.panel", order: 7 },
+      placement: { slot: "thread.panel", order: 10 },
+      menu: { letter: "F" },
       icon: FolderTreeIcon,
       // Nothing to show before a worktree is made, or once it is gone.
       when: ({ thread }) => thread.environment?.state !== "pending" && thread.environment?.state !== "removed",

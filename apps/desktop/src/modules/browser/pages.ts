@@ -22,7 +22,10 @@ import {
 } from "../../state/browser";
 import { store } from "../../state/store";
 import { holdsNothing } from "../../../electron/shared.mjs";
-import { showThreadBlock } from "../../ui/blocks";
+import { placementOf, standsByItself } from "../../state/blocks";
+import { pageTab } from "../../state/openTabs";
+import { openThreadBlock } from "../../ui/blocks";
+import { ui } from "../../ui/registry";
 import { errorMessage } from "../../util/format";
 import { readJson, saveJson } from "../../util/storage";
 
@@ -200,8 +203,23 @@ export function openPage(thread: string, url: string): void {
 export function openLink(thread: string, url: string): void {
   openPage(thread, url);
   if (store().getState().selected !== thread) store().select(thread);
-  // Hidden or beside the composer, it has no place of its own to be shown in.
-  if (!showThreadBlock(BROWSER_BLOCK)) store().expandBlock(thread, BROWSER_BLOCK);
+  openThreadBlock(BROWSER_BLOCK, thread);
+}
+
+/** The user has placed the browser where it needs no tab: its tabs are not shown then. */
+export function pageStandsElsewhere(): boolean {
+  const block = ui.getSnapshot().blocks.find(({ id }) => id === BROWSER_BLOCK);
+  return block !== undefined && standsByItself(placementOf(block, store().getState().blockLayout));
+}
+
+/** The user has closed the tab: the page goes, its address stays for when it is opened again. */
+export function closePage(thread: string): void {
+  const gone = () => unload(new Set([thread]));
+  // Whoever works with the page is told why it is gone before it is.
+  browser.close(thread).then(gone, (error) => {
+    gone();
+    fail(error);
+  });
 }
 
 /** The block of a thread is drawn, in `room`; the page comes back if it was let go. */
@@ -252,7 +270,7 @@ export function fittedIn(place: Place | null, size: PageSize): Fitted {
   return fitPage(size, place?.room ?? { width: 1, height: 1 });
 }
 
-export const isExpanded = (thread: string): boolean => store().getState().expanded[thread] === BROWSER_BLOCK;
+export const isExpanded = (thread: string): boolean => store().getState().expanded[thread] ?? false;
 
 /** Of the page of a thread as it stands now; 1 for one that is not shown. */
 export function drawnScale(thread: string): number {
@@ -335,6 +353,8 @@ export function pageFor(threadId: string): { project: string; url: string; loade
 export async function makePage(thread: string, url: string): Promise<void> {
   const { loaded } = pageFor(thread);
   save(thread, { url });
+  // The user finds the page there, and is not taken to it.
+  store().addTab(thread, pageTab);
   if (loaded) return;
   const bound = new Promise<void>((done, fail) => binding.set(thread, { bound: done, failed: fail }));
   try {
@@ -402,7 +422,11 @@ export function startPages(): () => void {
     threads = next;
     forgetGone();
   });
+  const stopTabs = store().onTabsClosed((thread, closed) => {
+    if (closed.some(({ kind }) => kind === pageTab.kind) && !pageStandsElsewhere()) closePage(thread);
+  });
   return () => {
+    stopTabs();
     stopPages();
     stopProfiles();
     stopStore();

@@ -22,7 +22,7 @@ function lastReply(timeline: Timeline): string | null {
   return null;
 }
 
-/** What stays of the timeline under a block that fills the thread's view: the last reply and the message box. */
+/** What stays of the timeline under a side panel expanded over it: the last reply and the message box. */
 export function CoveredTimeline(context: ThreadContext) {
   const { thread, timeline, provider } = context;
   const reply = useMemo(() => (timeline ? lastReply(timeline) : null), [timeline]);
@@ -35,7 +35,7 @@ export function CoveredTimeline(context: ThreadContext) {
           <span className="text-foreground">{provider?.name ?? thread.provider}</span>
           {reply && <> · {reply}</>}
         </p>
-        <Button variant="outline" size="sm" className="flex-none" onClick={() => store().expandBlock(thread.id, null)}>
+        <Button variant="outline" size="sm" className="flex-none" onClick={() => store().showChat(thread.id)}>
           Show chat
         </Button>
       </div>

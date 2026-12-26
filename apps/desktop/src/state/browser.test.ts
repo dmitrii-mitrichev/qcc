@@ -10,6 +10,7 @@ import {
   keptPages,
   loopbackAddresses,
   mentionedPages,
+  servedPages,
   pageTransform,
   parsePages,
   placeNote,
@@ -143,6 +144,12 @@ describe("the pages a thread mentioned", () => {
     expect(mentionedPages({ entries } as unknown as Timeline)).toEqual(["http://localhost:1111/", "http://localhost:3333/", "http://localhost:2222/"]);
     expect(mentionedPages(undefined)).toEqual([]);
   });
+});
+
+it("the pages that commands running now serve are of this machine", () => {
+  const text = "  VITE v7 ready\n  Local: http://localhost:5173/\n  Network: http://192.168.1.2:5173/\n  docs https://vite.dev/";
+  expect(servedPages({ c1: { text } } as unknown as Parameters<typeof servedPages>[0])).toEqual(["http://localhost:5173/"]);
+  expect(servedPages(undefined)).toEqual([]);
 });
 
 describe("placeNote", () => {

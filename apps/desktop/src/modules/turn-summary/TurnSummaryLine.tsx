@@ -5,6 +5,7 @@ import type { Item, Thread } from "../../api/protocol.gen";
 import { changesShown } from "../../state/selectors";
 import { store, useApp } from "../../state/store";
 import { type EditedFile, type TurnSummary, turnSummary } from "../../state/turnSummary";
+import { openThreadBlock } from "../../ui/blocks";
 import { ui } from "../../ui/registry";
 import { plural, relativePath } from "../../util/format";
 import { DiffStat } from "../../ui/kit";
@@ -12,7 +13,7 @@ import { DIFF_TAB } from "../changes/FileHeadActions";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
-/** Longer lists are read in the Changes tab. */
+/** Longer lists are read in Changes. */
 const LISTED = 12;
 
 const COUNTED =
@@ -21,8 +22,8 @@ const COUNTED =
 
 function openChanges(threadId: string) {
   const app = store();
-  app.showTab(threadId, "changes");
   if (app.getState().selected !== threadId) app.select(threadId);
+  openThreadBlock("changes", threadId);
 }
 
 function FileList({ thread, files, close }: { thread: Thread; files: readonly EditedFile[]; close: () => void }) {

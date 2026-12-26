@@ -38,6 +38,18 @@ export function tallyParts(tally: ChildrenTally): { key: "waiting" | "working" |
   return parts.filter((part) => part.count > 0);
 }
 
+/** `2, one at work`. */
+export function agentsLine(children: readonly Thread[]): { label: string; value: string; note: string; order: number } {
+  const { total, waiting, working, failed } = tallyChildren(children);
+  const count = (of: number) => (of === 1 ? "one" : String(of));
+  const parts = [
+    waiting > 0 && `${count(waiting)} waiting for you`,
+    working > 0 && `${count(working)} at work`,
+    failed > 0 && `${count(failed)} failed`,
+  ].filter((part) => part !== false);
+  return { label: "Agents", value: String(total), note: parts.join(", "), order: 20 };
+}
+
 export function tallyLabel(tally: ChildrenTally): string {
   const parts = tallyParts(tally).map((part) => part.label);
   return `${plural(tally.total, "agent")} started here${parts.length ? `: ${parts.join(", ")}` : ""}`;

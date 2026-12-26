@@ -4,6 +4,7 @@
 import { EACH_PROJECT, isLoopbackHost, toAddress } from "../../electron/shared.mjs";
 import type { BrowserProfiles, ColorScheme, LinkRule } from "../../electron/bridge.cjs";
 import type { Thread } from "../api/protocol.gen";
+import type { ThreadOutputs } from "./liveOutput";
 import { folderOf, rootOf } from "./selectors";
 import type { Timeline } from "./timeline";
 
@@ -200,6 +201,12 @@ export function mentionedPages(timeline: Timeline | undefined): string[] {
     if (pages.size >= MENTIONED) break;
   }
   return [...pages].slice(0, MENTIONED);
+}
+
+/** Pages of this machine that commands running now say they serve. */
+export function servedPages(outputs: ThreadOutputs | undefined): string[] {
+  const texts = Object.values(outputs ?? {}).map(({ text }) => text.slice(-20_000));
+  return [...new Set(texts.flatMap(loopbackAddresses))].slice(0, MENTIONED);
 }
 
 export type Rect = { left: number; top: number; width: number; height: number };

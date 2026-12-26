@@ -13,7 +13,7 @@ import { PAGE_ANCHOR } from "./BrowserPanel";
 import { ErrorList } from "./ErrorList";
 import { FindBar } from "./FindBar";
 import { PAGE, useBrowserKeys } from "./keys";
-import { BROWSER_BLOCK, type LoadedPage, type Still, agentOf, bindPage, hasView, shownSize, toolsOf, usePages } from "./pages";
+import { type LoadedPage, type Still, agentOf, bindPage, hasView, shownSize, toolsOf, usePages } from "./pages";
 import { Picker } from "./Picker";
 import { cn } from "@/lib/utils";
 
@@ -52,7 +52,7 @@ function PageFrame({ page }: { page: LoadedPage }) {
   const place = usePages((state) => (state.place?.thread === thread ? state.place : null));
   const status = usePages((state) => state.pages[thread]);
   const tools = usePages((state) => toolsOf(state, thread));
-  const expanded = useApp((state) => state.expanded[thread] === BROWSER_BLOCK);
+  const expanded = useApp((state) => state.expanded[thread] ?? false);
   const size = usePages((state) => shownSize(state, thread, expanded));
   const drawing = usePages((state) => state.drawing[thread]);
   const keys = useBrowserKeys(thread);

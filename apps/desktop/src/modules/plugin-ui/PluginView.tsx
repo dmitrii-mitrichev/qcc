@@ -5,7 +5,7 @@ import { store, useApp } from "../../state/store";
 import { uiChangeCount } from "../../state/uiChanges";
 import { NodeView } from "../../ui/kit";
 import { errorMessage } from "../../util/format";
-
+import { noteDrawn } from "./glance";
 
 export function PluginView({ plugin, view, thread }: { plugin: string; view: string; thread?: Thread }) {
   const [tree, setTree] = useState<unknown>(null);
@@ -25,6 +25,7 @@ export function PluginView({ plugin, view, thread }: { plugin: string; view: str
         if (stale) return;
         setTree(result.tree);
         setError(null);
+        if (threadId) noteDrawn(plugin, view, threadId, result.tree);
       })
       .catch((error: unknown) => {
         if (!stale) setError(errorMessage(error));
@@ -42,6 +43,7 @@ export function PluginView({ plugin, view, thread }: { plugin: string; view: str
         .then((result) => {
           setTree(result.tree);
           setError(null);
+          if (threadId) noteDrawn(plugin, view, threadId, result.tree);
         })
         .catch((error: unknown) => setError(errorMessage(error)))
         .finally(() => setBusy(false));

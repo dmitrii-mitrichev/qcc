@@ -12,14 +12,14 @@ import { ThreadMcp, hasThreadMcp } from "../mcp/ThreadMcp";
 import { Section } from "./Facts";
 import { cn } from "@/lib/utils";
 
-const environmentWord: Record<EnvironmentState, string> = {
+export const environmentWord: Record<EnvironmentState, string> = {
   pending: "preparing",
   ready: "ready",
   failed: "failed",
   removed: "removed",
 };
 
-const dateTime = (ts: number) =>
+export const dateTime = (ts: number) =>
   new Date(ts).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 
 /** The agent, model, effort and permissions are beside the composer, so not here. */

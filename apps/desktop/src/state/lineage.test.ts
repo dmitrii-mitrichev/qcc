@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Thread } from "../api/protocol.gen";
-import { tallyChildren, tallyLabel, tallyParts } from "./lineage";
+import { agentsLine, tallyChildren, tallyLabel, tallyParts } from "./lineage";
 
 function thread(id: string, patch: Partial<Thread> = {}): Thread {
   return { id, provider: "echo", cwd: "/w", status: "idle", created_at: 0, updated_at: 0, last_seq: 1, ...patch } as Thread;
@@ -33,5 +33,13 @@ describe("the children of a thread at a glance", () => {
     expect(tallyParts(tally).map((part) => part.key)).toEqual(["waiting", "working", "done"]);
     expect(tallyLabel(tally)).toBe("3 agents started here: 1 waiting for you, 1 working, 1 done");
     expect(tallyLabel(tallyChildren([thread("a", { status: "active" })]))).toBe("1 agent started here: 1 working");
+  });
+
+  it("are one line of the thread's summary", () => {
+    const line = (...children: Thread[]) => agentsLine(children);
+    expect(line()).toMatchObject({ value: "0", note: "" });
+    expect(line(thread("a"), thread("b", { status: "active" }))).toMatchObject({ value: "2", note: "one at work" });
+    const busy = ["a", "b"].map((id) => thread(id, { status: "active" }));
+    expect(line(...busy, thread("c", { status: "active", ...asks }))).toMatchObject({ value: "3", note: "one waiting for you, 2 at work" });
   });
 });

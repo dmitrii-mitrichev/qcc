@@ -5,6 +5,7 @@ import { native } from "../../api/platform";
 import type { PluginInfo, Thread, UiContributionsResult } from "../../api/protocol.gen";
 import { store } from "../../state/store";
 import type { UiModule, UiRegistry } from "../../ui/registry";
+import { viewBriefHook, viewGlanceHook } from "./glance";
 import { viewIcon } from "./icons";
 import { pluginItemRenderer } from "./PluginItem";
 import { PluginView } from "./PluginView";
@@ -47,7 +48,10 @@ export function contributionsModule(contributions: UiContributionsResult): UiMod
             hint,
             icon,
             scope: "thread",
-            placement: { slot: view.placement === "threadPanel" ? "thread.panel" : "thread.tabs", order },
+            // A plugin asks for a tab over the conversation or for the side panel; both are the panel now.
+            placement: { slot: "thread.panel", order },
+            menu: { useBrief: viewBriefHook(view.plugin, view.id) },
+            useGlance: viewGlanceHook(view.plugin, view.id, view.title),
             when: ({ thread }) => view.scope === "allThreads" || view.providers.includes(thread.provider),
             render: ({ thread }) => draw(thread),
           });

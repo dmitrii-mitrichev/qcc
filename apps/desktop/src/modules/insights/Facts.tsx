@@ -1,8 +1,11 @@
 // The parts the side panel's tabs are made of, so Context, Activity and Info read as one.
 
-import type { ReactNode } from "react";
+import { type ReactNode, createContext, useContext } from "react";
 
 import { cn } from "@/lib/utils";
+
+/** In the summary sections follow one another without lines, under quiet headings. */
+export const QuietSections = createContext(false);
 
 export function Section({
   title,
@@ -15,10 +18,19 @@ export function Section({
   children: ReactNode;
   className?: string;
 }) {
+  const quiet = useContext(QuietSections);
   return (
-    <section className={cn("flex flex-col gap-group border-b px-4 py-4 last:border-b-0 narrow:px-gutter", className)}>
+    <section
+      className={cn(
+        "flex flex-col px-4 narrow:px-gutter",
+        quiet ? "gap-2.5 py-3 first:pt-4 last:pb-5" : "gap-group border-b py-4 last:border-b-0",
+        className,
+      )}
+    >
       <div className="flex min-h-6 items-center justify-between gap-item">
-        <h3 className="min-w-0 truncate text-sm font-semibold">{title}</h3>
+        <h3 className={cn("min-w-0 truncate", quiet ? "text-xs font-medium tracking-wide text-muted-foreground uppercase" : "text-sm font-semibold")}>
+          {title}
+        </h3>
         {aside && <span className="flex flex-none items-center gap-1 text-meta text-muted-foreground tabular-nums">{aside}</span>}
       </div>
       {children}

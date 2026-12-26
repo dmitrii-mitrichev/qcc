@@ -6,6 +6,7 @@ import { useSyncExternalStore } from "react";
 import type { ThreadId } from "../../api/protocol.gen";
 import type { ChangesFocus } from "../../state/focus";
 import { store } from "../../state/store";
+import { openThreadBlock } from "../../ui/blocks";
 
 let focus: ChangesFocus | null = null;
 const listeners = new Set<() => void>();
@@ -18,10 +19,8 @@ function subscribe(listener: () => void): () => void {
 /** `line` is in the file as it is now. */
 export function openChangesAt(threadId: ThreadId, path: string, line: number | null): void {
   const app = store();
-  // On another thread the tab is only made the shown one, so going to the thread after
-  // lands on Changes at that place.
-  app.showTab(threadId, "changes");
   if (app.getState().selected !== threadId) app.select(threadId);
+  openThreadBlock("changes", threadId);
   focus = { threadId, path, line, seq: (focus?.seq ?? 0) + 1 };
   for (const listener of listeners) listener();
 }

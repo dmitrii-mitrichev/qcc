@@ -3,6 +3,7 @@ import { GlobeIcon } from "lucide-react";
 import { browser } from "../../api/browser";
 import { native } from "../../api/platform";
 import { placementOf } from "../../state/blocks";
+import { pageTab } from "../../state/openTabs";
 import { opensBeside } from "../../state/browser";
 import { store } from "../../state/store";
 import { type ThreadBlock, type UiModule, windowShortcuts } from "../../ui/registry";
@@ -11,11 +12,12 @@ import { startAgents } from "./agent";
 import { BrowserSettings } from "./BrowserSettings";
 import { BrowserChip, BrowserPanel } from "./BrowserPanel";
 import { BROWSER_KEYS } from "./keys";
+import { usePageBrief, usePageTitle, usePagesGlance } from "./glance";
 import { PageBadge, usePageMark } from "./marks";
 import { PageLayer } from "./PageLayer";
 import { PageStep } from "./PageStep";
 import { SiteQuestionCard } from "./SiteQuestion";
-import { BROWSER_BLOCK, browserProfiles, openLink, startPages } from "./pages";
+import { BROWSER_BLOCK, browserProfiles, openLink, pageStandsElsewhere, startPages } from "./pages";
 import { BROWSER_SETTINGS } from "./profiles";
 
 /**
@@ -41,14 +43,26 @@ export const browserModule: UiModule = {
       title: "Browser",
       hint: "A page beside the thread, such as its dev server",
       scope: "thread",
-      placement: { slot: "thread.panel", order: 40 },
+      placement: { slot: "thread.panel", order: 0 },
       icon: GlobeIcon,
+      menu: { title: "Page", letter: "B", useBrief: usePageBrief, tab: pageTab },
+      useGlance: usePagesGlance,
       when: ({ thread }) => !thread.archived,
       render: BrowserPanel,
       chip: BrowserChip,
       useBadge: usePageMark,
     };
     ui.block(block);
+    ui.tabKind({
+      kind: pageTab.kind,
+      key: () => pageTab.key,
+      title: () => "Page",
+      useTitle: usePageTitle,
+      icon: GlobeIcon,
+      useBadge: usePageMark,
+      hidden: pageStandsElsewhere,
+      render: BrowserPanel,
+    });
     ui.block({
       id: "browser.question",
       title: "Site permission",

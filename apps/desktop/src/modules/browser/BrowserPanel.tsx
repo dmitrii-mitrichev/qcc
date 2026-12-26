@@ -11,8 +11,6 @@ import {
   FrownIcon,
   GlobeIcon,
   LinkIcon,
-  Maximize2Icon,
-  Minimize2Icon,
   MonitorIcon,
   RotateCwIcon,
   SearchIcon,
@@ -32,6 +30,7 @@ import { attachToComposer, insertIntoComposer } from "../../state/composerInput"
 import { store, useApp } from "../../state/store";
 import type { Timeline } from "../../state/timeline";
 import { openExternal } from "../../ui/kit/openExternal";
+import { openThreadBlock } from "../../ui/blocks";
 import { type ThreadContext, ui } from "../../ui/registry";
 import { copyText } from "../../util/clipboard";
 import { errorMessage, plural } from "../../util/format";
@@ -99,7 +98,7 @@ export function countProblems(page: PageState | undefined): number {
 export function BrowserPanel({ thread, timeline }: ThreadContext) {
   const url = usePages((state) => savedPage(state, thread.id).url);
   const page = usePages((state) => state.pages[thread.id]);
-  const expanded = useApp((state) => state.expanded[thread.id] === BROWSER_BLOCK);
+  const expanded = useApp((state) => state.expanded[thread.id] ?? false);
   const keys = useBrowserKeys(thread.id);
   return (
     <div className={cn("flex min-w-0 flex-1 flex-col", expanded ? "min-h-0" : "min-h-80")} onKeyDown={keys}>
@@ -117,18 +116,16 @@ export function BrowserPanel({ thread, timeline }: ThreadContext) {
   );
 }
 
-/** Beside the composer there is no room for a page: the chip opens it over the thread. */
+/** Beside the composer there is no room for a page: the chip opens it in the side panel. */
 export function BrowserChip({ thread }: ThreadContext) {
-  const expanded = useApp((state) => state.expanded[thread.id] === BROWSER_BLOCK);
   return (
     <Button
       type="button"
       variant="outline"
       size="xs"
-      title={expanded ? "Close the browser" : "Open the browser over the thread"}
-      aria-pressed={expanded}
-      className={cn("bg-card text-muted-foreground", expanded && PRESSED)}
-      onClick={() => store().expandBlock(thread.id, expanded ? null : BROWSER_BLOCK)}
+      title="Open the browser in the side panel"
+      className="bg-card text-muted-foreground"
+      onClick={() => openThreadBlock(BROWSER_BLOCK, thread.id)}
     >
       <GlobeIcon /> Browser
     </Button>
@@ -160,7 +157,7 @@ function PagePlace({ thread, children }: { thread: Thread; children: ReactNode }
 }
 
 function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefined; url: string }) {
-  const expanded = useApp((state) => state.expanded[thread.id] === BROWSER_BLOCK);
+  const expanded = useApp((state) => state.expanded[thread.id] ?? false);
   const size = usePages((state) => shownSize(state, thread.id, expanded));
   const tools = usePages((state) => toolsOf(state, thread.id));
   const place = usePages((state) => state.place);
@@ -253,16 +250,6 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
               {problems > 99 ? "99+" : problems}
             </Badge>
           )}
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          title={expanded ? "Back beside the thread" : "Expand"}
-          aria-pressed={expanded}
-          className={cn(expanded && PRESSED)}
-          onClick={() => store().expandBlock(thread.id, expanded ? null : BROWSER_BLOCK)}
-        >
-          {expanded ? <Minimize2Icon /> : <Maximize2Icon />}
         </Button>
         <PageMenu thread={thread} page={page} url={url} size={size} expanded={expanded} problems={problems} />
       </div>
