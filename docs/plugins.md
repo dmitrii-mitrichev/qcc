@@ -93,7 +93,7 @@ impl Ui for Notes {
         vec![UiViewInfo {
             id: "notes".into(),
             title: "Notes".into(),
-            placement: UiPlacement::ThreadTab,   // App: a separate screen; ThreadPanel: the panel beside the thread
+            placement: UiPlacement::ThreadTab,   // or ThreadPanel: both in the panel beside a thread; App: a separate screen
             scope: UiScope::AllThreads,          // or OwnThreads: only threads of its own providers
             web: None,
             icon: Some("notebook-pen".into()),   // see "View icons" below
@@ -124,8 +124,8 @@ plugin contributions are registered in the same registry as the built-in modules
 
 ### View icons
 
-Where the app shows views as icons (the tabs of the thread's side panel, with the title in a
-tooltip), it draws the view's `icon`; nodes name their `.icon()` the same way: the kebab-case name
+Beside a view's title (in the "+" menu of the thread's side panel and on its tab), or in place of it
+(a view the user has pinned there, a screen in the sidebar), the app draws the view's `icon`; nodes name their `.icon()` the same way: the kebab-case name
 of a [lucide](https://lucide.dev/icons/) icon. The app bundles only a set of them, so the name
 has to be one of: `activity`, `archive`, `bell`, `book-open`, `bot`, `bug`, `chart-line`, `check`,
 `circle-alert`, `circle-check`, `clipboard-list`, `cloud`, `code`, `database`, `download`,

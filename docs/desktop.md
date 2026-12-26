@@ -257,14 +257,10 @@ puts the entry in (`/name ` or `@path `) instead of sending, Tab does the same e
 folder it puts in `@folder/` and goes on listing what is inside, and Escape closes the list until
 the next word. A path with spaces is written in quotes.
 
-The tabs of a thread come in two sorts. Its own tabs (Timeline, Agents, Changes and plugins' tabs)
-stand on the left and are always there; where they go is the [block layout](#block-layout). After a
-thin separator come the tabs you open: a file (see [Files](#files)) or the diff of one file (the
-diff button on a file in Changes). Opening one that is already open shows it rather than a second one. An
-open tab closes with its cross, the middle mouse button or `Ctrl+W`; its right-click menu has Close,
-Close others and Close all. When they no longer fit, the row scrolls sideways. Each thread
-remembers its open tabs and the tab it shows, also across restarts: switching threads brings each
-back where you left it. Archiving a thread forgets its tabs.
+The middle of a thread is always the conversation. What you open from it — a file, a diff, the
+changes, a page — opens in a tab of the [side panel](#side-panel) beside it. Only a block you have
+placed over the conversation yourself (see [Block layout](#block-layout)) gives the middle a row of
+tabs, with the timeline as the first of them.
 
 A command is one line, folded, while it runs and after. While it runs, the last line it printed is
 under it ([which agents say what a command prints](agents.md#output-while-a-command-runs)).
@@ -571,14 +567,22 @@ nowhere. Ask the agent for a self-contained page.
 
 ### Changes
 
-The list of changed files and the combined diff: for a thread in a worktree, everything it did; for
+A tab of the [side panel](#side-panel): press `D` in its "+" menu, or click the changed files under
+a reply, in the summary or on the panel's first page. At the left stand the changed files under
+their folders, each with how it changed and how many lines, the one in view highlighted; a click
+scrolls to its diff. In a panel too narrow for both, the list folds into the button
+**4 files +212 −9** at the start of the header, and the diff has the whole width; **Expand** in the
+panel's strip gives it the whole thread view.
+
+It shows the combined diff: for a thread in a worktree, everything it did; for
 a thread in its own checkout, what is uncommitted relative to `HEAD`. Once a worktree thread has
 commits, a picker at the start of the header narrows the diff
 to the uncommitted work, to one commit, or to a run of them: shift-click a second row. The
 uncommitted work is a row too, so "this commit and everything after it" is one shift-click. When
 the agent amends or rebases away a commit you were looking at, the view goes back to all the
 changes. Next to each changed file (in the list and in its header) a button opens the diff of that
-file alone in a tab of its own, kept current as the agent works. The button at the end of a changed file's header shows the whole file, with the changes
+file alone in a tab of its own, kept current as the agent works. In the list the buttons show under
+the pointer. The button at the end of a changed file's header shows the whole file, with the changes
 marked in place, and scrolls to the first of them; pressed again, it goes back to the changes
 alone. It is per file, kept while you switch between parts of the work, and the whole file is
 read again when the agent changes it. While you scroll, the header of the file at the top stays
@@ -620,8 +624,8 @@ with **Show the whole file** the whole file does. **Ctrl+click** and **F12** go 
 
 ### Files
 
-A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the thread,
-read only: text with line numbers, highlighted by its language (files over 5,000 lines stay
+A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the side
+panel, read only: text with line numbers, highlighted by its language (files over 5,000 lines stay
 plain), at the line asked for, which is marked and scrolled to. A markdown file is drawn, with a
 switch to its source; its links to other files of the directory open them too. An HTML file
 (`.html`, `.htm`) has a **Preview** beside its source, the same as an
@@ -641,7 +645,7 @@ file has focus; **Esc** or a click on blank space after a line clears the marks.
 mouse leaves them as they are, so text can still be copied.
 
 **Shift+F12**, or the **Usages** button the header shows beside the count, lists where the
-clicked word stands in all the thread's files, in a tab of the thread (`Usages: <word>`; one
+clicked word stands in all the thread's files, in a tab of its own (`Usages: <word>`; one
 per word). It is a plain text search, as ripgrep does it (what `.gitignore` leaves out is not
 searched), not a language server's: a name in a comment or a string counts too. The list is by
 file, the file the word was clicked in first, each with how many times; each line shows its
@@ -674,12 +678,12 @@ Ctrl+click free and have no outline.
 
 Files open from:
 
-- the **Files** tab of the right panel: the directory as git sees it (what `.gitignore` leaves
+- the **Files** tab of the side panel (`F` in its "+" menu): the directory as git sees it (what `.gitignore` leaves
   out, `.git`, `node_modules`, `target` and the like are not listed), a folder read when it is
   unfolded. Its eye button shows the ignored files as well, dimmed (all but `.git`); the
   choice is a setting for every thread (`qcc desktop set show-ignored-files true`). Only the folders you unfold are read, so a huge
   `node_modules` costs nothing until you open it; the `@` suggestions and the word search keep
-  leaving ignored files out. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
+  leaving ignored files out. Files open in tabs are highlighted. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
   Changes) and so are the folders they are in. It is read again when the agent ends a turn and
   by its button. A right click on a file or folder opens it in the system's app (see
   [Open in editor](#open-in-editor));
@@ -722,16 +726,65 @@ yourself. A comment a plugin left carries the name and the severity the plugin g
 comes from the work of another thread, a click on the name opens that thread. **Sent** marks an open
 comment already handed to the agent.
 
-### Right panel
+### Side panel
 
-`Ctrl+B` or a button in the thread header. The tabs are icons of one size, with the name in the
-tooltip: a quiet icon, a raised fill under the pointer, a darker one while pressed, and the bright
-icon over a line of the brand color for the open tab. A plugin tab shows the icon its plugin chose,
-or a puzzle icon if it chose none (see [View icons](plugins.md#view-icons)), and a tab without an
-icon shows its name. The panel remembers the last tab, and each tab, in each thread, comes back
-scrolled where it was left (until the app restarts). Tabs:
+What you open stands here, beside the conversation, in tabs with names. `Ctrl+B` or the button in the
+thread header shows and hides it. Its strip has, from the left:
 
-- "Files": the tree of the thread's directory (see [Files](#files)).
+- **ⓘ**, the thread's [summary](#summary), and any section you have pinned beside it;
+- the tabs, in the order they were opened. Opening what is open already shows it rather than a second
+  one, and shows the panel if it was hidden. The tab shown closes with its cross or `Ctrl+W`, any tab
+  with the middle mouse button; the right-click menu has Close, Close others and Close all. Drag a tab
+  to move it. When the tabs no longer fit, the strip scrolls sideways;
+- **+**, with everything the panel can open: **Page** `B`, **Files** `F`, **Changes** `D`,
+  **Agents** `A` (in a thread that has started some), and plugins' sections such as **Merge
+  requests** `M`. The letters work while the menu is open; a plugin's section gets the first letter of
+  its title if nothing else has it. Beside some of them is what the app knows already: how many files
+  changed, how many agents, the number of the merge request. "Closed lately" has the last five tabs you
+  closed;
+- **Expand**, at the right end: the tab takes the thread's whole view, with the same strip over it.
+  Under it stay the agent's last reply on one line and the message box with its cards. It stays
+  expanded from tab to tab; **Show chat**, the same button or `Ctrl+B` brings the conversation back.
+
+What an agent opens by itself (a page in the browser) gets a tab, but neither shows the panel nor
+takes you away from the tab you are on.
+
+With no tab open, the panel shows its first page. "In this thread" has what there is to look at: the
+page of a dev server that a running command serves, or an address the thread mentioned, the changed
+files, a pull or merge request with its state. "Open" has the same sections as the "+" menu, with the
+same letters, which work here too unless you are typing. A pull or merge request is there once its
+section was open since the app started: the app does not ask the forge on its own, and says when it
+last looked if that was a while ago.
+
+Each thread remembers its tabs, their order and the one shown, also across restarts; archiving a
+thread forgets them. Each tab comes back scrolled where it was left (until the app restarts). Where
+the thread has no room for both (see [Side panel width](#side-panel-width)), the panel opens over
+the conversation, and `Esc` closes it.
+
+The sections are blocks like everything else, and you decide what stands where (see
+[Block layout](#block-layout)): **Pin in the side panel** in a tab's right-click menu keeps a section
+beside ⓘ in every thread.
+
+#### Summary
+
+The thread on one page:
+
+- **Now**: its state, the number of the turn and how long it has run, or how long the last one took;
+- **Context**: how full the window is, and the share of the conversation, tools and MCP, the system
+  prompt, memory and skills; **What is in it, request by request** opens the "Context" section;
+- **Work**: changed files, the pull or merge request (once its section was open), agents it started
+  and what they are at, and the commands run, with how many failed. Each leads to its section, and
+  **All activity** to "Activity";
+- **MCP servers** of the thread, with their switches (see [MCP servers](#mcp-servers));
+- **Thread**: the project; the working directory and the directory it was made from, whole, with `~`
+  for the home directory; the state of its environment ("Git worktree: ready") and its base; the thread
+  id and the agent's session id, all with copy buttons; when it was created; the thread it was
+  started from (and the one that started it on the user's behalf), a click opens it.
+
+The agent, model, effort and permissions are beside the composer.
+
+#### Sections
+
 - "Context": how full the window is, large, with the tokens used of the window and how many are
   still available, and a bar of used, reserved (kept for compacting, hatched) and free room. Then
   "Context breakdown": the tokens in use, a bar of their parts, and a row per part (system prompt,
@@ -753,14 +806,6 @@ scrolled where it was left (until the app restarts). Tabs:
   Below, programs run, tools, MCP calls by server and skills used as bars, the six most used and
   "Other" for the rest, which **View all** unfolds (a row's tooltip has failures and the average and
   longest time).
-- "Thread info": the project and the state of the thread's environment ("Git worktree ready");
-  the working directory and the directory it was made from, each on a line of its own, whole and
-  wrapped, with `~` for the home directory and a copy button; the thread id, the agent's session id
-  and the environment's base with copy buttons, and when it was created; the thread it was started
-  from (and the one that started it on the user's behalf), a click opens it. Below, the thread's
-  MCP servers (see [MCP servers](#mcp-servers)). The agent, model, effort and permissions are
-  beside the composer.
-- "Browser": a page beside the thread, such as its dev server (see [Browser](#browser)).
 - "Pull requests" (the `github` plugin): the pull requests of the thread's branch on GitHub, with
   their state, checks, mergeability, reviews and unresolved review threads; like "Merge requests"
   below, it says why when it cannot show them (see [GitHub](github.md)).
@@ -771,17 +816,19 @@ scrolled where it was left (until the app restarts). Tabs:
   [GitLab](gitlab.md)). Under an open pull or merge request, **Watch** has the daemon tell the
   thread's agent when checks fail, a reviewer writes or a conflict appears, with the app closed
   too; the panel then shows `watching #42` and **Stop watching** (see
-  [Watching a pull request](github.md#watching-a-pull-request)). Plugins can add tabs here the
-  same way.
+  [Watching a pull request](github.md#watching-a-pull-request)). Plugins can add sections here
+  the same way.
 
-In a narrow window the panel opens over the thread, and `Esc` closes it. This is the default
-layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).
+"Context" and "Activity" open from the summary. To have them in the "+" menu too, move them to the
+side panel in Settings → Layout.
 
 ### Browser
 
 A page beside the chat, one per thread: open the agent's dev server, look at what it made, point at
-an element and say what is wrong with it. It is a tab of the right panel; like every block, it can
-be moved to the thread's tabs, above the composer or beside it (see [Block layout](#block-layout)).
+an element and say what is wrong with it. It is a tab of the [side panel](#side-panel) named by its
+address; like every block, it can be moved over the conversation, above the composer or beside it (see
+[Block layout](#block-layout)). Closing the tab unloads the page. If an agent was at work on it, its
+command ends at once with the reason, and so do the next ones of that turn until it opens a page again.
 
 A click on a link to this computer in the timeline (`localhost`, `127.0.0.1`, `[::1]`,
 `*.localhost`) opens it there; other links open in the system browser. Settings → Browser makes that
@@ -798,9 +845,8 @@ together with the page's color scheme (the system's, light or dark), find on pag
 **Open in the system browser**, **Copy address** and **Clear this project's browser data** (or that of
 the [profile](#browser-profiles) the page has).
 
-**Expand** gives the page the thread's whole view. Under it stay the agent's last reply on one line
-and the message box with its cards; **Show chat**, the same button or `Ctrl+B` brings the thread
-back. The page has a size of its own there, **Fit** at first.
+**Expand** in the panel's strip gives the page the thread's whole view (see
+[Side panel](#side-panel)). The page has a size of its own there, **Fit** at first.
 
 **Pick an element** marks what is under the pointer with its name and size. A click opens a note:
 Enter adds it to the message as a card, next to the [notes on replies](#replies-and-notes), and you
@@ -821,7 +867,8 @@ While the focus is in the browser, `Ctrl+L` goes to the address, `Ctrl+R` or `F5
 The window's own shortcuts (`Ctrl+B`, `Ctrl+K`…) work from the page too, so a page does not get
 those keys.
 
-A page is not loaded again when you switch tabs or threads, hide the panel or expand it. The four
+A page is not loaded again when you switch tabs or threads, hide the panel or expand it; only
+closing its tab lets go of it. The four
 shown last stay loaded out of view; an older one is let go and is loaded from its address when you
 come back. The address, size and color scheme of each thread survive a restart.
 
@@ -1010,10 +1057,14 @@ in its PATH, in the thread's directory, apart from the app: closing the app leav
 
 ### Side panel width
 
-The left (thread list) and right panels can be resized by dragging their edge with the mouse (or
+The thread list and the side panel can be resized by dragging their edge with the mouse (or
 with the arrow keys when the edge has focus); a double click restores the original width. Widths
 are kept by the daemon (`qcc desktop set sidebar-width 320`, `side-panel-width`), and the thread
 always stays visible.
+
+Until you choose a width, the side panel takes half of what the thread list leaves. The width is the
+same for all its tabs. It stands beside the conversation as long as that leaves 740 pixels for both,
+as in half of a full HD screen with the thread list collapsed, and opens over it otherwise.
 
 ### Thread menu
 
@@ -1084,7 +1135,7 @@ the heading of the group in view stays at the top.
 Between opened threads and screens, as in a browser: `Alt+←` / `Alt+→`, the side mouse buttons, or
 the arrows in the sidebar header.
 
-Within a thread, the history also remembers its tabs: showing another tab (Timeline, Changes, …),
+Within a thread, the history also remembers the tabs of its side panel: showing another tab,
 opening a file or a diff (a link in the timeline, the file tree, a Usages row, a symbol in the
 outline) and going to a definition (`Ctrl`+click or `F12`, in another file or in the same one) are
 each a step. Before you leave a file, the history notes where you were in it: the spot you last
@@ -1235,8 +1286,8 @@ server, that agent's config file or command), which agents get it, the errors ag
 the tools agents have called from it (qcc learns of a tool when it is called). Changes are written
 to the daemon immediately and reach running threads too: Claude Code takes them at once, Codex and
 opencode after the current turn (see
-[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The "Thread info" tab
-of a thread's right panel has its "MCP servers": how many are ready, need sign-in, are off or
+[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The [summary](#summary)
+of a thread has its "MCP servers": how many are ready, need sign-in, are off or
 failed; "Managed by qcc" and the agent's own servers in groups that fold, each row with the state
 in this thread (and the transport of a qcc server), opening the same details; switches next to the
 qcc servers turn them off in this thread only (and let go of an agent's own server it turned off
@@ -1294,7 +1345,7 @@ A thread can be dragged with the mouse: onto the middle of another thread — it
 onto the edge between threads — it goes next to them; onto a group header — it becomes standalone.
 Moves are allowed within a group. If the daemon would not accept a move (the thread is freer than
 the new parent, or the target is its own descendant), a tooltip at the cursor says why before the
-button is released. A thread with children has an "Agents" tab (what each one is doing; their
+button is released. A thread with children has an "Agents" section in its side panel (what each one is doing; their
 permission requests can be answered right there), and a child has a button to its parent in the
 header (the parent's name is in its tooltip). Under the input field of such a thread there is a **Started agents** chip: how many
 children there are and how many of them are waiting for an answer (in blue, and the chip is
@@ -1323,14 +1374,15 @@ short. A dialog asks for the parameters.
 
 ### Block layout
 
-Screens, thread tabs, right panel tabs and plugin tabs are blocks, and you decide where each one
+Screens, sections of the side panel and plugins' views are blocks, and you decide where each one
 goes. Slots: the screen buttons at the top of the sidebar and at its foot (MCP, Skills, Settings),
-sections at the bottom of the sidebar (collapsible), thread tabs, right panel tabs, panels over the
+sections at the bottom of the sidebar (collapsible), tabs over the conversation, the side panel
+(pinned beside ⓘ, or opened from its "+" menu), panels over the
 input field (the task list stands there), and chips under the input field (a block there is a chip that opens it in a popover). A block that needs a thread
 (the timeline, Changes, Context…) can be placed only in thread slots; the rest (Metrics, plugin
-screens…) can go anywhere, for example Metrics as a sidebar section or a thread tab. To
+screens…) can go anywhere, for example Metrics as a sidebar section or in the side panel. To
 change the layout: Settings → Layout (drag by the handle, arrows, slot choice, "Hidden",
-"Reset layout"), right-click a screen button, a tab or a sidebar section ("Move to…", "Hide",
+"Reset layout"), right-click a screen button, a tab or a sidebar section ("Pin in the side panel", "Move to…", "Hide",
 "Arrange blocks…"), or use `qcc desktop layout` (below). The palette has "Open settings" (`Ctrl+,`),
 "Arrange blocks" and "Reset the layout of blocks". Only your changes are remembered, so new blocks
 (from a plugin that connected later) take their default places.
@@ -1348,7 +1400,8 @@ at once, without a restart:
 ```sh
 qcc desktop layout list                      # slots with their blocks, then the hidden ones
 qcc desktop layout move Metrics sidebar      # by id or title; --position 1 puts it first
-qcc desktop layout hide files                # layout show / layout reset [block] bring it back
+qcc desktop layout pin Changes               # beside ⓘ in the side panel; move … thread.panel unpins it
+qcc desktop layout hide files.tree           # layout show / layout reset [block] bring it back
 qcc desktop set zoom 125%                    # show, set, unset, reset for the rest
 ```
 
@@ -1372,14 +1425,15 @@ default places), so the CLI knows the ids, refuses a block it does not know (`--
 anyway, say a plugin's that is off now) and a thread's block in an app slot. Until the app has
 connected once, `qcc desktop layout` takes any id as given.
 
-What is not a setting stays in the window: open thread tabs, what was read, folded groups and
-families, which groups show archived threads, whether the side panel is open and on which tab,
+What is not a setting stays in the window: the tabs of each thread's side panel, what was read, folded groups and
+families, which groups show archived threads, whether the side panel is open,
 whether the task list is unfolded and what the new thread dialog remembers.
 
 The app keeps a copy of the daemon's settings to draw the window as it was before the daemon
 answers, and while it is away; a change made then is sent when the daemon is back. Settings an
 earlier version kept in the window are moved to the daemon once, where it has none, and then
-dropped from the window.
+dropped from the window. Files, diffs and sections that an earlier version had open over the
+conversation go to the side panel the same way, except sections you had placed there yourself.
 
 The window's own things are in its profile, `~/.config/dev.qcc.desktop` (on macOS
 `~/Library/Application Support/dev.qcc.desktop`); `QCC_PROFILE_DIR` names another. Up to 0.12 the

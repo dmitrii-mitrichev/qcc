@@ -127,7 +127,7 @@ qcc thread archive <thread-id>     # release the session, delete the worktree, r
   uncommitted changes — all of it, or, if it does not apply cleanly, nothing. `--merge` commits the
   uncommitted work to the `qcc/<id>` branch and merges it into the branch checked out in the
   original checkout; on a conflict the merge is aborted. In the app: the **Apply to …** and
-  **Merge** buttons on the Changes tab.
+  **Merge** buttons on the Changes tab of the side panel.
 - **Moving into a worktree mid-thread**: `qcc thread isolate <id> [--carry]` (in the app: **Move
   into a worktree…** in the thread menu). The worktree is created from the current `HEAD`; from
   the CLI it takes `--env-dir`, `--branch` and `--reuse-branch` like `thread spawn`. With

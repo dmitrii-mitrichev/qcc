@@ -10,7 +10,7 @@ src/api/          the typed door to the daemon; protocol.gen.ts is generated fro
                   api.ts talks through the backend, web.ts through the gateway's WebSocket;
                   backend.ts is the one door to the shell around the page
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
-                  delegated threads (children.ts: states, counts, filters of the Agents tab)
+                  delegated threads (children.ts: states, counts, filters of the Agents section)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
 src/ui/kit/       shared building blocks: Markdown, DiffView, InteractionPrompt (with
                   QuestionsPrompt, the card for questions asked together; its state is
@@ -170,8 +170,8 @@ applies to a thread. The window has seven **slots** that show blocks (`state/blo
 | `views` | the screens' buttons at the top of the sidebar | nothing |
 | `views.foot` | the screens' buttons at its foot: setup and preferences | nothing |
 | `sidebar` | folding sections at the bottom of the sidebar | nothing |
-| `thread.tabs` | the tabs of the thread view | the thread |
-| `thread.panel` | the tabs of the side panel at the right of a thread | the thread |
+| `thread.tabs` | tabs over the conversation; with the timeline alone in it there is no strip | the thread |
+| `thread.panel` | the side panel of a thread: pinned at its left end, or offered by its "+" menu | the thread |
 | `thread.dock` | panels over the message box, one above another, in view while the timeline scrolls | the thread |
 | `thread.composer` | chips in the bar under the message box, each opening its block in a popover | the thread |
 
@@ -186,10 +186,13 @@ draws slots with (`useSlot`) and `placeBlock`. The slot ids are the protocol's
 `DesktopSlot`: the daemon and `qcc desktop layout` check places against the same set
 (`crates/qcc-protocol/src/desktop.rs` mirrors `arrange` and `moveBlock`).
 
-A block can fill the thread's view: `store().expandBlock(thread, id)` draws it, whatever slot it
-stands in, instead of the tabs and the panel, until the user goes to one of them. Under it stays what
-the thread's other tabs and panels leave there (`whenCovered`): the timeline leaves the last reply
-and the composer.
+In `thread.panel` the order says one thing more: a block with a negative order is **pinned**
+(`isPinned`), the others are offered by the "+" menu and shown in a tab once asked for. So orders
+stored before there were pinned blocks still mean what they meant, and nobody's panel fills up.
+
+The side panel can be drawn over the whole thread (`store().expandPanel(thread, true)`, the button in
+its strip), whichever tab it shows. Under it stays what the thread's blocks leave there
+(`whenCovered`): the timeline leaves the last reply and the composer.
 
 ### The collapsed sidebar
 
@@ -234,8 +237,9 @@ works as a screen, a tab or a panel tab.
 
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
-| A block: a screen, a sidebar section, a thread tab, a side panel tab, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
-| A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
+| A block: a screen, a sidebar section, a section of the side panel, a tab over the conversation, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
+| A kind of tab in the side panel (a file, the diff of one file, a page), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`), `modules/browser` (`page`) |
+| How the "+" menu offers a section, and what the summary and the panel's first page say of it | `menu` and `useGlance` of `ui.block` | `modules/changes`, `modules/lineage`, `modules/browser`, `modules/plugin-ui` |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A badge on a thread's row in the sidebar | `ui.threadBadge` | `modules/todos` |
@@ -377,12 +381,14 @@ others.
 
 ### Open tabs
 
-A thread's view has two sorts of tabs. Its blocks (the `thread.tabs` slot: Timeline,
-Agents, Changes, plugins' tabs) stand on the left, are always there and are placed by
-the layout. After a separator stand the tabs the user **opened**: instances of a kind
-of tab, made by an action (a click on a file), each closed by its cross, the middle
-button, `Ctrl+W` (`modules/tabs`) or its right-click menu (close, close others, close
-all); a row too long for the window scrolls sideways. A module draws a kind:
+The conversation always stands in the middle; what is opened beside it is a tab of the side panel: a
+**kind** and a **key**, so one kind may have several tabs (files) and asking again for the same key
+shows the one that is there. The strip (`shell/PanelStrip.tsx`) has the pinned blocks, then the open
+tabs, the "+" menu and the button that expands the panel. A tab is closed by its cross, the middle
+button, `Ctrl+W` (`modules/tabs`) or its right-click menu, and dragged to another place; the strip
+scrolls sideways, and the pinned part stays in view. A block of the layout opens as a tab of the kind
+`block` with its id as the key (`blockTab`); a page of the browser is of the kind `page`, for now
+always with the key `ONLY_PAGE`. A module draws a kind of its own:
 
 ```tsx
 ui.tabKind<{ path: string; line?: number }>({
@@ -395,23 +401,37 @@ ui.tabKind<{ path: string; line?: number }>({
 });
 ```
 
+`useTitle` stands in for `title` where the name changes while the tab is open, `useBadge` puts a dot or
+a count on it, `hidden` keeps the tab out of the strip while its content stands elsewhere,
 and any module opens one without knowing who draws it:
 `ui.openTab(thread.id, { kind: "file", params: { path, line } })`. It says whether the
-kind is drawn at all, goes to the thread unless `{ select: false }`, and on a key
+kind is drawn at all, goes to the thread and shows its panel unless `{ select: false }`, and on a key
 already open shows that tab with the new `params`; `tab.opened` counts the times it was
 asked for, so a view can scroll to `params.line` again. There are no preview tabs:
 each open is a tab of its own, deduplicated by key.
 
-Each thread keeps its open tabs and the tab it shows (a block's id or an open tab's) in
+Each thread keeps its open tabs, their order, the one shown and the five closed last in
 the store (`threadTabs`, pure logic in `state/openTabs.ts`), saved in the window's
-storage (`qcc.thread-tabs`), so a thread comes back on the tab it was left on, after a
+storage (`qcc.panel-tabs`), so a thread comes back as it was left, after a
 restart too. `params` must therefore be JSON. Tabs of a kind no module draws any more are
 dropped at start (`dropUnknownTabKinds`); the tabs of archived threads and of threads the
 daemon no longer lists are forgotten. Closing the tab shown shows its right neighbour,
-else its left one, else the block shown last.
+else its left one, else the panel's first page. `migrateTabs` reads what versions before the panel had
+tabs kept (`qcc.thread-tabs`, the section shown, the pages); it runs once, when there is no
+`qcc.panel-tabs` yet.
+
+The panel shows a tab, a pinned block or, with neither, its first page (`shell/PanelStart.tsx`): what
+there is in the thread and what can be opened. `ui/panel.ts` works out what the strip and the menu
+hold; `state/panelMenu.ts` gives the letters: a block's own (`menu.letter`) first, then for the others
+the first letter of the title if it is free. A block with `menu.linked` is reached from elsewhere (Context from the
+summary), so the menu offers it only when the user placed it in the panel.
+
+`useGlance` is how the summary and the first page speak of a block without knowing it: a line for the
+summary's Work (`WorkLine`) and cards (`GlanceCard`). It is called whenever they are drawn, so it tells
+only what the window knows already and never makes a request of its own.
 
 Back and forward (`state/history.ts`, driven by the store) remember a `Place`: the thread or
-screen and, in a thread, the tab it showed — a block's id, or an open tab's kind, key and
+screen and, in a thread, what its panel showed — a pinned block's id, or an open tab's kind, key and
 `params`, enough to open it again if it was closed. Selecting a thread, `store().showTab`
 on the thread shown and `ui.openTab` (hence `openFile`) are places gone to; a module needs
 no code of its own for that. `ui.openTab(…, { record: false })` changes a tab where it
@@ -428,7 +448,7 @@ in view (`modules/files/position.ts`). Going back to a place opens its tab with 
 
 `modules/files` draws the `file` kind of tab (`FileViewer.tsx`: `thread.read_file`, lines
 virtualized and highlighted with shiki, markdown drawn through `ui/kit/Markdown` or as
-source, pictures from their bytes) and puts the **Files** block in the side panel
+source, pictures from their bytes) and puts the **Files** section in the side panel
 (`FileTree.tsx`: `thread.list_dir` per folder as it is unfolded, the changed files marked
 from the same reader as Changes, `useChanges` in `ui/kit`). What is unfolded, what each
 folder held and the rows that shows are `state/fileTree.ts`: a row's path is its folder's
@@ -546,14 +566,14 @@ the agent stops.
 Header controls, menu entries and item renderers are not blocks: they are small parts of
 a frame the shell already draws, not units the user would move.
 
-The side panel stays in view beside whichever thread tab is open, so it is the place
-for what is worth glancing at while reading the timeline. By default
-it holds Files, Context and, from `modules/insights`, Activity (turns and
+The side panel stands beside the conversation. Pinned in it is the summary (block `thread.summary` of
+`modules/insights`, `SummaryPanel.tsx`): the thread's state, how full its context is, its work (the
+`WorkLine`s of all blocks), its MCP servers with their switches, drawn by `ThreadMcp` of `modules/mcp`,
+and where it runs (directory, environment, project, session, the parent). Qcc's skills are switched only
+for all threads, on the Skills screen. Its links open Activity (turns and
 their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
-calls by server, skills and programs used) and Thread (directory, environment, project,
-session, the parent, then the thread's MCP servers with their switches, drawn by `ThreadMcp` of
-`modules/mcp`; qcc's skills are switched only for all threads, on the Skills screen). What the composer's chips
-show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
+calls by server, skills and programs used) and Context. What the composer's chips
+show (agent, model, effort, permissions) is not repeated there. Blocks that
 were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`, `changes.panel`) are listed in
 `RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
 one opens its successor. The numbers come from `state/stats.ts`, folded from the same events
@@ -564,12 +584,14 @@ spent over all its sessions; from `state/context.ts` — the agent's own breakdo
 reckoning from the usage reports marked as an estimate. Each part keeps one color group
 whatever else the window holds. The Metrics view adds up the same tool rows across threads
 from the daemon's `usage.tools` buckets (`modules/metrics/ToolsSection.tsx`).
-`modules/changes` adds the Changes tab (block `changes`, in the thread's tabs, not in the side
-panel): the diff of a thread's worktree, or of
+`modules/changes` adds the Changes section (block `changes`): the changed files by folder
+(`state/changedFolders.ts`) and beside them the diff of a thread's worktree, or of
 the uncommitted work in its own git checkout,
 read again whenever the agent settles an edit or a command, so it keeps up with the agent. Diffs (`ui/kit/DiffView`) are highlighted with shiki by the language the file
 name suggests (`state/languages.ts`); a view adds its own rows to a diff through a
-`DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines.
+`DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines. In a panel too narrow
+for both, the list folds into a button that opens it over the diff; the section goes by its own width,
+not the window's.
 
 Changes stay fast however much the agent changed. The tab, the diff tabs and the Files tree share
 one reader per thread (`state/changes.ts`): it reads the list of files (`thread.changes`) and then
@@ -591,8 +613,13 @@ lines. Search (`state/diffSearch.ts`) runs over those files and the paths; its m
 the `search` source decorations.
 Where a comment goes once the code has moved is decided in `state/comments.ts`; the
 comments themselves live in the store, read with `comment.list` and kept current by
-`comments.updated`. Ctrl+B or the button in the thread header shows and hides the panel;
-in a window too narrow for it, it opens over the thread and Escape puts it away.
+`comments.updated`.
+
+Ctrl+B or the button in the thread header shows and hides the panel. It stands beside the conversation
+when the room the list of threads leaves is enough for both (`panelFitsBeside` in `state/layout.ts`,
+`hooks/use-room.ts`), else it opens over the thread and Escape puts it away. All tabs share one width:
+the user's or, until they drag its edge, half of the room (over the thread, where it need not leave any
+room, a fixed one).
 
 The composer takes attachments: the paperclip opens the system file dialog, `Ctrl+V`
 pastes images or files from the clipboard (a file manager's copied files come as a
@@ -693,12 +720,18 @@ is how contributions that arrive at runtime stay current.
 (Russian) says why that and not `WebContentsView`, and what was measured.
 
 An element moved in the document loads its page again. So the `<webview>`s stand in a layer of the
-window (`PageLayer`, `ui.layer`) and never move; the block draws only the bar and an empty place with
+window (`PageLayer`, `ui.layer`) and never move; the page's tab draws only the bar and an empty place with
 a CSS `anchor-name`, and the layer puts the page of the thread shown there with anchor positioning,
 in the same frame as the panel's edge moves. An anchor in a portal drawn after the layer would not be
 found, so beside the composer the block is a chip that expands the page instead of a popover. The
 page's own size is laid out in full and scaled with `transform`. Pages keep their order in the
 document as others come and go.
+
+The page is a tab of the kind `page`. A page the agent opens makes the tab without showing it. Closing
+the tab unloads the page and tells the main process (`browser_close`): the agent's command that runs on
+it ends at once with the reason, and its later ones in the turn are refused until it opens a page
+itself. Where the user has placed the browser's block in another slot, it stands there and the tab is
+hidden.
 
 Out of view a page has `visibility: hidden` and its last size: it is not laid out anew, costs no
 frames, and cannot be captured. To capture one, draw it as `1px` by `1px` with `overflow: hidden`
@@ -882,9 +915,9 @@ tools shows the phone's layout.
 
 Plugins of the daemon contribute through the same registry. `modules/plugin-ui` reads
 `ui.contributions` on every connection and turns each entry into a registration: a
-block (an `app` view becomes a block of the screens, a `threadTab` a thread block
-offered for all threads or only for the plugin's own providers, a `threadPanel` the
-same in the panel beside the thread; the user can move
+block (an `app` view becomes a block of the screens, a `threadTab` or a
+`threadPanel` a section of the side panel, offered for all threads or only for the plugin's own
+providers; the user can move
 either to any slot that fits it, like a built-in block; its icon is looked up by name in
 `modules/plugin-ui/icons.ts`, puzzle if unknown) or the renderer of the plugin's
 extension items. What a plugin draws is a tree of UI nodes;
