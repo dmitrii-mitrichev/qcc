@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Api } from "../api/api";
 import type { Item, Thread } from "../api/protocol.gen";
 import { AppStore, provideStore } from "../state/store";
-import { UiRegistry, blockApplies, itemKey, matchesShortcut } from "./registry";
+import { UiRegistry, blockApplies, itemKey, matchesShortcut, windowShortcuts } from "./registry";
 
 const Nothing = () => null;
 
@@ -165,5 +165,36 @@ describe("group actions", () => {
     expect(ui.hasTabKind("file")).toBe(false);
     app.dropUnknownTabKinds(ui.hasTabKind);
     expect(app.getState().threadTabs.t1).toBeUndefined();
+  });
+});
+
+describe("what a module adds to the window", () => {
+  it("draws layers and tries link targets in order, and takes them out with the module", () => {
+    const ui = new UiRegistry();
+    const target = (id: string, order: number) => ({ id, order, title: id, takes: () => true, open: () => {} });
+    ui.activate({
+      id: "a",
+      activate(ui) {
+        ui.layer({ id: "over", order: 20, render: Nothing });
+        ui.layer({ id: "under", order: 10, render: Nothing });
+        ui.linkTarget(target("second", 2));
+        ui.linkTarget(target("first", 1));
+      },
+    });
+    expect(ui.getSnapshot().layers.map((layer) => layer.id)).toEqual(["under", "over"]);
+    expect(ui.getSnapshot().linkTargets.map((each) => each.id)).toEqual(["first", "second"]);
+    ui.deactivate("a");
+    expect([...ui.getSnapshot().layers, ...ui.getSnapshot().linkTargets]).toEqual([]);
+  });
+
+  it("knows every key the window acts on", () => {
+    const ui = new UiRegistry();
+    ui.command({ id: "a.run", title: "Run", shortcut: "Ctrl+B", run: () => {} });
+    ui.command({ id: "a.quiet", title: "Quiet", run: () => {} });
+    const stop = ui.listensFor("Ctrl+K");
+    ui.listensFor("Ctrl+B");
+    expect(windowShortcuts(ui.getSnapshot()).sort()).toEqual(["Ctrl+B", "Ctrl+K"]);
+    stop();
+    expect(windowShortcuts(ui.getSnapshot())).toEqual(["Ctrl+B"]);
   });
 });

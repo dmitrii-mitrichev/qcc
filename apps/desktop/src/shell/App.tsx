@@ -40,6 +40,7 @@ export function App() {
   const commands = useUi((snapshot) => snapshot.commands);
   const Dialog = useUi((snapshot) => snapshot.dialog);
   const narrowBar = useUi((snapshot) => snapshot.narrowBar);
+  const layers = useUi((snapshot) => snapshot.layers);
   const views = useSlot("views");
   const foot = useSlot("views.foot");
   const blocks = useUi((snapshot) => snapshot.blocks);
@@ -68,6 +69,8 @@ export function App() {
     else if (press.kind === "open") store().openView(press.id);
     else if (press.kind === "reset") setResets((count) => count + 1);
   };
+
+  useEffect(() => ui.listensFor(PALETTE_SHORTCUT), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -138,6 +141,9 @@ export function App() {
           </main>
         </>
       )}
+      {layers.map((layer) => (
+        <layer.render key={layer.id} />
+      ))}
       {Dialog && <Dialog close={ui.closeDialog} />}
       {palette && <CommandPalette commands={commands} close={() => setPalette(false)} />}
       {notice && !error && (

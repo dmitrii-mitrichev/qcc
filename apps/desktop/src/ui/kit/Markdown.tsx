@@ -11,10 +11,10 @@ import { isFenceClosed } from "../../state/chart";
 import { htmlBlockOpensAsPreview, isHtmlBlock } from "../../state/htmlPreview";
 import { ChartBlock } from "./ChartBlock";
 import { CodeFence } from "./CodeFence";
+import { ExternalLink } from "./ExternalLink";
 import { FileLink, useFileRef } from "./FileLinks";
 import { HtmlBlock } from "./HtmlPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
-import { openExternal } from "./openExternal";
 import { MarkdownImage } from "./Pictures";
 import { ThreadRef } from "./ThreadRef";
 
@@ -71,8 +71,7 @@ function InlineCode({ className, text, children }: { className?: string; text: s
   );
 }
 
-// Agent output is untrusted: links leave through the system browser instead of
-// navigating the app, and pictures are never fetched from the network.
+// Agent output is untrusted: links leave through a browser instead of navigating the app, and pictures are never fetched from the network.
 const components: Components = {
   a: function Anchor({ href, children }) {
     const inTable = useContext(InTable);
@@ -81,16 +80,11 @@ const components: Components = {
     if (href && !external && !/^[a-z][a-z0-9+.-]*:/i.test(href.replace(/^file:/, ""))) {
       return <LocalLink href={href}>{children}</LocalLink>;
     }
+    const text = <InLink.Provider value={true}>{children}</InLink.Provider>;
+    if (external) return <ExternalLink href={href}>{text}</ExternalLink>;
     return (
-      <a
-        href={href}
-        title={href}
-        onClick={(event) => {
-          event.preventDefault();
-          if (external) openExternal(href);
-        }}
-      >
-        <InLink.Provider value={true}>{children}</InLink.Provider>
+      <a href={href} title={href} onClick={(event) => event.preventDefault()}>
+        {text}
       </a>
     );
   },

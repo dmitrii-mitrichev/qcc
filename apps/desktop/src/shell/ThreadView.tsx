@@ -34,6 +34,8 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const beside = useMediaQuery(SIDE_PANEL_BESIDE);
   const panelOpen = beside ? sidePanel.open : overlay;
   const frame = useRef<HTMLDivElement>(null);
+  const expandedId = useApp((state) => state.expanded[threadId]);
+  const expandedBlock = useUi((snapshot) => snapshot.blocks.find((block) => block.id === expandedId));
 
   // Over the thread, the panel hides what is under it: Escape puts it away.
   useEffect(() => {
@@ -70,6 +72,11 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const panels = allPanels.filter((panel) => blockApplies(panel, context));
   const panel = panels.find((candidate) => candidate.id === sidePanel.tab) ?? panels[0];
   const attention = attentionOf(thread);
+  // Whatever slot it stands in.
+  const expanded = expandedBlock && blockApplies(expandedBlock, context) ? expandedBlock : undefined;
+  const covered = [...tabs, ...panels].flatMap((block) =>
+    expanded && block !== expanded && block.scope === "thread" && block.whenCovered ? [{ id: block.id, Rest: block.whenCovered }] : [],
+  );
 
   return (
     <ThreadFiles thread={thread}>
@@ -101,7 +108,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
                 variant={panelOpen ? "secondary" : "ghost"}
                 size="icon-sm"
                 aria-pressed={panelOpen}
-                title={panelOpen ? "Hide the side panel (Ctrl+B)" : "Show the side panel (Ctrl+B)"}
+                title={panelOpen && !expanded ? "Hide the side panel (Ctrl+B)" : "Show the side panel (Ctrl+B)"}
                 onClick={store().toggleSidePanel}
               >
                 <PanelRightIcon />
@@ -109,10 +116,19 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
             )}
           </div>
         </header>
-        {(tabs.length > 1 || opened.length > 0) && activeId && (
+        {!expanded && (tabs.length > 1 || opened.length > 0) && activeId && (
           <ThreadTabBar threadId={threadId} blocks={tabs} open={opened} active={activeId} />
         )}
-        {shownOpen ? (
+        {expanded ? (
+          <>
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <BlockContent block={expanded} context={context} />
+            </div>
+            {covered.map(({ id, Rest }) => (
+              <Rest key={id} {...context} />
+            ))}
+          </>
+        ) : shownOpen ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
             <shownOpen.kind.render key={shownOpen.tab.id} {...context} params={shownOpen.tab.params} tab={shownOpen.tab} />
           </div>
@@ -124,7 +140,7 @@ export function ThreadView({ threadId }: { threadId: ThreadId }) {
           <div className="empty">Nothing to show for this thread.</div>
         )}
       </div>
-      {panel && panelOpen && (
+      {panel && panelOpen && !expanded && (
         <aside
           className={`flex min-h-0 flex-none flex-col border-l bg-muted ${beside ? "relative" : "absolute inset-y-0 right-0 z-20 shadow-xl"}`}
           // Beside the thread, the panel leaves it room; over it, it leaves a strip to see what is under.

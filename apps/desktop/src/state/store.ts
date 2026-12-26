@@ -222,6 +222,8 @@ export type AppState = {
   blockLayout: Layout;
   /** The side panel covers the thread in a narrow window. Not remembered. */
   sideOverlay: boolean;
+  /** The block that fills a thread's view instead of its tabs and panel. Not remembered. */
+  expanded: Readonly<Record<ThreadId, string>>;
   /** Skills plugins offer; whether one is off lives in the settings. */
   skills: readonly SkillStatus[];
   agentSkills: Readonly<Record<ProviderId, AgentSkillList>>;
@@ -288,6 +290,7 @@ export class AppStore {
     sidebarWidth: this.startingView.sidebarWidth,
     blockLayout: this.startingView.blockLayout,
     sideOverlay: false,
+    expanded: {},
     skills: [],
     agentSkills: {},
     comments: {},
@@ -864,6 +867,7 @@ export class AppStore {
 
   /** On the shown thread this is a history entry for back and forward. */
   showTab = (threadId: ThreadId, id: string | null) => {
+    this.expandBlock(threadId, null);
     const change = (state: tabs.TabsByThread) => tabs.activate(state, threadId, id);
     if (threadId === this.state.selected) this.goToThread(threadId, change);
     else this.setThreadTabs(change(this.state.threadTabs));
@@ -881,6 +885,7 @@ export class AppStore {
   ) => {
     const change = (state: tabs.TabsByThread) => tabs.open(state, threadId, tab);
     const shown = threadId === this.state.selected;
+    this.expandBlock(threadId, null);
     if ((options.record ?? true) && (shown || options.select)) {
       this.goToThread(threadId, change);
       return;
@@ -943,12 +948,28 @@ export class AppStore {
     this.setThreadTabs(tabs.withKnownKinds(this.state.threadTabs, known));
   };
 
+  /** Lets a block fill the thread's view; null, or going to a tab or panel, brings the rest back. */
+  expandBlock = (threadId: ThreadId, block: string | null) => {
+    if ((this.state.expanded[threadId] ?? null) === block) return;
+    const { [threadId]: _, ...others } = this.state.expanded;
+    this.set({ expanded: block === null ? others : { ...others, [threadId]: block } });
+  };
+
   openSidePanel = (tab: string) => {
+    const { selected, expanded } = this.state;
+    if (selected !== null && expanded[selected] !== tab) this.expandBlock(selected, null);
     this.setSidePanel({ tab, ...(panelFitsBeside() ? { open: true } : {}) });
     if (!panelFitsBeside()) this.set({ sideOverlay: true });
   };
 
   toggleSidePanel = () => {
+    const { selected, expanded } = this.state;
+    if (selected !== null && expanded[selected] !== undefined) {
+      // The panel is out of view under the block: what is asked for is to see it.
+      this.expandBlock(selected, null);
+      if (panelFitsBeside()) this.setSidePanel({ open: true });
+      return;
+    }
     if (panelFitsBeside()) this.setSidePanel({ open: !this.state.sidePanel.open });
     else this.set({ sideOverlay: !this.state.sideOverlay });
   };
@@ -1009,6 +1030,7 @@ export class AppStore {
     if (place.thread !== null && place.tab !== undefined) {
       const threadId = place.thread;
       const { tab } = place;
+      this.expandBlock(threadId, null);
       this.setThreadTabs(
         tab?.open
           ? tabs.open(this.state.threadTabs, threadId, tab.open)

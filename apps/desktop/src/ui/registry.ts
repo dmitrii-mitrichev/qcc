@@ -4,6 +4,7 @@
 
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+import { pressesShortcut } from "../../electron/shared.mjs";
 import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
 import type { Found, Word, WordChars } from "../state/sourceText";
@@ -61,6 +62,8 @@ export type ThreadBlock = BlockBase & {
   summary?: ComponentType<ThreadContext>;
   /** Beside the composer, drawn instead of the chip and popover made from `summary` and `render`. */
   chip?: ComponentType<ThreadContext>;
+  /** What stays of it, under the block the user expanded over the whole thread (`store().expandBlock`). */
+  whenCovered?: ComponentType<ThreadContext>;
 };
 
 export type Block = AppBlock | ThreadBlock;
@@ -375,6 +378,29 @@ export type NarrowBarItem = {
   render: ComponentType;
 };
 
+/**
+ * Drawn once for the window and never taken out, whatever screen or thread is shown: for what
+ * must not be made anew when it moves (a page of the browser). It lies over the screens and
+ * under menus, popovers and dialogs, and places itself.
+ */
+export type WindowLayer = {
+  id: string;
+  order: number;
+  render: ComponentType;
+};
+
+/** Another place than the system browser for links of a thread's texts. */
+export type LinkTarget = {
+  id: string;
+  order: number;
+  /** In a link's right-click menu. */
+  title: string;
+  icon?: ComponentType;
+  /** Whether a plain click on the address goes here. */
+  takes: (url: string) => boolean;
+  open: (threadId: string, url: string) => void;
+};
+
 /** A tab of an existing project's dialog, after the built-in "General", ordered by `order`. */
 export type ProjectSection = {
   id: string;
@@ -417,6 +443,10 @@ type Snapshot = {
   sidebarFoot: readonly SidebarFootItem[];
   narrowBar: readonly NarrowBarItem[];
   projectSections: readonly ProjectSection[];
+  layers: readonly WindowLayer[];
+  linkTargets: readonly LinkTarget[];
+  /** Keys the window listens for besides the commands'. */
+  keys: readonly string[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
   pluginSettingsOpener: PluginSettingsOpener | null;
@@ -444,6 +474,9 @@ export class UiRegistry {
     sidebarFoot: [],
     narrowBar: [],
     projectSections: [],
+    layers: [],
+    linkTargets: [],
+    keys: [],
     dialog: null,
     changesOpener: null,
     pluginSettingsOpener: null,
@@ -604,6 +637,32 @@ export class UiRegistry {
     );
   }
 
+  layer(layer: WindowLayer): () => void {
+    this.update({ layers: [...this.snapshot.layers.filter((other) => other.id !== layer.id), layer].sort(byOrder) });
+    return this.track(() => this.update({ layers: this.snapshot.layers.filter((other) => other !== layer) }));
+  }
+
+  linkTarget(target: LinkTarget): () => void {
+    this.update({
+      linkTargets: [...this.snapshot.linkTargets.filter((other) => other.id !== target.id), target].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ linkTargets: this.snapshot.linkTargets.filter((other) => other !== target) }),
+    );
+  }
+
+  /**
+   * Names a shortcut a module listens for on the window by itself. Commands' are known already;
+   * a page inside the window gives up both.
+   */
+  listensFor(shortcut: string): () => void {
+    this.update({ keys: [...this.snapshot.keys, shortcut] });
+    return this.track(() => {
+      const at = this.snapshot.keys.indexOf(shortcut);
+      this.update({ keys: this.snapshot.keys.filter((_, index) => index !== at) });
+    });
+  }
+
   command(command: Command): () => void {
     this.update({ commands: [...this.snapshot.commands.filter((other) => other.id !== command.id), command] });
     return this.track(() => this.update({ commands: this.snapshot.commands.filter((other) => other !== command) }));
@@ -698,30 +757,16 @@ export function useTabPosition(props: Pick<TabProps, "thread" | "tab">, read: ()
 
 export const ui = new UiRegistry();
 
+/** Every key combination the window acts on, whatever has the focus. */
+export function windowShortcuts(snapshot: Snapshot): string[] {
+  return [...new Set([...snapshot.keys, ...snapshot.commands.flatMap(({ shortcut }) => shortcut ?? [])])];
+}
+
 export function useUi<T>(select: (snapshot: Snapshot) => T): T {
   return useSyncExternalStore(ui.subscribe, () => select(ui.getSnapshot()));
 }
 
-/**
- * Keys named in a shortcut rather than typed: `+` would split it, and both share a
- * physical key with another character, so Shift is not part of them.
- */
-const NAMED_KEYS: Record<string, readonly string[]> = {
-  plus: ["+", "="],
-  minus: ["-", "_"],
-  left: ["arrowleft"],
-  right: ["arrowright"],
-};
-
 export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
-  const parts = shortcut.toLowerCase().split("+");
-  const key = parts.pop() ?? "";
-  const named = NAMED_KEYS[key];
-  const pressed = event.key.toLowerCase();
-  return (
-    (named ? named.includes(pressed) : pressed === key) &&
-    (event.ctrlKey || event.metaKey) === parts.includes("ctrl") &&
-    (named !== undefined || event.shiftKey === parts.includes("shift")) &&
-    event.altKey === parts.includes("alt")
-  );
+  const { key, ctrlKey, metaKey, shiftKey, altKey } = event;
+  return pressesShortcut({ key, control: ctrlKey, meta: metaKey, shift: shiftKey, alt: altKey }, shortcut);
 }

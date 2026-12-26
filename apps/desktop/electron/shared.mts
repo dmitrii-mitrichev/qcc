@@ -1,0 +1,36 @@
+// What the main process and the window's page must agree on. No imports: both load it.
+
+/** Of this machine: `localhost` and what stands for it. */
+export function isLoopbackHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  return host === "localhost" || host.endsWith(".localhost") || host === "[::1]" || /^127(\.\d{1,3}){3}$/.test(host);
+}
+
+export type Keys = { key: string; control: boolean; meta: boolean; shift: boolean; alt: boolean };
+
+/**
+ * Keys named in a shortcut rather than typed: `+` would split it, and it and `-` share a
+ * physical key with another character, so Shift is not part of them.
+ */
+const NAMED_KEYS: Record<string, readonly string[]> = {
+  plus: ["+", "="],
+  minus: ["-", "_"],
+  left: ["arrowleft"],
+  right: ["arrowright"],
+  space: [" "],
+};
+
+/** `Ctrl+N`, `Ctrl+Shift+P`: modifiers then one key. Ctrl also matches Cmd. */
+export function pressesShortcut(input: Keys, shortcut: string): boolean {
+  const parts = shortcut.toLowerCase().split("+");
+  const key = parts.pop() ?? "";
+  const named = NAMED_KEYS[key];
+  const pressed = input.key.toLowerCase();
+  const shifted = key === "plus" || key === "minus";
+  return (
+    (named ? named.includes(pressed) : pressed === key) &&
+    (input.control || input.meta) === parts.includes("ctrl") &&
+    (shifted || input.shift === parts.includes("shift")) &&
+    input.alt === parts.includes("alt")
+  );
+}

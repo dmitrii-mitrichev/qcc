@@ -91,7 +91,8 @@ export function showThreadBlock(id: string): boolean {
 
 /** Each block draws its own frame; one with nothing to show for the thread takes no room. */
 export function BlockStack({ slot, context }: { slot: SlotId; context: ThreadContext }) {
-  const blocks = useSlot(slot).filter((block) => blockApplies(block, context));
+  const expanded = useApp((state) => state.expanded[context.thread.id]);
+  const blocks = useSlot(slot).filter((block) => blockApplies(block, context) && block.id !== expanded);
   if (blocks.length === 0) return null;
   return (
     <div className="flex flex-col gap-1.5">
