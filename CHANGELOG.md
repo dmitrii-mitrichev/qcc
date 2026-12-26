@@ -4,6 +4,45 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.14.0] - 2026-12-26
+
+Protocol version 40: the daemon, CLI and app of 0.13 cannot talk to those of this release; update
+them together. The plugin API stays at 0.20, so plugins built for 0.13 keep working.
+
+### Added
+
+- A browser beside the chat, in the desktop app: open the agent's dev server or any site, in as many
+  tabs as you need, laid out as on a desktop, a tablet or a phone. Point at an element, or take the
+  page's console errors or a picture of it, and it goes to the agent with your next message. Links to
+  this computer in the timeline open there. See [Browser](docs/desktop.md#browser).
+- Agents can use these pages too: open, read, click, type and take screenshots with `qcc browser`,
+  which the new `qcc-browser` skill explains to them. An agent works in a tab of its own and leaves
+  yours where they are. Pages of this computer are free for it; for any other site the app asks you
+  first. **Take over** gives you its page, **Hand back** returns it with a note of what you did. See
+  [Agents in the browser](docs/desktop.md#agents-in-the-browser).
+- Browser profiles: each project has cookies of its own, and you can add named profiles or import
+  sign-ins from Firefox, Chrome and their relatives. A profile, or the whole browser, can be closed
+  to agents in Settings → Browser. See [Browser profiles](docs/desktop.md#browser-profiles).
+- The sidebar collapses into a narrow rail of icons with a button in its header or `Ctrl+Shift+B`.
+  See [Collapsing the sidebar](docs/desktop.md#collapsing-the-sidebar).
+- A section can be pinned in the side panel, from its tab's right-click menu or with
+  `qcc desktop layout pin`.
+
+### Changed
+
+- The conversation always stays in the middle of a thread. Files, diffs, Changes, Agents, pages and
+  plugins' sections open beside it, in tabs of the side panel: its "+" menu has them all, **Expand**
+  gives a tab the whole view, and each thread remembers its tabs. What you had open moves there, and
+  blocks you have placed yourself stay where they are. See
+  [Side panel](docs/desktop.md#side-panel).
+- The first tab of the side panel (ⓘ) is a summary of the thread: its state, context, work and MCP
+  servers. It takes the place of "Thread info".
+- The order of notes in a message is offered only with two or more notes on the thread's replies.
+
+### Fixed
+
+- The timeline stays at its end when its width changes.
+
 ## [0.13.0] - 2026-12-26
 
 Protocol version 38, plugin API 0.20: the daemon, CLI and app of 0.12 cannot talk to those of this
