@@ -113,6 +113,18 @@ export function fitPage(size: PageSize, room: Room): Fitted {
   };
 }
 
+/**
+ * How the page is scaled. Chromium draws it only in as many pixels as the scale leaves. It reckons
+ * that scale with the depth too, which `preserve-3d` keeps and the screen does not show: `full` looks
+ * the same and is drawn in all the page's pixels.
+ */
+export function pageTransform(scale: number, full: boolean): string | undefined {
+  if (scale === 1) return undefined;
+  if (!full) return `scale(${scale})`;
+  const depth = Math.sqrt(1 - scale * scale);
+  return `matrix3d(${scale}, 0, ${depth}, 0, 0, ${scale}, ${depth}, 0, 0, 0, 1, 0, 0, 0, 0, 1)`;
+}
+
 /** `1280 · 62%`, `Fit · 100%`. */
 export function sizeLabel(size: PageSize, scale: number): string {
   const { title, width } = PAGE_SIZES.find((each) => each.id === size)!;

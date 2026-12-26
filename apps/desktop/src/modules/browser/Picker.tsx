@@ -10,6 +10,7 @@ import { toThreadPath } from "../../state/filePaths";
 import { store } from "../../state/store";
 import { addPageCard } from "../../state/threadNotes";
 import { baseName } from "../../util/format";
+import { takePicture } from "./capture";
 import { setTools } from "./pages";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -97,7 +98,7 @@ export function Picker(props: { thread: string; url: string; fitted: Fitted; roo
       setPicked({
         element,
         source: page.source(point.x, point.y).then((named) => knownSource(thread, named)).catch(() => null),
-        picture: page.capture(inView(element.box)).then(({ mime, data }) => ({ mime, data }), () => null),
+        picture: takePicture(thread, inView(element.box)).then(({ mime, data }) => ({ mime, data }), () => null),
       });
     } catch (error) {
       store().showError(`Cannot pick this element: ${String(error)}`);

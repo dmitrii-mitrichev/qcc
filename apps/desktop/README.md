@@ -685,10 +685,18 @@ Out of view a page has `visibility: hidden` and its last size: it is not laid ou
 frames, and cannot be captured. To capture one, draw it as `1px` by `1px` with `overflow: hidden`
 instead; with `opacity: 0` or outside the window it is not drawn either.
 
+Chromium keeps a scaled page only as sharp as it is on the screen, and `capturePage` stretches that
+back. So pictures go through `takePicture` (`capture.ts`), never `pageOf(thread).capture` directly:
+for the picture the page gets a transform of the same look whose axes have length 1 (`pageTransform`
+with `full`), under a parent with `preserve-3d` and no `overflow`. The switch would make small text
+twitch, so a still of the window lies over the page meanwhile. The page is not laid out anew. A
+hidden page drawn as `1px` by `1px` needs the same.
+
 | Piece | |
 | --- | --- |
 | `state/browser.ts` | the rules: addresses, sizes and fitting, which pages stay loaded, what a thread mentioned, where the note stands |
 | `modules/browser/pages.ts` | which pages are loaded, where the one shown stands, what is open over it, what is saved |
+| `modules/browser/capture.ts` | pictures of a page at its own size, however small the panel draws it |
 | `api/browser.ts` | `pageOf(thread)`: `load`, `go`, `find`, `inspect`, `capture`, …; nothing else talks to a page, so what stands behind it can be replaced |
 | `electron/guests.cts` | the other side of it: `Guests.of(thread)` has the page's `webContents` |
 

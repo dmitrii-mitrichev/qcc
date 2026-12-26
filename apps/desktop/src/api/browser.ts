@@ -22,7 +22,9 @@ export interface PageControl {
   /** The file a development build says the element there comes from, as the build names it. */
   source(x: number, y: number): Promise<string | null>;
   scroll(x: number, y: number, byX: number, byY: number): Promise<void>;
-  /** Only of a page that is drawn. */
+  /** Resolves once the page has drawn what it was last asked for. */
+  drawn(): Promise<void>;
+  /** Only of a page that is drawn, and as sharp as it is drawn: `modules/browser/capture.ts` takes it in full. */
   capture(box?: Box): Promise<Picture>;
   clearProblems(): Promise<void>;
 }
@@ -39,6 +41,7 @@ export function pageOf(thread: string): PageControl {
     inspect: (x, y) => ask("browser_inspect", { x, y }),
     source: (x, y) => ask("browser_source", { x, y }),
     scroll: (x, y, byX, byY) => ask("browser_scroll", { x, y, byX, byY }),
+    drawn: () => ask("browser_drawn"),
     capture: (box) => ask("browser_capture", { box: box ?? null }),
     clearProblems: () => ask("browser_clear_problems"),
   };
@@ -51,6 +54,8 @@ export const browser = {
   clear: (profile: string) => invoke<void>("browser_clear", { profile }),
   /** Says whose the page is that an element shows, by the id of its web contents. */
   bind: (thread: string, contents: number) => invoke<void>("browser_bind", { thread, contents }),
+  /** What a part of the window looks like; `part` is in the screen's pixels. */
+  still: (part: Box) => invoke<Picture>("browser_still", { box: part }),
   /** The keys pages give up to the window; they come back through `onKey`. */
   setShortcuts: (shortcuts: readonly string[]) => invoke<void>("browser_shortcuts", { shortcuts }),
   onPage: (handler: (page: PageState) => void) => subscribe("browser-page", handler),

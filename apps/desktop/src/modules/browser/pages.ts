@@ -36,6 +36,12 @@ const NO_TOOLS: Tools = { picking: false, finding: false, errors: false };
 /** Where the browser's block is drawn. */
 type Place = { thread: string; room: Room };
 
+/** A picture of the window where a page stands, from the corner of the page's frame. */
+export type Still = { url: string; left: number; top: number; width: number; height: number };
+
+/** How a page is drawn while its picture is taken. `full`: at its own size, though shown scaled. */
+export type Drawing = { still: Still | null; full: boolean };
+
 type State = {
   saved: SavedPages;
   /** In the order they were loaded: moving an element in the document would load its page anew. */
@@ -43,9 +49,10 @@ type State = {
   pages: Readonly<Record<string, PageState>>;
   place: Place | null;
   tools: Readonly<Record<string, Tools>>;
+  drawing: Readonly<Record<string, Drawing>>;
 };
 
-let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {} };
+let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {} };
 /** The threads whose pages were shown, the latest first. */
 let recent: readonly string[] = [];
 /** The web contents of each thread's page: news of one that was replaced is dropped. */
@@ -189,6 +196,17 @@ export function shownSize(from: State, thread: string, expanded: boolean): PageS
 /** How the page of the thread shown stands in its place. */
 export function fittedIn(place: Place | null, size: PageSize): Fitted {
   return fitPage(size, place?.room ?? { width: 1, height: 1 });
+}
+
+/** Of the page of a thread as it stands now; 1 for one that is not shown. */
+export function drawnScale(thread: string): number {
+  if (state.place?.thread !== thread) return 1;
+  return fittedIn(state.place, shownSize(state, thread, store().getState().expanded[thread] === BROWSER_BLOCK)).scale;
+}
+
+export function setDrawing(thread: string, drawing: Drawing | null): void {
+  const others = without(state.drawing, new Set([thread]));
+  set({ drawing: drawing ? { ...others, [thread]: drawing } : others });
 }
 
 /** The page is there to be looked at, not failed, crashed or yet to come. */

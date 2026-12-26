@@ -8,6 +8,7 @@ import {
   keptPages,
   loopbackAddresses,
   mentionedPages,
+  pageTransform,
   parsePages,
   placeNote,
   profileOf,
@@ -140,5 +141,18 @@ describe("placeNote", () => {
   it("stays in the room whatever the element", () => {
     expect(placeNote({ left: -50, top: -10, width: 5000, height: 5000 }, note, room)).toEqual({ left: 392, top: 292 });
     expect(placeNote({ left: 0, top: 0, width: 10, height: 10 }, note, { width: 210, height: 60 })).toEqual({ left: 8, top: 8 });
+  });
+});
+
+describe("pageTransform", () => {
+  it("shows a page drawn in full just as the scaled one", () => {
+    expect(pageTransform(1, true)).toBeUndefined();
+    expect(pageTransform(0.45, false)).toBe("scale(0.45)");
+    const cells = /^matrix3d\((.*)\)$/.exec(pageTransform(0.45, true)!)![1]!.split(", ").map(Number);
+    const [x, y] = [cells.slice(0, 4), cells.slice(4, 8)];
+    expect([x[0], x[1], y[0], y[1]]).toEqual([0.45, 0, 0, 0.45]);
+    // The lengths of the axes are what the page is drawn at.
+    expect(Math.hypot(...x)).toBeCloseTo(1);
+    expect(Math.hypot(...y)).toBeCloseTo(1);
   });
 });

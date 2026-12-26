@@ -5,13 +5,13 @@
 import { type CSSProperties, useEffect, useRef } from "react";
 
 import { browser } from "../../api/browser";
-import type { Fitted } from "../../state/browser";
+import { type Fitted, pageTransform } from "../../state/browser";
 import { useApp } from "../../state/store";
 import { PAGE_ANCHOR } from "./BrowserPanel";
 import { ErrorList } from "./ErrorList";
 import { FindBar } from "./FindBar";
 import { PAGE, useBrowserKeys } from "./keys";
-import { BROWSER_BLOCK, type LoadedPage, bindPage, fittedIn, hasView, shownSize, toolsOf, usePages } from "./pages";
+import { BROWSER_BLOCK, type LoadedPage, type Still, bindPage, fittedIn, hasView, shownSize, toolsOf, usePages } from "./pages";
 import { Picker } from "./Picker";
 import { cn } from "@/lib/utils";
 
@@ -21,7 +21,7 @@ type WebviewElement = HTMLElement & { getWebContentsId(): number };
  * Out of view a page stays in the window and keeps its size, so it is neither loaded again nor
  * laid out anew, but Chromium stops drawing it: it costs no frames, and a picture of it cannot be
  * taken either. For that it would have to be drawn: `width: 1px; height: 1px` instead of the
- * hidden visibility is enough (see researches/in-app-browser.md).
+ * hidden visibility is enough, with `full` drawing for the detail (see researches/in-app-browser.md).
  */
 const HIDDEN: CSSProperties = { visibility: "hidden", left: 0, top: 0, width: "100%", height: "100%" };
 
@@ -45,6 +45,7 @@ function PageFrame({ page }: { page: LoadedPage }) {
   const tools = usePages((state) => toolsOf(state, thread));
   const expanded = useApp((state) => state.expanded[thread] === BROWSER_BLOCK);
   const size = usePages((state) => shownSize(state, thread, expanded));
+  const drawing = usePages((state) => state.drawing[thread]);
   const keys = useBrowserKeys(thread);
   const last = useRef<Fitted | null>(null);
   if (place) last.current = fittedIn(place, size);
@@ -52,12 +53,16 @@ function PageFrame({ page }: { page: LoadedPage }) {
   const shown = place !== null && hasView(status);
   return (
     <div
+      data-slot="page-frame"
       className={cn("fixed z-25 overflow-hidden bg-background", !shown && "pointer-events-none")}
       style={shown ? ANCHORED : HIDDEN}
       inert={!shown}
       onKeyDown={keys}
     >
-      <Webview page={page} fitted={fitted} />
+      {/* On its own: the frame's `overflow` would flatten what `preserve-3d` keeps. */}
+      <div className="absolute inset-0" style={{ transformStyle: drawing?.full ? "preserve-3d" : undefined }}>
+        <Webview page={page} fitted={fitted} full={drawing?.full ?? false} />
+      </div>
       {shown && status && (
         <>
           {tools.picking && <Picker thread={thread} fitted={fitted} room={place.room} url={status.url} />}
@@ -65,11 +70,17 @@ function PageFrame({ page }: { page: LoadedPage }) {
           {tools.errors && <ErrorList thread={thread} page={status} />}
         </>
       )}
+      {drawing?.still && <StillPicture still={drawing.still} />}
     </div>
   );
 }
 
-function Webview({ page, fitted }: { page: LoadedPage; fitted: Fitted }) {
+function StillPicture({ still }: { still: Still }) {
+  const { url, ...box } = still;
+  return <img src={url} alt="" className="pointer-events-none absolute max-w-none" style={box} />;
+}
+
+function Webview({ page, fitted, full }: { page: LoadedPage; fitted: Fitted; full: boolean }) {
   const element = useRef<WebviewElement | null>(null);
   const { thread } = page;
 
@@ -122,7 +133,7 @@ function Webview({ page, fitted }: { page: LoadedPage; fitted: Fitted }) {
         left,
         top,
         transformOrigin: "0 0",
-        transform: scale === 1 ? undefined : `scale(${scale})`,
+        transform: pageTransform(scale, full),
         borderRadius: framed ? 12 / scale : undefined,
         overflow: "hidden",
       }}

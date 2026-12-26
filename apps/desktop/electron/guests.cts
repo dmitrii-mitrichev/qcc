@@ -2,7 +2,7 @@
 // thread each belongs to: the window's page asks here for everything it cannot do with the
 // `<webview>` element itself, and whoever else is to work with a thread's page finds it here.
 
-import { app, session, webContents, type Session, type WebContents, type WebPreferences } from "electron";
+import { app, session, webContents, type NativeImage, type Session, type WebContents, type WebPreferences } from "electron";
 import { connect } from "node:net";
 import { join } from "node:path";
 
@@ -42,6 +42,10 @@ function within<T>(answer: Promise<T>): Promise<T> {
     timer = setTimeout(() => fail("the page does not answer"), ANSWER_MS);
   });
   return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+}
+
+function picture(image: NativeImage): Picture {
+  return { ...image.getSize(), mime: "image/png", data: image.toPNG().toString("base64") };
 }
 
 function cut(text: string): string {
@@ -267,6 +271,11 @@ class Guest {
     await this.ask(callOf(scrollAt, x, y, byX, byY));
   }
 
+  /** Until the page has drawn two frames: the first may have been begun before what it is to show. */
+  async drawn(): Promise<void> {
+    await this.ask("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+  }
+
   /** The page as it is drawn, whole or a part of it with a little of what is around. */
   async capture(box: Box | null): Promise<Picture> {
     let image = await within(this.contents.capturePage());
@@ -286,7 +295,7 @@ class Guest {
     if (Math.max(size.width, size.height) > MAX_PICTURE_SIDE) {
       image = image.resize(size.width >= size.height ? { width: MAX_PICTURE_SIDE } : { height: MAX_PICTURE_SIDE });
     }
-    return { ...image.getSize(), mime: "image/png", data: image.toPNG().toString("base64") };
+    return picture(image);
   }
 }
 
@@ -425,6 +434,17 @@ export function browserCommands(guests: Guests, window: () => WebContents | unde
     browser_source: (args) => page(args).source(number(args, "x"), number(args, "y")),
     browser_scroll: (args) =>
       page(args).scroll(number(args, "x"), number(args, "y"), number(args, "byX"), number(args, "byY")),
+    browser_drawn: (args) => page(args).drawn(),
+    browser_still: async (args) => {
+      const [part, contents] = [box(args.box), window()];
+      if (!part || !contents) throw "no part of the window";
+      const image = await within(contents.capturePage());
+      const { width, height } = image.getSize();
+      const { x, y } = part;
+      const cut = { x, y, width: Math.min(part.width, width - x), height: Math.min(part.height, height - y) };
+      if (x < 0 || y < 0 || cut.width <= 0 || cut.height <= 0) throw "this is not in the window";
+      return picture(image.crop(cut));
+    },
     browser_capture: (args) => page(args).capture(box(args.box)),
     browser_clear_problems: (args) => page(args).clearProblems(),
     browser_clear: (args) => guests.clear(text(args, "profile")),

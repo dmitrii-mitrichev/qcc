@@ -34,6 +34,7 @@ import { openExternal } from "../../ui/kit/openExternal";
 import { type ThreadContext, ui } from "../../ui/registry";
 import { copyText } from "../../util/clipboard";
 import { errorMessage, plural } from "../../util/format";
+import { takePicture } from "./capture";
 import { ADDRESS_FIELD, DEV_TOOLS_KEY, FIND_KEY, focusPage, useBrowserKeys } from "./keys";
 import {
   BROWSER_BLOCK,
@@ -271,7 +272,7 @@ const PRESSED = "bg-primary/20 text-primary hover:bg-primary/25 hover:text-prima
 
 async function screenshot(thread: string): Promise<void> {
   try {
-    const { mime, data } = await pageOf(thread).capture();
+    const { mime, data } = await takePicture(thread);
     attachToComposer(thread, { name: "page.png", mime, data });
   } catch (error) {
     store().showError(`Cannot take a screenshot: ${errorMessage(error)}`);
