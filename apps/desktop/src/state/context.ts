@@ -147,6 +147,26 @@ export function contextOf(thread: Thread, stats: ThreadStats | undefined): Conte
   });
 }
 
+/** The parts of the window in three or four lines; what is in each is told by the full breakdown. */
+const LINES: readonly { label: string; group: Group; ids: readonly string[] }[] = [
+  { label: "Conversation", group: "messages", ids: ["messages", "messages_since"] },
+  { label: "Tools and MCP", group: "mcp", ids: ["system_tools", "mcp_tools", "mcp_instructions"] },
+  { label: "System", group: "system", ids: ["system_prompt"] },
+  { label: "System and tools", group: "system", ids: ["start"] },
+  { label: "Memory and skills", group: "memory", ids: ["memory_files", "skills", "custom_agents"] },
+];
+
+export type ContextLine = { label: string; group: Group; tokens: number };
+
+export function contextLines({ usedParts }: ContextView): ContextLine[] {
+  const sum = (has: (id: string) => boolean) =>
+    usedParts.filter((part) => has(part.id)).reduce((total, part) => total + part.tokens, 0);
+  const known = new Set(LINES.flatMap(({ ids }) => ids));
+  const lines = LINES.map(({ label, group, ids }): ContextLine => ({ label, group, tokens: sum((id) => ids.includes(id)) }));
+  const other: ContextLine = { label: "Other", group: "other", tokens: sum((id) => !known.has(id)) };
+  return [...lines, other].filter(({ tokens }) => tokens > 0);
+}
+
 /** 0–100. */
 export const share = (tokens: number, window: number | null): number | null =>
   window ? (tokens / window) * 100 : null;
