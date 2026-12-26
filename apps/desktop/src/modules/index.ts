@@ -3,6 +3,7 @@
 import type { UiModule } from "../ui/registry";
 import { activityModule } from "./activity";
 import { automationsModule } from "./automations";
+import { browserModule } from "./browser";
 import { changesModule } from "./changes";
 import { codeNavModule } from "./code-nav";
 import { contextModule } from "./context";
@@ -66,6 +67,7 @@ export const builtinModules: UiModule[] = [
   automationsModule,
   skillsModule,
   mentionsModule,
+  browserModule,
   contextModule,
   insightsModule,
   metricsModule,

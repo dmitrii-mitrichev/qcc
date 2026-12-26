@@ -1,0 +1,144 @@
+import { describe, expect, it } from "vitest";
+
+import type { Thread } from "../api/protocol.gen";
+import {
+  NEW_PAGE,
+  fitPage,
+  isLoopback,
+  keptPages,
+  loopbackAddresses,
+  mentionedPages,
+  parsePages,
+  placeNote,
+  profileOf,
+  shortAddress,
+  sizeLabel,
+  toAddress,
+} from "./browser";
+import type { Timeline } from "./timeline";
+
+describe("toAddress", () => {
+  it("adds the scheme: plain http only for this machine", () => {
+    expect(toAddress(" localhost:5173/a?b=1#c ")).toBe("http://localhost:5173/a?b=1#c");
+    expect(toAddress(":3000")).toBe("http://localhost:3000/");
+    expect(toAddress("127.0.0.1:80")).toBe("http://127.0.0.1/");
+    expect(toAddress("[::1]:8080")).toBe("http://[::1]:8080/");
+    expect(toAddress("app.localhost:3000")).toBe("http://app.localhost:3000/");
+    expect(toAddress("example.com/a")).toBe("https://example.com/a");
+    expect(toAddress("192.168.1.2:8080")).toBe("https://192.168.1.2:8080/");
+    expect(toAddress("http://example.com")).toBe("http://example.com/");
+    expect(toAddress("about:blank")).toBe("about:blank");
+  });
+
+  it("takes nothing that is not a web page", () => {
+    const wrong = ["", "  ", "two words", "word", "javascript:alert(1)", "file:///etc/passwd", "qcc-app://app/", "data:text/html,x", "http://", "mailto:a@b.c"];
+    for (const typed of wrong) expect(toAddress(typed), typed).toBeNull();
+  });
+});
+
+it("tells this machine's addresses", () => {
+  expect(isLoopback("http://localhost:5173/")).toBe(true);
+  expect(isLoopback("https://a.localhost/")).toBe(true);
+  expect(isLoopback("http://localhost.example.com/")).toBe(false);
+  expect(isLoopback("http://localhost@example.com/")).toBe(false);
+  expect(isLoopback("file://localhost/etc")).toBe(false);
+  expect(isLoopback("./readme.md")).toBe(false);
+});
+
+it("shows an address without what goes without saying", () => {
+  expect(shortAddress("http://localhost:5173/")).toBe("localhost:5173");
+  expect(shortAddress("https://example.com/a/?q=http://b/")).toBe("example.com/a/?q=http://b/");
+  expect(shortAddress("about:blank")).toBe("");
+});
+
+describe("parsePages", () => {
+  it("brings back what was saved", () => {
+    const page = { url: "http://localhost:5173/", size: "phone", expandedSize: "desktop", scheme: "dark" };
+    expect(parsePages({ t1: page })).toEqual({ t1: page });
+  });
+
+  it("does not trust what it cannot read", () => {
+    expect(parsePages(null)).toEqual({});
+    expect(parsePages([1])).toEqual({});
+    expect(parsePages({ a: 1, b: { url: "file:///etc/passwd", size: "huge", scheme: 3 } })).toEqual({ b: NEW_PAGE });
+  });
+});
+
+describe("fitPage", () => {
+  it("draws a desktop scaled down to the panel, filling its height", () => {
+    const fitted = fitPage("desktop", { width: 640, height: 500 });
+    expect(fitted).toEqual({ width: 1280, height: 1000, scale: 0.5, left: 0, top: 0, framed: false });
+    expect(sizeLabel("desktop", fitted.scale)).toBe("1280 · 50%");
+  });
+
+  it("never enlarges, and centres what is narrower", () => {
+    expect(fitPage("phone", { width: 790, height: 624 })).toEqual({ width: 390, height: 600, scale: 1, left: 200, top: 12, framed: true });
+    expect(fitPage("desktop", { width: 1480, height: 500 })).toMatchObject({ scale: 1, left: 100 });
+  });
+
+  it("is the room itself when fitted", () => {
+    expect(fitPage("fit", { width: 321, height: 200 })).toEqual({ width: 321, height: 200, scale: 1, left: 0, top: 0, framed: false });
+    expect(sizeLabel("fit", 1)).toBe("Fit · 100%");
+  });
+
+  it("has a size in no room at all", () => {
+    for (const size of ["fit", "desktop", "phone"] as const) {
+      const { width, height, scale } = fitPage(size, { width: 0, height: 0 });
+      expect(Math.min(width, height)).toBeGreaterThan(0);
+      expect(scale).toBeGreaterThan(0);
+    }
+  });
+});
+
+it("keeps the pages shown last, and those never shown go first", () => {
+  expect(keptPages(["a", "b", "c", "d"], ["d", "a", "b"], 2)).toEqual(new Set(["d", "a", "b"]));
+  expect(keptPages(["a", "b"], [], 4)).toEqual(new Set(["a", "b"]));
+});
+
+it("shares cookies inside a project only", () => {
+  const thread = (id: string, patch: Partial<Thread>) => ({ id, parent: null, project: null, cwd: `/w/${id}`, environment: null, ...patch }) as Thread;
+  const all = [thread("a", { project: "prj_1" }), thread("b", { project: "prj_1" }), thread("c", { project: "prj_2" }), thread("d", {}), thread("child", { parent: "a" })];
+  const threads = Object.fromEntries(all.map((each) => [each.id, each]));
+  const [a, b, c, d, child] = all.map((each) => profileOf(each, threads));
+  expect(a).toBe(b);
+  expect(child).toBe(a);
+  expect(new Set([a, c, d]).size).toBe(3);
+});
+
+describe("the pages a thread mentioned", () => {
+  it("finds this machine's addresses in prose and in a server's output", () => {
+    expect(loopbackAddresses("Open http://localhost:5173/invoices. Also (http://127.0.0.1:8080), `localhost:3000`!")).toEqual([
+      "http://localhost:5173/invoices",
+      "http://127.0.0.1:8080/",
+      "http://localhost:3000/",
+    ]);
+    expect(loopbackAddresses("  \u001b[32m➜\u001b[39m  Local:   \u001b[36mhttp://localhost:\u001b[1m5173\u001b[22m/\u001b[39m")).toEqual(["http://localhost:5173/"]);
+    expect(loopbackAddresses("Listening on 0.0.0.0:8000")).toEqual(["http://localhost:8000/"]);
+  });
+
+  it("leaves other addresses and mere words alone", () => {
+    expect(loopbackAddresses("runs on localhost, see https://example.com/localhost:80 and me@localhost:22")).toEqual([]);
+  });
+
+  it("lists each once, the latest first", () => {
+    const user = (text: string) => ({ kind: "user", text });
+    const entries = [user("http://localhost:1111/"), user("http://localhost:2222/ then http://localhost:3333/"), user("http://localhost:1111/")];
+    expect(mentionedPages({ entries } as unknown as Timeline)).toEqual(["http://localhost:1111/", "http://localhost:3333/", "http://localhost:2222/"]);
+    expect(mentionedPages(undefined)).toEqual([]);
+  });
+});
+
+describe("placeNote", () => {
+  const note = { width: 200, height: 100 };
+  const room = { width: 600, height: 400 };
+
+  it("stands under the element, or over it near the bottom", () => {
+    expect(placeNote({ left: 300, top: 50, width: 100, height: 20 }, note, room)).toEqual({ left: 200, top: 78 });
+    expect(placeNote({ left: 300, top: 350, width: 100, height: 20 }, note, room)).toEqual({ left: 200, top: 242 });
+  });
+
+  it("stays in the room whatever the element", () => {
+    expect(placeNote({ left: -50, top: -10, width: 5000, height: 5000 }, note, room)).toEqual({ left: 392, top: 292 });
+    expect(placeNote({ left: 0, top: 0, width: 10, height: 10 }, note, { width: 210, height: 60 })).toEqual({ left: 8, top: 8 });
+  });
+});
