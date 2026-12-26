@@ -32,6 +32,7 @@ use crate::{Config, plugins, settings};
 mod archive;
 mod attachments;
 mod automations;
+mod browser;
 mod checkpoints;
 mod children;
 mod comments;
@@ -397,6 +398,7 @@ pub(crate) struct Core {
     output_due: HashSet<ThreadId>,
     /// The paired device of each remote connection; any other is the desktop's.
     connection_devices: HashMap<u64, String>,
+    browser: browser::Browser,
     waiters: Vec<Waiter>,
     next_waiter: u64,
     stop_waiters: Vec<StopWaiter>,
@@ -573,6 +575,7 @@ impl Core {
             watchers: Vec::new(),
             output_due: HashSet::new(),
             connection_devices: HashMap::new(),
+            browser: browser::Browser::default(),
             waiters: Vec::new(),
             next_waiter: 0,
             stop_waiters: Vec::new(),
@@ -643,6 +646,7 @@ impl Core {
             self.settle_waits();
             self.settle_stops();
             self.report_children();
+            self.browser_turns_ended();
             self.announce_turn_ends();
             if !streamed {
                 self.report_thread_changes();
@@ -685,6 +689,7 @@ impl Core {
                 self.connection_devices.remove(&connection);
                 self.waiters.retain(|waiter| waiter.connection != connection);
                 self.secret_asks_disconnected(connection);
+                self.browser_disconnected(connection);
             }
             Command::Deltas { plugin, thread, deltas } => self.deltas(&plugin, thread, deltas),
             Command::PluginCrashed { plugin, reason } => self.plugin_crashed(&plugin, &reason),

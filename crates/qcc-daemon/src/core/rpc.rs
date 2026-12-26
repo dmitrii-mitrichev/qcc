@@ -4,23 +4,24 @@ use qcc_plugin_host::UiRequest;
 use qcc_protocol::jsonrpc::{RpcError, codes};
 use qcc_protocol::methods::{
     AutomationCreate, AutomationDelete, AutomationList, AutomationRunNow, AutomationRuns,
-    AutomationSetEnabled, AutomationUpdate, CommandList, CommandRun, CommentAdd, CommentDelete,
-    CommentList, CommentResolve, DaemonStatus, DaemonStatusResult, DesktopGet, DesktopPublish,
-    DesktopSet, Empty, InteractionResolve, McpEndpoint, McpLogin, McpLoginFinish, McpLogout,
-    McpProbe, McpStatus, PluginDisable, PluginEnable, PluginList, ProjectCreate, ProjectDelete,
-    ProjectList, ProjectListResult, ProjectUpdate, ProviderCommands, ProviderModels,
-    ProviderRateLimits, ProviderSkills, SecretAnswer, SecretAsk, SecretDelete, SecretList,
-    SecretReveal, SecretSet, SettingsGet, SettingsSet, SkillList, SkillRead, ThreadArchive,
-    ThreadAttachment, ThreadCancelResume, ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff,
-    ThreadEvents, ThreadFork, ThreadGet, ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir,
-    ThreadListParams, ThreadListResult, ThreadPaths, ThreadReadFile, ThreadRename,
-    ThreadReportStopped, ThreadReset, ThreadRewind, ThreadRewindPreview, ThreadSearch, ThreadSend,
-    ThreadSetAgent, ThreadSetAutoResume, ThreadSetMcp, ThreadSetMode, ThreadSetParent,
-    ThreadSetProject, ThreadSetSkill, ThreadSpawn, ThreadStat, ThreadStop, ThreadStopTask,
-    ThreadTurns, ThreadUnqueue, ThreadUnsubscribe, ThreadUnsubscribeParams, ThreadWait,
-    ThreadWatch, ThreadWatchParams, UiAction, UiActionParams, UiAsset, UiAssetParams,
-    UiAssetResult, UiContributions, UiRender, UiRenderItem, UiRenderItemParams, UiRenderParams,
-    UsageHistory, UsageHistoryResult, UsageTools, UsageToolsResult, VoiceStatus, VoiceTranscribe,
+    AutomationSetEnabled, AutomationUpdate, BrowserAnswer, BrowserHost, BrowserRun, CommandList,
+    CommandRun, CommentAdd, CommentDelete, CommentList, CommentResolve, DaemonStatus,
+    DaemonStatusResult, DesktopGet, DesktopPublish, DesktopSet, Empty, InteractionResolve,
+    McpEndpoint, McpLogin, McpLoginFinish, McpLogout, McpProbe, McpStatus, PluginDisable,
+    PluginEnable, PluginList, ProjectCreate, ProjectDelete, ProjectList, ProjectListResult,
+    ProjectUpdate, ProviderCommands, ProviderModels, ProviderRateLimits, ProviderSkills,
+    SecretAnswer, SecretAsk, SecretDelete, SecretList, SecretReveal, SecretSet, SettingsGet,
+    SettingsSet, SkillList, SkillRead, ThreadArchive, ThreadAttachment, ThreadCancelResume,
+    ThreadChanges, ThreadCompact, ThreadDeliver, ThreadDiff, ThreadEvents, ThreadFork, ThreadGet,
+    ThreadGetParams, ThreadIsolate, ThreadList, ThreadListDir, ThreadListParams, ThreadListResult,
+    ThreadPaths, ThreadReadFile, ThreadRename, ThreadReportStopped, ThreadReset, ThreadRewind,
+    ThreadRewindPreview, ThreadSearch, ThreadSend, ThreadSetAgent, ThreadSetAutoResume,
+    ThreadSetMcp, ThreadSetMode, ThreadSetParent, ThreadSetProject, ThreadSetSkill, ThreadSpawn,
+    ThreadStat, ThreadStop, ThreadStopTask, ThreadTurns, ThreadUnqueue, ThreadUnsubscribe,
+    ThreadUnsubscribeParams, ThreadWait, ThreadWatch, ThreadWatchParams, UiAction, UiActionParams,
+    UiAsset, UiAssetParams, UiAssetResult, UiContributions, UiRender, UiRenderItem,
+    UiRenderItemParams, UiRenderParams, UsageHistory, UsageHistoryResult, UsageTools,
+    UsageToolsResult, VoiceStatus, VoiceTranscribe,
 };
 use qcc_protocol::{Method, PROTOCOL_VERSION};
 use serde_json::Value;
@@ -97,6 +98,21 @@ impl Core {
             }
             DesktopPublish::NAME => {
                 let result = params::<DesktopPublish>(raw).and_then(|p| self.desktop_publish(p));
+                responder.reply(result);
+            }
+            BrowserHost::NAME => {
+                let out = responder.out();
+                let result =
+                    params::<BrowserHost>(raw).and_then(|_| self.browser_host(connection, out));
+                responder.reply(result);
+            }
+            BrowserRun::NAME => match params::<BrowserRun>(raw) {
+                Ok(p) => self.browser_run(connection, p, responder),
+                Err(error) => responder.reply::<Empty>(Err(error)),
+            },
+            BrowserAnswer::NAME => {
+                let result =
+                    params::<BrowserAnswer>(raw).and_then(|p| self.browser_answer(connection, p));
                 responder.reply(result);
             }
             SettingsSet::NAME => {

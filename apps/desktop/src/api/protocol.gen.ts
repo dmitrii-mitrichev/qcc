@@ -278,6 +278,129 @@ export type BlockPlacement = {
 /**  What a block shows: something of the app, or something of one thread. */
 export type BlockScope = "app" | "thread";
 
+export type BrowserAnswerParams = {
+	request: number,
+	outcome: BrowserOutcome,
+};
+
+export type BrowserButton = "left" | "right";
+
+export type BrowserCancelledNotification = {
+	request: number,
+};
+
+/**
+ *  What an agent does with the page. `element` is a ref from the latest snapshot
+ *  (`e12`).
+ */
+export type BrowserCommand = { do: "status" } | { do: "open"; address: string } | { do: "snapshot"; element?: string | null } | { do: "screenshot"; element?: string | null } | { do: "click"; element: string; button?: BrowserButton; double?: boolean; 
+/**  Answer yes to a dialog the click opens instead of dismissing it. */
+accept?: boolean } | { do: "hover"; element: string } | { do: "type"; element: string; text: string; 
+/**  Keep what the field holds and add to its end. */
+append?: boolean; 
+/**  Press Enter afterwards. */
+submit?: boolean } | { do: "press"; 
+/**  `Enter`, `Escape`, `ArrowDown`, `a`, `Control+K`. */
+key: string; 
+/**  Focus this element first. */
+element?: string | null; accept?: boolean } | { do: "select"; element: string; 
+/**  The option's text or value. */
+option: string } | { do: "scroll"; 
+/**  Bring this element into view, or with a direction scroll what is under it. */
+element?: string | null; direction?: BrowserDirection | null; 
+/**  Page pixels. Absent: most of the visible page. */
+amount?: number | null } | { do: "wait"; until: BrowserWait } | { do: "console" } | { do: "eval"; code: string } | { do: "reload"; 
+/**  Past the cache. */
+hard?: boolean } | { do: "back" } | { do: "forward" } | { do: "size"; size: BrowserSize };
+
+export type BrowserDirection = "up" | "down" | "left" | "right";
+
+export type BrowserDoneNotification = {
+	thread_id: ThreadId,
+};
+
+export type BrowserOutcome = { outcome: "done"; report: BrowserReport; 
+/**
+ *  The picture taken, a PNG in base64. The daemon keeps it with the thread's
+ *  attachments and names the file in [`BrowserReport::picture`].
+ */
+picture?: BrowserPictureData | null } | { outcome: "failed"; message: string };
+
+export type BrowserPage = {
+	address: string,
+	title: string,
+	loading: boolean,
+	/**  Of the page's viewport, in its own pixels. */
+	width: number,
+	height: number,
+};
+
+export type BrowserPicture = {
+	/**  The PNG file, kept as long as the thread's attachments. */
+	path: string,
+	width: number,
+	height: number,
+};
+
+export type BrowserPictureData = {
+	data: string,
+	/**  In pixels of the picture. */
+	width: number,
+	height: number,
+};
+
+/**
+ *  The outcome of a command. What the page itself says is only ever in `page`,
+ *  `element` and `content`: text of a website, which may be written to mislead an
+ *  agent, and never words of qcc.
+ */
+export type BrowserReport = {
+	/**  What happened, in qcc's words. */
+	message: string,
+	/**  The page as the command left it. Absent when the thread has none open. */
+	page?: BrowserPage | null,
+	/**  The element acted on, as the page names it: `button "New invoice"`. */
+	element?: string | null,
+	/**  A snapshot, the console or the result of an eval. */
+	content?: string | null,
+	picture?: BrowserPicture | null,
+};
+
+export type BrowserRequestNotification = {
+	request: number,
+	thread_id: ThreadId,
+	command: BrowserCommand,
+	/**  How long the daemon waits for the answer. */
+	timeout_ms: number,
+	/**
+	 *  The thread's agent is in a turn, whose end [`BROWSER_DONE`] will tell. A command
+	 *  from elsewhere has no such end.
+	 */
+	in_turn: boolean,
+};
+
+export type BrowserRunParams = {
+	thread_id: ThreadId,
+	command: BrowserCommand,
+	/**  Absent: [`BROWSER_TIMEOUT_MS`]. */
+	timeout_ms?: number | null,
+};
+
+/**  The sizes of the browser's own menu. */
+export type BrowserSize = 
+/**  As wide as the panel it stands in. */
+"fit" | "desktop" | "tablet" | "phone";
+
+export type BrowserWait = 
+/**  The page has finished loading. */
+{ for: "load" } | 
+/**  The page shows this text. */
+{ for: "text"; text: string } | 
+/**  The page no longer shows this text. */
+{ for: "gone"; text: string } | 
+/**  Something visible matches this CSS selector. */
+{ for: "selector"; selector: string };
+
 /**  How a file differs from what an environment started from. */
 export type ChangeKind = "added" | "modified" | "deleted" | 
 /**  New and not yet known to version control. */
@@ -3273,6 +3396,9 @@ export type Methods = {
 	"desktop.get": { params: DesktopGetParams; result: DesktopResult },
 	"desktop.set": { params: DesktopSetParams; result: DesktopResult },
 	"desktop.publish": { params: DesktopPublishParams; result: Empty },
+	"browser.host": { params: Empty; result: Empty },
+	"browser.run": { params: BrowserRunParams; result: BrowserReport },
+	"browser.answer": { params: BrowserAnswerParams; result: Empty },
 	"command.list": { params: Empty; result: CommandListResult },
 	"command.run": { params: CommandRunParams; result: CommandRunResult },
 	"ui.contributions": { params: Empty; result: UiContributionsResult },
@@ -3298,6 +3424,9 @@ export type Notifications = {
 	"secrets.updated": SecretsUpdatedNotification,
 	"mcp.auth_updated": McpAuthUpdatedNotification,
 	"desktop.updated": DesktopUpdatedNotification,
+	"browser.request": BrowserRequestNotification,
+	"browser.cancelled": BrowserCancelledNotification,
+	"browser.done": BrowserDoneNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,
 	"ui.changed": UiChangedNotification,

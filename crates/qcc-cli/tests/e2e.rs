@@ -5298,6 +5298,8 @@ mod remote {
             assert!(listed["result"]["threads"].is_array(), "{listed}");
             let refused = call(&mut socket, 2, "remote.pair").await;
             assert_eq!(refused["error"]["code"], -32601, "{refused}");
+            let refused = call(&mut socket, 3, "browser.host").await["error"]["message"].clone();
+            assert!(refused.as_str().unwrap().contains("the qcc app on this computer"));
             let mut by_header = open(&address, &[("authorization", &bearer)]).await.unwrap();
             assert_eq!(json(&mut by_header).await["auth"], "ok");
 
@@ -6327,4 +6329,194 @@ fn a_thread_is_done_without_a_server_it_left_running() {
     assert!(daemon.qcc(&["thread", "stop-task", &id, "--all"]).ok);
     assert!(!daemon.qcc(&["thread", "list"]).stdout.contains("left running"));
     daemon.stop();
+}
+
+/// A desktop app as far as the daemon can tell: it answers browser commands.
+struct FakeApp {
+    client: std::sync::Arc<qcc_client::Client>,
+    notifications: tokio::sync::mpsc::UnboundedReceiver<qcc_client::Notification>,
+}
+
+impl FakeApp {
+    async fn open(daemon: &Daemon) -> Self {
+        let (client, notifications) =
+            qcc_client::Client::connect_raw(&daemon.socket).await.unwrap();
+        client.call_raw("browser.host", serde_json::json!({})).await.unwrap();
+        Self { client, notifications }
+    }
+
+    async fn next(&mut self, method: &str) -> Value {
+        let notification = tokio::time::timeout(Duration::from_secs(30), self.notifications.recv())
+            .await
+            .unwrap_or_else(|_| panic!("no {method}"))
+            .expect("the connection stays open");
+        assert_eq!(notification.method, method, "{:?}", notification.params);
+        notification.params
+    }
+
+    async fn answer(&self, request: &Value, outcome: Value) -> Result<Value, String> {
+        let params = serde_json::json!({ "request": request["request"], "outcome": outcome });
+        self.client.call_raw("browser.answer", params).await.map_err(|error| error.to_string())
+    }
+}
+
+/// `qcc` in the background, while the test plays the app.
+fn qcc_meanwhile(daemon: &Daemon, args: &[&str]) -> tokio::task::JoinHandle<Output> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_qcc"));
+    command
+        .current_dir(&daemon.work)
+        .arg("--socket")
+        .arg(&daemon.socket)
+        .args(args)
+        .env_remove("QCC_THREAD_ID")
+        .env_remove("QCC_SOCKET");
+    tokio::task::spawn_blocking(move || {
+        let output = command.output().expect("qcc runs");
+        Output {
+            ok: output.status.success(),
+            stdout: String::from_utf8(output.stdout).unwrap(),
+            stderr: String::from_utf8(output.stderr).unwrap(),
+        }
+    })
+}
+
+fn browser_test(test: impl AsyncFnOnce(&Daemon, &str)) {
+    let dir = tempfile::tempdir().unwrap();
+    let daemon = Daemon::start(dir.path());
+    let thread = daemon.spawn("hello");
+    daemon.wait_for(&thread, "turn/completed");
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(test(&daemon, &thread));
+}
+
+#[test]
+fn an_agent_drives_the_page_through_the_app() {
+    use base64::Engine as _;
+    use serde_json::json;
+
+    browser_test(async |daemon, thread| {
+        let mut app = FakeApp::open(daemon).await;
+        let click = qcc_meanwhile(daemon, &["browser", "click", "e3", "--thread", thread]);
+        let request = app.next("browser.request").await;
+        assert_eq!(request["thread_id"], thread);
+        assert_eq!(request["in_turn"], false);
+        assert_eq!(
+            request["command"],
+            json!({ "do": "click", "element": "e3", "button": "left", "double": false, "accept": false })
+        );
+        let page = json!({
+            "address": "http://localhost:5173/", "title": "Shop", "loading": false,
+            "width": 1280, "height": 800,
+        });
+        let done = json!({
+            "outcome": "done",
+            "report": { "message": "Clicked e3.", "page": page, "element": "button \"Buy\"" },
+        });
+        app.answer(&request, done.clone()).await.unwrap();
+        let click = click.await.unwrap();
+        assert!(click.ok, "{}", click.stderr);
+        assert!(click.stdout.starts_with("Clicked e3.\n--- page "), "{}", click.stdout);
+        assert!(click.stdout.contains("\nelement: button \"Buy\"\n--- end of page "));
+        let again = app.answer(&request, done).await.unwrap_err();
+        assert!(again.contains("is not waiting for this connection"), "{again}");
+
+        let shot = qcc_meanwhile(
+            daemon,
+            &["browser", "screenshot", "-o", "shot.png", "--json", "--thread", thread],
+        );
+        let request = app.next("browser.request").await;
+        let data = base64::engine::general_purpose::STANDARD.encode(b"a picture");
+        let done = json!({
+            "outcome": "done",
+            "report": { "message": "Took a picture.", "page": page },
+            "picture": { "data": data, "width": 1280, "height": 800 },
+        });
+        app.answer(&request, done).await.unwrap();
+        let shot = shot.await.unwrap();
+        assert!(shot.ok, "{}", shot.stderr);
+        let kept = shot.json()["picture"]["path"].as_str().unwrap().to_owned();
+        assert_eq!(std::fs::read(&kept).unwrap(), b"a picture");
+        assert_eq!(std::fs::read(daemon.work.join("shot.png")).unwrap(), b"a picture");
+
+        let refused = qcc_meanwhile(daemon, &["browser", "back", "--thread", thread]);
+        let request = app.next("browser.request").await;
+        let failed = json!({ "outcome": "failed", "message": "the user took over the page" });
+        app.answer(&request, failed).await.unwrap();
+        let refused = refused.await.unwrap();
+        assert!(!refused.ok);
+        assert!(refused.stderr.contains("the user took over the page"), "{}", refused.stderr);
+    });
+}
+
+#[test]
+fn a_browser_command_without_an_app_or_an_answer_fails_with_the_reason() {
+    use serde_json::json;
+
+    browser_test(async |daemon, thread| {
+        let status = ["browser", "status", "--thread", thread];
+        let closed = qcc_meanwhile(daemon, &status).await.unwrap();
+        assert!(!closed.ok);
+        assert!(closed.stderr.contains("the qcc app is not open"), "{}", closed.stderr);
+
+        let mut app = FakeApp::open(daemon).await;
+        let late =
+            qcc_meanwhile(daemon, &["browser", "status", "--timeout", "1", "--thread", thread]);
+        let request = app.next("browser.request").await;
+        assert_eq!(app.next("browser.cancelled").await["request"], request["request"]);
+        let late = late.await.unwrap();
+        assert!(late.stderr.contains("did not finish the command in 1 s"), "{}", late.stderr);
+
+        // Another connection cannot speak for the app.
+        let waiting = qcc_meanwhile(daemon, &status);
+        let request = app.next("browser.request").await;
+        let mut second = FakeApp::open(daemon).await;
+        let done = json!({ "outcome": "done", "report": { "message": "Fake." } });
+        let foreign = second.answer(&request, done.clone()).await.unwrap_err();
+        assert!(foreign.contains("is not waiting for this connection"), "{foreign}");
+
+        // Closing the app ends what it was asked; the one still open is asked next.
+        let asked_of_second = qcc_meanwhile(daemon, &status);
+        second.next("browser.request").await;
+        drop(second);
+        let ended = asked_of_second.await.unwrap();
+        assert!(ended.stderr.contains("the qcc app was closed"), "{}", ended.stderr);
+        app.answer(&request, done.clone()).await.unwrap();
+        assert!(waiting.await.unwrap().stdout.starts_with("Fake."));
+        let next = qcc_meanwhile(daemon, &status);
+        let request = app.next("browser.request").await;
+        app.answer(&request, done).await.unwrap();
+        assert!(next.await.unwrap().ok);
+    });
+}
+
+#[test]
+fn the_app_hears_when_the_caller_leaves_and_when_the_turn_ends() {
+    use serde_json::json;
+
+    browser_test(async |daemon, thread| {
+        let mut app = FakeApp::open(daemon).await;
+        let caller = qcc_client::Client::connect(&daemon.socket).await.unwrap();
+        let params = json!({ "thread_id": thread, "command": { "do": "snapshot" } });
+        let left = tokio::time::timeout(
+            Duration::from_millis(300),
+            caller.call_raw("browser.run", params.clone()),
+        );
+        assert!(left.await.is_err(), "nobody answered");
+        drop(caller);
+        let request = app.next("browser.request").await;
+        assert_eq!(app.next("browser.cancelled").await["request"], request["request"]);
+
+        let running = daemon.spawn(&format!("/slow {}", "word ".repeat(60)));
+        let snapshot = qcc_meanwhile(daemon, &["browser", "snapshot", "--thread", &running]);
+        let request = app.next("browser.request").await;
+        assert_eq!(request["in_turn"], true);
+        let done = json!({ "outcome": "done", "report": { "message": "Empty." } });
+        app.answer(&request, done).await.unwrap();
+        assert!(snapshot.await.unwrap().ok);
+        assert_eq!(app.next("browser.done").await["thread_id"], running.as_str());
+    });
 }

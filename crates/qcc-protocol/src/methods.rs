@@ -13,20 +13,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Method;
+pub use crate::browser::*;
 pub use crate::desktop::{DesktopCatalog, DesktopSettings};
-
-macro_rules! method {
-    ($(#[$doc:meta])* $ty:ident, $name:literal, $params:ty => $result:ty) => {
-        $(#[$doc])*
-        pub struct $ty;
-
-        impl Method for $ty {
-            const NAME: &'static str = $name;
-            type Params = $params;
-            type Result = $result;
-        }
-    };
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Empty {}

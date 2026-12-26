@@ -121,6 +121,9 @@ fn generate() -> String {
         .method::<DesktopGet>()
         .method::<DesktopSet>()
         .method::<DesktopPublish>()
+        .method::<BrowserHost>()
+        .method::<BrowserRun>()
+        .method::<BrowserAnswer>()
         .method::<CommandList>()
         .method::<CommandRun>()
         .method::<UiContributions>()
@@ -144,6 +147,9 @@ fn generate() -> String {
         .register::<SecretsUpdatedNotification>()
         .register::<McpAuthUpdatedNotification>()
         .register::<DesktopUpdatedNotification>()
+        .register::<BrowserRequestNotification>()
+        .register::<BrowserCancelledNotification>()
+        .register::<BrowserDoneNotification>()
         .register::<PluginsUpdatedNotification>()
         .register::<LimitsUpdatedNotification>()
         .register::<UiChangedNotification>()
@@ -173,6 +179,9 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{MCP_AUTH_UPDATED}\": McpAuthUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{BROWSER_REQUEST}\": BrowserRequestNotification,\n"));
+    out.push_str(&format!("\t\"{BROWSER_CANCELLED}\": BrowserCancelledNotification,\n"));
+    out.push_str(&format!("\t\"{BROWSER_DONE}\": BrowserDoneNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{UI_CHANGED}\": UiChangedNotification,\n"));
