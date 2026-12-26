@@ -6,24 +6,22 @@ import { useCallback, useEffect, useState } from "react";
 
 import { type SiteAnswer, type SitePermission, type SiteQuestion, browser } from "../../api/browser";
 import type { Thread } from "../../api/protocol.gen";
-import { profileOf, siteName } from "../../state/browser";
-import { folderOf, rootOf } from "../../state/selectors";
+import { EACH_PROJECT, projectKey, siteName } from "../../state/browser";
+import { profileName, projectName } from "../../state/browserProfiles";
 import { store, useApp } from "../../state/store";
 import type { ThreadContext } from "../../ui/registry";
-import { baseName, errorMessage } from "../../util/format";
+import { openSettings } from "../settings/tabs";
+import { errorMessage } from "../../util/format";
 import { useAgentName } from "./AgentOverlay";
 import { agentOf, usePages } from "./pages";
+import { BROWSER_SETTINGS, useProfile } from "./profiles";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 
-/** The project, or the folder, whose threads share cookies and what is always allowed. */
-function useProfileName(thread: Thread): string {
-  return useApp((state) => {
-    const root = rootOf(thread, state.threads);
-    const project = state.projects.find((each) => each.id === root.project);
-    return project?.name ?? baseName(folderOf(root));
-  });
+/** The project, or the folder, whose threads share what is always allowed. */
+function useProjectName(thread: Thread): string {
+  return useApp((state) => projectName(state.projects, projectKey(thread, state.threads)));
 }
 
 const TITLES: Record<SiteQuestion["reason"], (agent: string, site: string) => string> = {
@@ -40,7 +38,9 @@ export function SiteQuestionCard({ thread }: ThreadContext) {
 
 function Question({ thread, question }: { thread: Thread; question: SiteQuestion }) {
   const agent = useAgentName(thread.id);
-  const profile = useProfileName(thread);
+  const project = useProjectName(thread);
+  const own = usePages((state) => (question.profile === EACH_PROJECT ? null : profileName(state.profiles, question.profile)));
+  const cookies = own ? `The profile ${own}` : "This project's browser";
   const [sent, setSent] = useState(false);
   const site = siteName(question.site);
   const answer = (given: SiteAnswer) => {
@@ -60,8 +60,8 @@ function Question({ thread, question }: { thread: Thread; question: SiteQuestion
         <ItemDescription className="line-clamp-none">
           {question.reason === "led" && question.from && <>A page of {question.from} goes on there. </>}
           {question.cookies
-            ? "This project's browser keeps cookies of this site: if you are signed in there, the agent would act as you."
-            : "This project's browser has no cookies of this site: the agent would come as a visitor who is not signed in."}
+            ? `${cookies} keeps cookies of this site: if you are signed in there, the agent would act as you.`
+            : `${cookies} has no cookies of this site: the agent would come as a visitor who is not signed in.`}
         </ItemDescription>
       </ItemContent>
       <ItemActions className="basis-full flex-wrap pl-6.5">
@@ -69,7 +69,10 @@ function Question({ thread, question }: { thread: Thread; question: SiteQuestion
           Allow in this thread
         </Button>
         <Button type="button" size="sm" variant="outline" disabled={sent} className="min-w-0 max-w-full" onClick={() => answer("always")}>
-          <span className="truncate">Always in {profile}</span>
+          <span className="truncate">
+            Always in {project}
+            {own && ` with ${own}`}
+          </span>
         </Button>
         <Button type="button" size="sm" variant="ghost" disabled={sent} onClick={() => answer("deny")}>
           Deny
@@ -81,15 +84,16 @@ function Question({ thread, question }: { thread: Thread; question: SiteQuestion
 
 export function AllowedSites({ thread, close }: { thread: Thread; close: () => void }) {
   const [sites, setSites] = useState<readonly SitePermission[] | null>(null);
-  const profile = useApp((state) => profileOf(thread, state.threads));
-  const name = useProfileName(thread);
+  const project = useApp((state) => projectKey(thread, state.threads));
+  const name = useProjectName(thread);
+  const { name: profile, own } = useProfile(thread);
   const read = useCallback(
-    () => browser.sites(thread.id, profile).then(setSites, (error: unknown) => store().showError(errorMessage(error))),
-    [thread.id, profile],
+    () => browser.sites(thread.id, project).then(setSites, (error: unknown) => store().showError(errorMessage(error))),
+    [thread.id, project, profile],
   );
   useEffect(() => void read(), [read]);
   const remove = (site: SitePermission) =>
-    void browser.revokeSite(thread.id, profile, site).then(read, (error: unknown) => store().showError(errorMessage(error)));
+    void browser.revokeSite(thread.id, project, site).then(read, (error: unknown) => store().showError(errorMessage(error)));
   return (
     <Dialog open onOpenChange={(open) => !open && close()}>
       <DialogContent>
@@ -97,7 +101,7 @@ export function AllowedSites({ thread, close }: { thread: Thread; close: () => v
           <DialogTitle>Sites agents may use</DialogTitle>
           <DialogDescription>
             Pages of this computer are always allowed. For any other site an agent asks first, and may then read it and act on it with
-            your sign-ins in this project's browser.
+            your sign-ins in {own ? `the profile ${profile}, which this thread's page has now` : "this project's browser"}.
           </DialogDescription>
         </DialogHeader>
         {sites?.length === 0 && <p className="text-sm text-muted-foreground">None allowed yet.</p>}
@@ -107,7 +111,7 @@ export function AllowedSites({ thread, close }: { thread: Thread; close: () => v
               <li key={`${each.scope} ${each.site}`} className="flex items-center gap-2 border-b px-3 py-1.5 text-sm last:border-b-0">
                 <span className="min-w-0 flex-1 wrap-anywhere">{siteName(each.site)}</span>
                 <span className="max-w-1/2 flex-none truncate text-xs text-muted-foreground">
-                  {each.scope === "always" ? `Always in ${name}` : "In this thread, until qcc closes"}
+                  {each.scope === "always" ? `Always in ${name}${own ? ` with ${profile}` : ""}` : "In this thread, until qcc closes"}
                 </span>
                 <Button variant="ghost" size="icon-xs" title={`Stop allowing ${siteName(each.site)}`} onClick={() => remove(each)}>
                   <XIcon />
@@ -116,6 +120,16 @@ export function AllowedSites({ thread, close }: { thread: Thread; close: () => v
             ))}
           </ul>
         )}
+        <Button
+          variant="link"
+          className="h-auto justify-self-start p-0"
+          onClick={() => {
+            close();
+            openSettings(BROWSER_SETTINGS);
+          }}
+        >
+          All profiles and projects are in Settings
+        </Button>
       </DialogContent>
     </Dialog>
   );

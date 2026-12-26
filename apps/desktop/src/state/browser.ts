@@ -1,13 +1,25 @@
 // The in-app browser as the window keeps it: one page per thread, how large it is drawn, which
 // pages stay loaded, and what the address field makes of what was typed.
 
-import { isLoopbackHost, toAddress } from "../../electron/shared.mjs";
-import type { ColorScheme } from "../../electron/bridge.cjs";
+import { EACH_PROJECT, isLoopbackHost, toAddress } from "../../electron/shared.mjs";
+import type { BrowserProfiles, ColorScheme, LinkRule } from "../../electron/bridge.cjs";
 import type { Thread } from "../api/protocol.gen";
 import { folderOf, rootOf } from "./selectors";
 import type { Timeline } from "./timeline";
 
-export { toAddress };
+export { EACH_PROJECT, toAddress };
+export { chosenProfile, cookieJar } from "../../electron/shared.mjs";
+
+/** Until the main process has said what there is. */
+export const NO_PROFILES: BrowserProfiles = {
+  named: [],
+  default: EACH_PROJECT,
+  projects: {},
+  threads: {},
+  agents: true,
+  links: "local",
+  size: "desktop",
+};
 
 /** `fit`: as wide as there is room. The others have a width of their own and are scaled down to it. */
 export type PageSize = "fit" | "desktop" | "tablet" | "phone";
@@ -22,7 +34,8 @@ export const PAGE_SIZES: readonly { id: PageSize; title: string; width: number |
 /** What a restart brings back. */
 export type SavedPage = {
   url: string;
-  size: PageSize;
+  /** Null until one is chosen: the size the settings name. */
+  chosenSize: PageSize | null;
   /** The size while the page fills the thread's view. */
   expandedSize: PageSize;
   scheme: ColorScheme;
@@ -30,7 +43,7 @@ export type SavedPage = {
 
 export type SavedPages = Readonly<Record<string, SavedPage>>;
 
-export const NEW_PAGE: SavedPage = { url: "", size: "desktop", expandedSize: "fit", scheme: "system" };
+export const NEW_PAGE: SavedPage = { url: "", chosenSize: null, expandedSize: "fit", scheme: "system" };
 
 const isSize = (value: unknown): value is PageSize => PAGE_SIZES.some((size) => size.id === value);
 
@@ -40,10 +53,12 @@ export function parsePages(value: unknown): SavedPages {
   const pages: Record<string, SavedPage> = {};
   for (const [thread, entry] of Object.entries(value as Record<string, unknown>)) {
     if (!entry || typeof entry !== "object") continue;
-    const { url, size, expandedSize, scheme } = entry as Record<string, unknown>;
+    const { url, chosenSize, size, expandedSize, scheme } = entry as Record<string, unknown>;
+    // Kept as `size` before it could be set for all: then `desktop` was what nobody had chosen.
+    const chosen = chosenSize === undefined && size !== "desktop" ? size : chosenSize;
     pages[thread] = {
       url: typeof url === "string" && toAddress(url) === url ? url : "",
-      size: isSize(size) ? size : NEW_PAGE.size,
+      chosenSize: isSize(chosen) ? chosen : null,
       expandedSize: isSize(expandedSize) ? expandedSize : NEW_PAGE.expandedSize,
       scheme: scheme === "light" || scheme === "dark" ? scheme : "system",
     };
@@ -53,6 +68,11 @@ export function parsePages(value: unknown): SavedPages {
 
 export function isLoopback(url: string): boolean {
   return /^https?:\/\//i.test(url) && URL.canParse(url) && isLoopbackHost(new URL(url).hostname);
+}
+
+/** Whether a click on a link of a thread opens it beside the thread. */
+export function opensBeside(url: string, rule: LinkRule): boolean {
+  return rule === "all" ? /^https?:\/\//i.test(url) && URL.canParse(url) : rule === "local" && isLoopback(url);
 }
 
 /** As the address field shows it while nobody types there. */
@@ -71,8 +91,8 @@ export function hostOf(url: string): string {
   return URL.canParse(url) ? new URL(url).host : url;
 }
 
-/** Cookies are shared by the threads one sees together in the sidebar, and by no others. */
-export function profileOf(thread: Thread, threads: Readonly<Record<string, Thread>>): string {
+/** Without a profile of its own, a page shares cookies with the threads one sees together in the sidebar, and no others. */
+export function projectKey(thread: Thread, threads: Readonly<Record<string, Thread>>): string {
   const root = rootOf(thread, threads);
   return root.project ?? `folder:${folderOf(root)}`;
 }

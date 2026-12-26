@@ -37,10 +37,11 @@ import { copyText } from "../../util/clipboard";
 import { errorMessage, plural } from "../../util/format";
 import { takePicture } from "./capture";
 import { AllowedSites } from "./SiteQuestion";
+import { ProfileTag, useProfile } from "./profiles";
 import { ADDRESS_FIELD, DEV_TOOLS_KEY, FIND_KEY, focusPage, useBrowserKeys } from "./keys";
 import {
   BROWSER_BLOCK,
-  clearProfile,
+  clearData,
   fittedIn,
   hasView,
   leavePlace,
@@ -206,8 +207,8 @@ function Bar({ thread, page, url }: { thread: Thread; page: PageState | undefine
                 }
               >
                 <MonitorIcon className={WIDE_ONLY} />
-                <span className={WIDE_ONLY}>{label}</span>
-                <span className="@min-[481px]/browser:hidden">{label.split(" · ")[0]}</span>
+                <span className="@max-[640px]/browser:hidden">{label}</span>
+                <span className="@min-[641px]/browser:hidden">{label.split(" · ")[0]}</span>
                 <ChevronDownIcon className={WIDE_ONLY} />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-44">
@@ -298,6 +299,9 @@ function Address({ thread, url, children }: { thread: Thread; url: string; child
       }}
     >
       <InputGroup className="h-7 bg-background">
+        <InputGroupAddon align="inline-start" className="min-w-0 py-0 pl-1.5">
+          <ProfileTag thread={thread} />
+        </InputGroupAddon>
         <InputGroupInput
           {...{ [ADDRESS_FIELD]: thread.id }}
           aria-label="Address"
@@ -361,6 +365,7 @@ function PageMenu(props: {
 }) {
   const { thread, page, url, size, expanded, problems } = props;
   const scheme = usePages((state) => savedPage(state, thread.id).scheme);
+  const { name, own } = useProfile(thread);
   const viewed = hasView(page);
   const chosen = PAGE_SIZES.find((each) => each.id === size)!;
   const value = "ml-auto pl-4 text-xs text-muted-foreground";
@@ -421,7 +426,7 @@ function PageMenu(props: {
           <ShieldCheckIcon /> Sites agents may use
         </DropdownMenuItem>
         <DropdownMenuItem onClick={() => ui.showDialog(({ close }) => <ClearData thread={thread} close={close} />)}>
-          <EraserIcon /> Clear this project's browser data
+          <EraserIcon /> {own ? `Clear the browser data of ${name}` : "Clear this project's browser data"}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
@@ -429,13 +434,15 @@ function PageMenu(props: {
 }
 
 function ClearData({ thread, close }: { thread: Thread; close: () => void }) {
+  const { name, own } = useProfile(thread);
   return (
     <AlertDialog open onOpenChange={(open) => !open && close()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Clear this project's browser data?</AlertDialogTitle>
+          <AlertDialogTitle>{own ? `Clear the browser data of ${name}?` : "Clear this project's browser data?"}</AlertDialogTitle>
           <AlertDialogDescription>
-            Its pages lose their cookies, sign-ins and stored data in qcc's browser. Your system browser is not touched.
+            {own ? "In every project, pages with this profile" : "Its pages"} lose their cookies, sign-ins and stored data in qcc's browser.
+            Your system browser is not touched.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -443,7 +450,7 @@ function ClearData({ thread, close }: { thread: Thread; close: () => void }) {
           <AlertDialogAction
             variant="destructive"
             onClick={() => {
-              clearProfile(thread);
+              clearData(thread);
               close();
             }}
           >

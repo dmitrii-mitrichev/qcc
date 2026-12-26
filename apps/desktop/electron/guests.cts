@@ -25,6 +25,8 @@ const MAX_PROBLEM_TEXT = 1000;
 /** A page may be stuck in a loop of its own, and then it answers nothing. */
 const ANSWER_MS = 3000;
 const SERVER_CHECK_MS = 1000;
+/** For the window to let go of a page. */
+const LEAVE_MS = 2000;
 /** Changes of a page's state come in bursts. */
 const TELL_AFTER_MS = 30;
 /** Our questions to a page run in a world its scripts do not see. */
@@ -451,6 +453,12 @@ export class Guests {
     return null;
   }
 
+  /** The page of a thread, but only one with these cookies: it may be on its way out for another. */
+  at(thread: string, jar: string): Guest | null {
+    const guest = this.find(thread);
+    return guest && guest.contents.session === this.session(jar) ? guest : null;
+  }
+
   /** The page of a thread, if it is loaded. */
   of(thread: string): Guest {
     const guest = this.find(thread);
@@ -459,8 +467,8 @@ export class Guests {
   }
 
   /** `site` is an origin. What only goes over TLS counts too: the site sends who comes there. */
-  async hasCookies(profile: string, site: string): Promise<boolean> {
-    const { cookies } = session.fromPartition(this.prepare(profile));
+  async hasCookies(jar: string, site: string): Promise<boolean> {
+    const { cookies } = this.session(jar);
     return (await cookies.get({ url: site.replace(/^http:/, "https:") })).length > 0 || (await cookies.get({ url: site })).length > 0;
   }
 
@@ -497,9 +505,14 @@ export class Guests {
     contents?.hostWebContents?.setBackgroundThrottling(this.drawn.size === 0);
   }
 
-  /** Sets up the profile's session before a page of it is made. */
-  prepare(profile: string): string {
-    const partition = browserPartition(profile);
+  /** The session with the cookies of `jar` (`cookieJar` in `shared.mts`). */
+  session(jar: string): Session {
+    return session.fromPartition(this.prepare(jar));
+  }
+
+  /** Sets up the session before a page of it is made. */
+  prepare(jar: string): string {
+    const partition = browserPartition(jar);
     if (this.prepared.has(partition)) return partition;
     this.restrict(session.fromPartition(partition));
     this.prepared.add(partition);
@@ -545,11 +558,32 @@ export class Guests {
     this.shortcuts = shortcuts;
   }
 
-  async clear(profile: string): Promise<void> {
-    const partition = this.prepare(profile);
-    const pages = session.fromPartition(partition);
+  async clear(jar: string): Promise<void> {
+    const pages = this.session(jar);
     await Promise.all([pages.clearStorageData(), pages.clearCache(), pages.clearAuthCache()]);
-    for (const { contents } of this.guests.values()) if (contents.session === pages) contents.reload();
+    this.reload(jar, () => true);
+  }
+
+  /** Loads the pages anew that `which` says of their hosts, once their cookies are others. */
+  reload(jar: string, which: (host: string) => boolean): void {
+    const pages = this.session(jar);
+    for (const { contents } of this.guests.values()) {
+      const url = contents.session === pages ? contents.getURL() : "";
+      if (URL.canParse(url) && which(new URL(url).hostname)) contents.reload();
+    }
+  }
+
+  /**
+   * Erases a jar for good. The window lets its pages go by itself; one that stays is closed, as it
+   * would write into what is being erased.
+   */
+  async erase(jar: string): Promise<void> {
+    const pages = this.session(jar);
+    const open = () => [...this.guests.values()].filter(({ contents }) => contents.session === pages);
+    for (let waited = 0; open().length > 0 && waited < LEAVE_MS; waited += 50) await new Promise((done) => setTimeout(done, 50));
+    for (const { contents } of open()) contents.close();
+    await Promise.all([pages.clearStorageData(), pages.clearCache(), pages.clearAuthCache()]);
+    await pages.cookies.flushStore();
   }
 }
 
@@ -577,7 +611,7 @@ function box(value: unknown): Box | null {
 export function browserCommands(guests: Guests, agents: Agents, window: () => WebContents | undefined): Record<string, (args: Args) => unknown> {
   const page = (args: Args) => guests.of(text(args, "thread"));
   return {
-    browser_prepare: (args) => guests.prepare(text(args, "profile")),
+    browser_prepare: (args) => guests.prepare(text(args, "jar")),
     browser_bind: (args) => guests.bind(window(), text(args, "thread"), number(args, "contents")),
     browser_load: (args) => {
       const url = text(args, "url");
@@ -621,7 +655,7 @@ export function browserCommands(guests: Guests, agents: Agents, window: () => We
     },
     browser_capture: (args) => page(args).capture(box(args.box)),
     browser_clear_problems: (args) => page(args).clearProblems(),
-    browser_clear: (args) => guests.clear(text(args, "profile")),
+    browser_clear: (args) => guests.clear(text(args, "jar")),
     browser_shortcuts: (args) => {
       const { shortcuts } = args;
       if (!Array.isArray(shortcuts) || !shortcuts.every((each) => typeof each === "string")) throw "no list of shortcuts";

@@ -19,7 +19,8 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, isAbsolute, join } from "node:path";
 
 import { Agents } from "./agent.cjs";
-import type { Reply, SitePermission, WindowRequest } from "./bridge.cjs";
+import type { Reply, WindowRequest } from "./bridge.cjs";
+import { closedText, profileCommands } from "./browser.cjs";
 import type { Request as BrowserRequest } from "./commands.cjs";
 import { Daemon } from "./daemon.cjs";
 import { detectEditor, openInEditor, openWithDefaultApp } from "./editor.cjs";
@@ -39,7 +40,9 @@ import {
   mayFrameNavigate,
   PLUGIN_SCHEME,
 } from "./policy.cjs";
+import { Profiles } from "./profiles.cjs";
 import { latestRelease } from "./releases.cjs";
+import { cookieJar } from "./shared.mjs";
 import { tauriStorage } from "./tauriStorage.cjs";
 
 /** The window's app id on Wayland and class on X11: `StartupWMClass` of the menu entries. */
@@ -127,12 +130,26 @@ function askWindow(request: WindowRequest): Promise<unknown> {
   });
 }
 
+/** Of a removed profile: Electron keeps a partition in a folder of its name. */
+function folderOf(partition: string): string | null {
+  const [, name] = /^persist:(qcc-browser-x-[0-9a-f]{32})$/.exec(partition) ?? [];
+  return name ? join(app.getPath("userData"), "Partitions", name) : null;
+}
+
 function makeAgents(): Agents {
   const permissions = new Permissions(join(app.getPath("userData"), "browser-permissions.json"));
-  const made = new Agents({
-    page: (thread) => guests.find(thread),
+  const profiles: Profiles = new Profiles(join(app.getPath("userData"), "browser-profiles.json"), () => {
+    // The agents first: none may go on with cookies the user has just taken away.
+    made.profilesChanged();
+    send("browser-profiles", profiles.all);
+  });
+  profiles.sweep(folderOf);
+  const made: Agents = new Agents({
+    profileOf: (thread, project) => profiles.of(thread, project),
+    closed: (profile) => closedText(profiles, profile),
+    page: ({ thread, project, profile }) => guests.at(thread, cookieJar(profile, project)),
     permissions,
-    hasCookies: (profile, site) => guests.hasCookies(profile, site),
+    hasCookies: ({ project, profile }, site) => guests.hasCookies(cookieJar(profile, project), site),
     ask: askWindow,
     tell: (agent) => send("browser-agent", agent),
     answer: (request, outcome) => {
@@ -140,16 +157,12 @@ function makeAgents(): Agents {
       daemon.call("browser.answer", { request, outcome }).catch(() => {});
     },
   });
-  Object.assign(commands, browserCommands(guests, made, () => window?.webContents), {
+  const computer = { platform: process.platform, env: process.env };
+  Object.assign(commands, browserCommands(guests, made, () => window?.webContents), profileCommands(profiles, permissions, guests, computer), {
     browser_answered: (args: Args) => {
       const waiting = typeof args.id === "number" ? asked.get(args.id) : undefined;
       if (typeof args.error === "string") waiting?.fail(args.error);
       else waiting?.done(args.value);
-    },
-    browser_sites: (args: Args) => permissions.list(text(args, "thread"), text(args, "profile")),
-    browser_revoke_site: (args: Args) => {
-      const scope: SitePermission["scope"] = args.scope === "always" ? "always" : "thread";
-      permissions.revoke(text(args, "thread"), text(args, "profile"), { site: text(args, "site"), scope });
     },
   });
   return made;

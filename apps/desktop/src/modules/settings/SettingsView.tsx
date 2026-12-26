@@ -29,6 +29,7 @@ import { store, useApp } from "../../state/store";
 import { formatScale } from "../../state/scale";
 import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
+import { Group, Setting } from "./parts";
 import { RecordsSettingField } from "./RecordsSettingField";
 import { SecretSettingField } from "./SecretSettingField";
 import {
@@ -64,27 +65,6 @@ import {
   useSettingsTab,
 } from "./tabs";
 import { type ScaleSetting, timelineText, zoom } from "./scales";
-
-function Setting(props: { title: string; hint: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b py-4 last:border-b-0">
-      <div className="min-w-60 flex-1">
-        <h4 className="text-sm font-semibold">{props.title}</h4>
-        <p className="text-[13px] text-muted-foreground">{props.hint}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">{props.children}</div>
-    </section>
-  );
-}
-
-function Group(props: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col">
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{props.title}</h3>
-      {props.children}
-    </section>
-  );
-}
 
 function Pane(props: { title: string; hint?: string; children: React.ReactNode }) {
   return (

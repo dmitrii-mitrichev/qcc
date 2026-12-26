@@ -10,6 +10,7 @@ const EVENTS: readonly EventName[] = [
   "browser-key",
   "browser-agent",
   "browser-ask",
+  "browser-profiles",
 ];
 
 const bridge: DesktopBridge = {

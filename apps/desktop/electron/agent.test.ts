@@ -8,9 +8,11 @@ import { type AgentPage, type Holder, Agents } from "./agent.cjs";
 import type { PageAgent, PageFailure } from "./bridge.cjs";
 import type { Command, Outcome } from "./commands.cjs";
 import { Permissions } from "./permissions.cjs";
+import { EACH_PROJECT } from "./shared.mjs";
 
 const HOME = "http://localhost:5173/";
 const OUTSIDE = "https://gitlab.com/";
+const at = (thread: string, project: string, profile = EACH_PROJECT) => ({ thread, project, profile });
 
 /** Stands for a guest: a held page goes only where its holder lets it. */
 class FakePage implements AgentPage {
@@ -68,22 +70,29 @@ let agents: Agents;
 let permissions: Permissions;
 let state: PageAgent | null;
 let cookies: boolean;
+let profile: string;
+/** By profile, or for all of them under "". */
+let closed: Record<string, string>;
+/** The profile the page was made with. */
+let made: string;
 const answers = new Map<number, Outcome>();
 let last = 0;
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "qcc-agent-"));
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
-  [page, known, state, cookies] = [null, "", null, false];
+  [page, known, state, cookies, profile, closed, made] = [null, "", null, false, EACH_PROJECT, {}, ""];
   answers.clear();
   permissions = new Permissions(join(dir, "sites.json"));
   agents = new Agents({
-    page: () => page,
+    profileOf: () => profile,
+    closed: (of) => closed[""] ?? closed[of] ?? null,
+    page: (place) => (made === place.profile ? page : null),
     permissions,
     hasCookies: () => Promise.resolve(cookies),
     ask: (request) => {
-      if (request.ask === "page") return Promise.resolve({ profile: "p1", url: page?.url() ?? known, loaded: page !== null });
-      if (request.ask === "make") page ??= new FakePage();
+      if (request.ask === "page") return Promise.resolve({ project: "p1", url: page?.url() ?? known, loaded: page !== null && made === profile });
+      if (request.ask === "make" && (page === null || made !== profile)) [page, made] = [new FakePage(), profile];
       if (request.ask === "picture") return Promise.resolve({ mime: "image/png", data: "AAAA", width: 8, height: 6 });
       return Promise.resolve(null);
     },
@@ -132,7 +141,7 @@ describe("sites", () => {
     expect(said(request)).toBe("Opened the page.");
     expect(page!.url()).toBe(OUTSIDE);
     expect(state!.question).toBeNull();
-    expect(new Permissions(join(dir, "sites.json")).allows("t1", "p1", OUTSIDE)).toBe(false);
+    expect(new Permissions(join(dir, "sites.json")).allows(at("t1", "p1"), OUTSIDE)).toBe(false);
   });
 
   it("does not ask twice in a turn what was refused", async () => {
@@ -171,7 +180,7 @@ describe("sites", () => {
     expect(state!.question).not.toBeNull();
     reply("always");
     expect(await run(open(OUTSIDE))).toBe("Opened the page.");
-    expect(permissions.list("t9", "p1")).toEqual([{ site: "https://gitlab.com", scope: "always" }]);
+    expect(permissions.list(at("t9", "p1"))).toEqual([{ site: "https://gitlab.com", scope: "always" }]);
   });
 
   it("reads nothing of a site the user went to on their own", async () => {
@@ -190,9 +199,9 @@ describe("sites", () => {
   });
 
   it("asks again once a permission is taken back", async () => {
-    permissions.allow("t1", "p1", "https://gitlab.com", "always");
+    permissions.allow(at("t1", "p1"), "https://gitlab.com", "always");
     expect(await run(open(OUTSIDE))).toBe("Opened the page.");
-    permissions.revoke("t1", "p1", { site: "https://gitlab.com", scope: "always" });
+    permissions.revoke(at("t1", "p1"), { site: "https://gitlab.com", scope: "always" });
     send({ do: "console" });
     await pass();
     expect(state!.question).toMatchObject({ site: "https://gitlab.com", reason: "read" });
@@ -206,7 +215,7 @@ describe("sites", () => {
     expect(() => agents.answerSite("t2", id, "always")).toThrow();
     reply("deny");
     expect(() => agents.answerSite("t1", id, "always")).toThrow();
-    expect(permissions.list("t1", "p1")).toEqual([]);
+    expect(permissions.list(at("t1", "p1"))).toEqual([]);
   });
 
   it("refuses addresses that are no web pages", async () => {
@@ -288,6 +297,118 @@ describe("control", () => {
     agents.reset();
     expect(state).toMatchObject({ control: null, question: null });
     expect(agents.states()).toEqual([]);
+  });
+});
+
+describe("profiles", () => {
+  const switchTo = (to: string) => {
+    profile = to;
+    agents.profilesChanged();
+  };
+
+  it("takes the page from the agent when the user switches it", async () => {
+    await run(open(HOME));
+    page!.stuck = true;
+    const request = send({ do: "eval", code: "1" });
+    await pass();
+    const before = page!;
+    switchTo("aa");
+    await pass(0);
+    expect(said(request)).toMatch(/switched this page to another browser profile/);
+    expect(before.holder).toBeNull();
+    expect(state!.control).toBe("user");
+    expect(await run(press)).toMatch(/^the user took over/);
+    agents.handBack("t1");
+    expect(await run(press)).toBe("Pressed the key.");
+    expect(page).not.toBe(before);
+    expect(before.keys).toEqual([]);
+  });
+
+  it("stops even a command that only reads: it would be of the other page", async () => {
+    await run(open(HOME));
+    agents.takeOver("t1");
+    page!.ask = () => Promise.resolve(false);
+    const request = send({ do: "wait", until: { for: "text", text: "never" } });
+    await pass(100);
+    expect(answers.has(request)).toBe(false);
+    switchTo("aa");
+    await pass(0);
+    expect(said(request)).toMatch(/switched this page/);
+  });
+
+  it("does not take a permission of one profile for another", async () => {
+    permissions.allow(at("t1", "p1"), "https://gitlab.com", "always");
+    expect(await run(open(OUTSIDE))).toBe("Opened the page.");
+    agents.done("t1");
+    switchTo("aa");
+    send({ do: "console" });
+    await pass();
+    expect(state!.question).toMatchObject({ site: "https://gitlab.com", profile: "aa" });
+    reply("always");
+    await pass();
+    expect(permissions.list(at("t9", "p1", "aa"))).toEqual([{ site: "https://gitlab.com", scope: "always" }]);
+  });
+
+  it("drops a question that hangs, whose answer would be for other cookies", async () => {
+    const request = send(open(OUTSIDE));
+    await pass();
+    const { id } = state!.question!;
+    switchTo("aa");
+    await pass(0);
+    expect(said(request)).toMatch(/switched this page/);
+    expect(state!.question).toBeNull();
+    expect(() => agents.answerSite("t1", id, "always")).toThrow();
+    for (const each of [EACH_PROJECT, "aa"]) expect(permissions.list(at("t1", "p1", each))).toEqual([]);
+    expect(page).toBeNull();
+  });
+
+  it("asks anew in the new profile what was refused in the old one", async () => {
+    send(open(OUTSIDE));
+    await pass();
+    reply("deny");
+    await pass();
+    switchTo("aa");
+    agents.handBack("t1");
+    send(open(OUTSIDE));
+    await pass();
+    expect(state!.question).toMatchObject({ profile: "aa" });
+  });
+
+  it("refuses everything in a closed one: this computer's pages and what is always allowed too", async () => {
+    permissions.allow(at("t1", "p1", "aa"), "https://gitlab.com", "always");
+    [profile, known] = ["aa", HOME];
+    closed = { aa: "closed to agents" };
+    for (const command of [open(HOME), open(OUTSIDE), press, { do: "console" }, { do: "screenshot" }, { do: "status" }] as Command[]) {
+      expect(await run(command), command.do).toBe("closed to agents");
+    }
+    expect(page).toBeNull();
+    expect(state).toBeNull();
+  });
+
+  it("stops at once when the user closes the profile or the browser", async () => {
+    await run(open(HOME));
+    page!.stuck = true;
+    const request = send({ do: "eval", code: "1" });
+    await pass();
+    closed = { "": "turned off" };
+    agents.profilesChanged();
+    await pass(0);
+    expect(said(request)).toBe("turned off");
+    expect(page!.holder).toBeNull();
+    expect(state).toMatchObject({ control: null, question: null });
+    closed = {};
+    page!.stuck = false;
+    expect(await run(press)).toBe("Pressed the key.");
+  });
+
+  it("closes while a question hangs", async () => {
+    const request = send(open(OUTSIDE));
+    await pass();
+    closed = { [EACH_PROJECT]: "closed to agents" };
+    agents.profilesChanged();
+    await pass(0);
+    expect(said(request)).toBe("closed to agents");
+    expect(state!.question).toBeNull();
   });
 });
 

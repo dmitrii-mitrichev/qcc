@@ -3,7 +3,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { type PageAgent, type PageState, browser, pageOf } from "../../api/browser";
+import { type BrowserProfiles, type PageAgent, type PageState, browser, pageOf, profiles as profilesApi } from "../../api/browser";
 import type { Thread } from "../../api/protocol.gen";
 import {
   type Fitted,
@@ -12,10 +12,13 @@ import {
   type SavedPage,
   type SavedPages,
   NEW_PAGE,
+  NO_PROFILES,
+  chosenProfile,
+  cookieJar,
   fitPage,
   keptPages,
   parsePages,
-  profileOf,
+  projectKey,
 } from "../../state/browser";
 import { store } from "../../state/store";
 import { showThreadBlock } from "../../ui/blocks";
@@ -29,7 +32,7 @@ const SAVED = "qcc.browser-pages";
  * One element with a page in it. `first` is where it starts; later addresses go through `pageOf`.
  * `made`: for an agent, whose address the main process loads itself.
  */
-export type LoadedPage = { thread: string; key: string; partition: string; profile: string; first: string; made: boolean };
+export type LoadedPage = { thread: string; key: string; partition: string; jar: string; first: string; made: boolean };
 
 /** What is open over a page. */
 export type Tools = { picking: boolean; finding: boolean; errors: boolean };
@@ -57,9 +60,10 @@ type State = {
   agents: Readonly<Record<string, PageAgent>>;
   /** Threads whose pages are drawn though nobody sees them. */
   awake: ReadonlySet<string>;
+  profiles: BrowserProfiles;
 };
 
-let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, awake: new Set() };
+let state: State = { saved: parsePages(readJson(SAVED)), loaded: [], pages: {}, place: null, tools: {}, drawing: {}, agents: {}, awake: new Set(), profiles: NO_PROFILES };
 /** The threads whose pages were shown, the latest first. */
 let recent: readonly string[] = [];
 /** The web contents of each thread's page: news of one that was replaced is dropped. */
@@ -69,6 +73,9 @@ const loading = new Set<string>();
 const binding = new Map<string, { bound: () => void; failed: (error: unknown) => void }>();
 const watchers = new Set<() => void>();
 let counter = 0;
+/** No page is loaded before it is known with whose cookies. */
+let known: () => void;
+const profilesKnown = new Promise<void>((done) => (known = done));
 
 function set(patch: Partial<State>): void {
   if (patch.saved && patch.saved !== state.saved) saveJson(SAVED, patch.saved);
@@ -86,6 +93,7 @@ export function usePages<T>(select: (state: State) => T): T {
   return useSyncExternalStore(watch, () => select(state));
 }
 
+export const browserProfiles = (): BrowserProfiles => state.profiles;
 export const savedPage = (from: State, thread: string): SavedPage => from.saved[thread] ?? NEW_PAGE;
 export const toolsOf = (from: State, thread: string): Tools => from.tools[thread] ?? NO_TOOLS;
 
@@ -99,6 +107,16 @@ function save(thread: string, patch: Partial<SavedPage>): void {
 function without<T>(record: Readonly<Record<string, T>>, keys: ReadonlySet<string>): Readonly<Record<string, T>> {
   if (![...keys].some((key) => key in record)) return record;
   return Object.fromEntries(Object.entries(record).filter(([key]) => !keys.has(key)));
+}
+
+/** The profile the page of a thread has, or would have. */
+export function profileFor(from: State, thread: Thread, threads: Readonly<Record<string, Thread>>): string {
+  return chosenProfile(from.profiles, thread.id, projectKey(thread, threads));
+}
+
+function jarOf(thread: Thread): string {
+  const { threads } = store().getState();
+  return cookieJar(profileFor(state, thread, threads), projectKey(thread, threads));
 }
 
 /** Lets pages go; their addresses stay. */
@@ -123,14 +141,14 @@ function fail(error: unknown): void {
 }
 
 async function load(threadId: string, url: string, made = false): Promise<void> {
-  const { threads } = store().getState();
-  const thread = threads[threadId];
+  const thread = store().getState().threads[threadId];
   if (!thread || loading.has(threadId)) return;
   loading.add(threadId);
   try {
-    const profile = profileOf(thread, threads);
-    const partition = await browser.prepare(profile);
-    const page: LoadedPage = { thread: threadId, key: `page-${++counter}`, partition, profile, first: url, made };
+    await profilesKnown;
+    const jar = jarOf(thread);
+    const partition = await browser.prepare(jar);
+    const page: LoadedPage = { thread: threadId, key: `page-${++counter}`, partition, jar, first: url, made };
     contents.delete(threadId);
     set({
       loaded: [...state.loaded.filter((each) => each.thread !== threadId), page],
@@ -138,10 +156,32 @@ async function load(threadId: string, url: string, made = false): Promise<void> 
     });
     trim();
   } catch (error) {
+    // Not to be tried again by itself.
+    unload(new Set([threadId]));
     if (made) throw error;
     fail(error);
   } finally {
     loading.delete(threadId);
+  }
+  // Another profile was chosen meanwhile.
+  followProfiles();
+}
+
+/**
+ * Pages whose threads have other cookies now are made anew: an element keeps the partition it began
+ * with. The one in view goes to the address it had; the others wait until they are shown.
+ */
+function followProfiles(): void {
+  const { threads } = store().getState();
+  const old = state.loaded.filter(({ thread, jar }) => !loading.has(thread) && threads[thread] && jarOf(threads[thread]) !== jar);
+  const shown = (thread: string) => state.place?.thread === thread || state.awake.has(thread);
+  const address = (thread: string) => savedPage(state, thread).url;
+  unload(new Set(old.map(({ thread }) => thread).filter((thread) => !shown(thread) || address(thread) === "")));
+  for (const { thread } of old) {
+    if (!state.loaded.some((page) => page.thread === thread)) continue;
+    binding.get(thread)?.failed("the page has another profile now");
+    setTools(thread, { picking: false, finding: false, errors: false });
+    void load(thread, address(thread));
   }
 }
 
@@ -173,7 +213,7 @@ export function showPlace(thread: Thread, room: Room): void {
   const page = state.loaded.find((each) => each.thread === thread.id);
   const { url } = savedPage(state, thread.id);
   // A thread moved to another project gets that one's cookies.
-  if (url !== "" && page?.profile !== profileOf(thread, store().getState().threads)) void load(thread.id, url);
+  if (url !== "" && page?.jar !== jarOf(thread)) void load(thread.id, url);
   else trim();
 }
 
@@ -191,7 +231,7 @@ export function setTools(thread: string, patch: Partial<Tools>): void {
 }
 
 export function setSize(thread: string, size: PageSize, expanded: boolean): void {
-  save(thread, expanded ? { expandedSize: size } : { size });
+  save(thread, expanded ? { expandedSize: size } : { chosenSize: size });
 }
 
 export function setScheme(thread: string, scheme: SavedPage["scheme"]): void {
@@ -201,7 +241,7 @@ export function setScheme(thread: string, scheme: SavedPage["scheme"]): void {
 
 export function shownSize(from: State, thread: string, expanded: boolean): PageSize {
   const page = savedPage(from, thread);
-  return expanded ? page.expandedSize : page.size;
+  return expanded ? page.expandedSize : (page.chosenSize ?? from.profiles.size);
 }
 
 /** How the page of the thread shown stands in its place. */
@@ -258,13 +298,12 @@ export function setAgents(agents: readonly PageAgent[]): void {
 }
 
 /** The page of a thread as an agent's command finds it. */
-export function pageFor(threadId: string): { profile: string; url: string; loaded: boolean } {
+export function pageFor(threadId: string): { project: string; url: string; loaded: boolean } {
   const { threads } = store().getState();
   const thread = threads[threadId];
   if (!thread || thread.archived) throw new Error("the app does not know this thread");
-  const profile = profileOf(thread, threads);
   const page = state.loaded.find((each) => each.thread === threadId);
-  return { profile, url: savedPage(state, threadId).url, loaded: page?.profile === profile && contents.has(threadId) };
+  return { project: projectKey(thread, threads), url: savedPage(state, threadId).url, loaded: page?.jar === jarOf(thread) && contents.has(threadId) };
 }
 
 /** Resolves once the thread's page has its element: blank if it is new, for `url` to be loaded into. */
@@ -294,11 +333,13 @@ export function sleepPage(thread: string): void {
   set({ awake: new Set([...state.awake].filter((each) => each !== thread)) });
 }
 
-export function clearProfile(thread: Thread): void {
-  browser.clear(profileOf(thread, store().getState().threads)).then(
-    () => store().notify("The browser data of this project is cleared."),
-    fail,
-  );
+/** Of the profile the thread's page has. */
+export function clearData(thread: Thread): void {
+  browser.clear(jarOf(thread)).then(() => store().notify("The browser data is cleared."), fail);
+}
+
+export function chooseProfile(thread: Thread, profile: string, scope: "thread" | "project"): void {
+  profilesApi.choose(thread.id, projectKey(thread, store().getState().threads), profile, scope).catch(fail);
 }
 
 /** Pages of threads that are archived or gone go with them. */
@@ -306,7 +347,10 @@ function forgetGone(): void {
   const { threads, settings, daemon } = store().getState();
   // The threads are listed by the time the settings are there.
   if (daemon.status !== "connected" || settings === null) return;
-  const gone = new Set(Object.keys(state.saved).filter((id) => !threads[id] || threads[id].archived));
+  const isGone = (id: string) => !threads[id] || threads[id].archived;
+  const choices = Object.keys(state.profiles.threads).filter(isGone);
+  if (choices.length > 0) profilesApi.forgetThreads(choices).catch((error) => console.error("the browser's profiles:", error));
+  const gone = new Set(Object.keys(state.saved).filter(isGone));
   if (gone.size === 0) return;
   unload(gone);
   set({ saved: without(state.saved, gone) });
@@ -319,6 +363,13 @@ export function startPages(): () => void {
     set({ pages: { ...state.pages, [page.thread]: page } });
     if (/^https?:/.test(page.url)) save(page.thread, { url: page.url });
   });
+  const profilesCame = (profiles: BrowserProfiles) => {
+    set({ profiles });
+    known();
+    followProfiles();
+  };
+  const stopProfiles = profilesApi.onChange(profilesCame);
+  profilesApi.get().then(profilesCame, fail);
   let threads = store().getState().threads;
   const stopStore = store().subscribe(() => {
     const next = store().getState().threads;
@@ -328,6 +379,7 @@ export function startPages(): () => void {
   });
   return () => {
     stopPages();
+    stopProfiles();
     stopStore();
   };
 }

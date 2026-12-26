@@ -50,7 +50,9 @@ describe("what the window may do", () => {
 describe("what a page of the in-app browser may do", () => {
   it("gives every project a session of its own and knows its own sessions", () => {
     const [one, other] = [browserPartition("prj_1"), browserPartition("folder:/home/me/My Work")];
+    // The users' sign-ins are there already.
     expect(one).toBe("persist:qcc-browser-prj_1");
+    expect(other).toBe("persist:qcc-browser-x-3cdb34e031563c9ec571536ea91c975c");
     expect(other).not.toBe(browserPartition("folder:/home/me/my work"));
     for (const partition of [one, other]) expect(isBrowserPartition(partition)).toBe(true);
     for (const partition of ["", "persist:other", "qcc-browser-prj_1", "persist:qcc-browser-", "persist:qcc-browser-../x", undefined]) {

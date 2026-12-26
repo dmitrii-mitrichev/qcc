@@ -13,7 +13,8 @@ export type EventName =
   | "browser-page"
   | "browser-key"
   | "browser-agent"
-  | "browser-ask";
+  | "browser-ask"
+  | "browser-profiles";
 
 export type ColorScheme = "system" | "light" | "dark";
 
@@ -54,8 +55,39 @@ export type PageKey = {
   repeat: boolean;
 };
 
+/** What an agent may do with a profile's pages: ask about each site, or nothing at all. */
+export type AgentRule = "ask" | "never";
+
+/** Which links of a thread open beside it: those to this computer, all, or none. */
+export type LinkRule = "local" | "all" | "none";
+
 /** A profile of another browser. No paths: `profile` is an id of ours. */
 export type ImportSource = { browser: string; browserName: string; profile: string; profileName: string };
+
+/** A set of cookies with a name, which any thread may use. */
+export type BrowserProfile = {
+  id: string;
+  name: string;
+  /** Which of the window's icons and colors it has. */
+  look: number;
+  agents: AgentRule;
+  /** Null for one that began empty. */
+  imported: { from: ImportSource; sites: "all" | readonly string[]; at: string } | null;
+};
+
+/** `browser-profiles`: the profiles, who uses which, and what the user has set for the browser. */
+export type BrowserProfiles = {
+  /** Besides "Separate for each project", which is always there (`EACH_PROJECT`). */
+  named: readonly BrowserProfile[];
+  default: string;
+  projects: Readonly<Record<string, string>>;
+  threads: Readonly<Record<string, string>>;
+  /** Whether agents may use the browser at all. */
+  agents: boolean;
+  links: LinkRule;
+  /** Of a page whose thread has not chosen its own. */
+  size: "fit" | "desktop" | "tablet" | "phone";
+};
 
 /**
  * Why a cookie was left behind. `apart`: of a container or of a site inside another. `bound`: only
@@ -78,10 +110,13 @@ export type ImportReport = {
   missed: readonly { reason: MissedReason; count: number }[];
 };
 
-/** `thread`: until the app closes. `always`: in every thread of the project. */
+/** `thread`: until the app closes. `always`: in every thread of the project with the same profile. */
 export type SiteAnswer = "thread" | "always" | "deny";
 
 export type SitePermission = { site: string; scope: "thread" | "always" };
+
+/** A site allowed for good. */
+export type AllowedSite = { site: string; project: string; profile: string };
 
 /** An agent waits for the user to say whether it may use a site. */
 export type SiteQuestion = {
@@ -94,6 +129,8 @@ export type SiteQuestion = {
   from: string | null;
   /** The profile keeps cookies of the site. */
   cookies: boolean;
+  /** The id of the profile the page has. */
+  profile: string;
 };
 
 /** `browser-agent`: what the agent of a thread has to do with its page. */
@@ -125,7 +162,8 @@ export type WindowRequest =
   | { ask: "give-focus-back"; thread: string };
 
 export type ThreadPage = {
-  profile: string;
+  /** The project whose cookies it has, unless a profile is chosen. */
+  project: string;
   /** The address the thread's page has or had last; empty for none. */
   url: string;
   /** Its element is there. */

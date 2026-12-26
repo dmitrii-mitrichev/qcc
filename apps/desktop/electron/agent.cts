@@ -6,7 +6,7 @@ import type { PageAgent, PageFailure, PageProblem, Picture, SiteAnswer, SiteQues
 import type { Command, Outcome, Report, Request } from "./commands.cjs";
 import * as drive from "./drive.cjs";
 import type { Box } from "./inspect.cjs";
-import { type Permissions, isFree, siteOf } from "./permissions.cjs";
+import { type Permissions, type Place, isFree, samePlace, siteOf } from "./permissions.cjs";
 import { Refs } from "./snapshot.cjs";
 import { toAddress } from "./shared.mjs";
 
@@ -41,10 +41,14 @@ export type Holder = {
 };
 
 export type Surroundings = {
-  /** Null when the thread has none loaded. */
-  page: (thread: string) => AgentPage | null;
+  /** The profile a thread of a project uses now, by the user's choice. */
+  profileOf: (thread: string, project: string) => string;
+  /** Why no agent may use pages with this profile; null if one may. */
+  closed: (profile: string) => string | null;
+  /** Null when the thread has none loaded, or one with other cookies than the place's. */
+  page: (place: Place) => AgentPage | null;
   permissions: Permissions;
-  hasCookies: (profile: string, site: string) => Promise<boolean>;
+  hasCookies: (place: Place, site: string) => Promise<boolean>;
   ask: (request: WindowRequest) => Promise<unknown>;
   tell: (agent: PageAgent) => void;
   answer: (request: number, outcome: Outcome) => void;
@@ -53,6 +57,11 @@ export type Surroundings = {
 const TAKEN =
   "the user took over the page. Do not go around that: go on with what does not need the page, or end your turn and say " +
   "what is left to do there. Reading it still works (snapshot, screenshot, console, wait)";
+
+const SWITCHED =
+  "the user switched this page to another browser profile, with other cookies and sign-ins, and has the page now. What you " +
+  "were doing was cut short. Go on with what does not need the page, or end your turn and say what is left to do there. " +
+  "Reading the page still works, but sites may have to be allowed anew";
 
 /** These leave the page as it is, and work while the user has it. */
 const READS: ReadonlySet<Command["do"]> = new Set(["status", "snapshot", "screenshot", "console", "wait"]);
@@ -80,7 +89,8 @@ class Session {
   cursor: PageAgent["cursor"] = null;
   presses = 0;
   question: SiteQuestion | null = null;
-  profile = "";
+  /** Whose cookies the last command was for. */
+  place: Place | null = null;
   /** Settles the wait for the answer to `question`. */
   answered: ((answer: SiteAnswer) => void) | null = null;
   /** Sites the user refused, until the turn ends. */
@@ -103,6 +113,8 @@ class Session {
 
 type Run = {
   session: Session;
+  /** Stays as it was when the command began: a run is stopped when the user chooses another profile. */
+  place: Place;
   command: Command;
   deadline: number;
   signal: AbortSignal;
@@ -213,12 +225,47 @@ export class Agents {
     const session = this.sessions.get(thread);
     if (!session?.question || session.question.id !== id) throw "this question is no longer open";
     const { site } = session.question;
+    const { place } = session;
+    // A thread may have been moved to another project meanwhile.
+    if (!place || place.profile !== this.around.profileOf(thread, place.project)) throw "this question is no longer open";
     if (answer === "deny") session.refused.add(site);
-    else this.around.permissions.allow(thread, session.profile, site, answer);
+    else this.around.permissions.allow(place, site, answer);
     session.question = null;
     session.answered?.(answer);
     session.answered = null;
     this.tell(session);
+  }
+
+  /**
+   * The user has changed the profiles or who uses them. An agent's work was for the cookies it began
+   * with: where they are others now the page goes to the user, and no answer, permission or refusal
+   * given for the old ones is taken for the new.
+   */
+  profilesChanged(): void {
+    for (const session of this.sessions.values()) {
+      const { place } = session;
+      if (!place) continue;
+      const profile = this.around.profileOf(place.thread, place.project);
+      const closed = this.around.closed(profile);
+      if (profile !== place.profile) this.switched(session, { ...place, profile });
+      if (closed === null) continue;
+      session.running?.stop.abort(closed);
+      if (session.control || session.question) this.release(session);
+    }
+  }
+
+  private switched(session: Session, place: Place): void {
+    session.place = place;
+    session.refused.clear();
+    session.refs.clear();
+    // Reading too: what was read would be of the old page.
+    session.running?.stop.abort(SWITCHED);
+    const { control, question } = session;
+    if (control) session.control = "user";
+    session.cursor = null;
+    this.drop(session);
+    this.letGo(session);
+    if (control || question) this.tell(session);
   }
 
   /** A page is gone, with whatever was done to it. */
@@ -288,10 +335,11 @@ export class Agents {
   // ----- sites -----
 
   /** Returns once the agent may use the site of `url`; throws when it may not. */
-  private async permit({ session, deadline, signal }: Run, url: string, reason: SiteQuestion["reason"], from: string | null = null): Promise<void> {
-    const { permissions } = this.around;
-    const { thread, profile } = session;
-    if (permissions.allows(thread, profile, url)) return;
+  private async permit({ session, place, deadline, signal }: Run, url: string, reason: SiteQuestion["reason"], from: string | null = null): Promise<void> {
+    signal.throwIfAborted();
+    const closed = this.around.closed(place.profile);
+    if (closed !== null) throw closed;
+    if (this.around.permissions.allows(place, url)) return;
     const site = siteOf(url);
     if (site === null) throw "only http and https pages can be used";
     const refusal =
@@ -301,9 +349,9 @@ export class Agents {
     if (session.refused.has(site)) throw refusal;
 
     if (session.question?.site !== site) {
-      const cookies = await this.around.hasCookies(profile, site).catch(() => false);
+      const cookies = await this.around.hasCookies(place, site).catch(() => false);
       signal.throwIfAborted();
-      session.question = { id: this.nextQuestion++, site, reason, from, cookies };
+      session.question = { id: this.nextQuestion++, site, reason, from, cookies, profile: place.profile };
       this.tell(session);
     }
     let late: NodeJS.Timeout | undefined;
@@ -340,13 +388,23 @@ export class Agents {
     });
   }
 
-  private async perform(run: Run): Promise<Outcome> {
-    const { session, command } = run;
+  private async perform(begun: Omit<Run, "place">): Promise<Outcome> {
+    const { session, command, signal } = begun;
     const { thread } = session;
     const reads = READS.has(command.do);
     const about = (await this.around.ask({ ask: "page", thread })) as ThreadPage;
-    session.profile = about.profile;
-    if (command.do === "status") return done(await this.status(session, about));
+    signal.throwIfAborted();
+    const place = { thread, project: about.project, profile: this.around.profileOf(thread, about.project) };
+    const run: Run = { ...begun, place };
+    // A thread moved to another project: a question or a refusal was for the cookies of the old one.
+    if (session.place && !samePlace(session.place, place)) {
+      session.refused.clear();
+      this.drop(session);
+    }
+    session.place = place;
+    const closed = this.around.closed(place.profile);
+    if (closed !== null) throw closed;
+    if (command.do === "status") return done(await this.status(run, about));
     if (session.control === "user" && !reads) throw TAKEN;
     if (session.control === null) {
       session.control = "agent";
@@ -354,19 +412,19 @@ export class Agents {
     }
 
     // A thread moved to another project has a page of the old one's, with its cookies.
-    let page = about.loaded ? this.around.page(thread) : null;
+    let page = about.loaded ? this.around.page(place) : null;
     if (command.do === "open") {
       const address = toAddress(command.address);
       if (address === null) throw "that is no web address. Examples: localhost:5173, https://example.com/docs";
       await this.permit(run, address, "open");
-      const opened = await this.enter(run, await this.make(thread, address));
+      const opened = await this.enter(run, await this.make(place, address));
       session.stopped = null;
       return done(await this.opened(run, opened, address, "Opened the page."));
     }
     if (!page) {
       if (about.url === "") throw "this thread has no page open. Open one: `qcc browser open <address>`";
       await this.permit(run, about.url, "read");
-      page = await this.enter(run, await this.make(thread, about.url));
+      page = await this.enter(run, await this.make(place, about.url));
       await this.load(run, page, about.url);
     }
     if (page.isCrashed() && command.do !== "reload") throw "the page crashed. `qcc browser reload` opens it again";
@@ -378,22 +436,23 @@ export class Agents {
   }
 
   /** The element is made blank: the agent's address is loaded where redirects are watched. */
-  private async make(thread: string, url: string): Promise<AgentPage> {
-    await this.around.ask({ ask: "make", thread, url });
-    const page = this.around.page(thread);
+  private async make(place: Place, url: string): Promise<AgentPage> {
+    await this.around.ask({ ask: "make", thread: place.thread, url });
+    const page = this.around.page(place);
     if (!page) throw "the page could not be made";
     return page;
   }
 
   /** The page is drawn and, unless the user has it, watched for where it goes. */
   private async enter(run: Run, page: AgentPage): Promise<AgentPage> {
-    const { session } = run;
+    const { session, place } = run;
+    run.signal.throwIfAborted();
     if (session.sleeping) clearTimeout(session.sleeping);
     session.sleeping = null;
     if (session.control === "agent" && session.held?.id !== page.id) {
       session.held = page;
       await page.hold({
-        mayGo: (url) => this.around.permissions.allows(session.thread, session.profile, url),
+        mayGo: (url) => this.around.permissions.allows(place, url),
         stopped: (url) => {
           session.stopped = { url, from: page.url() };
         },
@@ -458,14 +517,14 @@ export class Agents {
   }
 
   private async act(run: Run, page: AgentPage): Promise<Outcome> {
-    const { session, command } = run;
+    const { session, place, command } = run;
     const before = page.documents();
     let report: Report;
     let picture: Picture | null = null;
     switch (command.do) {
       case "snapshot": {
         const { text, cut } = await drive.snapshot(page, session.refs, command.element ?? null, (url) =>
-          this.around.permissions.allows(session.thread, session.profile, url),
+          this.around.permissions.allows(place, url),
         );
         const rest = cut ? " It is cut: for the rest take a snapshot of one element by its ref." : "";
         report = await this.report(page, `A snapshot of the page.${rest}`, { content: text === "" ? "(nothing to read)" : text });
@@ -641,13 +700,13 @@ export class Agents {
     return dialogs.length === 0 ? "" : ` The page opened a dialog, answered at once (${dialogs.join(", ")}; --accept says yes).`;
   }
 
-  private async status(session: Session, { url }: ThreadPage): Promise<Report> {
-    const page = this.around.page(session.thread);
+  private async status({ session, place }: Run, { url }: ThreadPage): Promise<Report> {
+    const page = this.around.page(place);
     const current = page?.url() || url;
     if (current === "" || current === "about:blank") return { message: "This thread has no page open." };
     const site = siteOf(current);
     const who = session.control === "user" ? " The user took it over: only reading works." : "";
-    if (!this.around.permissions.allows(session.thread, session.profile, current)) {
+    if (!this.around.permissions.allows(place, current)) {
       const where = site ? named(site) : "another site";
       const asked = site && session.refused.has(site) ? "did not allow" : "has not allowed yet: a command that reads or uses it asks them";
       return { message: `The page is on ${where}, which the user ${asked}.${who}` };

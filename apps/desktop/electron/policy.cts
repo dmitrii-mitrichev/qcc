@@ -63,11 +63,13 @@ export function bundleFile(root: string, url: string): string | null {
 
 const BROWSER_PARTITION = "persist:qcc-browser-";
 
-/** Cookies do not tell ports of localhost apart, so every project has a profile of its own. */
-export function browserPartition(profile: string): string {
-  const name = /^[a-z0-9_]{1,64}$/.test(profile)
-    ? profile
-    : `x-${createHash("sha256").update(profile).digest("hex").slice(0, 32)}`;
+/**
+ * Where a jar of cookies is kept (`cookieJar` in `shared.mts`). Cookies do not tell ports of
+ * localhost apart, so every project has one of its own. A project's name must go on giving the same
+ * partition: the user's sign-ins are in it.
+ */
+export function browserPartition(jar: string): string {
+  const name = /^[a-z0-9_]{1,64}$/.test(jar) ? jar : `x-${createHash("sha256").update(jar).digest("hex").slice(0, 32)}`;
   return BROWSER_PARTITION + name;
 }
 

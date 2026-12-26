@@ -3,7 +3,16 @@
 // today Electron's `<webview>`, can be replaced.
 
 import type {
+  AgentRule,
+  AllowedSite,
+  BrowserProfile,
+  BrowserProfiles,
   ColorScheme,
+  ImportReport,
+  ImportSites,
+  ImportSource,
+  LinkRule,
+  MissedReason,
   PageAgent,
   PageKey,
   PageState,
@@ -19,6 +28,7 @@ import { errorMessage } from "../util/format";
 import { invoke, subscribe } from "./invoke";
 
 export type {
+  AgentRule, AllowedSite, BrowserProfile, BrowserProfiles, ImportReport, ImportSites, ImportSource, LinkRule, MissedReason,
   Box, ColorScheme, Inspected, PageAgent, PageKey, PageState, Picture, SiteAnswer, SitePermission, SiteQuestion, ThreadPage, WindowRequest,
 };
 
@@ -62,10 +72,10 @@ export function pageOf(thread: string): PageControl {
 }
 
 export const browser = {
-  /** Sets up a profile (a project's cookies and storage); resolves to its partition. */
-  prepare: (profile: string) => invoke<string>("browser_prepare", { profile }),
-  /** Forgets everything the sites of a profile kept, and reloads its pages. */
-  clear: (profile: string) => invoke<void>("browser_clear", { profile }),
+  /** Sets up a set of cookies and storage (`cookieJar`); resolves to its partition. */
+  prepare: (jar: string) => invoke<string>("browser_prepare", { jar }),
+  /** Forgets everything sites have kept in a jar, and reloads its pages. */
+  clear: (jar: string) => invoke<void>("browser_clear", { jar }),
   /** Says whose the page is that an element shows, by the id of its web contents. */
   bind: (thread: string, contents: number) => invoke<void>("browser_bind", { thread, contents }),
   /** What a part of the window looks like; `part` is in the screen's pixels. */
@@ -81,9 +91,10 @@ export const browser = {
   handBack: (thread: string) => invoke<void>("browser_hand_back", { thread }),
   answerSite: (thread: string, question: number, answer: SiteAnswer) =>
     invoke<void>("browser_answer_site", { thread, question, answer }),
-  sites: (thread: string, profile: string) => invoke<SitePermission[]>("browser_sites", { thread, profile }),
-  revokeSite: (thread: string, profile: string, { site, scope }: SitePermission) =>
-    invoke<void>("browser_revoke_site", { thread, profile, site, scope }),
+  /** What agents may use with the thread's page as it is now. */
+  sites: (thread: string, project: string) => invoke<SitePermission[]>("browser_sites", { thread, project }),
+  revokeSite: (thread: string, project: string, { site, scope }: SitePermission) =>
+    invoke<void>("browser_revoke_site", { thread, project, site, scope }),
   /** Does for the main process what only the window can; whatever `serve` throws, it is told. */
   serve: (serve: (request: WindowRequest) => Promise<unknown>) =>
     subscribe<{ id: number; request: WindowRequest }>("browser-ask", ({ id, request }) => {
@@ -92,4 +103,30 @@ export const browser = {
         .then((answer) => invoke("browser_answered", { id, ...answer }))
         .catch((error) => console.error("the browser's answer:", error));
     }),
+};
+
+/** Profiles and what is set for the browser. The main process keeps them; every change comes back through `onChange`. */
+export const profiles = {
+  get: () => invoke<BrowserProfiles>("browser_profiles"),
+  onChange: (handler: (profiles: BrowserProfiles) => void) => subscribe("browser-profiles", handler),
+  choose: (thread: string, project: string, profile: string, scope: "thread" | "project") =>
+    invoke<void>("browser_choose_profile", { thread, project, profile, scope }),
+  /** Drops the choices of threads that are gone. */
+  forgetThreads: (threads: readonly string[]) => invoke<void>("browser_forget_threads", { threads }),
+  add: (name: string) => invoke<string>("browser_new_profile", { name }),
+  rename: (profile: string, name: string) => invoke<void>("browser_rename_profile", { profile, name }),
+  setDefault: (profile: string) => invoke<void>("browser_default_profile", { profile }),
+  setAgents: (profile: string, agents: AgentRule) => invoke<void>("browser_profile_agents", { profile, agents }),
+  /** With its cookies and what was allowed with it. */
+  remove: (profile: string) => invoke<void>("browser_delete_profile", { profile }),
+  set: (settings: Partial<Pick<BrowserProfiles, "agents" | "links" | "size">>) => invoke<void>("browser_set", settings),
+  /** By profile, how many sites have cookies there. */
+  sites: () => invoke<Record<string, number>>("browser_profile_sites"),
+  allowed: () => invoke<AllowedSite[]>("browser_allowed_sites"),
+  disallow: ({ site, project, profile }: AllowedSite) => invoke<void>("browser_disallow_site", { site, project, profile }),
+  importSources: () => invoke<ImportSource[]>("browser_import_sources"),
+  importSites: ({ browser, profile }: ImportSource) => invoke<ImportSites>("browser_import_sites", { browser, profile }),
+  /** `into`: the profile to bring up to date; null for a new one called `name`. */
+  import: ({ browser, profile }: ImportSource, sites: "all" | readonly string[], name: string, into: string | null) =>
+    invoke<ImportReport>("browser_import", { browser, profile, sites, name, into }),
 };

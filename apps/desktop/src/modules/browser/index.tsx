@@ -3,18 +3,20 @@ import { GlobeIcon } from "lucide-react";
 import { browser } from "../../api/browser";
 import { native } from "../../api/platform";
 import { placementOf } from "../../state/blocks";
-import { isLoopback } from "../../state/browser";
+import { opensBeside } from "../../state/browser";
 import { store } from "../../state/store";
 import { type ThreadBlock, type UiModule, windowShortcuts } from "../../ui/registry";
 import { browserStep } from "../../state/browserSteps";
 import { startAgents } from "./agent";
+import { BrowserSettings } from "./BrowserSettings";
 import { BrowserChip, BrowserPanel } from "./BrowserPanel";
 import { BROWSER_KEYS } from "./keys";
 import { PageBadge, usePageMark } from "./marks";
 import { PageLayer } from "./PageLayer";
 import { PageStep } from "./PageStep";
 import { SiteQuestionCard } from "./SiteQuestion";
-import { BROWSER_BLOCK, openLink, startPages } from "./pages";
+import { BROWSER_BLOCK, browserProfiles, openLink, startPages } from "./pages";
+import { BROWSER_SETTINGS } from "./profiles";
 
 /**
  * A page beside the chat, one per thread: the agent's dev server as it works on it. A click on an
@@ -56,6 +58,13 @@ export const browserModule: UiModule = {
       when: ({ thread }) => !thread.archived,
       render: SiteQuestionCard,
     });
+    ui.settingsSection({
+      id: BROWSER_SETTINGS,
+      order: 40,
+      title: "Browser",
+      hint: "The page beside a thread: whose sign-ins it uses and what agents may do there.",
+      render: BrowserSettings,
+    });
     ui.threadBadge({ id: "browser.agent", order: 0, render: PageBadge });
     ui.layer({ id: "browser.pages", order: 0, render: PageLayer });
     ui.linkTarget({
@@ -64,7 +73,7 @@ export const browserModule: UiModule = {
       title: "Open beside the thread",
       icon: GlobeIcon,
       // Who has hidden the browser has another one for links.
-      takes: (url) => isLoopback(url) && placementOf(block, store().getState().blockLayout).slot !== null,
+      takes: (url) => opensBeside(url, browserProfiles().links) && placementOf(block, store().getState().blockLayout).slot !== null,
       open: openLink,
     });
 

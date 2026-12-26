@@ -14,6 +14,7 @@ vi.mock("../../api/browser", () => ({
     agents: () => Promise.resolve([]),
   },
   pageOf: () => ({}),
+  profiles: { get: () => new Promise(() => {}), onChange: () => () => {} },
 }));
 
 async function activated(native: boolean): Promise<UiRegistry> {
@@ -35,8 +36,8 @@ afterEach(() => {
 });
 
 it("adds nothing in another browser, where links work as they do", async () => {
-  const { blocks, layers, linkTargets, badges } = (await activated(false)).getSnapshot();
-  expect([...blocks, ...layers, ...linkTargets, ...badges]).toEqual([]);
+  const { blocks, layers, linkTargets, badges, settingsSections } = (await activated(false)).getSnapshot();
+  expect([...blocks, ...layers, ...linkTargets, ...badges, ...settingsSections]).toEqual([]);
 });
 
 it("takes links to this computer in the app's window, and no others", async () => {

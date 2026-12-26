@@ -5,13 +5,14 @@ import {
   NEW_PAGE,
   fitPage,
   isLoopback,
+  opensBeside,
+  projectKey,
   keptPages,
   loopbackAddresses,
   mentionedPages,
   pageTransform,
   parsePages,
   placeNote,
-  profileOf,
   shortAddress,
   sizeLabel,
   toAddress,
@@ -46,6 +47,14 @@ it("tells this machine's addresses", () => {
   expect(isLoopback("./readme.md")).toBe(false);
 });
 
+it("opens links beside the thread as the user has set it", () => {
+  const links = ["http://localhost:5173/a", "https://example.com/", "mailto:a@b.c", "./readme.md"];
+  const opened = (rule: "local" | "all" | "none") => links.filter((url) => opensBeside(url, rule));
+  expect(opened("local")).toEqual(links.slice(0, 1));
+  expect(opened("all")).toEqual(links.slice(0, 2));
+  expect(opened("none")).toEqual([]);
+});
+
 it("shows an address without what goes without saying", () => {
   expect(shortAddress("http://localhost:5173/")).toBe("localhost:5173");
   expect(shortAddress("https://example.com/a/?q=http://b/")).toBe("example.com/a/?q=http://b/");
@@ -54,8 +63,13 @@ it("shows an address without what goes without saying", () => {
 
 describe("parsePages", () => {
   it("brings back what was saved", () => {
-    const page = { url: "http://localhost:5173/", size: "phone", expandedSize: "desktop", scheme: "dark" };
+    const page = { url: "http://localhost:5173/", chosenSize: "phone", expandedSize: "desktop", scheme: "dark" };
     expect(parsePages({ t1: page })).toEqual({ t1: page });
+  });
+
+  it("reads what was kept before a size could be set for all", () => {
+    const old = (size: string) => parsePages({ t: { url: "", size, expandedSize: "fit", scheme: "system" } }).t!.chosenSize;
+    expect([old("phone"), old("desktop")]).toEqual(["phone", null]);
   });
 
   it("does not trust what it cannot read", () => {
@@ -102,7 +116,7 @@ it("shares cookies inside a project only", () => {
   const thread = (id: string, patch: Partial<Thread>) => ({ id, parent: null, project: null, cwd: `/w/${id}`, environment: null, ...patch }) as Thread;
   const all = [thread("a", { project: "prj_1" }), thread("b", { project: "prj_1" }), thread("c", { project: "prj_2" }), thread("d", {}), thread("child", { parent: "a" })];
   const threads = Object.fromEntries(all.map((each) => [each.id, each]));
-  const [a, b, c, d, child] = all.map((each) => profileOf(each, threads));
+  const [a, b, c, d, child] = all.map((each) => projectKey(each, threads));
   expect(a).toBe(b);
   expect(child).toBe(a);
   expect(new Set([a, c, d]).size).toBe(3);

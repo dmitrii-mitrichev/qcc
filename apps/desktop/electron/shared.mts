@@ -52,3 +52,23 @@ export function toAddress(typed: string): string | null {
   if (!loopback && !hostname.includes(".") && !hostname.startsWith("[")) return null;
   return new URL(`${loopback ? "http" : "https"}://${bare}`).href;
 }
+
+/** The profile everyone has: each project keeps cookies of its own. */
+export const EACH_PROJECT = "project";
+
+export type Choices = {
+  default: string;
+  /** By the thread's project, or the folder of threads without one. */
+  projects: Readonly<Record<string, string>>;
+  threads: Readonly<Record<string, string>>;
+};
+
+/** The profile a thread's page uses: its own, else the project's, else the default one. */
+export function chosenProfile(choices: Choices, thread: string | null, project: string): string {
+  return (thread !== null && choices.threads[thread]) || choices.projects[project] || choices.default;
+}
+
+/** Names one set of cookies: a named profile's, or those of a project. No project is called `own:…`. */
+export function cookieJar(profile: string, project: string): string {
+  return profile === EACH_PROJECT ? project : `own:${profile}`;
+}
