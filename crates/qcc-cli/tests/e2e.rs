@@ -2993,6 +2993,7 @@ fn skills_are_switched_for_all_threads_and_for_one() {
         names,
         [
             "echo-demo",
+            "qcc-browser",
             "qcc-charts",
             "qcc-desktop",
             "qcc-memory",
@@ -3442,6 +3443,8 @@ fn agents_learn_the_orchestration_skill_and_plugins_hand_off_and_review() {
     assert!(secrets.contains("not a barrier"), "{secrets}");
     let charts = skill_file("qcc-charts");
     assert!(charts.contains("```chart"), "{charts}");
+    let browser = skill_file("qcc-browser");
+    assert!(browser.contains("qcc browser snapshot"), "{browser}");
     let plugins = skill_file("qcc-plugins");
     assert!(plugins.contains("qcc plugin enable hello"), "{plugins}");
     assert!(plugins.contains(&format!("tag = \"v{}\"", env!("CARGO_PKG_VERSION"))), "{plugins}");

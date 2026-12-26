@@ -1,7 +1,8 @@
 //! The desktop app's settings live in the daemon and change through the
 //! `qcc desktop` CLI; this plugin only tells agents how, with the `qcc-desktop`
 //! skill. Every session also starts with a short list of what the app's timeline
-//! draws from a reply, and the `qcc-charts` skill holds the details.
+//! draws from a reply, and the `qcc-charts` skill holds the details. The
+//! `qcc-browser` skill is about the page beside the thread and `qcc browser`.
 
 use qcc_plugin_sdk::prelude::*;
 
@@ -9,6 +10,8 @@ const SKILL_NAME: &str = "qcc-desktop";
 const SKILL_BODY: &str = include_str!("../SKILL.md");
 const CHARTS_NAME: &str = "qcc-charts";
 const CHARTS_BODY: &str = include_str!("../CHARTS.md");
+const BROWSER_NAME: &str = "qcc-browser";
+const BROWSER_BODY: &str = include_str!("../BROWSER.md");
 /// Part of every session's context, so it has to stay short.
 const TIMELINE: &str = include_str!("../CONTEXT.md");
 
@@ -35,6 +38,16 @@ impl Plugin for Desktop {
                           a chart."
                     .into(),
                 body: CHARTS_BODY.into(),
+                on_request: false,
+            },
+            SkillInfo {
+                name: BROWSER_NAME.into(),
+                description: "How to see and use a web page in the qcc app's browser, the \
+                          same page the user has beside the thread: open, snapshot, \
+                          click, type and take screenshots with `qcc browser`. Read it \
+                          to check a frontend change or look at a dev server."
+                    .into(),
+                body: BROWSER_BODY.into(),
                 on_request: false,
             },
         ]
