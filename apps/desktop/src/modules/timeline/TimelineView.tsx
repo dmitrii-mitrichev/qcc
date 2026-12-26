@@ -34,6 +34,7 @@ import { findQuote } from "../../state/noteAnchor";
 import { excerpt } from "../../state/notes";
 import { parseQuoted, quotedPassage, replyQuoting } from "../../state/sentMessage";
 import { SentPairs } from "./SentMessage";
+import { useUi } from "../../ui/registry";
 import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentNotes } from "../../state/threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
@@ -354,11 +355,14 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
       ...timeline.entries.map((entry) => entry.key),
     ]);
   }, [thread.id, origin, timeline.entries]);
+  const viewers = useUi((snapshot) => snapshot.itemViewers);
   const rows = useMemo<Row[]>(() => {
+    const seenAtOnce = (entry: Entry) =>
+      entry.kind === "item" && viewers.some((viewer) => viewer.apart?.(entry.item) && viewer.takes(entry.item));
     const list: Row[] = groupSpawns(
       groupSteps(entries, {
         live: timeline.turnOpen,
-        apart: (entry) => noted.has(entry.key),
+        apart: (entry) => noted.has(entry.key) || seenAtOnce(entry),
       }),
     ).map((entry) => ({ key: entry.key, entry, rewound: rewound.has(entry.key) || undefined }));
     const own: Row[] = start > 0 ? [{ key: "earlier", entry: null }, ...list] : list;
@@ -368,12 +372,12 @@ export function TimelineView({ thread: current, timeline }: { thread: Thread; ti
         ? groupSpawns(
             groupSteps(forkedEntries(origin.timeline), {
               live: false,
-              apart: (entry) => noted.has(`origin:${entry.key}`),
+              apart: (entry) => noted.has(`origin:${entry.key}`) || seenAtOnce(entry),
             }),
           ).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
-  }, [entries, timeline.turnOpen, noted, start, thread.forked_from, originShown, origin, rewound]);
+  }, [entries, timeline.turnOpen, noted, viewers, start, thread.forked_from, originShown, origin, rewound]);
   // The fork's origin has its own turns.
   const { turns, stats } = timeline;
   const turnsHere = useMemo(() => turnTimings(turns, stats.turns), [turns, stats.turns]);

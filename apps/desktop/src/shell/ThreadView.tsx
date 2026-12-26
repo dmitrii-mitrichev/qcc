@@ -268,12 +268,19 @@ function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null 
       {badge.count > 99 ? "99+" : badge.count}
     </Badge>
   );
+  const dot = badge?.dot && !counted && (
+    <span
+      aria-hidden
+      className={cn("pointer-events-none size-2 rounded-full bg-primary", Icon && "absolute top-0.5 right-0.5 ring-2 ring-muted")}
+    />
+  );
   if (!Icon) {
     // Without an icon the title is the face; it may wrap the row, but stays readable.
     return (
       <BlockMenu block={block} render={<TabsTrigger value={block.id} className={cn(TAB, "gap-1 px-2")} />}>
         {block.title}
         {count}
+        {dot}
       </BlockMenu>
     );
   }
@@ -291,6 +298,7 @@ function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null 
         >
           <Icon />
           {count}
+          {dot}
         </TooltipTrigger>
         <TooltipContent side="bottom" className="flex-col items-start gap-0.5">
           <span>{block.title}</span>

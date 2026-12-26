@@ -95,6 +95,8 @@ export type TabKind<P extends TabParams = TabParams> = {
 
 export type ViewBadge = {
   count: number;
+  /** Something goes on there, with nothing to count: a dot marks it while `count` is 0. */
+  dot?: boolean;
   tone?: "default" | "attention";
   /** Added to the tooltip. */
   label: string;
@@ -264,6 +266,20 @@ export type ItemMenuItem = {
 
 export type ItemRenderer = ComponentType<ItemRendererProps>;
 
+/**
+ * Another look for some items of a kind that has a renderer: steps a module can tell in words of
+ * its own. The first that `takes` an item draws it, in `order`; the kind's renderer the rest.
+ */
+export type ItemViewer = {
+  id: string;
+  order: number;
+  /** Asked often, and must answer the same for the same item. */
+  takes: (item: Item) => boolean;
+  /** Kept out of the line that long runs of steps fold into, for what is to be seen at once. */
+  apart?: (item: Item) => boolean;
+  render: ItemRenderer;
+};
+
 /** Drawn under a settled reply of the agent, in `order`; renders nothing where it has nothing to say. */
 export type ReplyFooter = {
   id: string;
@@ -432,6 +448,7 @@ type Snapshot = {
   commands: readonly Command[];
   menu: readonly ThreadMenuItem[];
   itemMenu: readonly ItemMenuItem[];
+  itemViewers: readonly ItemViewer[];
   replyFooters: readonly ReplyFooter[];
   groupActions: readonly GroupAction[];
   completions: readonly ComposerCompletion[];
@@ -463,6 +480,7 @@ export class UiRegistry {
     commands: [],
     menu: [],
     itemMenu: [],
+    itemViewers: [],
     replyFooters: [],
     groupActions: [],
     completions: [],
@@ -541,6 +559,15 @@ export class UiRegistry {
       itemMenu: [...this.snapshot.itemMenu.filter((other) => other.id !== item.id), item].sort(byOrder),
     });
     return this.track(() => this.update({ itemMenu: this.snapshot.itemMenu.filter((other) => other !== item) }));
+  }
+
+  itemViewer(viewer: ItemViewer): () => void {
+    this.update({
+      itemViewers: [...this.snapshot.itemViewers.filter((other) => other.id !== viewer.id), viewer].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ itemViewers: this.snapshot.itemViewers.filter((other) => other !== viewer) }),
+    );
   }
 
   replyFooter(footer: ReplyFooter): () => void {
