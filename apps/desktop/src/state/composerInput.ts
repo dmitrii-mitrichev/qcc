@@ -1,10 +1,10 @@
 // How modules put text into a thread's composer without knowing who draws it: the composer
 // listens while drawn, and whatever comes meanwhile waits in that thread's draft.
 
-/** `change` rewrites the whole text, the caret going to its end; `insert` goes in at the caret. */
-export type ComposerEdit = { kind: "change"; change: (text: string) => string } | { kind: "insert"; text: string };
+import type { NewAttachment } from "../api/protocol.gen";
 
-type Listener = (edit: ComposerEdit) => void;
+/** Puts `text` in at the caret. */
+type Listener = (text: string) => void;
 
 const listeners = new Map<string, Listener>();
 // Unsent text survives switching between threads.
@@ -25,24 +25,39 @@ export function listenComposer(threadId: string, listener: Listener): () => void
   };
 }
 
-function edit(threadId: string, edit: ComposerEdit): void {
+/** At the caret, replacing what is selected; at the end of the draft while the composer is not drawn. */
+export function insertIntoComposer(threadId: string, text: string): void {
+  if (text === "") return;
   const listener = listeners.get(threadId);
   if (listener) {
-    listener(edit);
+    listener(text);
     return;
   }
   const draft = readDraft(threadId);
-  saveDraft(threadId, edit.kind === "change" ? edit.change(draft) : insertAt(draft, draft.length, draft.length, edit.text).text);
+  saveDraft(threadId, insertAt(draft, draft.length, draft.length, text).text);
 }
 
-/** The composer takes the focus. */
-export function changeComposer(threadId: string, change: (text: string) => string): void {
-  edit(threadId, { kind: "change", change });
+type FileListener = (files: readonly NewAttachment[]) => void;
+
+const fileListeners = new Map<string, FileListener>();
+const waitingFiles = new Map<string, readonly NewAttachment[]>();
+
+/** What came while the composer was not drawn is given at once. */
+export function listenComposerFiles(threadId: string, listener: FileListener): () => void {
+  fileListeners.set(threadId, listener);
+  const waiting = waitingFiles.get(threadId);
+  waitingFiles.delete(threadId);
+  if (waiting) listener(waiting);
+  return () => {
+    if (fileListeners.get(threadId) === listener) fileListeners.delete(threadId);
+  };
 }
 
-/** At the caret, replacing what is selected; at the end of the draft while the composer is not drawn. */
-export function insertIntoComposer(threadId: string, text: string): void {
-  if (text !== "") edit(threadId, { kind: "insert", text });
+/** Attaches a file to the thread's next message. */
+export function attachToComposer(threadId: string, file: NewAttachment): void {
+  const listener = fileListeners.get(threadId);
+  if (listener) listener([file]);
+  else waitingFiles.set(threadId, [...(waitingFiles.get(threadId) ?? []), file]);
 }
 
 /**

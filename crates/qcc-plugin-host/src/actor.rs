@@ -18,6 +18,7 @@ use crate::bindings::{Plugin, wit};
 use crate::convert;
 use crate::host::EPOCH_TICK;
 use crate::manifest::Manifest;
+use crate::output_files::OutputChunk;
 use crate::permissions::Permissions;
 use crate::services::{
     HTTP_DEFAULT_TIMEOUT, HTTP_MAX_TIMEOUT, HttpRequest, ProcessHandle, ProcessOutput, ProcessSink,
@@ -678,8 +679,8 @@ impl imports::process::Host for State {
                     budget.take(data.len());
                     wit::Event::ProcessStderr(wit::ProcessOutput { process, data })
                 }
-                ProcessOutput::Exit(code) => {
-                    wit::Event::ProcessExit(wit::ProcessExit { process, code })
+                ProcessOutput::Exit { code, out_of_memory } => {
+                    wit::Event::ProcessExit(wit::ProcessExit { process, code, out_of_memory })
                 }
             };
             let _ = tx.send(Message::Internal(event));
@@ -690,6 +691,7 @@ impl imports::process::Host for State {
                 args: options.args,
                 env: options.env,
                 cwd: options.cwd,
+                workload: options.workload,
             },
             sink,
         )?;
@@ -959,6 +961,26 @@ impl imports::secrets::Host for State {
             ThreadsAnswer::Secret(value) => Ok(value.map(SecretValue::expose)),
             other => Err(format!("unexpected answer {other:?}")),
         }
+    }
+}
+
+impl imports::output_files::Host for State {
+    fn read(
+        &mut self,
+        path: String,
+        offset: u64,
+        max_bytes: u32,
+    ) -> Result<Option<imports::output_files::Chunk>, String> {
+        let patterns = &self.permissions.output_files;
+        if patterns.is_empty() {
+            return Err(self.denied("output-files"));
+        }
+        let chunk = self.services.output_files.read(patterns, &path, offset, max_bytes)?;
+        Ok(chunk.map(|OutputChunk { text, next, size }| imports::output_files::Chunk {
+            text,
+            next,
+            size,
+        }))
     }
 }
 

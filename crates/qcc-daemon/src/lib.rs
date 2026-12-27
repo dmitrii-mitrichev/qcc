@@ -22,6 +22,7 @@ use std::future::Future;
 use std::path::PathBuf;
 
 use anyhow::Context;
+pub use qcc_plugin_host::services::Isolation;
 pub use secrets::SecretsBackend;
 
 #[derive(Debug, Clone)]
@@ -36,6 +37,9 @@ pub struct Config {
     /// The browser app that remote access serves. None: the one installed beside the
     /// daemon, if any.
     pub web_dir: Option<PathBuf>,
+    /// Keeps the agents' sessions apart from the daemon and from each other. None: they
+    /// run as its plain children.
+    pub isolation: Option<Isolation>,
 }
 
 impl Config {
@@ -116,7 +120,7 @@ pub async fn serve(
     // The core ending on its own (a journal it cannot write, a panic) stops the
     // daemon too: without it every connection would be refused anyway.
     let finished = tokio::select! {
-        () = server::accept(listener, commands.clone()) => None,
+        () = server::accept(&listener, commands.clone()) => None,
         () = shutdown => {
             tracing::info!("shutting down");
             None
@@ -132,5 +136,8 @@ pub async fn serve(
         }
     };
     let _ = std::fs::remove_file(&config.socket);
+    // Bound until here, so a successor cannot start and read what the core has yet
+    // to write.
+    drop(listener);
     finished.context("core task panicked")?
 }

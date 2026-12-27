@@ -72,6 +72,8 @@ fn generate() -> String {
         .method::<AutomationRunNow>()
         .method::<AutomationRuns>()
         .method::<ThreadStop>()
+        .method::<ThreadStopTask>()
+        .method::<ThreadReportStopped>()
         .method::<ThreadList>()
         .method::<ThreadWatch>()
         .method::<ThreadGet>()
@@ -119,6 +121,9 @@ fn generate() -> String {
         .method::<DesktopGet>()
         .method::<DesktopSet>()
         .method::<DesktopPublish>()
+        .method::<BrowserHost>()
+        .method::<BrowserRun>()
+        .method::<BrowserAnswer>()
         .method::<CommandList>()
         .method::<CommandRun>()
         .method::<UiContributions>()
@@ -134,6 +139,7 @@ fn generate() -> String {
     let types = api
         .types
         .register::<ThreadEventNotification>()
+        .register::<ThreadOutputNotification>()
         .register::<ThreadUpdatedNotification>()
         .register::<ProjectsUpdatedNotification>()
         .register::<AutomationsUpdatedNotification>()
@@ -141,6 +147,9 @@ fn generate() -> String {
         .register::<SecretsUpdatedNotification>()
         .register::<McpAuthUpdatedNotification>()
         .register::<DesktopUpdatedNotification>()
+        .register::<BrowserRequestNotification>()
+        .register::<BrowserCancelledNotification>()
+        .register::<BrowserDoneNotification>()
         .register::<PluginsUpdatedNotification>()
         .register::<LimitsUpdatedNotification>()
         .register::<UiChangedNotification>()
@@ -162,6 +171,7 @@ fn generate() -> String {
     out.push_str("};\n\n/** Notifications the daemon pushes, by method name. */\n");
     out.push_str("export type Notifications = {\n");
     out.push_str(&format!("\t\"{THREAD_EVENT}\": ThreadEventNotification,\n"));
+    out.push_str(&format!("\t\"{THREAD_OUTPUT}\": ThreadOutputNotification,\n"));
     out.push_str(&format!("\t\"{THREAD_UPDATED}\": ThreadUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{PROJECTS_UPDATED}\": ProjectsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{AUTOMATIONS_UPDATED}\": AutomationsUpdatedNotification,\n"));
@@ -169,6 +179,9 @@ fn generate() -> String {
     out.push_str(&format!("\t\"{SECRETS_UPDATED}\": SecretsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{MCP_AUTH_UPDATED}\": McpAuthUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{DESKTOP_UPDATED}\": DesktopUpdatedNotification,\n"));
+    out.push_str(&format!("\t\"{BROWSER_REQUEST}\": BrowserRequestNotification,\n"));
+    out.push_str(&format!("\t\"{BROWSER_CANCELLED}\": BrowserCancelledNotification,\n"));
+    out.push_str(&format!("\t\"{BROWSER_DONE}\": BrowserDoneNotification,\n"));
     out.push_str(&format!("\t\"{PLUGINS_UPDATED}\": PluginsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{LIMITS_UPDATED}\": LimitsUpdatedNotification,\n"));
     out.push_str(&format!("\t\"{UI_CHANGED}\": UiChangedNotification,\n"));

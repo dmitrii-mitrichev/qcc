@@ -252,8 +252,8 @@ function Pairing({ paired, done }: { paired: RemotePairResult; done: () => void 
       )}
       <div className="flex min-w-60 flex-1 flex-col gap-2">
         <p>
-          <span className="font-medium">{paired.device.name}</span> is paired. Scan the code with the phone's camera, or
-          open the link on it:
+          <span className="font-medium">{paired.device.name}</span> is paired.{" "}
+          {svg ? "Scan the code with the phone's camera, or open the link on it:" : "Open the link on the phone:"}
         </p>
         <div className="flex items-center gap-2">
           <code className="min-w-0 flex-1 truncate" title={url}>

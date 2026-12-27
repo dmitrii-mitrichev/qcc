@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 
 import { useMediaQuery } from "../../hooks/use-media-query";
 import { NARROW } from "../../state/layout";
-import { type SlotId, SLOTS, defaultLayout, dropIndex, fits, resetBlock } from "../../state/blocks";
+import { type SlotId, SLOTS, defaultLayout, dropIndex, fits, isPinned, placementOf, resetBlock } from "../../state/blocks";
 import { store, useApp } from "../../state/store";
 import { placeBlock, useArrangement } from "../../ui/blocks";
 import { Choice } from "../../ui/kit";
@@ -17,11 +17,15 @@ import { Button } from "@/components/ui/button";
 const THRESHOLD = 4;
 
 /** `slot` null means hidden. */
-type Target = { slot: SlotId | null; index: number };
+type Target = { slot: SlotId | null; index: number; pinned: boolean };
 
 type Drag = { id: string; title: string; x: number; y: number; target: Target | null; refused: boolean };
 
 const HIDDEN = "hidden";
+
+const PINNED = "pinned";
+
+type Place = SlotId | typeof PINNED | null;
 
 function targetAt(x: number, y: number, dragged: string): Target | null {
   const list = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-layout-slot]");
@@ -33,7 +37,8 @@ function targetAt(x: number, y: number, dragged: string): Target | null {
       const rect = row.getBoundingClientRect();
       return rect.top + rect.height / 2;
     });
-  return { slot: name === HIDDEN ? null : (name as SlotId), index: dropIndex(middles, y) };
+  const pinned = list.dataset.layoutPinned !== undefined;
+  return { slot: name === HIDDEN ? null : (name as SlotId), index: dropIndex(middles, y), pinned };
 }
 
 function useBlockDrag() {
@@ -69,7 +74,7 @@ function useBlockDrag() {
     const up = (event: PointerEvent) => {
       const current = press.current;
       const over = current?.dragging ? at(event) : null;
-      if (current && over?.target) placeBlock(current.block.id, over.target.slot, over.target.index);
+      if (current && over?.target) placeBlock(current.block.id, over.target.slot, over.target.index, over.target.pinned);
       end();
     };
     const key = (event: KeyboardEvent) => {
@@ -100,13 +105,16 @@ export function LayoutSettings() {
   const { drag, start } = useBlockDrag();
   const narrow = useMediaQuery(NARROW);
 
-  const list = (slot: SlotId | null, blocks: readonly Block[]) => {
+  const isPin = (block: Block) => isPinned(placementOf(block, layout));
+
+  const list = (slot: SlotId | null, blocks: readonly Block[], pinned = false) => {
     const shown = blocks.filter((block) => block.id !== drag?.id);
-    const landing = drag?.target && drag.target.slot === slot ? (slot === null ? 0 : drag.target.index) : null;
+    const landing = drag?.target && drag.target.slot === slot && drag.target.pinned === pinned ? (slot === null ? 0 : drag.target.index) : null;
     const line = <div aria-hidden className="mx-2 h-0.5 rounded bg-primary" />;
     return (
       <div
         data-layout-slot={slot ?? HIDDEN}
+        data-layout-pinned={pinned ? "" : undefined}
         className={`flex min-h-10 flex-col gap-0.5 rounded-lg border p-1 ${landing !== null ? "border-primary/60 bg-primary/5" : "bg-card"}`}
       >
         {blocks.length === 0 && landing === null && (
@@ -120,6 +128,7 @@ export function LayoutSettings() {
               <BlockRow
                 block={block}
                 slot={slot}
+                pinned={pinned}
                 position={position}
                 count={shown.length}
                 dragged={drag?.id === block.id}
@@ -152,7 +161,16 @@ export function LayoutSettings() {
             <h3 className="text-sm font-semibold">{slot.title}</h3>
             <span className="text-[13px] text-muted-foreground">{slot.hint}</span>
           </div>
-          {list(slot.id, slots[slot.id])}
+          {slot.id === "thread.panel" ? (
+            <>
+              <h4 className="text-[13px] text-muted-foreground">Pinned at the left end of the panel</h4>
+              {list(slot.id, slots[slot.id].filter(isPin), true)}
+              <h4 className="text-[13px] text-muted-foreground">Opened from the “+” menu</h4>
+              {list(slot.id, slots[slot.id].filter((block) => !isPin(block)))}
+            </>
+          ) : (
+            list(slot.id, slots[slot.id])
+          )}
         </section>
       ))}
       <section className="flex flex-col gap-1.5">
@@ -180,6 +198,7 @@ export function LayoutSettings() {
 function BlockRow(props: {
   block: Block;
   slot: SlotId | null;
+  pinned: boolean;
   /** -1 while it is dragged. */
   position: number;
   count: number;
@@ -189,9 +208,11 @@ function BlockRow(props: {
   narrow: boolean;
   startDrag: (event: React.PointerEvent, block: Block) => void;
 }) {
-  const { block, slot, position, count } = props;
-  const options = [
-    ...SLOTS.filter((candidate) => fits(block.scope, candidate.id)).map((candidate) => ({ value: candidate.id, label: candidate.title })),
+  const { block, slot, pinned, position, count } = props;
+  const options: { value: Place; label: string }[] = [
+    ...SLOTS.filter((candidate) => fits(block.scope, candidate.id)).flatMap(({ id, title }): { value: Place; label: string }[] =>
+      id === "thread.panel" ? [{ value: PINNED, label: "Pinned in the panel" }, { value: id, label: title }] : [{ value: id, label: title }],
+    ),
     { value: null, label: "Hidden" },
   ];
   const grip = (
@@ -217,7 +238,7 @@ function BlockRow(props: {
             size="icon-xs"
             aria-label={`Move ${block.title} up`}
             disabled={position <= 0}
-            onClick={() => placeBlock(block.id, slot, position - 1)}
+            onClick={() => placeBlock(block.id, slot, position - 1, pinned)}
           >
             <ArrowUpIcon />
           </Button>
@@ -226,7 +247,7 @@ function BlockRow(props: {
             size="icon-xs"
             aria-label={`Move ${block.title} down`}
             disabled={position < 0 || position >= count - 1}
-            onClick={() => placeBlock(block.id, slot, position + 1)}
+            onClick={() => placeBlock(block.id, slot, position + 1, pinned)}
           >
             <ArrowDownIcon />
           </Button>
@@ -236,9 +257,9 @@ function BlockRow(props: {
         aria-label={`Where ${block.title} stands`}
         size="sm"
         className={props.narrow ? "min-w-0 flex-1" : "w-44"}
-        value={slot}
+        value={pinned ? PINNED : slot}
         options={options}
-        onChange={(value) => placeBlock(block.id, value as SlotId | null)}
+        onChange={(value) => (value === PINNED ? placeBlock(block.id, "thread.panel", undefined, true) : placeBlock(block.id, value as SlotId | null))}
       />
       <Button
         variant="ghost"

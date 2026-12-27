@@ -6,11 +6,11 @@ use serde_json::Value;
 use crate::attachment::Attachment;
 use crate::ids::{InteractionId, ItemId, ProjectId, ProviderId, ThreadId, TurnId};
 use crate::interaction::{InteractionRequest, InteractionResolution};
-use crate::item::Item;
+use crate::item::{Item, ItemTask};
 use crate::provider::{McpServerStatus, PermissionMode};
 use crate::thread::{Thread, ThreadStatus, TurnStatus};
 use crate::usage::UsageSnapshot;
-use crate::wait::AgentWait;
+use crate::wait::{AgentWait, StoppedTask};
 
 /// A message for the agent: what the user wrote, and what qcc tells the agent
 /// along with it.
@@ -33,6 +33,8 @@ pub struct UserInput {
 pub enum InputOrigin {
     /// qcc reports on threads this one started that finished, in this order.
     ChildrenFinished { threads: Vec<ThreadId> },
+    /// The user had these stopped, and had the agent told at once.
+    TasksStopped { tasks: Vec<StoppedTask> },
 }
 
 impl From<String> for UserInput {
@@ -258,6 +260,11 @@ pub enum EventPayload {
     #[serde(rename = "item/completed")]
     ItemCompleted { turn_id: TurnId, item: Item },
 
+    /// The agent said what it runs an open item as, or that it went on without
+    /// waiting for it.
+    #[serde(rename = "item/task")]
+    ItemTaskChanged { item_id: ItemId, task: ItemTask },
+
     #[serde(rename = "usage/updated")]
     UsageUpdated { usage: UsageSnapshot },
 
@@ -319,6 +326,20 @@ pub enum EventPayload {
     /// The whole list, which replaces the one before.
     #[serde(rename = "thread/waits")]
     WaitsChanged { waits: Vec<AgentWait> },
+
+    /// The user asked to stop a task the agent runs; how that went follows, unless the
+    /// session ends first.
+    #[serde(rename = "task/stopping")]
+    TaskStopping { task: StoppedTask },
+
+    /// The task is stopped at the user's word. The agent hears of it with its next
+    /// message.
+    #[serde(rename = "task/stopped")]
+    TaskStopped { task: StoppedTask },
+
+    /// The task was not stopped: the agent refused, did not answer, or it had ended.
+    #[serde(rename = "task/stop-failed")]
+    TaskStopFailed { task: StoppedTask, message: String },
 
     /// The MCP servers the thread keeps off: the whole list, sorted.
     #[serde(rename = "thread/mcp-disabled")]

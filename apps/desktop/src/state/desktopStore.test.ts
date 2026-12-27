@@ -155,6 +155,25 @@ describe("desktop settings kept by the daemon", () => {
     expect(daemon.sets()).toEqual([{ sidebar_width: 330 }]);
   });
 
+  it("collapses the sidebar for this window alone, and keeps the width chosen for it", async () => {
+    const daemon = fakeDaemon({ sidebar_width: 320 });
+    const store = new AppStore(daemon.api, (run) => run());
+    store.start();
+    daemon.connect();
+    await settle();
+
+    store.toggleSidebar();
+    expect(store.getState().sidebarCollapsed).toBe(true);
+    expect(store.getState().sidebarWidth).toBe(320);
+    expect(daemon.sets()).toEqual([]);
+    // The next start of the window finds it as it was left.
+    expect(new AppStore(daemon.api, (run) => run()).getState().sidebarCollapsed).toBe(true);
+
+    store.toggleSidebar();
+    expect(store.getState().sidebarCollapsed).toBe(false);
+    expect(new AppStore(daemon.api, (run) => run()).getState().sidebarCollapsed).toBe(false);
+  });
+
   it("keeps a change made while the daemon is away and sends it when it is back", async () => {
     storage.values.set("qcc.desktop-settings", JSON.stringify({ settings: { zoom: 150 }, pending: [] }));
     const daemon = fakeDaemon({ zoom: 150, editor: "vim" });

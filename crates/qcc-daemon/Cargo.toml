@@ -38,6 +38,7 @@ qcc-plugin-host.workspace = true
 qcc-plugins-bundle.workspace = true
 qcc-protocol.workspace = true
 qcc-runtime.workspace = true
+qcc-scope.workspace = true
 qcc-store.workspace = true
 anyhow.workspace = true
 clap.workspace = true
@@ -48,6 +49,9 @@ toml.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 # The system keyring for secret values: Secret Service over D-Bus (pure Rust, no
 # libdbus), the macOS Keychain, the Windows Credential Manager.

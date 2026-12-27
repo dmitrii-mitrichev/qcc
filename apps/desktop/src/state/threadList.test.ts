@@ -5,8 +5,10 @@ import { markSeen } from "./reads";
 import { threadGroups, threadTree } from "./selectors";
 import { threadTone } from "./status";
 import {
+  activityMark,
   activityOf,
   activityText,
+  listPrefs,
   pinnedFirst,
   searchThreads,
   showsProjectLabel,
@@ -113,5 +115,26 @@ describe("activity", () => {
     expect(activityText({ running: 2, waiting: 1 })).toBe("2 agents running · 1 waiting");
     expect(activityText({ running: 1, waiting: 0 })).toBe("1 agent running");
     expect(activityText({ running: 0, waiting: 0 })).toBe("");
+  });
+});
+
+describe("the activity mark", () => {
+  it("counts those waiting before it says anyone is at work", () => {
+    expect(activityMark({ running: 3, waiting: 2 })).toEqual({ kind: "waiting", count: 2 });
+    expect(activityMark({ running: 3, waiting: 0 })).toEqual({ kind: "running" });
+    expect(activityMark({ running: 0, waiting: 0 })).toBeNull();
+  });
+});
+
+describe("a request to focus the search", () => {
+  it("is new again after an old one is dropped, and dropping keeps the query", () => {
+    listPrefs.openSearch();
+    listPrefs.setQuery("csv");
+    listPrefs.dropSearchFocus();
+    expect(listPrefs.get().focusSearch).toBe(0);
+    expect(listPrefs.get().query).toBe("csv");
+    listPrefs.openSearch();
+    expect(listPrefs.get().focusSearch).toBe(1);
+    listPrefs.setQuery(null);
   });
 });

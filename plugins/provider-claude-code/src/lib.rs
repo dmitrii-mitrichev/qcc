@@ -6,6 +6,7 @@ pub mod commands;
 pub mod limits;
 pub mod memory;
 pub mod models;
+pub mod output;
 mod probe;
 pub mod skills;
 pub mod subagents;
@@ -43,6 +44,8 @@ struct ClaudeCode {
     sessions: Sessions<Bridge>,
     probes: Probes,
     todo_tools: bool,
+    /// The timer for the next look at the files commands print to.
+    follow: Option<u64>,
 }
 
 impl Provider for ClaudeCode {
@@ -148,6 +151,7 @@ impl Provider for ClaudeCode {
             args,
             env,
             cwd: Some(start.cwd),
+            workload: Some(start.thread.clone()),
         })?;
 
         // A fork's session is new, and named by the agent once it answers.
@@ -199,6 +203,10 @@ impl Provider for ClaudeCode {
             let message = bridge.compose(&input.text, &input.notes, &input.attachments);
             bridge.steer_message(&message)
         })
+    }
+
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        self.sessions.run(&stop.thread, |bridge| bridge.stop_task(&stop.task))
     }
 
     fn interrupt(&mut self, thread: String) -> Result<(), String> {
@@ -271,6 +279,7 @@ impl ClaudeCode {
             args: probe::ARGS.iter().map(|arg| (*arg).to_owned()).collect(),
             env: Vec::new(),
             cwd,
+            workload: None,
         };
         Ok(Reply::Later(self.probes.start(&options, stdin, Box::new(parser))?))
     }
@@ -323,6 +332,48 @@ impl ClaudeCode {
     }
 }
 
+/// The output files, through the `output-files` import.
+struct HostFiles;
+
+impl output::OutputSource for HostFiles {
+    fn read(&mut self, path: &str, offset: u64, max_bytes: u32) -> Option<output::Chunk> {
+        match output_files::read(path, offset, max_bytes) {
+            Ok(chunk) => chunk.map(|chunk| output::Chunk {
+                text: chunk.text,
+                next: chunk.next,
+                size: chunk.size,
+            }),
+            // The command goes on all the same, its output is just not followed.
+            Err(error) => {
+                log::debug(error);
+                None
+            }
+        }
+    }
+}
+
+impl ClaudeCode {
+    fn follow_outputs(&mut self) {
+        for (thread, bridge) in self.sessions.bridges_mut() {
+            let printed = bridge.follow(&mut HostFiles);
+            if !printed.is_empty()
+                && let Err(error) = deltas::emit(thread, &printed)
+            {
+                log::error(format!("thread {thread}: {error}"));
+            }
+        }
+    }
+
+    fn plan_follow(&mut self) {
+        if self.follow.is_some() {
+            return;
+        }
+        let next =
+            self.sessions.bridges_mut().filter_map(|(_, bridge)| bridge.follow_after()).min();
+        self.follow = next.and_then(|delay| timers::start(delay).ok());
+    }
+}
+
 impl Plugin for ClaudeCode {
     fn providers(&mut self) -> Vec<&mut dyn Provider> {
         vec![self]
@@ -341,11 +392,19 @@ impl Plugin for ClaudeCode {
         if let Some(event) = self.probes.on_process(event) {
             self.sessions.on_process(event);
             self.save_tasks();
+            if self.sessions.bridges_mut().any(|(_, bridge)| bridge.command_ended()) {
+                self.follow_outputs();
+            }
+            self.plan_follow();
         }
     }
 
     fn on_timer(&mut self, timer: u64) {
-        if !self.probes.on_timer(timer) {
+        if self.follow == Some(timer) {
+            self.follow = None;
+            self.follow_outputs();
+            self.plan_follow();
+        } else if !self.probes.on_timer(timer) {
             self.sessions.on_timer(timer);
         }
     }

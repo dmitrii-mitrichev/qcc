@@ -5,12 +5,14 @@ import type { DaemonState } from "../api/api";
 import { useMediaQuery } from "../hooks/use-media-query";
 import { NARROW } from "../state/layout";
 import { type PhoneScreen, type TabPress, activeTab, phoneTabs, showsTabs } from "../state/phoneTabs";
+import { sidebarColumn } from "../state/sidebar";
 import { store, useApp } from "../state/store";
 import { useSlot } from "../ui/blocks";
 import { matchesShortcut, ui, useUi } from "../ui/registry";
 import { isAppBlock } from "../ui/views";
 import { CommandPalette } from "./CommandPalette";
 import { PhoneTabs } from "./PhoneTabs";
+import { Rail } from "./Rail";
 import { Sidebar } from "./Sidebar";
 import { ThreadView } from "./ThreadView";
 import { Button } from "@/components/ui/button";
@@ -40,6 +42,7 @@ export function App() {
   const commands = useUi((snapshot) => snapshot.commands);
   const Dialog = useUi((snapshot) => snapshot.dialog);
   const narrowBar = useUi((snapshot) => snapshot.narrowBar);
+  const layers = useUi((snapshot) => snapshot.layers);
   const views = useSlot("views");
   const foot = useSlot("views.foot");
   const blocks = useUi((snapshot) => snapshot.blocks);
@@ -50,6 +53,7 @@ export function App() {
   const View = shownView?.render;
   const [palette, setPalette] = useState(false);
   const sidebarWidth = useApp((state) => state.sidebarWidth);
+  const sidebarCollapsed = useApp((state) => state.sidebarCollapsed);
   const narrow = useMediaQuery(NARROW);
   const listShown = useListShown(selected === null);
   const footViews = useMemo(() => foot.filter(isAppBlock), [foot]);
@@ -68,6 +72,8 @@ export function App() {
     else if (press.kind === "open") store().openView(press.id);
     else if (press.kind === "reset") setResets((count) => count + 1);
   };
+
+  useEffect(() => ui.listensFor(PALETTE_SHORTCUT), []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -100,7 +106,14 @@ export function App() {
   );
 
   return (
-    <div className="app" style={{ gridTemplateColumns: narrow ? "minmax(0, 1fr)" : `${sidebarWidth}px minmax(0, 1fr)` }}>
+    <div
+      className="app"
+      style={{
+        gridTemplateColumns: narrow
+          ? "minmax(0, 1fr)"
+          : `${sidebarColumn(sidebarCollapsed, sidebarWidth)}px minmax(0, 1fr)`,
+      }}
+    >
       {narrow ? (
         // One column on a phone: the list, or what was opened from it with a way back. Fields
         // smaller than 16px make mobile Safari zoom in on focus.
@@ -131,13 +144,16 @@ export function App() {
         </main>
       ) : (
         <>
-          <Sidebar />
+          {sidebarCollapsed ? <Rail /> : <Sidebar />}
           <main className="main">
             <ConnectionBanner daemon={daemon} />
             {content}
           </main>
         </>
       )}
+      {layers.map((layer) => (
+        <layer.render key={layer.id} />
+      ))}
       {Dialog && <Dialog close={ui.closeDialog} />}
       {palette && <CommandPalette commands={commands} close={() => setPalette(false)} />}
       {notice && !error && (

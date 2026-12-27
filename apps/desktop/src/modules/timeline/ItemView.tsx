@@ -22,11 +22,13 @@ function UnknownItem({ item, timing }: { item: Item; timing: Timing }) {
 
 export function ItemView({ entry, thread, turn }: { entry: ItemEntry; thread: Thread; turn?: Timing }) {
   const { item } = entry;
-  const Renderer = useUi((snapshot) => snapshot.items.get(itemKey(item)));
+  const Renderer = useUi(
+    (snapshot) => snapshot.itemViewers.find((viewer) => viewer.takes(item))?.render ?? snapshot.items.get(itemKey(item)),
+  );
   const steps = useContext(StepsContext)[item.id];
   const timing = useMemo(() => ({ startedAt: entry.ts, endedAt: entry.endTs }), [entry.ts, entry.endTs]);
   return Renderer ? (
-    <Renderer item={item} thread={thread} timing={timing} turn={turn} steps={steps} />
+    <Renderer item={item} thread={thread} timing={timing} turn={turn} steps={steps} stoppedAt={entry.stoppedTs} />
   ) : (
     <UnknownItem item={item} timing={timing} />
   );

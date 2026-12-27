@@ -1,9 +1,10 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowDownIcon, GitForkIcon } from "lucide-react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
 import { type Timing, turnTimings } from "../../state/durations";
+import { rowThread } from "../../state/rowThread";
 import { estimateEntryHeight, newTurnKey, turnRoom } from "../../state/scroll";
 import { store, useApp } from "../../state/store";
 import {
@@ -28,11 +29,18 @@ import {
 } from "../../ui/kit";
 import { ItemView, StepsContext } from "./ItemView";
 import { deferScrollWrites } from "./deferScrollWrites";
-import { type RevealOptions, listenReveal, useThreadNotes } from "./threadNotes";
+import { keepViewOnResize } from "./keepViewOnResize";
+import { findQuote } from "../../state/noteAnchor";
+import { excerpt } from "../../state/notes";
+import { parseQuoted, quotedPassage, replyQuoting } from "../../state/sentMessage";
+import { SentPairs } from "./SentMessage";
+import { useUi } from "../../ui/registry";
+import { type RevealOptions, listenReveal, setEntryOrder, useNotedKeys, useSentNotes } from "../../state/threadNotes";
 import { EntryNotes, NoteTargetProvider } from "./Notes";
 import { QuoteSelection } from "./QuoteSelection";
 import { StepGroupTrace } from "./StepGroup";
 import { SpawnGroupView } from "./SpawnGroup";
+import { StopReport } from "../activity/StopReport";
 import { ChildReport } from "../subthreads/ChildReport";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
@@ -50,6 +58,8 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
     case "user":
       if (entry.origin?.kind === "children_finished")
         return <ChildReport threads={entry.origin.threads} text={entry.text} />;
+      if (entry.origin?.kind === "tasks_stopped") return <StopReport tasks={entry.origin.tasks} text={entry.text} />;
+      const quoted = parseQuoted(entry.text);
       return (
         <Message align="end">
           <MessageContent className="gap-1">
@@ -59,7 +69,9 @@ const EntryView = memo(function EntryView({ thread, entry, turn }: { thread: Thr
                 variant="muted"
                 className="*:data-[slot=bubble-content]:bg-accent"
               >
-                <BubbleContent className="whitespace-pre-wrap">{entry.text}</BubbleContent>
+                <BubbleContent className={quoted ? undefined : "whitespace-pre-wrap"}>
+                  {quoted ? <SentPairs threadId={thread.id} entryKey={entry.key} message={quoted} /> : entry.text}
+                </BubbleContent>
               </Bubble>
             )}
             <MessageAttachments threadId={thread.id} attachments={entry.attachments} />
@@ -158,6 +170,128 @@ function ForkedFrom(props: { thread: Thread; origin: Origin | null; shown: boole
   );
 }
 
+/**
+ * What a row draws. Memoized, as the timeline renders each time a row comes into view, and the
+ * rows already there must not cost anything then.
+ */
+const EntryRow = memo(function EntryRow(props: {
+  /** The thread shown, whose notes these are, whichever thread an entry is of. */
+  threadId: string;
+  entryKey: string;
+  entry: TimelineRow | SpawnGroup;
+  /** The thread the entry is of. */
+  thread: Thread;
+  ofOrigin: boolean;
+  rewound: boolean;
+  flash: boolean;
+  turn?: Timing;
+  rewind: ReactNode;
+  memory: Map<string, unknown>;
+  place: Place;
+}) {
+  const { threadId, entryKey, entry, thread, memory } = props;
+  return (
+    <Remembered memory={memory} entryKey={entryKey}>
+      <KeepInPlace place={props.place}>
+        <NoteTargetProvider threadId={threadId} entryKey={entryKey}>
+          <div
+            className={cn(
+              "flex min-w-0 flex-col rounded-md transition-shadow duration-500",
+              props.flash && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
+            )}
+          >
+            <div
+              className={cn(
+                "flex min-w-0 flex-col",
+                props.ofOrigin && "opacity-75",
+                props.rewound && "opacity-50",
+              )}
+              title={props.rewound ? "Rewound: the agent no longer knows this" : undefined}
+            >
+              {entry.kind === "rewind" ? (
+                props.rewind
+              ) : entry.kind === "subthreads" ? (
+                <SpawnGroupView group={entry} thread={thread} />
+              ) : entry.kind === "steps" ? (
+                <StepGroupTrace
+                  group={entry}
+                  step={(step) => {
+                    // Keyed as it would be on a row of its own.
+                    const key = props.ofOrigin ? `origin:${step.key}` : step.key;
+                    return (
+                      <Remembered key={key} memory={memory} entryKey={key}>
+                        <NoteTargetProvider threadId={threadId} entryKey={key}>
+                          <div data-entry-key={key} className="flex min-w-0 flex-col">
+                            <EntryView thread={thread} entry={step} />
+                            <EntryNotes threadId={threadId} entryKey={key} />
+                          </div>
+                        </NoteTargetProvider>
+                      </Remembered>
+                    );
+                  }}
+                />
+              ) : (
+                <EntryView thread={thread} entry={entry} turn={props.turn} />
+              )}
+            </div>
+            <EntryNotes threadId={threadId} entryKey={entryKey} />
+          </div>
+        </NoteTargetProvider>
+      </KeepInPlace>
+    </Remembered>
+  );
+});
+
+/** The range of a passage in an entry drawn in `viewport`, and how far below the entry's top it is. */
+function passageIn(
+  viewport: HTMLElement,
+  key: string,
+  passage: { quote: string; at?: number },
+): { range: Range; top: number } | null {
+  const entry = viewport.querySelector(`[data-entry-key="${CSS.escape(key)}"]`);
+  if (!entry) return null;
+  const walker = document.createTreeWalker(entry.querySelector("[data-note-text]") ?? entry, NodeFilter.SHOW_TEXT);
+  const nodes: Text[] = [];
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) nodes.push(node as Text);
+  const anchor = findQuote(
+    nodes.map((node) => node.data),
+    quotedPassage(passage.quote),
+    passage.at,
+  );
+  if (!anchor) return null;
+  const range = document.createRange();
+  range.setStart(nodes[anchor.start.piece]!, anchor.start.offset);
+  range.setEnd(nodes[anchor.end.piece]!, anchor.end.offset);
+  return { range, top: range.getBoundingClientRect().top - entry.getBoundingClientRect().top };
+}
+
+function markRevealed(current: { current: Range | null }, range: Range | null) {
+  if (typeof Highlight === "undefined" || !("highlights" in CSS)) return;
+  current.current = range;
+  if (range) CSS.highlights.set("qcc-reveal", new Highlight(range));
+  else CSS.highlights.delete("qcc-reveal");
+}
+
+/** The key of the entry a sent quote was taken from. */
+function quotedSource(
+  quoted: { quote: string; before: string },
+  timeline: Timeline,
+  origin: Origin | null,
+  sent: readonly { entryKey: string; quote: string }[],
+): string | null {
+  // What this window sent is known exactly.
+  const known = sent.findLast((note) => note.entryKey !== "" && excerpt(note.quote) === quoted.quote);
+  if (known) return known.entryKey;
+  const end = timeline.entries.findIndex((entry) => entry.key === quoted.before);
+  const replies = [
+    ...(origin ? forkedEntries(origin.timeline).map((entry) => ({ ...entry, key: `origin:${entry.key}` })) : []),
+    ...timeline.entries.slice(0, end === -1 ? undefined : end),
+  ].flatMap((entry) =>
+    entry.kind === "item" && entry.item.type === "agentMessage" ? [{ key: entry.key, text: entry.item.text }] : [],
+  );
+  return replyQuoting(replies, quoted.quote);
+}
+
 const PADDING_START = 20;
 const GAP = 10;
 const PADDING_END = 28;
@@ -166,6 +300,8 @@ const PEEK = 64;
 /** A touchpad scrolls a few pixels at a time; with a larger threshold the next
  *  streamed text took back its first steps up. */
 const END_THRESHOLD = 1;
+/** For how long rows are measured anew after a change of width. */
+const REWRAP_MS = 300;
 const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", "PageUp", " "]);
 
 /**
@@ -173,7 +309,9 @@ const SCROLL_KEYS = new Set(["ArrowDown", "ArrowUp", "End", "Home", "PageDown", 
  * short ones. Follows the end while the reader is there, keeps their place when they
  * scroll up, and brings each new user message near the top with the answer below it.
  */
-export function TimelineView({ thread, timeline }: { thread: Thread; timeline: Timeline }) {
+export function TimelineView({ thread: current, timeline }: { thread: Thread; timeline: Timeline }) {
+  const seen = useRef<Thread | null>(null);
+  const thread = (seen.current = rowThread(seen.current, current));
   // Keyed by thread so the choice does not carry over to the next thread shown here.
   const [shownFor, setShownFor] = useState<string | null>(null);
   const start = shownFor === thread.id ? 0 : conversationStart(timeline.entries);
@@ -208,17 +346,25 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   const [originFor, setOriginFor] = useState<string | null>(null);
   const originShown = originFor === thread.id;
   const origin = useForkOrigin(thread, originShown);
-  // An entry with notes stays out of groups, so a note above the composer can lead to it.
-  const { notes, sent } = useThreadNotes(thread.id);
-  const noted = useMemo(
-    () => new Set([...notes, ...sent].map((note) => note.entryKey)),
-    [notes, sent],
-  );
+  // An entry with notes stays out of groups, so a card in the composer can lead to it.
+  const notedKeys = useNotedKeys(thread.id);
+  const noted = useMemo(() => new Set(notedKeys.split("\n")), [notedKeys]);
+  const sent = useSentNotes(thread.id);
+  // In a layout effect, so cards are not seen out of order first.
+  useLayoutEffect(() => {
+    setEntryOrder(thread.id, [
+      ...(origin ? forkedEntries(origin.timeline).map((entry) => `origin:${entry.key}`) : []),
+      ...timeline.entries.map((entry) => entry.key),
+    ]);
+  }, [thread.id, origin, timeline.entries]);
+  const viewers = useUi((snapshot) => snapshot.itemViewers);
   const rows = useMemo<Row[]>(() => {
+    const seenAtOnce = (entry: Entry) =>
+      entry.kind === "item" && viewers.some((viewer) => viewer.apart?.(entry.item) && viewer.takes(entry.item));
     const list: Row[] = groupSpawns(
       groupSteps(entries, {
         live: timeline.turnOpen,
-        apart: (entry) => noted.has(entry.key),
+        apart: (entry) => noted.has(entry.key) || seenAtOnce(entry),
       }),
     ).map((entry) => ({ key: entry.key, entry, rewound: rewound.has(entry.key) || undefined }));
     const own: Row[] = start > 0 ? [{ key: "earlier", entry: null }, ...list] : list;
@@ -228,12 +374,12 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
         ? groupSpawns(
             groupSteps(forkedEntries(origin.timeline), {
               live: false,
-              apart: (entry) => noted.has(`origin:${entry.key}`),
+              apart: (entry) => noted.has(`origin:${entry.key}`) || seenAtOnce(entry),
             }),
           ).map((entry) => ({ key: `origin:${entry.key}`, entry, source: origin.source }))
         : [];
     return [{ key: "forked", entry: null }, ...before, ...own];
-  }, [entries, timeline.turnOpen, noted, start, thread.forked_from, originShown, origin, rewound]);
+  }, [entries, timeline.turnOpen, noted, viewers, start, thread.forked_from, originShown, origin, rewound]);
   // The fork's origin has its own turns.
   const { turns, stats } = timeline;
   const turnsHere = useMemo(() => turnTimings(turns, stats.turns), [turns, stats.turns]);
@@ -250,7 +396,9 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   // Holds one entry `offset` px below the top while what is around it is measured,
   // until the reader scrolls: used for a new turn's message and for showing earlier
   // conversations without moving what was in view.
-  const hold = useRef<{ key: string; offset: number } | null>(null);
+  const hold = useRef<{ key: string; offset: number; passage?: RevealOptions["passage"] } | null>(null);
+  // The passage a reveal brought into view, highlighted for a moment.
+  const revealed = useRef<Range | null>(null);
   // The user's message that starts the turn under way, while it has room below it.
   const turn = useRef<string | null>(null);
   // The reader opened or closed something in view: keep still around it instead of
@@ -272,6 +420,8 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   // each render from measurements and drawn on the next.
   const [room, setRoom] = useState(0);
 
+  // A new function makes the virtualizer lay out every row again, so it is new only with the rows.
+  const getItemKey = useCallback((index: number) => rows[index]!.key, [rows]);
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => viewportRef.current,
@@ -279,7 +429,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       const row = rows[index]!;
       return row.entry ? estimateEntryHeight(row.entry) : 32;
     },
-    getItemKey: (index) => rows[index]!.key,
+    getItemKey,
     // Open at the end, so what is drawn first is what stays in view.
     initialOffset: () => rows.reduce((sum, row) => sum + (row.entry ? estimateEntryHeight(row.entry) : 32) + GAP, 0),
     paddingStart: PADDING_START,
@@ -329,7 +479,10 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       turn.current = null;
     }
     if (!hold.current || nextRoom !== room) return;
-    const start = startOf(hold.current.key);
+    const held = hold.current.key;
+    const start = startOf(
+      rows.find((row) => row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === held))?.key ?? held,
+    );
     if (start === undefined) {
       hold.current = null;
       return;
@@ -337,18 +490,38 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     // Written straight to the element: the virtualizer's own scrolling would keep
     // to the offset it was given and undo how it makes up for the guessed heights
     // of entries above as they are measured.
-    const top = Math.max(0, start - hold.current.offset);
+    const passage = hold.current.passage && passageIn(viewport, hold.current.key, hold.current.passage);
+    let offset = hold.current.offset;
+    if (passage) {
+      offset -= passage.top;
+      markRevealed(revealed, passage.range);
+    }
+    const top = Math.max(0, start - offset);
     if (Math.abs(viewport.scrollTop - top) > 0.5) viewport.scrollTop = top;
   });
 
   const [below, setBelow] = useState(false);
+  const atEnd = useRef(true);
+  const width = useRef(0);
+  const rewrapUntil = useRef(0);
   const measureBelow = useCallback(() => {
     const viewport = viewportRef.current;
     if (!viewport) return;
     const distance = contentEnd - viewport.clientHeight - viewport.scrollTop;
-    setBelow(distance > Math.max(END_THRESHOLD, 8));
+    const isBelow = distance > Math.max(END_THRESHOLD, 8);
+    atEnd.current = !isBelow;
+    setBelow(isBelow);
   }, [contentEnd]);
-  useLayoutEffect(measureBelow);
+  // Another width wraps the text anew, and the rows are measured over the next frames: a reader
+  // at the end (who opened the side panel, say) stays there meanwhile.
+  useLayoutEffect(() => {
+    const now = performance.now();
+    const current = viewportRef.current?.clientWidth ?? 0;
+    if (current !== width.current && atEnd.current) rewrapUntil.current = now + REWRAP_MS;
+    width.current = current;
+    if (now < rewrapUntil.current && !hold.current && !pinned.current) virtualizer.scrollToEnd();
+    measureBelow();
+  });
 
   // Earlier conversations go above; the first entry in view stays where it was on screen.
   const showEarlier = () => {
@@ -371,6 +544,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   }, []);
   const scrolling = useCallback(() => {
     hold.current = null;
+    rewrapUntil.current = 0;
     unpin();
     gesture.current = { on: true, at: performance.now() };
   }, [unpin]);
@@ -387,6 +561,7 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
     [],
   );
   useLayoutEffect(() => {
+    keepViewOnResize(virtualizer);
     deferScrollWrites(virtualizer, () => {
       const current = gesture.current;
       // The first scroll event comes a little after the wheel event.
@@ -414,6 +589,15 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
   useEffect(() => listenReveal(thread.id, (key, options) => setWanted({ key, options })), [thread.id]);
   useEffect(() => {
     if (!wanted) return;
+    const quoted = wanted.options?.quoted;
+    if (quoted) {
+      const found = quotedSource(quoted, timeline, origin, sent);
+      if (found === null) store().notify("The quoted text is not found in the replies of this thread");
+      setWanted(
+        found === null ? null : { key: found, options: { passage: { quote: quotedPassage(quoted.quote) } } },
+      );
+      return;
+    }
     const row = rows.find(
       (row) => row.key === wanted.key || (row.entry?.kind === "steps" && row.entry.entries.some((entry) => entry.key === wanted.key)),
     );
@@ -430,13 +614,17 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
       setOpened({ row: row.key, at: performance.now() });
     }
     place.pin();
-    hold.current = { key: row.key, offset: PEEK };
+    hold.current = { key: wanted.options?.passage ? wanted.key : row.key, offset: PEEK, passage: wanted.options?.passage };
+    markRevealed(revealed, null);
     setFlash(row.key);
     setPinnedAt(performance.now());
-  }, [wanted, rows, earlierShown, timeline.entries, thread.id, memory, place]);
+  }, [wanted, rows, earlierShown, timeline, origin, sent, thread.id, memory, place]);
   useEffect(() => {
     if (flash === null) return;
-    const timer = setTimeout(() => setFlash(null), 1500);
+    const timer = setTimeout(() => {
+      setFlash(null);
+      markRevealed(revealed, null);
+    }, 1500);
     return () => clearTimeout(timer);
   }, [flash]);
 
@@ -464,108 +652,77 @@ export function TimelineView({ thread, timeline }: { thread: Thread; timeline: T
         // Dragging the scrollbar: the press lands on the viewport itself.
         onPointerDown={(event) => event.target === event.currentTarget && scrolling()}
       >
-        {rows.length === 0 ? (
-          <div className="mx-auto w-full max-w-[860px] px-6 pt-5">
-            <p className="hint">Nothing here yet. Send the first message below.</p>
-          </div>
-        ) : (
-          <div className="mx-auto w-full max-w-[860px] px-6">
-            <div role="log" aria-relevant="additions" className="relative w-full" style={{ height: contentEnd }}>
-              {items.map((virtual) => {
-                const row = rows[virtual.index]!;
-                return (
-                  <div
-                    key={virtual.key}
-                    data-index={virtual.index}
-                    data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
-                    ref={virtualizer.measureElement}
-                    className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
-                    style={{ transform: `translateY(${virtual.start}px)` }}
-                  >
-                    {row.entry ? (
-                      <Remembered key={opened?.row === row.key ? opened.at : undefined} memory={memory} entryKey={row.key}>
-                        <KeepInPlace place={place}>
-                          {/* Notes are the shown thread's, whichever thread an entry is of. */}
-                          <NoteTargetProvider threadId={thread.id} entryKey={row.key}>
-                            <div
-                              className={cn(
-                                "flex min-w-0 flex-col rounded-md transition-shadow duration-500",
-                                flash === row.key && "ring-2 ring-primary/50 ring-offset-4 ring-offset-background",
-                              )}
-                            >
-                              <div
-                                className={cn(
-                                  "flex min-w-0 flex-col",
-                                  row.source && "opacity-75",
-                                  row.rewound && "opacity-50",
-                                )}
-                                title={row.rewound ? "Rewound: the agent no longer knows this" : undefined}
-                              >
-                                {row.entry.kind === "rewind" ? (
-                                  <RewindMark
-                                    thread={thread}
-                                    entry={row.entry}
-                                    turns={rewoundTurns(timeline, row.entry.seq)}
-                                    shown={shown.has(row.entry.key)}
-                                    toggle={() => toggleRewind(row.key)}
-                                    undoable={!row.source && timeline.undoableRewind === row.entry.seq}
-                                  />
-                                ) : row.entry.kind === "subthreads" ? (
-                                  <SpawnGroupView group={row.entry} thread={row.source ?? thread} />
-                                ) : row.entry.kind === "steps" ? (
-                                  <StepGroupTrace
-                                    group={row.entry}
-                                    step={(entry) => {
-                                      // Keyed as it would be on a row of its own.
-                                      const key = row.source ? `origin:${entry.key}` : entry.key;
-                                      return (
-                                        <Remembered key={key} memory={memory} entryKey={key}>
-                                          <NoteTargetProvider threadId={thread.id} entryKey={key}>
-                                            <div data-entry-key={key} className="flex min-w-0 flex-col">
-                                              <EntryView thread={row.source ?? thread} entry={entry} />
-                                              <EntryNotes threadId={thread.id} entryKey={key} />
-                                            </div>
-                                          </NoteTargetProvider>
-                                        </Remembered>
-                                      );
-                                    }}
-                                  />
-                                ) : (
-                                  <EntryView
-                                    thread={row.source ?? thread}
-                                    entry={row.entry}
-                                    turn={
-                                      row.entry.kind === "item"
-                                        ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
-                                        : undefined
-                                    }
-                                  />
-                                )}
-                              </div>
-                              <EntryNotes threadId={thread.id} entryKey={row.key} />
-                            </div>
-                          </NoteTargetProvider>
-                        </KeepInPlace>
-                      </Remembered>
-                    ) : row.key === "forked" ? (
-                      <ForkedFrom
-                        thread={thread}
-                        origin={origin}
-                        shown={originShown}
-                        toggle={() => setOriginFor(originShown ? null : thread.id)}
-                      />
-                    ) : (
-                      <Button variant="ghost" size="sm" className="self-center" onClick={showEarlier}>
-                        Show {earlier === 1 ? "the earlier conversation" : `${earlier} earlier conversations`}
-                      </Button>
-                    )}
-                  </div>
-                );
-              })}
+        {/* Opaque under all of the content, so that the compositor scrolls it as a layer. The viewport's own
+            background does not count: with a stable scrollbar gutter it is painted outside the content. */}
+        <div className="min-h-full bg-background">
+          {rows.length === 0 ? (
+            <div className="mx-auto w-full max-w-[860px] px-6 pt-5">
+              <p className="hint">Nothing here yet. Send the first message below.</p>
             </div>
-            {room > 0 && <div aria-hidden style={{ height: room }} />}
-          </div>
-        )}
+          ) : (
+            <div className="mx-auto w-full max-w-[860px] px-6">
+              <div role="log" aria-relevant="additions" className="relative w-full" style={{ height: contentEnd }}>
+                {items.map((virtual) => {
+                  const row = rows[virtual.index]!;
+                  return (
+                    <div
+                      key={virtual.key}
+                      data-index={virtual.index}
+                      data-entry-key={row.entry && row.entry.kind !== "steps" && row.entry.kind !== "subthreads" ? row.key : undefined}
+                      ref={virtualizer.measureElement}
+                      className="absolute top-0 left-0 flex w-full min-w-0 flex-col"
+                      style={{ transform: `translateY(${virtual.start}px)` }}
+                    >
+                      {row.entry ? (
+                        <EntryRow
+                          key={opened?.row === row.key ? opened.at : undefined}
+                          threadId={thread.id}
+                          entryKey={row.key}
+                          entry={row.entry}
+                          thread={row.source ?? thread}
+                          ofOrigin={row.source !== undefined}
+                          rewound={row.rewound === true}
+                          flash={flash === row.key}
+                          turn={
+                            row.entry.kind === "item"
+                              ? (row.source ? turnsThere : turnsHere)?.get(row.entry.item.id)
+                              : undefined
+                          }
+                          rewind={
+                            row.entry.kind === "rewind" ? (
+                              <RewindMark
+                                thread={thread}
+                                entry={row.entry}
+                                turns={rewoundTurns(timeline, row.entry.seq)}
+                                shown={shown.has(row.entry.key)}
+                                toggle={() => toggleRewind(row.key)}
+                                undoable={!row.source && timeline.undoableRewind === row.entry.seq}
+                              />
+                            ) : null
+                          }
+                          memory={memory}
+                          place={place}
+                        />
+                      ) : row.key === "forked" ? (
+                        <ForkedFrom
+                          thread={thread}
+                          origin={origin}
+                          shown={originShown}
+                          toggle={() => setOriginFor(originShown ? null : thread.id)}
+                        />
+                      ) : (
+                        <Button variant="ghost" size="sm" className="self-center" onClick={showEarlier}>
+                          Show {earlier === 1 ? "the earlier conversation" : `${earlier} earlier conversations`}
+                        </Button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+              {room > 0 && <div aria-hidden style={{ height: room }} />}
+            </div>
+          )}
+        </div>
       </div>
       <Button
         variant="secondary"

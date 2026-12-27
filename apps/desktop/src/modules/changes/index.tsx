@@ -11,6 +11,7 @@ import { ChangesView } from "./ChangesView";
 import { DiffTab, type DiffTabParams } from "./DiffTab";
 import { DIFF_TAB } from "./FileHeadActions";
 import { openChangesAt } from "./focus";
+import { useChangesBrief, useChangesGlance } from "./glance";
 
 export const changesModule: UiModule = {
   id: "core.changes",
@@ -20,7 +21,9 @@ export const changesModule: UiModule = {
       title: "Changes",
       hint: "The diff of the thread's work in full",
       scope: "thread",
-      placement: { slot: "thread.tabs", order: 10 },
+      placement: { slot: "thread.panel", order: 20 },
+      menu: { letter: "D", useBrief: useChangesBrief },
+      useGlance: useChangesGlance,
       icon: GitCompareArrowsIcon,
       when: ({ thread }) => changesShown(thread, store().getState().allPlugins),
       render: ({ thread }) => <ChangesView thread={thread} />,

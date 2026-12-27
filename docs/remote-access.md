@@ -22,7 +22,8 @@ encrypted:
 - Anyone who can see the network's traffic — on the same Wi-Fi, or on a router or access point
   between you — can read what the app shows (threads, timelines, files the agents touched) and the
   device's token, and with the token act as that device: send messages to agents, approve their
-  commands, start new agents. The API is as powerful as your shell.
+  commands, start new agents, read any file your account can read. The API is as powerful as
+  your shell.
 - So turn it on **only in a network you trust**, such as your home network, and never in a café, a
   hotel, an office or any other network you share with strangers. Turn it off (`qcc remote
   disable`) when you take the computer elsewhere: it stays on across restarts.
@@ -222,6 +223,7 @@ What needs the desktop app's backend is left out in a browser:
 - opening a thread or a file in your editor or another program;
 - system notifications (a page over plain HTTP may not show them);
 - the update check and the About tab;
+- the in-app browser: links open in a new tab;
 - Browse… buttons for folders and programs: type the path instead;
 - dropping files from the computer's file manager onto the composer;
 - plugin views drawn from a plugin's own web page (views made of qcc's UI nodes work).

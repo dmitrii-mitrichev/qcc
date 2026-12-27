@@ -1,4 +1,4 @@
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, MessageCircleIcon } from "lucide-react";
 import { useMemo } from "react";
 
 import type { Thread } from "../../api/protocol.gen";
@@ -7,10 +7,13 @@ import { NARROW } from "../../state/layout";
 import { rowStatus, threadProject, threadTitle } from "../../state/selectors";
 import { threadTone, threadToneLabel } from "../../state/status";
 import { store, useApp } from "../../state/store";
-import { activityOf, activityText } from "../../state/threadList";
+import { activityMark, activityOf, activityText } from "../../state/threadList";
+import { CountBadge } from "../../ui/badges";
 import { ui } from "../../ui/registry";
 import { StatusDot } from "../../ui/kit/StatusMark";
+import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
 function useActivity() {
@@ -58,6 +61,37 @@ export function ActivityFoot() {
       <Counts running={running.length} waiting={waiting.length} />
       <ChevronRightIcon aria-hidden className="ml-auto size-3.5 flex-none text-faint" />
     </button>
+  );
+}
+
+/** The collapsed sidebar's button. It keeps its place with nothing to count, so no icon jumps. */
+export function ActivityRail() {
+  const { running, waiting } = useActivity();
+  const counts = { running: running.length, waiting: waiting.length };
+  const mark = activityMark(counts);
+  const label = mark ? activityText(counts) : "No agent is running or waiting";
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            variant="ghost"
+            size="icon"
+            className="relative text-muted-foreground hover:bg-card hover:text-foreground"
+            aria-label={label}
+            disabled={!mark}
+            onClick={openActivity}
+          />
+        }
+      >
+        <MessageCircleIcon />
+        {mark?.kind === "waiting" && <CountBadge count={mark.count} attention />}
+        {mark?.kind === "running" && (
+          <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-primary ring-2 ring-secondary" />
+        )}
+      </TooltipTrigger>
+      <TooltipContent side="right">{label}</TooltipContent>
+    </Tooltip>
   );
 }
 

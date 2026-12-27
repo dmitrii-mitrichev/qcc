@@ -6,11 +6,13 @@
 // thread by that id started from this one. The command line only says which of the two a step
 // is, and while a spawn still runs, how many threads it is about to create.
 
-import type { AgentWait, Item, Thread } from "../api/protocol.gen";
+import type { AgentWait, Item, StoppedTask, Thread } from "../api/protocol.gen";
 import { activityText, failureText } from "./selectors";
+import { stoppedTitle, taskLabel, untoldStops } from "./stops";
+import { commandLabel } from "./shell";
 import { splitThreadIds } from "./threadRefs";
 import type { Entry, ItemEntry } from "./timeline";
-import type { TimelineRow } from "./traceGroups";
+import { type TimelineRow, sameEntries } from "./traceGroups";
 
 export type CommandItem = Extract<Item, { type: "command" }>;
 
@@ -307,6 +309,19 @@ export type SpawnGroup = {
   entries: readonly ItemEntry[];
 };
 
+/** The group last made of each first spawn, given again while it holds the same ones, as `groupSteps` does. */
+const spawnGroups = new WeakMap<ItemEntry, SpawnGroup>();
+
+function spawnGroup(entries: readonly ItemEntry[]): SpawnGroup {
+  const first = entries[0]!;
+  let group = spawnGroups.get(first);
+  if (!group || !sameEntries(group.entries, entries)) {
+    group = { kind: "subthreads", key: `subthreads:${first.key}`, entries };
+    spawnGroups.set(first, group);
+  }
+  return group;
+}
+
 function isSilent(entry: Entry): boolean {
   return entry.kind === "item" && entry.item.type === "reasoning" && entry.item.text.trim() === "";
 }
@@ -321,7 +336,7 @@ export function groupSpawns<Row extends TimelineRow>(rows: readonly Row[]): (Row
   let run: ItemEntry[] = [];
   let skipped: Row[] = [];
   const flush = () => {
-    if (run.length > 0) out.push({ kind: "subthreads", key: `subthreads:${run[0]!.key}`, entries: run });
+    if (run.length > 0) out.push(spawnGroup(run));
     out.push(...skipped);
     run = [];
     skipped = [];
@@ -367,13 +382,17 @@ export type Activity =
       unknown: number;
       /** The agent waits on them (`qcc thread wait`), rather than they work on their own. */
       waiting: boolean;
+      /** The agent's background tasks that do the waiting. */
+      tasks: AgentWait[];
       startedAt: number;
       /** Set once the wait is over. */
       endedAt?: number;
     }
   | { kind: "environment"; key: string; state: "pending" | "failed" }
   | { kind: "interaction"; key: string; approvals: number; questions: number }
-  | { kind: "background"; key: string; waits: BackgroundWait[] };
+  | { kind: "background"; key: string; waits: BackgroundWait[] }
+  /** Tasks the user stopped while the agent rests: it hears of them with its next message. */
+  | { kind: "stopped"; key: string; tasks: readonly StoppedTask[] };
 
 export type BackgroundWait = {
   wait: AgentWait;
@@ -389,20 +408,27 @@ function currentTurn(entries: readonly Entry[]): readonly Entry[] {
   return start < 0 ? entries : entries.slice(start + 1);
 }
 
-/** The agent's wait on its own task, as the timeline step that started it said its id. */
-export function backgroundWait(item: CommandItem, waits: readonly AgentWait[]): AgentWait | undefined {
+/**
+ * The agent's wait on the task a step started. Steps from before items named their task
+ * said its id in their output.
+ */
+export function backgroundWait(item: Item, waits: readonly AgentWait[]): AgentWait | undefined {
+  const { task } = item;
+  if (task) return waits.find((wait) => wait.id === task.id);
+  if (item.type !== "command") return undefined;
   const output = item.output ?? "";
   return output ? waits.find((wait) => wait.id.length >= 3 && output.includes(wait.id)) : undefined;
 }
 
 /**
- * The timeline entry that started a background task: a sub-agent's call names its task
- * (`subagent.wait`), a command or a monitor says its id in its output.
+ * The timeline entry that started a background task. A sub-agent's call names its task
+ * (`subagent.wait`); a monitor from before items did said its id in its output.
  */
 export function startedBy(entries: readonly Entry[], wait: AgentWait): ItemEntry | undefined {
   return entries.find((entry): entry is ItemEntry => {
     if (entry.kind !== "item") return false;
     const { item } = entry;
+    if (item.task) return item.task.id === wait.id;
     if (item.type === "command") return backgroundWait(item, [wait]) !== undefined;
     if (item.type !== "tool") return false;
     if (item.subagent) return item.subagent.wait === wait.id;
@@ -435,7 +461,9 @@ export type ActivityInput = {
  *   message. What settled before that message is not listed;
  * - besides threads: the worktree being prepared (or failed), the agent asking the user, and
  *   what the agent itself says it waits on (`thread.waits`: background commands, monitors,
- *   timers).
+ *   timers);
+ * - the background tasks the user stopped, until the agent is told of them or the user puts
+ *   the line away.
  */
 export function backgroundActivities(input: ActivityInput): Activity[] {
   const { thread, threads, now } = input;
@@ -462,13 +490,14 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
   let waitStart: number | undefined;
   for (const entry of input.entries) {
     if (entry.kind !== "item" || !isWaitItem(entry.item)) continue;
-    const background = entry.item.status === "pending" ? undefined : backgroundWait(entry.item, waits);
+    const background = backgroundWait(entry.item, waits);
     if (entry.item.status !== "pending" && !background) continue;
     if (background) claimed.add(background.id);
     for (const id of waitedIds(entry.item.command) ?? []) waitedSet.add(id);
     waitStart = Math.min(waitStart ?? entry.ts, entry.ts);
   }
   const waiting = waitStart !== undefined;
+  const tasks = waits.filter((wait) => claimed.has(wait.id));
   const children = new Map<string, Thread>();
   for (const child of Object.values(threads)) {
     if (startedFrom(child, thread.id) && !child.archived && !shown.has(child.id)) children.set(child.id, child);
@@ -494,7 +523,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
     const summary = summarize(members);
     const startedAt = Math.min(waitStart ?? Infinity, ...members.map((child) => child.created_at));
     if (!summary.settled || unknown > 0) {
-      activities.push({ kind: "wait", key: "subthreads", threads: members, unknown, waiting, startedAt });
+      activities.push({ kind: "wait", key: "subthreads", threads: members, unknown, waiting, tasks, startedAt });
     } else {
       // A failure stays until the user puts it away; the key names what failed, so a later
       // failure is not put away with it.
@@ -502,7 +531,7 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
       const endedAt = Math.max(...members.map(endOf));
       const failed = summary.counts.failed > 0 || summary.counts.cancelled > 0;
       if (!dismissed.has(key) && (failed || now - endedAt < COMPLETED_SHOWN_MS)) {
-        activities.push({ kind: "wait", key, threads: members, unknown, waiting, startedAt, endedAt });
+        activities.push({ kind: "wait", key, threads: members, unknown, waiting, tasks, startedAt, endedAt });
       }
     }
   }
@@ -528,12 +557,17 @@ export function backgroundActivities(input: ActivityInput): Activity[] {
         return {
           wait,
           startedAt: entry?.ts,
-          command: entry?.item.type === "command" ? entry.item.command.split("\n")[0]!.trim() : undefined,
+          command: entry?.item.type === "command" ? commandLabel(entry.item.command) : undefined,
           entryKey: entry?.key,
         };
       }),
     });
   }
+
+  const stopped = untoldStops(thread);
+  // Another task stopped later is news again.
+  const stoppedKey = `stopped:${stopped.map((task) => task.id).join(",")}`;
+  if (stopped.length > 0 && !dismissed.has(stoppedKey)) activities.push({ kind: "stopped", key: stoppedKey, tasks: stopped });
 
   return activities.sort((a, b) => rank(a) - rank(b));
 }
@@ -555,11 +589,13 @@ export function activityTone(activity: Activity): ActivityTone {
       return activity.state === "failed" ? "failed" : "running";
     case "background":
       return "running";
+    case "stopped":
+      return "muted";
   }
 }
 
 const TONE_RANK: Record<ActivityTone, number> = { failed: 0, attention: 1, running: 2, done: 3, muted: 4 };
-const KIND_RANK: Record<Activity["kind"], number> = { wait: 0, spawn: 1, environment: 2, interaction: 3, background: 4 };
+const KIND_RANK: Record<Activity["kind"], number> = { wait: 0, spawn: 1, environment: 2, interaction: 3, background: 4, stopped: 5 };
 
 function rank(activity: Activity): number {
   return TONE_RANK[activityTone(activity)] * 10 + KIND_RANK[activity.kind];
@@ -599,8 +635,10 @@ export function activityTitle(activity: Activity): string {
       const { wait, command } = activity.waits[0]!;
       if (wait.kind !== "command") return wait.label || "Waiting in the background";
       if (command) return `Running ${command}`;
-      return wait.label || "Waiting for background command";
+      return taskLabel(wait) || "Waiting for background command";
     }
+    case "stopped":
+      return stoppedTitle(activity.tasks);
   }
 }
 
@@ -625,8 +663,9 @@ export function activityTiming(activity: Activity): { startedAt: number; endedAt
   }
 }
 
-/** Kept by the user until put away: a failure. */
+/** Kept until the user puts it away: a failure, and what they stopped. */
 export function isDismissible(activity: Activity): boolean {
+  if (activity.kind === "stopped") return true;
   return activity.kind === "wait" && activity.endedAt !== undefined && activityTone(activity) !== "done";
 }
 

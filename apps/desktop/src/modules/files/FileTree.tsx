@@ -119,7 +119,8 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
     }
     return dirs;
   }, [changed]);
-  const active = useApp((state) => tabsOf(state.threadTabs, thread.id).active);
+  const tabs = useApp((state) => tabsOf(state.threadTabs, thread.id).open);
+  const openIds = useMemo(() => new Set(tabs.map(({ id }) => id)), [tabs]);
   const root = tree.dirs.get("");
   const busy = [...tree.dirs.values()].some((dir) => dir.state === "reading");
 
@@ -149,7 +150,7 @@ function TreeView({ thread, changed }: { thread: Thread; changed: ReadonlyMap<st
         const { entry, path, open } = row;
         const kind = changed.get(path);
         const marked = entry.dir && changedDirs.has(path);
-        const shown = !entry.dir && active === openTabId(FILE_TAB, path);
+        const shown = !entry.dir && openIds.has(openTabId(FILE_TAB, path));
         const Icon = entry.dir ? (open ? FolderOpenIcon : FolderIcon) : FileIcon;
         return (
           // `treeRows` shows each path at most once.

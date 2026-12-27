@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ContextUsage, Thread, UsageSnapshot } from "../api/protocol.gen";
-import { contextOf, estimate, groupOf, percentText, requestChart, windowOf } from "./context";
+import { contextLines, contextOf, estimate, groupOf, percentText, requestChart, windowOf } from "./context";
 import { emptyStats } from "./stats";
 
 const thread = (extra: Partial<Thread> = {}): Thread =>
@@ -42,6 +42,27 @@ describe("context", () => {
     expect(view.usedParts[1]!.entries.map((entry) => entry.name)).toEqual(["tdd", "docs"]);
     expect([view.buffer, view.free]).toEqual([100, 600]);
     expect(view.deferred.map((part) => part.id)).toEqual(["mcp_tools_deferred"]);
+  });
+
+  it("is told in a few lines, whatever the agent names its parts", () => {
+    const parts: [id: string, tokens: number][] = [
+      ["messages", 270],
+      ["system_prompt", 60],
+      ["system_tools", 50],
+      ["mcp_tools", 30],
+      ["memory_files", 5],
+      ["skills", 5],
+      ["of_its_own", 7],
+    ];
+    const categories = parts.map(([id, tokens]) => ({ id, name: id, tokens, kind: "used" as const }));
+    const view = contextOf(thread(), { ...emptyStats, context: { ...said, used: 427, categories } })!;
+    expect(contextLines(view).map(({ label, tokens }) => [label, tokens])).toEqual([
+      ["Conversation", 270],
+      ["Tools and MCP", 80],
+      ["System", 60],
+      ["Memory and skills", 10],
+      ["Other", 7],
+    ]);
   });
 
   it("falls back to the projection while the timeline loads", () => {

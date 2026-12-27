@@ -286,10 +286,15 @@ Each line: what, how in the SDK, and the permission it needs.
   `http = ["https://api.example.com", "https://*.example.com"]`.
 - **The user's secrets**: `secrets::get(name, thread)`; `secrets = ["MY_TOKEN", "MY_*"]`.
 - **Processes**: `process::spawn`, output and exit to `on_process`;
-  `process = ["git"]` (exact executable names, looked up in the daemon's `PATH`).
+  `process = ["git"]` (exact executable names, looked up in the daemon's `PATH`). Set
+  `workload: Some(thread)` for an agent's session or a script that builds things, so that
+  running out of memory ends it alone; `None` for quick helpers.
 - **Files**: `files::read/list/head` in a thread's directory, the plugin's own
   `<data>/plugin-data/<id>`, or listed home folders; `files = true`, plus
   `home-files = [".config/x"]` for the home.
+- **Output files of an agent's commands** in the temporary folder, as they grow:
+  `output_files::read(path, offset, max)`;
+  `output-files = ["agent-{uid}/*/tasks/*.output"]`.
 - **The agents' own memory**: `agent_memory::providers/read`, the answer to
   `on_native_memory_read`; `read-native-memory = true`. A provider offers it with
   the capability `read_native_memory` and `Provider::read_native_memory`.

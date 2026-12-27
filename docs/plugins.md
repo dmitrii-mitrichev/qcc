@@ -17,7 +17,10 @@ Each plugin instance is a single-threaded actor with an event queue, and the hos
 memory of all instances of one plugin is up to 256 MiB, one `handle` call takes up to 10 s, and
 pending calls (`deferred`) and timers are limited to 1024. If a plugin cannot keep up with a
 process's output, the process waits while more than 8 MiB is queued. The executable is looked up
-in the daemon's `PATH`, not in a `PATH` passed by the plugin. The `kv` store allows values up to
+in the daemon's `PATH`, not in a `PATH` passed by the plugin. A process that does a thread's work and
+starts programs of its own (an agent's session, a setup script) is spawned with `workload` set to the
+thread's id: the host then keeps it [apart from the rest](agents.md#when-memory-runs-out), and its
+exit says `out_of_memory` when that is what killed it. The `kv` store allows values up to
 1 MiB, up to 64 MiB and 10,000 keys in total.
 
 The contract is `wit/plugin.wit`; how the pieces fit together is in
@@ -90,7 +93,7 @@ impl Ui for Notes {
         vec![UiViewInfo {
             id: "notes".into(),
             title: "Notes".into(),
-            placement: UiPlacement::ThreadTab,   // App: a separate screen; ThreadPanel: the panel beside the thread
+            placement: UiPlacement::ThreadTab,   // or ThreadPanel: both in the panel beside a thread; App: a separate screen
             scope: UiScope::AllThreads,          // or OwnThreads: only threads of its own providers
             web: None,
             icon: Some("notebook-pen".into()),   // see "View icons" below
@@ -121,8 +124,8 @@ plugin contributions are registered in the same registry as the built-in modules
 
 ### View icons
 
-Where the app shows views as icons (the tabs of the thread's side panel, with the title in a
-tooltip), it draws the view's `icon`; nodes name their `.icon()` the same way: the kebab-case name
+Beside a view's title (in the "+" menu of the thread's side panel and on its tab), or in place of it
+(a view the user has pinned there, a screen in the sidebar), the app draws the view's `icon`; nodes name their `.icon()` the same way: the kebab-case name
 of a [lucide](https://lucide.dev/icons/) icon. The app bundles only a set of them, so the name
 has to be one of: `activity`, `archive`, `bell`, `book-open`, `bot`, `bug`, `chart-line`, `check`,
 `circle-alert`, `circle-check`, `clipboard-list`, `cloud`, `code`, `database`, `download`,
@@ -153,7 +156,11 @@ this is `plugins/orchestration` (see [Orchestration](orchestration.md)).
 offers `qcc-secrets`, which teaches agents the [`qcc secret`](secrets.md) commands. A plugin
 that needs a value itself asks for it with the `secrets` import, below. `plugins/desktop` is built the
 same way: its `qcc-desktop` skill teaches agents to rearrange the app with
-[`qcc desktop`](desktop.md#settings-kept-by-the-daemon).
+[`qcc desktop`](desktop.md#settings-kept-by-the-daemon). It also offers `qcc-charts`, which tells
+them what the app draws from a reply: [charts](desktop.md#charts), Mermaid diagrams, HTML pages and
+pictures, and `qcc-browser`, about [the pages beside the thread](desktop.md#agents-in-the-browser).
+With the `session-context` permission it also starts every session with a
+[short list](desktop.md#what-agents-are-told) of what the timeline draws.
 `plugins/plugin-dev` offers `qcc-plugins`, a condensed version of this guide for agents: how to
 write, build, install, reload and check a third-party plugin, with the SDK taken from this
 repository at the tag of the running release. It is there so that an agent asked for "a plugin for
@@ -198,6 +205,13 @@ at a thread's changes when its agent is done and comments on them:
   the home, not out of it). The app and `qcc plugin list` show those folders among the plugin's
   permissions. `files::head` reads only the start of a file, however large (up to `max-bytes`,
   1 MiB at most, never cutting a character): the first lines of an agent's session log, say.
+- **Commands' output files** (permission `output-files = ["claude-{uid}/*/*/tasks/*.output"]`): for
+  an agent that writes what its commands print to files in the system's temporary folder.
+  `output_files::read(path, offset, max-bytes)` gives what was added since `offset`, in whole
+  characters, and where to go on from. A pattern is a path below the temporary folder (`TMPDIR` of
+  the daemon, or `/tmp`): `{uid}` is the user's id, `*` any part of one name, and its first name
+  cannot begin with `*`. The host refuses any other path, a link anywhere on the way, a file with
+  more than one name, and whatever is not the user's own.
 - **An agent's skills and commands** (provider capabilities `list-skills`, `list-commands`):
   `Provider::skills` and `Provider::commands` answer what the agent finds by itself, in a thread's
   working directory when `cwd` is given. A skill's `origin` says whether the user has it (`installed`:
@@ -414,6 +428,19 @@ later), never with `resume`'s name; a fork the agent refuses fails the session r
 starting an empty one. A turn without a point cannot be forked from. `plugins/provider-echo`
 forks from any turn; `qcc_plugin_testkit::Harness::fork` and `points` test a bridge's forks.
 
+## Commands that print as they run
+
+`Delta::ItemOutputDelta { key, text }` is a piece of what an open command or tool call printed.
+Pieces are only added; the core keeps their end in memory for the clients that follow the thread and
+never writes them to the journal, so the item's close must still carry the whole output.
+`Delta::ItemTask { key, id, background }` names the agent's own task behind an open item. An item in
+the `background` is one the agent went on without waiting for: it stays open past its turn until the
+bridge closes it or its session ends, and its output and its close may come when no turn is open. When
+the agent also [waits](#what-the-agent-waits-on) on that task, use the same id for both, so that the
+wait leads to the item. `can_stop` says that the user can have the task
+[stopped](#stopping-a-task). In tests, `qcc_plugin_testkit::Harness::printed` is what an item has printed so
+far. `plugins/provider-codex` does this, and `plugins/provider-echo` with `/run` and `/run-bg`.
+
 ## What the agent waits on
 
 A provider whose agent can leave work pending past its turn (a background command, a timer that
@@ -426,6 +453,22 @@ wait ends. The waits go with the session: qcc forgets them when it ends or a new
 bridge need not clear them on exit. `plugins/provider-claude-code/src/waits.rs` follows Claude
 Code's background tasks, wakeups and scheduled prompts; `plugins/provider-echo` sets one with
 `/wake`.
+
+`passive` marks a wait the agent does not come back for when it ends, such as a server it left
+running: it is shown and can be stopped, but the thread is done without it. `can_stop` says that the
+user can have it [stopped](#stopping-a-task).
+
+## Stopping a task
+
+A user can stop one task of an agent and leave its turn and its other tasks alone. Declare it per
+task, with `can_stop` on `Delta::ItemTask` and on `AgentWait`; qcc asks only for those. The request
+is `Provider::stop_task(TaskStop { thread, task })`, with the id the task was declared by. Pass it on
+to the agent and return; an `Err` refuses it at once. That the task stopped qcc learns the way it
+learns that any task ended: its item closes and its wait leaves the list. If the agent refuses later,
+send `Delta::TaskStopFailed { id, message }`; one that says nothing for 15 seconds counts as refused.
+Do not tell the agent who stopped the task: qcc does, for every provider, with the next message. In
+tests, `qcc_plugin_testkit::Harness::stop_task` asks for it. `plugins/provider-claude-code` and
+`plugins/provider-codex` pass it to the agent, `plugins/provider-echo` shows it without one.
 
 ## Sub-agents
 

@@ -1,16 +1,21 @@
-import { openUrl } from "@tauri-apps/plugin-opener";
-import { Fragment, type ReactNode, createContext, memo, useContext } from "react";
-import ReactMarkdown, { type Components } from "react-markdown";
+import { Fragment, type ReactNode, createContext, memo, useContext, useMemo } from "react";
+import ReactMarkdown, { type Components, type UrlTransform, defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
-import { native } from "../../api/platform";
+import { fenceLanguage } from "../../state/codeBlocks";
+import { markdownChunks } from "../../state/markdownChunks";
 import { softBreakParts } from "../../state/softBreaks";
 import { THREAD_REF_FROM_CODE_PROPERTY, THREAD_REF_PROPERTY, rehypeThreadRefs } from "../../state/threadRefs";
 
+import { isFenceClosed } from "../../state/chart";
 import { htmlBlockOpensAsPreview, isHtmlBlock } from "../../state/htmlPreview";
+import { ChartBlock } from "./ChartBlock";
+import { CodeFence } from "./CodeFence";
+import { ExternalLink } from "./ExternalLink";
 import { FileLink, useFileRef } from "./FileLinks";
 import { HtmlBlock } from "./HtmlPreview";
 import { MermaidDiagram } from "./MermaidDiagram";
+import { MarkdownImage } from "./Pictures";
 import { ThreadRef } from "./ThreadRef";
 
 const InBlock = createContext(false);
@@ -24,9 +29,19 @@ const InCode = createContext(false);
 /** In a table, where long code and links are given places to wrap at their names' boundaries. */
 const InTable = createContext(false);
 
+/** The markdown around, of a reply still being written, where a block may be cut off; else null. */
+const Streaming = createContext<string | null>(null);
+
+/** A ```chart block, which waits while its closing fence has not arrived. */
+function ChartFence({ source, start, end }: { source: string; start?: number; end?: number }) {
+  const streaming = useContext(Streaming);
+  const pending = streaming !== null && !isFenceClosed(streaming.slice(start, end));
+  return <ChartBlock source={source} pending={pending} />;
+}
+
 const FILE_LINK = "underline decoration-dotted underline-offset-2 hover:decoration-solid";
 
-/** One into the thread's directory opens the file viewer; any other stays inert: the app is no file browser. */
+/** A path to a file opens the file viewer on a click; anything else stays inert. */
 function LocalLink({ href, children }: { href: string; children: ReactNode }) {
   const target = useFileRef(href, false);
   if (target) {
@@ -56,8 +71,7 @@ function InlineCode({ className, text, children }: { className?: string; text: s
   );
 }
 
-// Agent output is untrusted: links leave through the system browser instead of
-// navigating the app, and images are never fetched.
+// Agent output is untrusted: links leave through a browser instead of navigating the app, and pictures are never fetched from the network.
 const components: Components = {
   a: function Anchor({ href, children }) {
     const inTable = useContext(InTable);
@@ -66,19 +80,11 @@ const components: Components = {
     if (href && !external && !/^[a-z][a-z0-9+.-]*:/i.test(href.replace(/^file:/, ""))) {
       return <LocalLink href={href}>{children}</LocalLink>;
     }
+    const text = <InLink.Provider value={true}>{children}</InLink.Provider>;
+    if (external) return <ExternalLink href={href}>{text}</ExternalLink>;
     return (
-      <a
-        href={href}
-        title={href}
-        onClick={(event) => {
-          event.preventDefault();
-          // A refusal (a scope the capability does not grant, no browser) must not pass silently.
-          if (!external) return;
-          if (native) openUrl(href).catch((error) => console.error(`cannot open ${href}:`, error));
-          else window.open(href, "_blank", "noopener,noreferrer");
-        }}
-      >
-        <InLink.Provider value={true}>{children}</InLink.Provider>
+      <a href={href} title={href} onClick={(event) => event.preventDefault()}>
+        {text}
       </a>
     );
   },
@@ -91,25 +97,33 @@ const components: Components = {
     }
     return <ThreadRef id={thread} variant={inCode ? "code" : "chip"} />;
   },
-  img({ alt, src }) {
-    return <span className="md-image">[image: {alt || src}]</span>;
+  img: function Image({ alt, src }) {
+    const linked = useContext(InLink);
+    return <MarkdownImage src={typeof src === "string" ? src : ""} alt={alt ?? ""} inLink={linked} />;
   },
-  // A ```mermaid block is drawn as its diagram and an ```html one as its page in a
-  // sandboxed frame; the `pre` around them goes away so the figure is not shown as code.
+  // A ```mermaid block is drawn as its diagram, a ```chart one as its chart and an ```html
+  // one as its page in a sandboxed frame; the `pre` around them goes away so the figure is
+  // not shown as code.
   pre({ children, node }) {
     const code = node?.children[0];
+    let language: string | null = null;
     if (code?.type === "element" && code.tagName === "code") {
       const className = code.properties?.className;
       if (isMermaid(className)) return <>{children}</>;
+      if (isChart(className)) {
+        const { start, end } = node!.position ?? {};
+        return <ChartFence source={textOf(code).replace(/\n$/, "")} start={start?.offset} end={end?.offset} />;
+      }
       if (isHtmlBlock(className)) {
         const source = textOf(code).replace(/\n$/, "");
         return <HtmlBlock source={source} preview={htmlBlockOpensAsPreview(source, code.data?.meta)} />;
       }
+      language = fenceLanguage(className);
     }
     return (
-      <pre>
+      <CodeFence language={language} text={node ? textOf(node) : ""}>
         <InBlock.Provider value={true}>{children}</InBlock.Provider>
-      </pre>
+      </CodeFence>
     );
   },
   table({ children }) {
@@ -157,15 +171,44 @@ function isMermaid(className: unknown): boolean {
   return names.includes("language-mermaid");
 }
 
+function isChart(className: unknown): boolean {
+  const names = Array.isArray(className) ? className : String(className ?? "").split(" ");
+  return names.includes("language-chart");
+}
+
+/** A picture's source is read, not followed: `imageSource` decides what it may be. */
+const urlTransform: UrlTransform = (url, key, node) =>
+  node.tagName === "img" && key === "src" ? url : defaultUrlTransform(url);
+
 const plugins = [remarkGfm];
 const rehypePlugins = [rehypeThreadRefs];
 
-export const Markdown = memo(function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text, streaming }: { text: string; streaming?: boolean }) {
+  const chunks = useMemo(() => markdownChunks(text), [text]);
   return (
     <div className="markdown">
-      <ReactMarkdown remarkPlugins={plugins} rehypePlugins={rehypePlugins} components={components}>
+      {chunks.map((chunk, index) => (
+        <Fragment key={index}>
+          {index > 0 && "\n"}
+          <Chunk text={chunk} streaming={streaming === true && index === chunks.length - 1} />
+        </Fragment>
+      ))}
+    </div>
+  );
+});
+
+/** Draws no element around its blocks, so that they stay side by side with those of the others. */
+const Chunk = memo(function Chunk({ text, streaming }: { text: string; streaming: boolean }) {
+  return (
+    <Streaming.Provider value={streaming ? text : null}>
+      <ReactMarkdown
+        remarkPlugins={plugins}
+        rehypePlugins={rehypePlugins}
+        urlTransform={urlTransform}
+        components={components}
+      >
         {text}
       </ReactMarkdown>
-    </div>
+    </Streaming.Provider>
   );
 });

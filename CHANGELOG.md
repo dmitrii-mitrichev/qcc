@@ -4,6 +4,192 @@ All notable changes to qcc are written down here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and qcc follows
 [Semantic Versioning](https://semver.org/); see [Versioning](docs/releasing.md#versioning).
 
+## [0.14.0] - 2026-12-26
+
+Protocol version 40: the daemon, CLI and app of 0.13 cannot talk to those of this release; update
+them together. The plugin API stays at 0.20, so plugins built for 0.13 keep working.
+
+### Added
+
+- A browser beside the chat, in the desktop app: open the agent's dev server or any site, in as many
+  tabs as you need, laid out as on a desktop, a tablet or a phone. Point at an element, or take the
+  page's console errors or a picture of it, and it goes to the agent with your next message. Links to
+  this computer in the timeline open there. See [Browser](docs/desktop.md#browser).
+- Agents can use these pages too: open, read, click, type and take screenshots with `qcc browser`,
+  which the new `qcc-browser` skill explains to them. An agent works in a tab of its own and leaves
+  yours where they are. Pages of this computer are free for it; for any other site the app asks you
+  first. **Take over** gives you its page, **Hand back** returns it with a note of what you did. See
+  [Agents in the browser](docs/desktop.md#agents-in-the-browser).
+- Browser profiles: each project has cookies of its own, and you can add named profiles or import
+  sign-ins from Firefox, Chrome and their relatives. A profile, or the whole browser, can be closed
+  to agents in Settings → Browser. See [Browser profiles](docs/desktop.md#browser-profiles).
+- The sidebar collapses into a narrow rail of icons with a button in its header or `Ctrl+Shift+B`.
+  See [Collapsing the sidebar](docs/desktop.md#collapsing-the-sidebar).
+- A section can be pinned in the side panel, from its tab's right-click menu or with
+  `qcc desktop layout pin`.
+
+### Changed
+
+- The conversation always stays in the middle of a thread. Files, diffs, Changes, Agents, pages and
+  plugins' sections open beside it, in tabs of the side panel: its "+" menu has them all, **Expand**
+  gives a tab the whole view, and each thread remembers its tabs. What you had open moves there, and
+  blocks you have placed yourself stay where they are. See
+  [Side panel](docs/desktop.md#side-panel).
+- The first tab of the side panel (ⓘ) is a summary of the thread: its state, context, work and MCP
+  servers. It takes the place of "Thread info".
+- The order of notes in a message is offered only with two or more notes on the thread's replies.
+
+### Fixed
+
+- The timeline stays at its end when its width changes.
+
+## [0.13.0] - 2026-12-26
+
+Protocol version 38, plugin API 0.20: the daemon, CLI and app of 0.12 cannot talk to those of this
+release; update them together. Plugins built for API 0.19 must be rebuilt for 0.20.
+
+The desktop app now runs on Electron, with a Chromium of its own, instead of the system's webview
+(Tauri). On Linux, WebKitGTK held the window to 60 frames a second on some systems, for example with
+the NVIDIA driver; the app now draws at the rate of your screen. The price is a larger download
+(the `.deb` is about 100 MB instead of 32, the AppImage 129 MB instead of 107, the `.dmg` about
+three times as large) and more memory. Pinned and read threads and the rest of what the window kept
+are taken over at the first start.
+
+Before updating:
+
+- macOS 12 or newer is needed.
+- On Ubuntu 23.10 and later the app installed by `install.sh` needs one step with `sudo`, which the
+  script prints; the `.deb` needs none, and the AppImage run as a file does not start there. See
+  [The sandbox on Ubuntu](docs/installation.md#the-sandbox-on-ubuntu).
+- There are no builds for Intel Macs any more; 0.12.1 is the last one with them.
+
+### Added
+
+- Stop one thing an agent runs without stopping its turn: a command or a sub-agent, or a Claude Code
+  monitor, from the timeline, the line over the composer or `qcc thread stop-task`. The agent is
+  told with your next message, or at once if you choose. Claude Code and Codex support it. See
+  [Stopping one task](docs/agents.md#stopping-one-task).
+- The output of a command shows while it runs: its last line under the folded command, all of it in
+  a box that scrolls inside. Codex, opencode and Claude Code report it, and Antigravity if the agent
+  says. A command left running stays in the timeline until it ends. See
+  [Output while a command runs](docs/agents.md#output-while-a-command-runs).
+- Commands that Codex left running are shown as background activity. A thread does not wait for
+  them: `qcc thread wait` still counts it as done.
+- A project can have a color that fills its heading and threads in the sidebar: pick it in the
+  project dialog, where the sidebar shows it at once, or with `qcc project color`. See
+  [Projects](docs/projects-and-worktrees.md).
+- A pinch on a touchpad zooms a diagram or a picture on Linux, too.
+- For plugins, API 0.20 adds output of running commands, stopping of tasks and the `output-files`
+  permission.
+
+### Changed
+
+- Replies to a selection and notes are now cards inside the message box, each with its quote and
+  your text, numbered in the reply too. They follow the order of the passages, of adding them, or
+  your own. The sent message shows as pairs of quote and answer. See
+  [Replies and notes](docs/desktop.md#replies-and-notes).
+- Scrolling is smoother in the timeline, the changes, files and the thread list, also while an
+  answer is being written. Pictures appear much faster, and code that comes back into view keeps its
+  colors.
+- The app needs GTK 3, NSS and glibc 2.35 on Linux instead of WebKitGTK 4.1. Voice input no longer
+  needs GStreamer plugins.
+- Only one window of the app runs at a time: starting it again brings up the open one.
+- The AppImage run as a file needs `fusermount` rather than the FUSE 2 library.
+- If the window comes up blank, start the app with `--disable-gpu`; the `WEBKIT_*` variables have
+  no effect any more.
+
+### Fixed
+
+- Ending a wait for a usage limit with `qcc thread cancel-resume` or `qcc thread reset` is final: a
+  late report of the same limit no longer brings it back, so qcc does not write to the thread on its
+  own.
+- The timeline stays still when a chart or a diagram above the view is drawn.
+
+### Removed
+
+- Builds for Intel Macs, of the app, the CLI and the daemon. 0.12.1 was the last release with them;
+  `install.sh` still installs it with `QCC_VERSION=v0.12.1`.
+
+## [0.12.1] - 2026-12-24
+
+Protocol version 36, plugin API 0.19: the daemon, CLI and app of 0.11 cannot talk to those of this
+release; update them together. Plugins built for API 0.18 must be rebuilt for 0.19.
+
+The v0.12.0 tag could not be published. This release includes its changes plus the macOS build fix.
+
+### Added
+
+- Running out of memory no longer takes all of qcc along: on Linux with a user systemd the daemon,
+  the app and every agent session get a cgroup of their own, so the system kills one session. Its
+  turn then fails with the reason, and the next message resumes the conversation. qcc sets no
+  limits, but systemd's own work on these units. For plugins, API 0.19 adds `workload` to spawn
+  options and `out-of-memory` to a process's exit. See
+  [When memory runs out](docs/agents.md#when-memory-runs-out).
+- Pictures in the timeline: image files an agent reads or names in its markdown are shown as
+  thumbnails, and a click opens them, like attachments, over the window with zoom and pan. Pictures
+  of web addresses stay links and are never loaded.
+- Charts: a ` ```chart ` block in a reply is drawn as a line, bar, area or scatter chart, with the
+  same data as a table. The new `qcc-charts` skill teaches agents the format. See
+  [Charts](docs/desktop.md#charts).
+- A line under a turn's last reply says what the turn edited, which commits it made and how its
+  last test run ended.
+- Code blocks in replies are highlighted and have a button that copies their source.
+- A Mermaid diagram opens over the window with zoom and pan.
+- Every session starts with a short list of what the app's timeline draws from a reply; turning the
+  `desktop` plugin off stops it.
+
+### Changed
+
+- Files outside a thread's directory open from the timeline by their absolute path, and
+  `qcc thread cat` reads them too. Relative paths still cannot leave the directory. A device with
+  remote access can therefore read any file your account can.
+
+### Fixed
+
+- macOS desktop builds no longer collide on the names of the picture components and cache module.
+
+- A daemon stopped right after an MCP sign-in, token refresh or logout no longer loses the change.
+- Mermaid diagrams are redrawn when the theme changes.
+
+## [0.12.0] - 2026-12-23
+
+Not published; superseded by 0.12.1.
+
+Protocol version 36, plugin API 0.19: the daemon, CLI and app of 0.11 cannot talk to those of this
+release; update them together. Plugins built for API 0.18 must be rebuilt for 0.19.
+
+### Added
+
+- Running out of memory no longer takes all of qcc along: on Linux with a user systemd the daemon,
+  the app and every agent session get a cgroup of their own, so the system kills one session. Its
+  turn then fails with the reason, and the next message resumes the conversation. qcc sets no
+  limits, but systemd's own work on these units. For plugins, API 0.19 adds `workload` to spawn
+  options and `out-of-memory` to a process's exit. See
+  [When memory runs out](docs/agents.md#when-memory-runs-out).
+- Pictures in the timeline: image files an agent reads or names in its markdown are shown as
+  thumbnails, and a click opens them, like attachments, over the window with zoom and pan. Pictures
+  of web addresses stay links and are never loaded.
+- Charts: a ` ```chart ` block in a reply is drawn as a line, bar, area or scatter chart, with the
+  same data as a table. The new `qcc-charts` skill teaches agents the format. See
+  [Charts](docs/desktop.md#charts).
+- A line under a turn's last reply says what the turn edited, which commits it made and how its
+  last test run ended.
+- Code blocks in replies are highlighted and have a button that copies their source.
+- A Mermaid diagram opens over the window with zoom and pan.
+- Every session starts with a short list of what the app's timeline draws from a reply; turning the
+  `desktop` plugin off stops it.
+
+### Changed
+
+- Files outside a thread's directory open from the timeline by their absolute path, and
+  `qcc thread cat` reads them too. Relative paths still cannot leave the directory. A device with
+  remote access can therefore read any file your account can.
+
+### Fixed
+
+- A daemon stopped right after an MCP sign-in, token refresh or logout no longer loses the change.
+- Mermaid diagrams are redrawn when the theme changes.
+
 ## [0.11.1] - 2026-12-21
 
 Protocol version 35 and plugin API 0.18, the same as 0.11.0: the daemon, the CLI, the app and the

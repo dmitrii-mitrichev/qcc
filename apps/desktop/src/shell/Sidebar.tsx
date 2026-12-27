@@ -1,5 +1,4 @@
 import {
-  AppWindowIcon,
   ArchiveIcon,
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -9,7 +8,7 @@ import {
   SearchIcon,
   XIcon,
 } from "lucide-react";
-import { type KeyboardEvent, useEffect, useMemo, useRef } from "react";
+import { type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import type { Thread } from "../api/protocol.gen";
 
@@ -25,23 +24,25 @@ import {
   searchThreads,
   useListPrefs,
 } from "../state/threadList";
-import { BlockMenu, useSlot } from "../ui/blocks";
-import { type AppBlock, type ViewBadge, useUi } from "../ui/registry";
-import { isAppBlock, openViewCommand } from "../ui/views";
+import { useUi } from "../ui/registry";
 import { ResizeHandle } from "../ui/kit";
 import { plural } from "../util/format";
 import { useNow } from "../util/useNow";
 import { SidebarBlocks } from "./SidebarBlocks";
 import { GroupSection } from "./SidebarGroup";
+import { SidebarToggle } from "./SidebarToggle";
 import { ThreadRow } from "./ThreadRow";
+import { useScreens } from "./useScreens";
 import { type DragState, useThreadDrag } from "./useThreadDrag";
+import { ViewButton } from "./ViewButton";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@/components/ui/input-group";
-import { Kbd } from "@/components/ui/kbd";
 import { Toggle } from "@/components/ui/toggle";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
+
+/** Collapsing unmounts the list; this is where it was scrolled. */
+let listScroll = 0;
 
 export function Sidebar() {
   const newThread = useUi((snapshot) => snapshot.commands.find((command) => command.id === "thread.new"));
@@ -58,13 +59,12 @@ export function Sidebar() {
   const connected = useApp((state) => state.daemon.status === "connected");
   const width = useApp((state) => state.sidebarWidth);
   const narrow = useMediaQuery(NARROW);
-  const topSlot = useSlot("views");
-  const footSlot = useSlot("views.foot");
-  const top = useMemo(() => topSlot.filter(isAppBlock), [topSlot]);
-  const bottom = useMemo(() => footSlot.filter(isAppBlock), [footSlot]);
-  const viewId = useApp((state) => state.view) ?? (top[0] ?? bottom[0])?.id;
-  // A view is current only while no thread covers it.
-  const current = selected === null ? viewId : undefined;
+  const { top, bottom, current } = useScreens();
+  const list = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    // A phone's list, drawn again on the way back to it, starts at its top.
+    if (!narrow && list.current) list.current.scrollTop = listScroll;
+  }, [narrow]);
   const archivedShown = useApp((state) => state.archivedShown);
   const pins = useListPrefs((prefs) => prefs.pins);
   const query = useListPrefs((prefs) => prefs.query);
@@ -102,8 +102,10 @@ export function Sidebar() {
   return (
     <TooltipProvider delay={300}>
       <aside className="sidebar relative">
-        <div className="sidebar-head narrow:px-gutter">
-          <span className="brand">qcc</span>
+        {/* A container: in a narrow sidebar "New thread" is left with its icon. */}
+        <div className={cn("sidebar-head narrow:px-gutter", !narrow && "@container pl-[9px]")}>
+          {!narrow && <SidebarToggle expanded />}
+          <span className={cn("brand", !narrow && "ml-1")}>qcc</span>
           <span className="ml-2 flex gap-0.5">
             <Button
               variant="ghost"
@@ -148,8 +150,15 @@ export function Sidebar() {
                 <PlusIcon />
               </Button>
             ) : (
-              <Button size="sm" disabled={!connected} onClick={newThread.run} title={newThread.shortcut}>
-                <PlusIcon /> {newThread.title}
+              <Button
+                size="sm"
+                className="@max-[250px]:w-7 @max-[250px]:px-0"
+                disabled={!connected}
+                onClick={newThread.run}
+                aria-label={newThread.title}
+                title={newThread.shortcut ? `${newThread.title} (${newThread.shortcut})` : newThread.title}
+              >
+                <PlusIcon /> <span className="@max-[250px]:hidden">{newThread.title}</span>
               </Button>
             ))}
         </div>
@@ -161,7 +170,12 @@ export function Sidebar() {
           </nav>
         )}
         {(!narrow || query !== null) && <SearchField query={query ?? ""} shortcut={findShortcut} />}
-        <nav className="thread-list" aria-label="Threads">
+        <nav
+          ref={list}
+          className="thread-list"
+          aria-label="Threads"
+          onScroll={(event) => (listScroll = event.currentTarget.scrollTop)}
+        >
           {searching ? (
             <SearchResults found={found} query={query} pins={pins.threads} now={now} />
           ) : (
@@ -363,78 +377,6 @@ function SearchResults({
         />
       ))}
     </section>
-  );
-}
-
-/** A view that counts something reads its count here, so only its own button redraws when it changes. */
-function ViewButton({ view, current, side }: { view: AppBlock; current: boolean; side: "top" | "bottom" }) {
-  return view.useBadge ? (
-    <CountedViewButton view={view} useBadge={view.useBadge} current={current} side={side} />
-  ) : (
-    <ViewButtonBody view={view} badge={null} current={current} side={side} />
-  );
-}
-
-function CountedViewButton({
-  useBadge,
-  ...props
-}: { view: AppBlock; useBadge: () => ViewBadge | null; current: boolean; side: "top" | "bottom" }) {
-  return <ViewButtonBody {...props} badge={useBadge()} />;
-}
-
-function ViewButtonBody({
-  view,
-  badge,
-  current,
-  side,
-}: {
-  view: AppBlock;
-  badge: ViewBadge | null;
-  current: boolean;
-  side: "top" | "bottom";
-}) {
-  const shortcut = useUi((snapshot) => snapshot.commands.find((command) => command.id === openViewCommand(view.id))?.shortcut);
-  const Icon = view.icon ?? AppWindowIcon;
-  return (
-    <BlockMenu block={view} render={<span className="contents" />}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={badge ? `${view.title}: ${badge.label}` : view.title}
-              aria-current={current ? "page" : undefined}
-              className={cn(
-                "relative text-muted-foreground hover:bg-card hover:text-foreground",
-                current && "border-border bg-card text-foreground shadow-xs",
-              )}
-              onClick={() => store().openView(view.id)}
-            />
-          }
-        >
-          <Icon />
-          {badge && badge.count > 0 && (
-            <Badge
-              aria-hidden
-              className={cn(
-                "pointer-events-none absolute -top-1 -right-1 h-4 min-w-4 px-1 text-[10px] tabular-nums ring-2 ring-secondary",
-                badge.tone === "attention" && "bg-(--blue) text-background",
-              )}
-            >
-              {badge.count > 99 ? "99+" : badge.count}
-            </Badge>
-          )}
-        </TooltipTrigger>
-        <TooltipContent side={side} className="flex-col items-start gap-0.5">
-          <span className="flex items-center gap-2">
-            {view.title}
-            {shortcut && <Kbd>{shortcut}</Kbd>}
-          </span>
-          {badge && <span className="opacity-70">{badge.label}</span>}
-        </TooltipContent>
-      </Tooltip>
-    </BlockMenu>
   );
 }
 

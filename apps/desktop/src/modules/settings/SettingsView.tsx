@@ -1,4 +1,3 @@
-import { open } from "@tauri-apps/plugin-dialog";
 import { ChevronRightIcon, CircleAlertIcon, CircleCheckIcon, FolderOpenIcon, MinusIcon, PlusIcon, RefreshCwIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -10,6 +9,7 @@ import type {
   SettingField,
   Settings,
 } from "../../api/protocol.gen";
+import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
 import { useMediaQuery } from "../../hooks/use-media-query";
 import { NARROW } from "../../state/layout";
@@ -29,6 +29,7 @@ import { store, useApp } from "../../state/store";
 import { formatScale } from "../../state/scale";
 import { Choice, EffortPicker, EnvEditor, ModelPicker } from "../../ui/kit";
 import { useUi } from "../../ui/registry";
+import { Group, Setting } from "./parts";
 import { RecordsSettingField } from "./RecordsSettingField";
 import { SecretSettingField } from "./SecretSettingField";
 import {
@@ -64,27 +65,6 @@ import {
   useSettingsTab,
 } from "./tabs";
 import { type ScaleSetting, timelineText, zoom } from "./scales";
-
-function Setting(props: { title: string; hint: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border-b py-4 last:border-b-0">
-      <div className="min-w-60 flex-1">
-        <h4 className="text-sm font-semibold">{props.title}</h4>
-        <p className="text-[13px] text-muted-foreground">{props.hint}</p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">{props.children}</div>
-    </section>
-  );
-}
-
-function Group(props: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="flex flex-col">
-      <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{props.title}</h3>
-      {props.children}
-    </section>
-  );
-}
 
 function Pane(props: { title: string; hint?: string; children: React.ReactNode }) {
   return (
@@ -478,7 +458,7 @@ function AgentSettings(props: {
 function ProgramRow(props: { program: ProgramStatus; value: string; change: (path: string | null) => void }) {
   const { program, value, change } = props;
   const browse = async () => {
-    const picked = await open({ directory: false, multiple: false, title: `The ${program.name} program` });
+    const picked = await backend?.openDialog({ directory: false, multiple: false, title: `The ${program.name} program` });
     if (typeof picked === "string") change(picked);
   };
   return (
@@ -565,6 +545,7 @@ function PluginCard(props: {
     permissions.process.length > 0 && `runs ${permissions.process.join(", ")}`,
     (permissions.home_files ?? []).length > 0 &&
       `reads ${(permissions.home_files ?? []).map((dir) => `~/${dir}`).join(", ")}`,
+    (permissions.output_files ?? []).length > 0 && "reads commands' output files",
     (permissions.secrets ?? []).length > 0 && `reads secrets ${(permissions.secrets ?? []).join(", ")}`,
     (permissions.http ?? []).length > 0 && `connects to ${(permissions.http ?? []).join(", ")}`,
   ].filter(Boolean);

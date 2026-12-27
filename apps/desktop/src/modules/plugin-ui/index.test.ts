@@ -36,23 +36,24 @@ describe("plugin contributions", () => {
     }
   });
 
-  it("become blocks in the screens and the thread tabs", () => {
+  it("become blocks in the screens and the side panel", () => {
     const ui = new UiRegistry();
     ui.activate(contributionsModule(contributions));
     const { blocks, items } = ui.getSnapshot();
     const views = blocksIn(blocks, {}, "views");
-    const tabs = blocksIn(blocks, {}, "thread.tabs");
+    const sections = blocksIn(blocks, {}, "thread.panel");
     expect(views.map((view) => view.id)).toEqual(["notes/all", "notes/board"]);
-    expect(tabs.map((tab) => tab.id)).toEqual(["provider-echo/playground", "notes/thread"]);
-    expect(blocksIn(blocks, {}, "thread.panel").map((panel) => panel.id)).toEqual(["notes/notes"]);
+    expect(sections.map((section) => section.id)).toEqual(["provider-echo/playground", "notes/thread", "notes/notes"]);
+    // A tab over the conversation stays there for who has put it there.
+    expect(blocksIn(blocks, { "notes/thread": { slot: "thread.tabs", order: 5 } }, "thread.tabs").map(({ id }) => id)).toEqual(["notes/thread"]);
     expect([...items.keys()]).toEqual(["extension:provider-echo/card"]);
 
     const shown = (provider: string) =>
-      tabs
+      sections
         .filter((tab) => blockApplies(tab, { thread: thread(provider), timeline: undefined, provider: undefined, parent: undefined, children: [] }))
         .map((tab) => tab.id);
-    expect(shown("echo")).toEqual(["provider-echo/playground", "notes/thread"]);
-    expect(shown("codex")).toEqual(["notes/thread"]);
+    expect(shown("echo")).toEqual(["provider-echo/playground", "notes/thread", "notes/notes"]);
+    expect(shown("codex")).toEqual(["notes/thread", "notes/notes"]);
   });
 
   it("are drawn with the icon they name, or the default one", () => {

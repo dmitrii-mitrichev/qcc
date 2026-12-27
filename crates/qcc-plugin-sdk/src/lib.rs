@@ -94,8 +94,8 @@ pub use bindings::qcc::plugin::types;
 /// Host imports. Most are gated by a manifest permission, and a call without it
 /// fails; `log`, `completions` and `views` are not (see `wit/plugin.wit`).
 pub use bindings::qcc::plugin::{
-    agent_memory, comments, completions, deltas, files, http, kv, notifications, process,
-    project_keys, secrets, threads, timers, views,
+    agent_memory, comments, completions, deltas, files, http, kv, notifications, output_files,
+    process, project_keys, secrets, threads, timers, views,
 };
 
 use types::{
@@ -106,7 +106,7 @@ use types::{
     InteractionOption, McpServersUpdate, ModelInfo, NativeMemoryRead, NativeMemoryReport,
     OptionKind, Outcome, ProviderInfo, ProviderModels, ProviderRequest, SessionContext,
     SessionOpening, SessionStart, SessionStarted, SettingField, SettledThread, SkillInfo, SkillRef,
-    ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
+    TaskStop, ThreadChange, ThreadChanges, ThreadDiff, ThreadInput, TokenUsage, TranscribeRequest,
     TranscriberStatus, TranscriptionRequest, TurnBoundary, TurnEnded, TurnStatus, UiAction, UiItem,
     UiRender, UiRequest, UiViewInfo,
 };
@@ -117,8 +117,8 @@ pub mod prelude {
     pub use crate::{
         Commands, Environment, Plugin, ProcessEvent, Provider, Reply, Transcriber, Ui, add_usage,
         agent_memory, attachments_note, boundary, boundary_at, comments, completions, deltas,
-        files, http, kv, log, message, notifications, option, process, project_keys, secrets,
-        session_context, skills_prompt, slash_command, threads, timers, views, with_notes,
+        files, http, kv, log, message, notifications, option, output_files, process, project_keys,
+        secrets, session_context, skills_prompt, slash_command, threads, timers, views, with_notes,
     };
 }
 
@@ -173,6 +173,17 @@ pub trait Provider {
     fn stop(&mut self, thread: String) -> Result<(), String> {
         let _ = thread;
         Ok(())
+    }
+
+    /// Stop one task the agent runs, by the `id` it was reported with; called only for
+    /// one reported with `can_stop`. The turn, if one runs, goes on. The core tells by
+    /// the task's item and wait that it stopped; report [`Delta::TaskStopFailed`] when
+    /// the agent answers that it will not.
+    ///
+    /// [`Delta::TaskStopFailed`]: types::Delta::TaskStopFailed
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        let _ = stop;
+        Err("this provider cannot stop a single task".into())
     }
 
     /// The user answered an `interaction-request` this provider emitted.
@@ -312,10 +323,13 @@ pub enum ProcessEvent {
         process: u64,
         data: Vec<u8>,
     },
-    /// Delivered after all output. `code` is `None` when a signal killed the process.
+    /// Delivered after all output.
     Exit {
         process: u64,
+        /// `None` when a signal killed the process.
         code: Option<i32>,
+        /// The system killed it because memory ran out; only known for a workload.
+        out_of_memory: bool,
     },
 }
 
@@ -765,6 +779,7 @@ pub mod __private {
                     ProviderRequest::Steer(input) => provider.steer(input).map(done),
                     ProviderRequest::Interrupt(thread) => provider.interrupt(thread).map(done),
                     ProviderRequest::Stop(thread) => provider.stop(thread).map(done),
+                    ProviderRequest::StopTask(stop) => provider.stop_task(stop).map(done),
                     ProviderRequest::ResolveInteraction(answer) => {
                         provider.resolve_interaction(answer).map(done)
                     }
@@ -879,7 +894,11 @@ pub mod __private {
                 Ok(Outcome::Done)
             }
             Event::ProcessExit(exit) => {
-                plugin.on_process(ProcessEvent::Exit { process: exit.process, code: exit.code });
+                plugin.on_process(ProcessEvent::Exit {
+                    process: exit.process,
+                    code: exit.code,
+                    out_of_memory: exit.out_of_memory,
+                });
                 Ok(Outcome::Done)
             }
             Event::Timer(timer) => {

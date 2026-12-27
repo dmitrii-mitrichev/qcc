@@ -1,167 +1,197 @@
-import { PanelRightIcon, XIcon } from "lucide-react";
-import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
+import { PanelRightIcon } from "lucide-react";
+import { type CSSProperties, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
 import type { ThreadId } from "../api/protocol.gen";
 import { useMediaQuery } from "../hooks/use-media-query";
-import { SIDE_PANEL_WIDTH, THREAD_MIN } from "../state/layout";
+import { useRoom } from "../hooks/use-room";
+import { NARROW, SIDE_PANEL_WIDTH, THREAD_MIN, panelWidth } from "../state/layout";
 import { tabsOf } from "../state/openTabs";
 import { panelScroll, panelScrollKey } from "../state/panelScroll";
 import { attentionLabel, attentionOf, childrenOf, findProvider, threadTitle } from "../state/selectors";
-import { SIDE_PANEL_BESIDE, store, useApp } from "../state/store";
+import { store, useApp } from "../state/store";
 import { ResizeHandle, ThreadFiles } from "../ui/kit";
-import { BlockContent, BlockMenu, useSlot } from "../ui/blocks";
-import { type Block, type ThreadContext, type ViewBadge, blockApplies, useUi } from "../ui/registry";
+import { BlockContent, useSlot } from "../ui/blocks";
+import { type Panel, usePanel } from "../ui/panel";
+import { type ThreadContext, blockApplies, useUi } from "../ui/registry";
 import { tailPath } from "../util/format";
-import { type ShownTab, ThreadTabBar } from "./ThreadTabBar";
-import { Badge } from "@/components/ui/badge";
+import { PanelStart } from "./PanelStart";
+import { PanelStrip } from "./PanelStrip";
+import { ThreadTabBar } from "./ThreadTabBar";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 
-/** What fills it (tabs and header controls) is contributed. */
+/** What stays in sight of the thread under a panel that covers it. */
+const OVERLAY_EDGE = 48;
+
+/** What fills it (the conversation, the side panel's tabs and header controls) is contributed. */
 export function ThreadView({ threadId }: { threadId: ThreadId }) {
   const threads = useApp((state) => state.threads);
   const thread = threads[threadId];
   const timeline = useApp((state) => state.timelines[threadId]);
   const loading = useApp((state) => state.loading);
   const plugins = useApp((state) => state.allPlugins);
-  const allTabs = useSlot("thread.tabs");
-  const allActions = useUi((snapshot) => snapshot.actions);
-  const allPanels = useSlot("thread.panel");
-  const sidePanel = useApp((state) => state.sidePanel);
+  const provider = useMemo(() => (thread ? findProvider(plugins, thread.provider) : undefined), [plugins, thread]);
+  const children = useMemo(() => childrenOf(Object.values(threads), threadId), [threads, threadId]);
+  if (!thread) return <div className="empty">{loading ? "Loading…" : "This thread is not known to the daemon."}</div>;
+  const parent = thread.parent ? threads[thread.parent] : undefined;
+  return (
+    <ThreadFiles thread={thread}>
+      <ThreadFrame context={{ thread, timeline, provider, parent, children }} />
+    </ThreadFiles>
+  );
+}
+
+/**
+ * The conversation with the side panel beside it, over it, or, expanded, in its place. The panel
+ * is the same element in all three, so what it shows stays as it is.
+ */
+function ThreadFrame({ context }: { context: ThreadContext }) {
+  const { thread } = context;
+  const open = useApp((state) => state.sidePanel.open);
+  const chosen = useApp((state) => state.sidePanel.width);
   const overlay = useApp((state) => state.sideOverlay);
-  const beside = useMediaQuery(SIDE_PANEL_BESIDE);
-  const panelOpen = beside ? sidePanel.open : overlay;
+  const expanded = useApp((state) => state.expanded[thread.id] ?? false);
+  const threadTabs = useApp((state) => tabsOf(state.threadTabs, thread.id));
+  const phone = useMediaQuery(NARROW);
+  const { room, beside } = useRoom();
+  const panel = usePanel(context, threadTabs);
+  const centre = useSlot("thread.tabs").filter((block) => blockApplies(block, context));
+  const shown = centre.find((block) => block.id === threadTabs.block) ?? centre[0];
+  const panelOpen = expanded || (beside ? open : overlay);
+  const covers = panelOpen && !expanded && !beside;
+  const width = panelWidth(chosen, room);
   const frame = useRef<HTMLDivElement>(null);
 
   // Over the thread, the panel hides what is under it: Escape puts it away.
   useEffect(() => {
-    if (beside || !overlay) return;
+    if (!covers) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") store().toggleSidePanel();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [beside, overlay]);
-  const threadTabs = useApp((state) => tabsOf(state.threadTabs, threadId));
-  const kinds = useUi((snapshot) => snapshot.tabKinds);
+  }, [covers]);
 
-  const provider = useMemo(() => (thread ? findProvider(plugins, thread.provider) : undefined), [plugins, thread]);
-  const children = useMemo(() => childrenOf(Object.values(threads), threadId), [threads, threadId]);
-  if (!thread) return <div className="empty">{loading ? "Loading…" : "This thread is not known to the daemon."}</div>;
-
-  const parent = thread.parent ? threads[thread.parent] : undefined;
-  const context: ThreadContext = { thread, timeline, provider, parent, children };
-  const tabs = allTabs.filter((tab) => blockApplies(tab, context));
-  const actions = allActions.filter((action) => action.when?.(context) ?? true);
-  // A tab of a kind nobody draws now is not shown; the store forgets it at start.
-  const opened: ShownTab[] = threadTabs.open.flatMap((tab) => {
-    const kind = kinds.get(tab.kind);
-    return kind ? [{ tab, kind }] : [];
-  });
-  const shownOpen = opened.find(({ tab }) => tab.id === threadTabs.active);
-  const tab = shownOpen
-    ? null
-    : (tabs.find((candidate) => candidate.id === threadTabs.active) ??
-      tabs.find((candidate) => candidate.id === threadTabs.block) ??
-      tabs[0]);
-  const activeId = shownOpen?.tab.id ?? tab?.id;
-  const panels = allPanels.filter((panel) => blockApplies(panel, context));
-  const panel = panels.find((candidate) => candidate.id === sidePanel.tab) ?? panels[0];
-  const attention = attentionOf(thread);
-
+  const covered = [...centre, ...panel.blocks].flatMap((block) =>
+    block.scope === "thread" && block.whenCovered ? [{ id: block.id, Rest: block.whenCovered }] : [],
+  );
+  const stands = panelOpen && !expanded && beside;
+  // Beside the thread, the panel leaves it room; over it, a strip to see what is under.
+  const place: CSSProperties = expanded
+    ? { gridArea: "2 / 1 / 3 / -1" }
+    : beside
+      ? { gridArea: "1 / 2 / -1 / 3" }
+      : { width: phone ? "100%" : width, maxWidth: `calc(100% - ${OVERLAY_EDGE}px)` };
   return (
-    <ThreadFiles thread={thread}>
-    <div ref={frame} className="relative flex min-h-0 flex-1">
-      <div className="thread min-w-0">
-        <header className="thread-head">
-          <div className="thread-head-main">
-            <h1>
-              <span className={`dot ${attention}`} title={attentionLabel[attention]} />
-              <span className="truncate">{threadTitle(thread)}</span>
-            </h1>
-            <div className="thread-facts">
-              <span className="path" title={thread.cwd}>
-                {tailPath(thread.cwd, 70)}
-              </span>
-              {thread.environment && (
-                <span title={`Made from ${thread.environment.source_dir}`}>
-                  {thread.environment.id} · {thread.environment.state}
-                </span>
-              )}
+    <div
+      ref={frame}
+      className="relative grid min-h-0 flex-1 grid-rows-[auto_minmax(0,1fr)_auto]"
+      style={{ gridTemplateColumns: stands ? `minmax(0, 1fr) min(${width}px, calc(100% - ${THREAD_MIN}px))` : "minmax(0, 1fr)" }}
+    >
+      <ThreadHeader context={context} panelOpen={panelOpen} expanded={expanded} />
+      {!expanded && (
+        <div className="thread min-w-0" style={{ gridArea: "2 / 1 / -1 / 2" }}>
+          {centre.length > 1 && shown && <ThreadTabBar threadId={thread.id} blocks={centre} active={shown.id} />}
+          {shown ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              <BlockContent block={shown} context={context} />
             </div>
-          </div>
-          <div className="thread-head-actions">
-            {actions.map((action) => (
-              <action.render key={action.id} {...context} />
-            ))}
-            {panel && (
-              <Button
-                variant={panelOpen ? "secondary" : "ghost"}
-                size="icon-sm"
-                aria-pressed={panelOpen}
-                title={panelOpen ? "Hide the side panel (Ctrl+B)" : "Show the side panel (Ctrl+B)"}
-                onClick={store().toggleSidePanel}
-              >
-                <PanelRightIcon />
-              </Button>
-            )}
-          </div>
-        </header>
-        {(tabs.length > 1 || opened.length > 0) && activeId && (
-          <ThreadTabBar threadId={threadId} blocks={tabs} open={opened} active={activeId} />
-        )}
-        {shownOpen ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <shownOpen.kind.render key={shownOpen.tab.id} {...context} params={shownOpen.tab.params} tab={shownOpen.tab} />
-          </div>
-        ) : tab ? (
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <BlockContent block={tab} context={context} />
-          </div>
-        ) : (
-          <div className="empty">Nothing to show for this thread.</div>
-        )}
-      </div>
-      {panel && panelOpen && (
+          ) : (
+            <div className="empty">Nothing to show for this thread.</div>
+          )}
+        </div>
+      )}
+      {panelOpen && (
         <aside
-          className={`flex min-h-0 flex-none flex-col border-l bg-muted ${beside ? "relative" : "absolute inset-y-0 right-0 z-20 shadow-xl"}`}
-          // Beside the thread, the panel leaves it room; over it, it leaves a strip to see what is under.
-          style={{
-            width: sidePanel.width,
-            maxWidth: beside ? `calc(100% - ${THREAD_MIN}px)` : "calc(100% - 48px)",
-          }}
+          key="panel"
+          className={cn(
+            "flex min-h-0 min-w-0 flex-col bg-background",
+            stands && "relative border-l",
+            covers && "absolute inset-y-0 right-0 z-20 border-l shadow-xl",
+          )}
+          style={place}
           aria-label="Side panel"
         >
-          <ResizeHandle
-            edge="left"
-            width={sidePanel.width}
-            bounds={SIDE_PANEL_WIDTH}
-            room={() => (frame.current?.clientWidth ?? window.innerWidth) - (beside ? THREAD_MIN : 48)}
-            resize={store().setSidePanelWidth}
-            label="Side panel width"
-          />
-          <div className="flex items-center gap-1 border-b pr-2 pl-2">
-            <Tabs value={panel.id} onValueChange={(value) => store().setSidePanel({ tab: String(value) })} className="min-w-0 flex-1">
-              {/* A narrow panel wraps its tabs onto more lines rather than hiding some. */}
-              <TabsList variant="line" className="h-auto! min-h-11 max-w-full flex-wrap justify-start! gap-1 py-1">
-                {panels.map((candidate) => (
-                  <PanelTab key={candidate.id} block={candidate} />
-                ))}
-              </TabsList>
-            </Tabs>
-            <Button variant="ghost" size="icon-sm" title="Hide the side panel (Ctrl+B)" onClick={store().toggleSidePanel}>
-              <XIcon />
-            </Button>
-          </div>
-          <PanelScroll key={`${threadId}/${panel.id}`} place={panelScrollKey(threadId, panel.id)}>
-            <BlockContent block={panel} context={context} />
-          </PanelScroll>
+          {!expanded && !phone && (
+            <ResizeHandle
+              edge="left"
+              width={width}
+              bounds={SIDE_PANEL_WIDTH}
+              room={() => (frame.current?.clientWidth ?? window.innerWidth) - (beside ? THREAD_MIN : OVERLAY_EDGE)}
+              resize={store().setSidePanelWidth}
+              reset={() => store().setSidePanelWidth(null)}
+              label="Side panel width"
+            />
+          )}
+          <PanelStrip context={context} panel={panel} expanded={expanded} hide={covers ? store().toggleSidePanel : null} />
+          <PanelContent context={context} panel={panel} />
         </aside>
       )}
+      {expanded && (
+        <div className="min-w-0" style={{ gridArea: "3 / 1 / 4 / -1" }}>
+          {covered.map(({ id, Rest }) => (
+            <Rest key={id} {...context} />
+          ))}
+        </div>
+      )}
     </div>
-    </ThreadFiles>
+  );
+}
+
+function ThreadHeader({ context, panelOpen, expanded }: { context: ThreadContext; panelOpen: boolean; expanded: boolean }) {
+  const { thread } = context;
+  const actions = useUi((snapshot) => snapshot.actions).filter((action) => action.when?.(context) ?? true);
+  const attention = attentionOf(thread);
+  return (
+    <header className="thread-head min-w-0" style={{ gridArea: expanded ? "1 / 1 / 2 / -1" : "1 / 1 / 2 / 2" }}>
+      <div className="thread-head-main">
+        <h1>
+          <span className={`dot ${attention}`} title={attentionLabel[attention]} />
+          <span className="truncate">{threadTitle(thread)}</span>
+        </h1>
+        <div className="thread-facts">
+          <span className="path" title={thread.cwd}>
+            {tailPath(thread.cwd, 70)}
+          </span>
+          {thread.environment && (
+            <span title={`Made from ${thread.environment.source_dir}`}>
+              {thread.environment.id} · {thread.environment.state}
+            </span>
+          )}
+        </div>
+      </div>
+      <div className="thread-head-actions">
+        {actions.map((action) => (
+          <action.render key={action.id} {...context} />
+        ))}
+        <Button
+          variant={panelOpen ? "secondary" : "ghost"}
+          size="icon-sm"
+          aria-pressed={panelOpen}
+          title={expanded ? "Show the chat beside (Ctrl+B)" : panelOpen ? "Hide the side panel (Ctrl+B)" : "Show the side panel (Ctrl+B)"}
+          onClick={store().toggleSidePanel}
+        >
+          <PanelRightIcon />
+        </Button>
+      </div>
+    </header>
+  );
+}
+
+function PanelContent({ context, panel }: { context: ThreadContext; panel: Panel }) {
+  const { tab, pin } = panel;
+  const id = tab?.tab.id ?? pin?.id ?? "";
+  const block = pin ?? (tab && "block" in tab ? tab.block : null);
+  return (
+    <PanelScroll key={id} place={panelScrollKey(context.thread.id, id)}>
+      {block ? (
+        <BlockContent block={block} context={context} />
+      ) : tab && "kind" in tab ? (
+        <tab.kind.render {...context} params={tab.tab.params} tab={tab.tab} />
+      ) : (
+        <PanelStart context={context} panel={panel} />
+      )}
+    </PanelScroll>
   );
 }
 
@@ -222,76 +252,3 @@ function PanelScroll({ place, children }: { place: string; children: ReactNode }
     </div>
   );
 }
-
-/** A block with an icon shows only it, its title in the tooltip, so the tabs fit on one line. */
-function PanelTab({ block }: { block: Block }) {
-  return block.useBadge ? (
-    <CountedPanelTab block={block} useBadge={block.useBadge} />
-  ) : (
-    <PanelTabBody block={block} badge={null} />
-  );
-}
-
-/** Calls `useBadge` in a component of its own, as a hook may not be called conditionally. */
-function CountedPanelTab({ block, useBadge }: { block: Block; useBadge: () => ViewBadge | null }) {
-  return <PanelTabBody block={block} badge={useBadge()} />;
-}
-
-function PanelTabBody({ block, badge }: { block: Block; badge: ViewBadge | null }) {
-  const Icon = block.icon;
-  const counted = badge !== null && badge.count > 0;
-  const count = counted && (
-    <Badge
-      aria-hidden
-      className={cn(
-        "pointer-events-none h-4 min-w-4 px-1 text-[10px] tabular-nums",
-        Icon && "absolute -top-0.5 -right-1 ring-2 ring-muted",
-        badge.tone === "attention" && "bg-(--blue) text-background",
-      )}
-    >
-      {badge.count > 99 ? "99+" : badge.count}
-    </Badge>
-  );
-  if (!Icon) {
-    // Without an icon the title is the face; it may wrap the row, but stays readable.
-    return (
-      <BlockMenu block={block} render={<TabsTrigger value={block.id} className={cn(TAB, "gap-1 px-2")} />}>
-        {block.title}
-        {count}
-      </BlockMenu>
-    );
-  }
-  return (
-    <BlockMenu block={block} render={<span className="contents" />}>
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <TabsTrigger
-              value={block.id}
-              aria-label={badge ? `${block.title}: ${badge.label}` : block.title}
-              className={cn(TAB, "w-9 narrow:w-11")}
-            />
-          }
-        >
-          <Icon />
-          {count}
-        </TooltipTrigger>
-        <TooltipContent side="bottom" className="flex-col items-start gap-0.5">
-          <span>{block.title}</span>
-          {badge && <span className="opacity-70">{badge.label}</span>}
-        </TooltipContent>
-      </Tooltip>
-    </BlockMenu>
-  );
-}
-
-// Default: a quiet icon; hover: a raised fill; pressed: a darker one; selected: the bright icon
-// over the brand line. Every tab is as tall as the next, a touch target on a phone.
-const TAB = cn(
-  "relative h-9 flex-none rounded-control px-0 text-muted-foreground transition-colors duration-(--motion-fast) ease-standard narrow:h-11",
-  // `!`: the line variant of the tabs keeps its triggers transparent with a stronger selector.
-  "dark:text-muted-foreground hover:bg-card! hover:text-foreground dark:hover:text-foreground",
-  "active:bg-[color-mix(in_oklab,var(--raised),var(--text)_9%)]!",
-  "data-active:text-foreground dark:data-active:text-foreground",
-  "after:inset-x-1.5! after:rounded-full after:bg-primary group-data-horizontal/tabs:after:bottom-[-5px]",
-);

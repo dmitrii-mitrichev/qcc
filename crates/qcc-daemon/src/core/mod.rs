@@ -32,6 +32,7 @@ use crate::{Config, plugins, settings};
 mod archive;
 mod attachments;
 mod automations;
+mod browser;
 mod checkpoints;
 mod children;
 mod comments;
@@ -43,6 +44,7 @@ mod files;
 mod fork;
 mod limits;
 mod mcp;
+mod output;
 mod remote;
 mod resume;
 mod rewind;
@@ -50,6 +52,7 @@ mod rpc;
 mod secrets;
 mod sessions;
 mod skills;
+mod stops;
 mod thread_events;
 mod threads;
 mod toggle;
@@ -118,6 +121,8 @@ pub(crate) enum Action {
     Interrupt,
     Release,
     UpdateMcp,
+    /// Stop the task with this id.
+    StopTask(String),
     /// Compact the session's context, in a turn of the provider's own.
     Compact,
     /// Release, then start the conversation afresh: the old session's end belongs
@@ -256,6 +261,10 @@ pub(crate) enum Command {
         thread: ThreadId,
         at: u64,
     },
+    /// Time to send on what the thread's running items printed.
+    FlushOutput {
+        thread: ThreadId,
+    },
     LimitsRead {
         only: Option<ProviderId>,
         results: Vec<(ProviderId, Result<RateLimits, String>)>,
@@ -308,6 +317,15 @@ struct Waiter {
     any: bool,
     /// Over once the turns end, background work or not (`ThreadWaitParams::turn`).
     turn: bool,
+    responder: Responder,
+}
+
+/// Someone who asked to stop a task and hears once it ended.
+struct StopWaiter {
+    thread: ThreadId,
+    task: String,
+    /// The `task/stopping` event of their request, unless one was under way.
+    asked_at: Option<u64>,
     responder: Responder,
 }
 
@@ -376,16 +394,24 @@ pub(crate) struct Core {
     next_archive_run: u64,
     subscribers: HashMap<ThreadId, Vec<Subscriber>>,
     watchers: Vec<Subscriber>,
+    /// Threads whose printed output waits for its [`Command::FlushOutput`].
+    output_due: HashSet<ThreadId>,
     /// The paired device of each remote connection; any other is the desktop's.
     connection_devices: HashMap<u64, String>,
+    browser: browser::Browser,
     waiters: Vec<Waiter>,
     next_waiter: u64,
+    stop_waiters: Vec<StopWaiter>,
     watches: Vec<Watch>,
     child_reports: children::ChildReports,
     /// Turns that ended since plugins were last told, oldest first.
     turn_ends: Vec<(ThreadId, TurnStatus)>,
     /// Threads whose turn failed since the usage limits were last looked at.
     failed_turns: Vec<ThreadId>,
+    /// Threads whose wait for a usage limit the user ended, by calling it off or by
+    /// starting the conversation afresh: a later report of that limit must not bring
+    /// it back. A new failed turn is a new cut-off.
+    called_off_resumes: HashSet<ThreadId>,
     /// When the next thread of a provider may be resumed after a usage limit.
     resume_slots: HashMap<ProviderId, u64>,
     thread_events: thread_events::SeenThreads,
@@ -494,9 +520,13 @@ impl Core {
         let mut queued = HashSet::new();
         let now = now_ms();
         for thread in store.threads()? {
-            // Only a thread that was mid-turn has anything open to settle, and only one
-            // with queued messages has a queue to rebuild.
-            let history = if thread.status == ThreadStatus::Active || thread.queued_inputs > 0 {
+            // Only a thread that was mid-turn or had something in the background has
+            // anything open to settle, and only one with queued messages has a queue to
+            // rebuild.
+            let history = if thread.status == ThreadStatus::Active
+                || thread.queued_inputs > 0
+                || !thread.waits.is_empty()
+            {
                 store.events(&thread.id, 0)?
             } else {
                 Vec::new()
@@ -543,13 +573,17 @@ impl Core {
             isolating: HashSet::new(),
             subscribers: HashMap::new(),
             watchers: Vec::new(),
+            output_due: HashSet::new(),
             connection_devices: HashMap::new(),
+            browser: browser::Browser::default(),
             waiters: Vec::new(),
             next_waiter: 0,
+            stop_waiters: Vec::new(),
             watches: Vec::new(),
             child_reports: Default::default(),
             turn_ends: Vec::new(),
             failed_turns: Vec::new(),
+            called_off_resumes: HashSet::new(),
             resume_slots: HashMap::new(),
             thread_events: None,
             skills,
@@ -595,25 +629,35 @@ impl Core {
             if matches!(command, Command::Shutdown) {
                 break;
             }
-            // Streamed text changes no thread's state: no need to look at them all.
-            let streamed = matches!(&command, Command::Deltas { deltas, .. }
-                if deltas.iter().all(|delta| matches!(delta, Delta::ItemTextDelta { .. })));
+            // Streamed text and output change no thread's state: no need to look at
+            // them all.
+            let streamed = match &command {
+                Command::FlushOutput { .. } => true,
+                Command::Deltas { deltas, .. } => deltas.iter().all(|delta| {
+                    matches!(delta, Delta::ItemTextDelta { .. } | Delta::ItemOutputDelta { .. })
+                }),
+                _ => false,
+            };
             self.handle(command);
             // Before the queue: a message waiting for the turn goes to the new session.
             self.release_idle();
             self.drain_queues();
             self.schedule_resumes();
             self.settle_waits();
+            self.settle_stops();
             self.report_children();
+            self.browser_turns_ended();
             self.announce_turn_ends();
             if !streamed {
                 self.report_thread_changes();
             }
             if let Some(error) = self.fatal.take() {
+                self.finish_storing().await;
                 return Err(error);
             }
         }
         self.shutdown();
+        self.finish_storing().await;
         self.fatal.take().map_or(Ok(()), Err)
     }
 
@@ -645,6 +689,7 @@ impl Core {
                 self.connection_devices.remove(&connection);
                 self.waiters.retain(|waiter| waiter.connection != connection);
                 self.secret_asks_disconnected(connection);
+                self.browser_disconnected(connection);
             }
             Command::Deltas { plugin, thread, deltas } => self.deltas(&plugin, thread, deltas),
             Command::PluginCrashed { plugin, reason } => self.plugin_crashed(&plugin, &reason),
@@ -685,6 +730,10 @@ impl Core {
             }
             Command::SkillsListed { key, result, responder } => {
                 self.skills_listed(key, result, responder);
+            }
+            Command::FlushOutput { thread } => {
+                self.output_due.remove(&thread);
+                self.flush_output(&thread);
             }
             Command::ResumeDue { thread, at } => self.resume_due(thread, at),
             Command::LimitsRead { only, results, responder } => {
@@ -744,18 +793,26 @@ impl Core {
             }
         }
         let mut resolved = Vec::new();
+        let mut refused = Vec::new();
         for event in &events {
             match &event.payload {
                 EventPayload::TurnCompleted { status, .. } => {
                     self.turn_ends.push((event.thread_id.clone(), *status));
                     if *status == TurnStatus::Failed {
+                        self.called_off_resumes.remove(&event.thread_id);
                         self.failed_turns.push(event.thread_id.clone());
                     }
+                }
+                EventPayload::ConversationReset => {
+                    self.called_off_resumes.insert(event.thread_id.clone());
                 }
                 EventPayload::InteractionResolved { interaction_id, resolution }
                     if self.secret_asks.contains_key(interaction_id) =>
                 {
                     resolved.push((interaction_id.clone(), resolution.clone()));
+                }
+                EventPayload::TaskStopFailed { task, message } => {
+                    refused.push((event.thread_id.clone(), task.id.clone(), message.clone()));
                 }
                 _ => {}
             }
@@ -771,5 +828,8 @@ impl Core {
             });
         }
         self.settle_secret_asks(resolved);
+        for (thread, task, message) in refused {
+            self.stop_refused(&thread, &task, &message);
+        }
     }
 }

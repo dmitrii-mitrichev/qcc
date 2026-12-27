@@ -4,6 +4,9 @@
 //! implementing [`Method`], so the daemon and its clients share one definition of
 //! names, parameters and results.
 
+#[macro_use]
+mod macros;
+pub mod browser;
 pub mod desktop;
 pub mod jsonrpc;
 pub mod methods;
@@ -15,7 +18,7 @@ use serde::de::DeserializeOwned;
 /// Bumped whenever a method is added or changed. Clients compare it with
 /// `daemon.status` on connecting, so a daemon left running from an older build is
 /// reported as such instead of failing one unknown method at a time.
-pub const PROTOCOL_VERSION: u32 = 35;
+pub const PROTOCOL_VERSION: u32 = 40;
 
 /// A request method: its wire name and the shapes it carries.
 pub trait Method {

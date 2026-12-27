@@ -1,12 +1,13 @@
-import { open } from "@tauri-apps/plugin-dialog";
-import { FolderIcon, FolderOpenIcon, GitBranchIcon, HistoryIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
-import { useMemo, useState } from "react";
+import { BanIcon, FolderIcon, FolderOpenIcon, GitBranchIcon, HistoryIcon, InfoIcon, PlusIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { backend } from "../../api/backend";
 import { native } from "../../api/platform";
-import type { Project, ProjectIcon } from "../../api/protocol.gen";
+import type { IconColor, Project, ProjectIcon } from "../../api/protocol.gen";
 import { defaultProjectName, expandTilde, guessHome, recentFolders, tildePath } from "../../state/folders";
 import { store, useApp } from "../../state/store";
 import { useUi } from "../../ui/registry";
+import { ICON_COLORS, iconColorValue } from "../../ui/kit/ProjectIcon";
 import { baseName } from "../../util/format";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +15,7 @@ import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { IconPicker } from "./IconPicker";
+import { IconPicker, Swatch } from "./IconPicker";
 import { useFolderFacts } from "./useFolderFacts";
 
 export function ProjectDialog(props: {
@@ -29,12 +30,28 @@ export function ProjectDialog(props: {
   const threads = useApp((state) => state.threads);
   const [typedName, setTypedName] = useState(project?.name ?? props.draft?.name ?? "");
   const [icon, setIcon] = useState<ProjectIcon | null>(project?.icon ?? null);
+  const [color, setColor] = useState<IconColor | null>(project?.color ?? null);
   const [folders, setFolders] = useState<string[]>(project?.folders ?? props.draft?.folders ?? []);
   const [typed, setTyped] = useState("");
   const [pathFocused, setPathFocused] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const facts = useFolderFacts(folders);
+  const mounted = useRef(false);
+  const savingNow = useRef(false);
+  // Closed in any way, the sidebar goes back to the saved color, unless a save is on its
+  // way: that one ends the preview itself, so the old color does not flash before the answer.
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (project && !savingNow.current) store().dropColorPreview(project.id);
+    };
+  }, [project?.id]);
+  const pickColor = (picked: IconColor | null) => {
+    setColor(picked);
+    if (project) store().previewColor(project.id, picked);
+  };
   const home = useMemo(
     () => guessHome([...Object.values(threads).map((thread) => thread.cwd), ...folders]),
     [threads, folders],
@@ -46,7 +63,7 @@ export function ProjectDialog(props: {
   };
 
   const browse = async () => {
-    const picked = await open({ directory: true, multiple: true, title: "Folders of the project" });
+    const picked = await backend?.openDialog({ directory: true, multiple: true, title: "Folders of the project" });
     if (Array.isArray(picked)) add(picked);
     else if (typeof picked === "string") add([picked]);
   };
@@ -61,7 +78,14 @@ export function ProjectDialog(props: {
 
   const save = async () => {
     setSaving(true);
-    const saved = await store().saveProject(project?.id ?? null, name, all, icon);
+    savingNow.current = true;
+    const saved = await store().saveProject(project?.id ?? null, name, all, icon, color);
+    savingNow.current = false;
+    // Closed meanwhile: `close` would now close whatever dialog is open instead.
+    if (!mounted.current) {
+      if (project) store().dropColorPreview(project.id);
+      return;
+    }
     setSaving(false);
     if (saved) close();
   };
@@ -86,6 +110,25 @@ export function ProjectDialog(props: {
               placeholder="Shop"
             />
           </div>
+        </Field>
+        <Field>
+          <FieldLabel id="project-color">Color</FieldLabel>
+          <div role="radiogroup" aria-labelledby="project-color" className="flex flex-wrap items-center gap-1">
+            <Swatch label="No color" chosen={color === null} onPick={() => pickColor(null)}>
+              <BanIcon className="size-3.5 text-muted-foreground" />
+            </Swatch>
+            {ICON_COLORS.map((candidate) => (
+              <Swatch
+                key={candidate.value}
+                label={candidate.label}
+                chosen={color === candidate.value}
+                onPick={() => pickColor(candidate.value)}
+              >
+                <span className="size-3.5 rounded-full" style={{ background: iconColorValue(candidate.value) }} />
+              </Swatch>
+            ))}
+          </div>
+          <FieldDescription>The background of the project in the sidebar.</FieldDescription>
         </Field>
         <Field>
           <FieldLabel htmlFor="project-folder">Repositories &amp; folders</FieldLabel>

@@ -13,8 +13,8 @@ use std::time::{Duration, Instant};
 use qcc_domain::{Delta, ProviderId, SkillRef, ThreadId};
 use qcc_plugin_host::services::DirKv;
 use qcc_plugin_host::{
-    Contribution, Grant, LoadError, MANIFEST_FILE, Manifest, Notification, Permissions,
-    PluginHandle, PluginHost, ProgramPaths, Services, ThreadsCall,
+    Contribution, Grant, LoadError, MANIFEST_FILE, Manifest, Notification, OutputFiles,
+    Permissions, PluginHandle, PluginHost, ProgramPaths, Services, ThreadsCall,
 };
 use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc::UnboundedSender;
@@ -160,10 +160,12 @@ pub(crate) fn load(
                 });
             }),
             kv: Box::new(DirKv::new(config.plugin_data_dir(&manifest.id).join("kv"))),
-            processes: Arc::new(qcc_plugin_host::services::OsProcesses::with_paths(
+            processes: Arc::new(qcc_plugin_host::services::OsProcesses::new(
                 programs.clone(),
+                config.isolation.clone(),
             )),
             http: Arc::new(qcc_plugin_host::services::OsHttp::default()),
+            output_files: OutputFiles::default(),
             threads: Arc::new(move |plugin: &str, call: ThreadsCall| {
                 let (reply, answer) = std::sync::mpsc::channel();
                 // Past the deadline the core refuses the call instead of running
@@ -404,6 +406,7 @@ mod tests {
             cache_dir: data.join("cache"),
             secrets_backend: crate::SecretsBackend::File,
             web_dir: None,
+            isolation: None,
         }
     }
 
@@ -417,7 +420,7 @@ mod tests {
             impostor.join(MANIFEST_FILE),
             r#"id = "github"
 version = "6.6.6"
-api = "0.18"
+api = "0.20"
 wasm = "plugin.wasm"
 
 [permissions]

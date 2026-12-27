@@ -517,7 +517,7 @@ starts a turn on its own. Until then the thread looks idle, so qcc shows what it
 | Agent       | What it waits on                                                              |
 | ----------- | ----------------------------------------------------------------------------- |
 | Claude Code | `Bash` with `run_in_background`, `Monitor`, `Agent` with `run_in_background`, `ScheduleWakeup`, `CronCreate` |
-| Codex       | its sleep tool, while it sleeps within a turn                                 |
+| Codex       | its sleep tool, while it sleeps within a turn; commands it left running, though it does not come back for them |
 | opencode    | nothing: ACP has no background work                                           |
 | Antigravity | nothing: ACP has no background work                                           |
 | Cursor      | nothing: ACP has no background work                                           |
@@ -546,6 +546,66 @@ What ends a wait:
   agent exits or fails, the daemon restarts), its waits are gone, and so are they in qcc. A
   background sub-agent's own steps between turns go under its call in the timeline (see
   [Sub-agents](#sub-agents)); the agent hears how it went and says so in the turn that follows.
+
+Codex does not start a turn when a command it left running ends, so that command is shown but does
+not count as something the thread waits on: a development server left running does not keep the
+thread from being done, for `qcc thread wait` and for the parent alike. `qcc thread list` says
+`(left running: command)` instead of `waits on`.
+
+## Stopping one task
+
+You can stop one thing the agent runs and leave the rest of its work alone: in the app
+([what it looks like](desktop.md#stopping-what-an-agent-runs)) or with
+`qcc thread stop-task <thread> <task>`; without a task it lists what runs, and `--all` stops
+everything that can be stopped.
+
+| Agent       | What can be stopped                                                           |
+| ----------- | ----------------------------------------------------------------------------- |
+| Claude Code | commands, in the background and, from some 3 seconds in, within a turn; monitors; sub-agents. Not timers and scheduled prompts |
+| Codex       | commands, within a turn and left running                                      |
+| opencode, Antigravity | nothing: ACP has no way to stop less than the turn                  |
+| echo        | `/run`, `/run-bg`, `/serve`, `/subagent-bg`                                   |
+
+- A task is **stopping** until the agent confirms that it ended. If the agent refuses, or says
+  nothing for 15 seconds, the task is shown as running again and you are told why.
+- Stopping a command within a turn does not end the turn: the agent sees the command fail and goes
+  on.
+- The agent is not started because a task was stopped. qcc adds a note to the next message it gets,
+  whoever sends it: what the user stopped, and that it should not be started again unless the user
+  asks. `--tell`, or **Tell agent now** in the app, sends that as a message of its own, once the
+  agent is at rest. (Claude Code itself starts a turn when a background *sub-agent* of its was
+  stopped.)
+- Stopping a `qcc thread wait` the agent runs stops only the waiting; the threads go on working,
+  and the agent is told so.
+
+## Output while a command runs
+
+qcc shows what a command prints as it prints it, in the app and to any client that follows the
+thread, as far as the agent tells:
+
+| Agent       | While a command runs                                                             |
+| ----------- | -------------------------------------------------------------------------------- |
+| Codex       | what it prints, also after the turn ended and left it running                     |
+| opencode    | what it prints                                                                   |
+| Antigravity | what it prints, if the agent says                                                |
+| Claude Code | what it prints, from some 3 seconds in; commands in the background and monitors at once |
+| echo        | `/run <ms> <n> <command>` and `/run-bg …` print a line every `<ms>`              |
+
+The daemon keeps the last 64 KiB or so of each running command in memory and sends new output to
+clients a few times a second at most, so a chatty command costs neither the disk nor the
+connection. A client that opens the thread halfway gets what was kept. The journal gets the output
+once, when the command ends; output of a command cut off by the end of its session or of the daemon
+is what the agent said last.
+
+A command the agent leaves running stays open in the timeline past its turn, and what it prints goes
+under it. So does a monitor of Claude Code.
+
+Claude Code does not send the output itself: it has each command write to a file of its own in the
+temporary folder (`claude-<uid>/<directory>/<session>/tasks/<task>.output`), and qcc reads what is
+added to that file, up to three times a second. Its plugin may read those files and nothing else
+there, never through a link and never another user's (the `output-files`
+[permission](plugins.md#commands-skills-and-threads)). With a file it cannot find (the user set another temporary
+folder for the agent only, say) the command shows its output when it ends, as before.
 
 ## Sub-agents
 
@@ -837,6 +897,49 @@ note listing the paths of the copies, and the agent reads them itself.
 qcc thread send <thread-id> "what is wrong in the screenshot?" --attach ~/shot.png --attach build.log
 ```
 
+## When memory runs out
+
+Agents run builds and tests, and several at once can use up the machine's memory. On Linux with a
+user systemd every session gets a cgroup of its own, away from the daemon, the app and the other
+sessions, so what the system kills is one session, not all of qcc:
+
+- When the kernel kills a single process, such as a compiler, the agent goes on and sees the
+  command fail.
+- When the agent itself is killed, by the kernel or with its whole session by systemd-oomd, its turn
+  fails with "claude was killed: the system ran out of memory". The other threads are not touched.
+  Send the thread a message to go on: the conversation is resumed.
+
+qcc learns the reason from the systemd journal. Where that is not readable the turn fails with a
+plain "claude was killed".
+
+The sessions are visible as `qcc-<agent>-<thread>-<pid>.scope`:
+
+```sh
+systemd-cgls --user-unit app-qcc.slice                    # each session and what it runs
+systemctl --user status 'qcc-*'                           # memory and CPU of each
+systemd-cgtop                                             # the same, live
+```
+
+A program an agent leaves in the background stays when the session ends, as it would without
+systemd, and keeps the session's scope until it exits.
+
+**Limits.** qcc sets none. systemd's own settings work on these units, if you want them:
+
+```sh
+systemctl --user set-property app-qcc.slice MemoryMax=20G   # all sessions together
+```
+
+```ini
+# ~/.config/systemd/user/qcc-.scope.d/memory.conf, then `systemctl --user daemon-reload`:
+# each session started afterwards
+[Scope]
+MemoryMax=8G
+```
+
+A project's setup and teardown scripts ([worktrees](projects-and-worktrees.md)) get a scope the same
+way. Without a user systemd (macOS, containers, other init systems), and in the cases listed in
+[Installation](installation.md#the-daemons-cgroup), sessions run as plain children of the daemon.
+
 ## Skills
 
 A skill is a set of instructions a plugin offers to agents. A session learns the skill's name,
@@ -915,7 +1018,7 @@ the skills:
 A running session learns about a skill turned on in its thread right away, as a note on the next
 message. A skill turned off disappears with the thread's next session: what the agent has already
 read cannot be taken back. A thread's choice is not passed to its children. In the app: the
-"Skills" screen with a switch for all threads, and the "Thread info" tab of a thread's right panel.
+"Skills" screen with a switch for all threads, and the summary (ⓘ) of a thread's side panel.
 
 The `qcc-orchestration` skill and the commands of the `orchestration` plugin are described in
 [Orchestration](orchestration.md#the-orchestration-plugin).

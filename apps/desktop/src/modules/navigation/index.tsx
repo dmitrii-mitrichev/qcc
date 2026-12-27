@@ -3,6 +3,7 @@
 // in the order their buttons are drawn.
 
 import { type Layout, arrange } from "../../state/blocks";
+import { NARROW } from "../../state/layout";
 import { store } from "../../state/store";
 import type { Block, UiModule } from "../../ui/registry";
 import { openViewCommand, viewShortcuts } from "../../ui/views";
@@ -21,6 +22,15 @@ export const navigationModule: UiModule = {
       title: "Show or hide the side panel",
       shortcut: "Ctrl+B",
       run: () => store().toggleSidePanel(),
+    });
+
+    ui.command({
+      id: "view.sidebar",
+      title: "Show or hide the thread list",
+      shortcut: "Ctrl+Shift+B",
+      // A phone has no rail: its list is a screen of its own.
+      enabled: () => !(globalThis.matchMedia?.(NARROW).matches ?? false),
+      run: () => store().toggleSidebar(),
     });
 
     // Views, and so their shortcuts, come and go with modules, plugins and the layout.

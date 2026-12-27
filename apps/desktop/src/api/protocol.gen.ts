@@ -44,6 +44,13 @@ export type AgentWait = {
 	at?: number | null,
 	/**  How often it fires, in the agent's words (`Every minute`), for a recurring one. */
 	every?: string | null,
+	/**  The user can stop it from qcc: its provider takes `stop-task` for it. */
+	can_stop?: boolean,
+	/**
+	 *  The agent does not come back when it ends, as with a server it left running:
+	 *  the thread is done without it.
+	 */
+	passive?: boolean,
 };
 
 /**  Which descendants the Agents list shows. */
@@ -264,12 +271,166 @@ export type AutomationsUpdatedNotification = {
 /**  Where a block stands. `slot` null: hidden. */
 export type BlockPlacement = {
 	slot: DesktopSlot | null,
-	/**  Lower first within the slot. */
+	/**
+	 *  Lower first within the slot. In the side panel a negative one pins the block
+	 *  at the left end; the others are offered in its "+" menu.
+	 */
 	order: number,
 };
 
 /**  What a block shows: something of the app, or something of one thread. */
 export type BlockScope = "app" | "thread";
+
+export type BrowserAnswerParams = {
+	request: number,
+	outcome: BrowserOutcome,
+};
+
+export type BrowserButton = "left" | "right";
+
+export type BrowserCancelledNotification = {
+	request: number,
+};
+
+/**
+ *  What an agent does with the thread's pages. All but `Tabs`, `Use` and `Close` are about
+ *  the tab the agent is on. `element` is a ref from the latest snapshot of it (`e12`).
+ */
+export type BrowserCommand = { do: "status" } | { do: "open"; address: string; 
+/**  In a tab of its own, whatever the agent has open already. */
+new?: boolean } | 
+/**  List the thread's tabs. */
+{ do: "tabs" } | 
+/**  Go on in this tab from here. */
+{ do: "use"; tab: string } | 
+/**  Close a tab the agent has opened itself. Absent: the one it is on. */
+{ do: "close"; tab?: string | null } | { do: "snapshot"; element?: string | null } | { do: "screenshot"; element?: string | null } | { do: "click"; element: string; button?: BrowserButton; double?: boolean; 
+/**  Answer yes to a dialog the click opens instead of dismissing it. */
+accept?: boolean } | { do: "hover"; element: string } | { do: "type"; element: string; text: string; 
+/**  Keep what the field holds and add to its end. */
+append?: boolean; 
+/**  Press Enter afterwards. */
+submit?: boolean } | { do: "press"; 
+/**  `Enter`, `Escape`, `ArrowDown`, `a`, `Control+K`. */
+key: string; 
+/**  Focus this element first. */
+element?: string | null; accept?: boolean } | { do: "select"; element: string; 
+/**  The option's text or value. */
+option: string } | { do: "scroll"; 
+/**  Bring this element into view, or with a direction scroll what is under it. */
+element?: string | null; direction?: BrowserDirection | null; 
+/**  Page pixels. Absent: most of the visible page. */
+amount?: number | null } | { do: "wait"; until: BrowserWait } | { do: "console" } | { do: "eval"; code: string } | { do: "reload"; 
+/**  Past the cache. */
+hard?: boolean } | { do: "back" } | { do: "forward" } | { do: "size"; size: BrowserSize };
+
+export type BrowserDirection = "up" | "down" | "left" | "right";
+
+export type BrowserDoneNotification = {
+	thread_id: ThreadId,
+};
+
+export type BrowserOutcome = { outcome: "done"; report: BrowserReport; 
+/**
+ *  The picture taken, a PNG in base64. The daemon keeps it with the thread's
+ *  attachments and names the file in [`BrowserReport::picture`].
+ */
+picture?: BrowserPictureData | null } | { outcome: "failed"; message: string };
+
+export type BrowserPage = {
+	address: string,
+	title: string,
+	loading: boolean,
+	/**  Of the page's viewport, in its own pixels. */
+	width: number,
+	height: number,
+};
+
+export type BrowserPicture = {
+	/**  The PNG file, kept as long as the thread's attachments. */
+	path: string,
+	width: number,
+	height: number,
+};
+
+export type BrowserPictureData = {
+	data: string,
+	/**  In pixels of the picture. */
+	width: number,
+	height: number,
+};
+
+/**
+ *  The outcome of a command. What a page itself says is only ever in `page`,
+ *  `element`, `content` and the `address` and `title` of `tabs`: text of a website, which may be written to mislead an
+ *  agent, and never words of qcc.
+ */
+export type BrowserReport = {
+	/**  What happened, in qcc's words. */
+	message: string,
+	/**  The tab it is about. Absent when the thread has none. */
+	tab?: BrowserTabRef | null,
+	/**  The page as the command left it. Absent when the thread has none open. */
+	page?: BrowserPage | null,
+	/**  The element acted on, as the page names it: `button "New invoice"`. */
+	element?: string | null,
+	/**  A snapshot, the console or the result of an eval. */
+	content?: string | null,
+	picture?: BrowserPicture | null,
+	/**  The answer to [`BrowserCommand::Tabs`], in the order the user sees. */
+	tabs?: BrowserTab[],
+};
+
+export type BrowserRequestNotification = {
+	request: number,
+	thread_id: ThreadId,
+	command: BrowserCommand,
+	/**  How long the daemon waits for the answer. */
+	timeout_ms: number,
+	/**
+	 *  The thread's agent is in a turn, whose end [`BROWSER_DONE`] will tell. A command
+	 *  from elsewhere has no such end.
+	 */
+	in_turn: boolean,
+};
+
+export type BrowserRunParams = {
+	thread_id: ThreadId,
+	command: BrowserCommand,
+	/**  Absent: [`BROWSER_TIMEOUT_MS`]. */
+	timeout_ms?: number | null,
+};
+
+/**  The sizes of the browser's own menu. */
+export type BrowserSize = 
+/**  As wide as the panel it stands in. */
+"fit" | "desktop" | "tablet" | "phone";
+
+export type BrowserTab = {
+	id: string,
+	/**  What there is to say of it, in qcc's words: `yours`, `opened by you`. */
+	notes: string[],
+	/**  Absent for a site the agent has not been allowed, and for an empty tab. */
+	address?: string | null,
+	title?: string | null,
+};
+
+export type BrowserTabRef = {
+	/**  Short, and never given to another tab of the thread. */
+	id: string,
+	/**  How many tabs the thread has. */
+	of: number,
+};
+
+export type BrowserWait = 
+/**  The page has finished loading. */
+{ for: "load" } | 
+/**  The page shows this text. */
+{ for: "text"; text: string } | 
+/**  The page no longer shows this text. */
+{ for: "gone"; text: string } | 
+/**  Something visible matches this CSS selector. */
+{ for: "selector"; selector: string };
 
 /**  How a file differs from what an environment started from. */
 export type ChangeKind = "added" | "modified" | "deleted" | 
@@ -733,7 +894,12 @@ point?: string | null } |
 /**  Every item's first event. */
 { type: "item/started"; turn_id: TurnId; item: Item } | { type: "item/text/delta"; item_id: ItemId; text: string } | 
 /**  Carries the full terminal item. */
-{ type: "item/completed"; turn_id: TurnId; item: Item } | { type: "usage/updated"; usage: UsageSnapshot } | 
+{ type: "item/completed"; turn_id: TurnId; item: Item } | 
+/**
+ *  The agent said what it runs an open item as, or that it went on without
+ *  waiting for it.
+ */
+{ type: "item/task"; item_id: ItemId; task: ItemTask } | { type: "usage/updated"; usage: UsageSnapshot } | 
 /**
  *  What the context window of the session holds, part by part. Replaces the
  *  breakdown before.
@@ -772,6 +938,18 @@ files?: RestoredFiles | null } |
 { type: "mcp/servers"; servers: McpServerStatus[] } | 
 /**  The whole list, which replaces the one before. */
 { type: "thread/waits"; waits: AgentWait[] } | 
+/**
+ *  The user asked to stop a task the agent runs; how that went follows, unless the
+ *  session ends first.
+ */
+{ type: "task/stopping"; task: StoppedTask } | 
+/**
+ *  The task is stopped at the user's word. The agent hears of it with its next
+ *  message.
+ */
+{ type: "task/stopped"; task: StoppedTask } | 
+/**  The task was not stopped: the agent refused, did not answer, or it had ended. */
+{ type: "task/stop-failed"; task: StoppedTask; message: string } | 
 /**  The MCP servers the thread keeps off: the whole list, sorted. */
 { type: "thread/mcp-disabled"; disabled: string[] } | 
 /**
@@ -824,7 +1002,9 @@ export type IconColor = "brand" | "red" | "orange" | "yellow" | "green" | "teal"
 /**  Who wrote a message qcc sends to an agent on its own. */
 export type InputOrigin = 
 /**  qcc reports on threads this one started that finished, in this order. */
-{ kind: "children_finished"; threads: ThreadId[] };
+{ kind: "children_finished"; threads: ThreadId[] } | 
+/**  The user had these stopped, and had the agent told at once. */
+{ kind: "tasks_stopped"; tasks: StoppedTask[] };
 
 /**  Minted by the delta assembler for every `interaction.request`. */
 export type InteractionId = string;
@@ -875,6 +1055,8 @@ export type Item = {
 	 *  its parent, and may still run after that turn ended.
 	 */
 	parent?: ItemId | null,
+	/**  What the agent runs this item as, once it said. */
+	task?: ItemTask | null,
 } & ItemShape;
 
 /**  Minted by the delta assembler, never by a provider or a bridge. */
@@ -908,6 +1090,19 @@ export type ItemStatus = "pending" | "completed" | "failed" |
 "declined" | 
 /**  Settled by the core because its turn or session went away. */
 "interrupted";
+
+/**  The agent's own handle on a running item: a shell process, a background task. */
+export type ItemTask = {
+	/**  The agent's id of the task. A wait with the same id stands for this item. */
+	id: string,
+	/**
+	 *  The agent went on without waiting for it: the item stays open past its turn,
+	 *  until it ends by itself or its session does.
+	 */
+	background?: boolean,
+	/**  The user can stop it from qcc: its provider takes `stop-task` for it. */
+	can_stop?: boolean,
+};
 
 /**  Where a window stands, as the agent's service says. */
 export type LimitStatus = "allowed" | 
@@ -972,6 +1167,17 @@ export type LineComment = {
 	sent_at?: number | null,
 	/**  Who left it when it was not the user: a plugin. */
 	author?: CommentAuthor | null,
+};
+
+/**
+ *  What a running item has printed so far, as the core keeps it in memory: never
+ *  journaled, and only the end of a long one.
+ */
+export type LiveOutput = {
+	item_id: ItemId,
+	text: string,
+	/**  How many lines before `text` were let go. */
+	skipped_lines?: number,
 };
 
 export type McpAuthState = 
@@ -1318,6 +1524,11 @@ export type PluginPermissions = {
 	process: string[],
 	/**  Folders of the user's home whose files it reads, relative to the home. */
 	home_files?: string[],
+	/**
+	 *  Files in the temporary folder it reads agents' output from as they grow
+	 *  (`agent-{uid}/*\/tasks/*.output`).
+	 */
+	output_files?: string[],
 	/**  Names of the user's secrets it reads (`GITLAB_*`: every name with that prefix). */
 	secrets?: string[],
 	/**  Origins it sends HTTP requests to (`https://*`: any host over https). */
@@ -1353,6 +1564,11 @@ export type Project = {
 	created_at: number,
 	/**  What the project is drawn with next to its name. Absent: the app's default. */
 	icon?: ProjectIcon | null,
+	/**
+	 *  The background of the project's group in the app's sidebar, unrelated to the
+	 *  icon's color. Absent: none.
+	 */
+	color?: IconColor | null,
 };
 
 export type ProjectCreateParams = {
@@ -1360,6 +1576,7 @@ export type ProjectCreateParams = {
 	/**  Absolute paths of existing directories: repositories or plain folders. */
 	folders: string[],
 	icon?: ProjectIcon | null,
+	color?: IconColor | null,
 };
 
 export type ProjectDeleteParams = {
@@ -1396,6 +1613,8 @@ export type ProjectUpdateParams = {
 	folders?: string[] | null,
 	/**  Absent: unchanged; `null`: no icon any more. */
 	icon?: ProjectIcon | null,
+	/**  Absent: unchanged; `null`: no color any more. */
+	color?: IconColor | null,
 };
 
 export type ProjectsUpdatedNotification = {
@@ -2024,6 +2243,25 @@ export type StopMode =
 /**  Also detach the provider session. The thread can be resumed by sending input. */
 "release";
 
+/**
+ *  A task the user stops, as it was when they asked: a command, a monitor or a
+ *  sub-agent the agent runs.
+ */
+export type StoppedTask = {
+	/**  The agent's id of it: of an [`AgentWait`], an [`crate::ItemTask`] or both. */
+	id: string,
+	kind: WaitKind,
+	/**  The command, or what the agent calls the task. */
+	label: string,
+	/**
+	 *  The timeline item that runs it. Absent when its call returned long ago, as a
+	 *  background sub-agent's does.
+	 */
+	item_id?: ItemId | null,
+	/**  The agent had gone on without waiting for it. */
+	background?: boolean,
+};
+
 /**  A sub-agent started by a tool call, as the agent describes it. */
 export type SubAgent = {
 	/**  The short task it was given (`Find the config loader`). */
@@ -2138,6 +2376,16 @@ export type Thread = {
 	 *  session runs: the waits go with the session.
 	 */
 	waits?: AgentWait[],
+	/**
+	 *  The tasks the user asked to stop that have not stopped yet. They go with the
+	 *  session, as the waits do.
+	 */
+	stopping?: StoppedTask[],
+	/**
+	 *  The tasks the user stopped that the agent has not been told of: it is, with
+	 *  its next message.
+	 */
+	stopped?: StoppedTask[],
 	/**  When the running turn started, in milliseconds since the Unix epoch. */
 	turn_started_at?: number | null,
 	/**  How the latest turn ended. Absent while one runs and before the first. */
@@ -2376,6 +2624,11 @@ export type ThreadEventsParams = {
 
 export type ThreadEventsResult = {
 	events: ThreadEvent[],
+	/**
+	 *  What the items running now have printed so far. It is not among the events:
+	 *  only an item's final output is kept.
+	 */
+	outputs?: LiveOutput[],
 };
 
 export type ThreadForkParams = {
@@ -2447,6 +2700,17 @@ export type ThreadListResult = {
 	threads: Thread[],
 };
 
+export type ThreadOutputNotification = {
+	subscription: number,
+	item_id: ItemId,
+	text: string,
+	/**
+	 *  When present, `text` replaces everything sent before, with this many lines
+	 *  before it let go; otherwise it follows what was sent.
+	 */
+	skipped_lines?: number | null,
+};
+
 export type ThreadPathsParams = {
 	thread_id: ThreadId,
 	/**  Matched against each relative path; every path, shortest first, when empty. */
@@ -2464,7 +2728,7 @@ export type ThreadPathsResult = {
 
 export type ThreadReadFileParams = {
 	thread_id: ThreadId,
-	/**  Relative to the working directory, `/`-separated. */
+	/**  Relative to the working directory, `/`-separated, or absolute. */
 	path: string,
 	/**
 	 *  Text longer than this many bytes is not read; 2 MiB when absent, never more
@@ -2474,7 +2738,7 @@ export type ThreadReadFileParams = {
 };
 
 export type ThreadReadFileResult = {
-	/**  The path asked for, as the working directory has it: `/`-separated, without `./`. */
+	/**  The path asked for, `/`-separated, without `./`: relative or absolute as asked. */
 	path: string,
 	size: number,
 	content: FileContent,
@@ -2483,6 +2747,10 @@ export type ThreadReadFileResult = {
 export type ThreadRenameParams = {
 	thread_id: ThreadId,
 	title: string,
+};
+
+export type ThreadReportStoppedParams = {
+	thread_id: ThreadId,
 };
 
 export type ThreadResetParams = {
@@ -2680,7 +2948,7 @@ export type ThreadSpawnParams = {
 
 export type ThreadStatParams = {
 	thread_id: ThreadId,
-	/**  Relative to the working directory; at most 1000. */
+	/**  Relative to the working directory, or absolute; at most 1000. */
 	paths: string[],
 };
 
@@ -2706,6 +2974,12 @@ export type ThreadStatus = "idle" | "active" |
 export type ThreadStopParams = {
 	thread_id: ThreadId,
 	mode?: StopMode,
+};
+
+export type ThreadStopTaskParams = {
+	thread_id: ThreadId,
+	/**  `AgentWait::id` or `ItemTask::id`. */
+	task_id: string,
 };
 
 export type ThreadTurnsParams = {
@@ -3104,6 +3378,8 @@ export type Methods = {
 	"automation.run": { params: AutomationIdParams; result: AutomationRunResult },
 	"automation.runs": { params: AutomationRunsParams; result: AutomationRunsResult },
 	"thread.stop": { params: ThreadStopParams; result: Empty },
+	"thread.stop_task": { params: ThreadStopTaskParams; result: Empty },
+	"thread.report_stopped": { params: ThreadReportStoppedParams; result: ThreadSendResult },
 	"thread.list": { params: ThreadListParams; result: ThreadListResult },
 	"thread.watch": { params: ThreadWatchParams; result: ThreadListResult },
 	"thread.get": { params: ThreadGetParams; result: ThreadResult },
@@ -3151,6 +3427,9 @@ export type Methods = {
 	"desktop.get": { params: DesktopGetParams; result: DesktopResult },
 	"desktop.set": { params: DesktopSetParams; result: DesktopResult },
 	"desktop.publish": { params: DesktopPublishParams; result: Empty },
+	"browser.host": { params: Empty; result: Empty },
+	"browser.run": { params: BrowserRunParams; result: BrowserReport },
+	"browser.answer": { params: BrowserAnswerParams; result: Empty },
 	"command.list": { params: Empty; result: CommandListResult },
 	"command.run": { params: CommandRunParams; result: CommandRunResult },
 	"ui.contributions": { params: Empty; result: UiContributionsResult },
@@ -3168,6 +3447,7 @@ export type Methods = {
 /** Notifications the daemon pushes, by method name. */
 export type Notifications = {
 	"thread.event": ThreadEventNotification,
+	"thread.output": ThreadOutputNotification,
 	"thread.updated": ThreadUpdatedNotification,
 	"projects.updated": ProjectsUpdatedNotification,
 	"automations.updated": AutomationsUpdatedNotification,
@@ -3175,6 +3455,9 @@ export type Notifications = {
 	"secrets.updated": SecretsUpdatedNotification,
 	"mcp.auth_updated": McpAuthUpdatedNotification,
 	"desktop.updated": DesktopUpdatedNotification,
+	"browser.request": BrowserRequestNotification,
+	"browser.cancelled": BrowserCancelledNotification,
+	"browser.done": BrowserDoneNotification,
 	"plugins.updated": PluginsUpdatedNotification,
 	"limits.updated": LimitsUpdatedNotification,
 	"ui.changed": UiChangedNotification,

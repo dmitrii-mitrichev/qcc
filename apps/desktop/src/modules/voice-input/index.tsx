@@ -10,6 +10,7 @@ import { VoiceChip, VoicePanel } from "./VoiceButton";
 export const voiceInputModule: UiModule = {
   id: "core.voice-input",
   activate(ui) {
+    ui.listensFor("Ctrl+Shift+Space");
     ui.block({
       id: "voice-input",
       title: "Voice input",

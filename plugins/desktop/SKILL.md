@@ -12,7 +12,7 @@ The commands below are written `qcc …`. If your shell does not find `qcc`, wri
 
 ## Blocks and slots
 
-The window is made of blocks (the Threads screen, a thread's Files tab, the
+The window is made of blocks (the Threads screen, a thread's Files, the
 Metrics screen, plugins' views, …) standing in slots:
 
 | Slot | Where | Holds |
@@ -20,8 +20,8 @@ Metrics screen, plugins' views, …) standing in slots:
 | `views` | buttons at the top of the sidebar, each a screen | app blocks |
 | `views.foot` | buttons at the foot of the sidebar (setup screens) | app blocks |
 | `sidebar` | sections at the bottom of the sidebar | app blocks |
-| `thread.tabs` | tabs of the thread view | any block |
-| `thread.panel` | tabs of the panel beside a thread | any block |
+| `thread.tabs` | tabs over the conversation, in its place; only the timeline by default | any block |
+| `thread.panel` | the panel beside a thread: pinned at its left end, or offered in its "+" menu, which opens it as a tab | any block |
 | `thread.dock` | panels pinned above the message box | any block |
 | `thread.composer` | chips beside the message box | any block |
 
@@ -36,6 +36,9 @@ no slot.
 - `qcc desktop layout move <block> <slot> [--position N]` — put a block into a
   slot, at the end or at position N (1 is the first). The block is named by id or
   by title (`metrics` or `Metrics`).
+- `qcc desktop layout pin <block> [--position N]` — keep a block at the left end
+  of the panel beside a thread, next to the summary, in every thread. It is marked
+  `pinned` in the listing; `layout move <block> thread.panel` unpins it.
 - `qcc desktop layout hide <block>` / `qcc desktop layout show <block>` — take a
   block out of the window, or put a hidden one back where it stands by default.
 - `qcc desktop layout reset [<block>]` — put one block, or every block, back
@@ -45,8 +48,9 @@ Examples:
 
 ```sh
 qcc desktop layout move Metrics sidebar          # the Metrics screen as a sidebar section
-qcc desktop layout move changes thread.panel --position 1
-qcc desktop layout hide files                    # no Files tab any more
+qcc desktop layout pin Changes                   # always one click away beside a thread
+qcc desktop layout move Changes thread.tabs      # over the conversation, beside the timeline
+qcc desktop layout hide Files                    # not offered any more
 qcc desktop layout reset                         # the default layout again
 ```
 
@@ -57,7 +61,8 @@ qcc desktop layout reset                         # the default layout again
   default). Keys:
   - `zoom` — the whole window's scale in percent (`125`, `125%`), 50–200;
   - `timeline-text` — the timeline's text on top of the zoom, 85–150 percent;
-  - `sidebar-width` (200–520) and `side-panel-width` (260–1000), in pixels;
+  - `sidebar-width` (200–520) and `side-panel-width` (260–1000), in pixels; without
+    a width of its own the side panel takes half of what the sidebar leaves;
   - `editor` — the command that opens a file, with `{file}`, `{line}` and
     `{column}` filled in (`code -g {file}:{line}:{column}`);
   - `show-example-plugins`, `show-ignored-files`, `agents-archived` — true or false;
@@ -78,5 +83,5 @@ change a paired device's own settings instead (`qcc desktop set zoom 90
 --device phone`). `qcc desktop show` marks them `[this device]`. When the user
 says "on my phone", find the device in `qcc remote devices` and name it.
 
-What is not a setting stays in the app: open tabs, what was read, folded groups,
+What is not a setting stays in the app: the tabs open in each thread's side panel, what was read, folded groups,
 whether the side panel is open.

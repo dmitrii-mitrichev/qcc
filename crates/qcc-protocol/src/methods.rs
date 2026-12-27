@@ -3,29 +3,18 @@ use std::collections::BTreeMap;
 use qcc_domain::{
     AgentCommand, AgentSkill, Attachment, Automation, AutomationId, AutomationRun, AutomationSpec,
     ChangeScope, ChangedFile, CommandInfo, CommentId, DeliverMode, DiffSide, EnvironmentChanges,
-    EnvironmentInfo, InteractionId, InteractionResolution, LineComment, McpTransport, ModelInfo,
-    PermissionMode, Project, ProjectIcon, ProjectId, ProviderId, ProviderInfo, ProviderLimits,
-    SecretBackend, SecretInfo, SecretScope, SettingField, Thread, ThreadEvent, ThreadId,
-    ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo, UsageBucket,
+    EnvironmentInfo, IconColor, InteractionId, InteractionResolution, ItemId, LineComment,
+    LiveOutput, McpTransport, ModelInfo, PermissionMode, Project, ProjectIcon, ProjectId,
+    ProviderId, ProviderInfo, ProviderLimits, SecretBackend, SecretInfo, SecretScope, SettingField,
+    Thread, ThreadEvent, ThreadId, ThreadState, ToolBucket, TurnId, TurnStatus, UiViewInfo,
+    UsageBucket,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::Method;
+pub use crate::browser::*;
 pub use crate::desktop::{DesktopCatalog, DesktopSettings};
-
-macro_rules! method {
-    ($(#[$doc:meta])* $ty:ident, $name:literal, $params:ty => $result:ty) => {
-        $(#[$doc])*
-        pub struct $ty;
-
-        impl Method for $ty {
-            const NAME: &'static str = $name;
-            type Params = $params;
-            type Result = $result;
-        }
-    };
-}
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct Empty {}
@@ -549,6 +538,32 @@ pub struct ThreadStopParams {
     pub mode: StopMode,
 }
 
+method!(
+    /// Stop one task the agent runs — a command, a monitor, a sub-agent — and nothing
+    /// else: a running turn goes on, and an idle agent is not woken. It is told with
+    /// its next message, or by `thread.report_stopped`. Only for a wait or an item's
+    /// task with `can_stop`. Returns once the task ended; an error says why it did not.
+    ThreadStopTask, "thread.stop_task", ThreadStopTaskParams => Empty
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadStopTaskParams {
+    pub thread_id: ThreadId,
+    /// `AgentWait::id` or `ItemTask::id`.
+    pub task_id: String,
+}
+
+method!(
+    /// Tell the agent now, in a turn of its own, of the tasks the user stopped
+    /// (`Thread::stopped`) instead of with its next message. Refused while it works.
+    ThreadReportStopped, "thread.report_stopped", ThreadReportStoppedParams => ThreadSendResult
+);
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadReportStoppedParams {
+    pub thread_id: ThreadId,
+}
+
 method!(ThreadList, "thread.list", ThreadListParams => ThreadListResult);
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -775,17 +790,18 @@ pub struct PathMatch {
 }
 
 method!(
-    /// Read a file under a thread's working directory (its worktree, for a thread in
-    /// one) to show it: text whole up to a size, a picture as its bytes, and of
-    /// anything else only its size. `path` is relative to that directory; one that
-    /// leads out of it (by `..`, by being absolute or through a link) is refused.
+    /// Read a file to show it: text whole up to a size, a picture as its bytes, and
+    /// of anything else only its size. A relative `path` is under the thread's working
+    /// directory (its worktree, for a thread in one); one that leads out of it (by
+    /// `..` or through a link) is refused. An absolute `path` is read wherever it is:
+    /// it is for a file the user asked to see. Only a regular file is read.
     ThreadReadFile, "thread.read_file", ThreadReadFileParams => ThreadReadFileResult
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadReadFileParams {
     pub thread_id: ThreadId,
-    /// Relative to the working directory, `/`-separated.
+    /// Relative to the working directory, `/`-separated, or absolute.
     pub path: String,
     /// Text longer than this many bytes is not read; 2 MiB when absent, never more
     /// than 16 MiB. Pictures are read up to 16 MiB.
@@ -795,7 +811,7 @@ pub struct ThreadReadFileParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadReadFileResult {
-    /// The path asked for, as the working directory has it: `/`-separated, without `./`.
+    /// The path asked for, `/`-separated, without `./`: relative or absolute as asked.
     pub path: String,
     pub size: u64,
     pub content: FileContent,
@@ -866,16 +882,17 @@ pub struct DirEntry {
 }
 
 method!(
-    /// Which of these paths exist under a thread's working directory: what the app
-    /// asks before it makes a path in an agent's text a link. Paths that lead out
-    /// of the directory are never found.
+    /// Which of these paths exist: what the app asks before it makes a path in an
+    /// agent's text a link. A relative path is under the thread's working directory,
+    /// and one that leads out of it is never found. An absolute one is looked for
+    /// wherever it is, and found if it is a file or a folder.
     ThreadStat, "thread.stat", ThreadStatParams => ThreadStatResult
 );
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadStatParams {
     pub thread_id: ThreadId,
-    /// Relative to the working directory; at most 1000.
+    /// Relative to the working directory, or absolute; at most 1000.
     pub paths: Vec<String>,
 }
 
@@ -1098,6 +1115,10 @@ pub struct ThreadEventsParams {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]
 pub struct ThreadEventsResult {
     pub events: Vec<ThreadEvent>,
+    /// What the items running now have printed so far. It is not among the events:
+    /// only an item's final output is kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<LiveOutput>,
 }
 
 method!(ThreadUnsubscribe, "thread.unsubscribe", ThreadUnsubscribeParams => Empty);
@@ -1114,6 +1135,21 @@ pub const THREAD_EVENT: &str = "thread.event";
 pub struct ThreadEventNotification {
     pub subscription: u64,
     pub event: ThreadEvent,
+}
+
+/// Notification: what a running item of a followed thread printed since the last one.
+/// Sent a few times a second at most, however often the command prints.
+pub const THREAD_OUTPUT: &str = "thread.output";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+pub struct ThreadOutputNotification {
+    pub subscription: u64,
+    pub item_id: ItemId,
+    pub text: String,
+    /// When present, `text` replaces everything sent before, with this many lines
+    /// before it let go; otherwise it follows what was sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skipped_lines: Option<u64>,
 }
 
 method!(
@@ -1213,6 +1249,8 @@ pub struct ProjectCreateParams {
     pub folders: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub icon: Option<ProjectIcon>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<IconColor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -1221,7 +1259,7 @@ pub struct ProjectResult {
 }
 
 method!(
-    /// Rename a project, change its folders or its icon. Threads outside any project whose
+    /// Rename a project, change its folders, icon or color. Threads outside any project whose
     /// directory is in a new folder join it; threads already in it stay.
     ProjectUpdate, "project.update", ProjectUpdateParams => ProjectResult
 );
@@ -1238,6 +1276,10 @@ pub struct ProjectUpdateParams {
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[specta(type = Option<ProjectIcon>)]
     pub icon: Option<Option<ProjectIcon>>,
+    /// Absent: unchanged; `null`: no color any more.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[specta(type = Option<IconColor>)]
+    pub color: Option<Option<IconColor>>,
 }
 
 /// A field that is there, `null` or not, as `Some`; with `#[serde(default)]` an
@@ -1899,6 +1941,10 @@ pub struct PluginPermissions {
     /// Folders of the user's home whose files it reads, relative to the home.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub home_files: Vec<String>,
+    /// Files in the temporary folder it reads agents' output from as they grow
+    /// (`agent-{uid}/*/tasks/*.output`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub output_files: Vec<String>,
     /// Names of the user's secrets it reads (`GITLAB_*`: every name with that prefix).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub secrets: Vec<String>,
@@ -2752,11 +2798,38 @@ mod tests {
         );
 
         let write = |icon| {
-            let params =
-                ProjectUpdateParams { id: ProjectId::new("p"), name: None, folders: None, icon };
+            let params = ProjectUpdateParams {
+                id: ProjectId::new("p"),
+                name: None,
+                folders: None,
+                icon,
+                color: None,
+            };
             serde_json::to_value(params).unwrap()
         };
         assert_eq!(write(None), json!({"id": "p"}));
         assert_eq!(write(Some(None)), json!({"id": "p", "icon": null}));
+    }
+
+    #[test]
+    fn a_project_update_tells_an_absent_color_from_a_cleared_one() {
+        let read =
+            |value: Value| serde_json::from_value::<ProjectUpdateParams>(value).unwrap().color;
+        assert_eq!(read(json!({"id": "p"})), None);
+        assert_eq!(read(json!({"id": "p", "color": null})), Some(None));
+        assert_eq!(read(json!({"id": "p", "color": "teal"})), Some(Some(IconColor::Teal)));
+
+        let write = |color| {
+            let params = ProjectUpdateParams {
+                id: ProjectId::new("p"),
+                name: None,
+                folders: None,
+                icon: None,
+                color,
+            };
+            serde_json::to_value(params).unwrap()
+        };
+        assert_eq!(write(None), json!({"id": "p"}));
+        assert_eq!(write(Some(None)), json!({"id": "p", "color": null}));
     }
 }

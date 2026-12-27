@@ -12,6 +12,7 @@ import {
 import { FRAME_SHELL, isFrameShell, morphPage } from "../../state/previewFrame";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { CopyButton } from "./CopyButton";
 import { useHighlightedCode } from "@/hooks/use-highlighted-code";
 import { cn } from "@/lib/utils";
 
@@ -40,7 +41,7 @@ function useThrottled<T>(value: T, interval: number): T {
   return shown;
 }
 
-function useWidth(element: React.RefObject<HTMLElement | null>): number {
+export function useWidth(element: React.RefObject<HTMLElement | null>): number {
   const [width, setWidth] = useState(0);
   useEffect(() => {
     const node = element.current;
@@ -196,7 +197,7 @@ function PreviewFrame(props: { html: string; title: string; width: PreviewWidth;
 const SEGMENT =
   "h-5 px-2 text-xs text-muted-foreground aria-pressed:bg-muted aria-pressed:text-foreground";
 
-function Segmented<T extends string>(props: {
+export function Segmented<T extends string>(props: {
   label: string;
   value: T;
   options: { id: T; label: ReactNode; title?: string }[];
@@ -299,6 +300,7 @@ export function HtmlBlock(props: { source: string; preview: boolean }) {
     <>
       <span>HTML</span>
       <Segmented label="Show" value={view} options={BLOCK_VIEWS} onChange={setView} />
+      <CopyButton text={props.source} label="Copy the code" />
     </>
   );
   return (

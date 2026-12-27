@@ -14,22 +14,24 @@
 mod bench;
 mod scripted;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use qcc_domain::{
-    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemShape, PermissionMode,
-    ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
+    Delta, EventPayload, InteractionId, InteractionResolution, Item, ItemId, ItemShape, ItemTask,
+    PermissionMode, ProviderId, RateLimits, Thread, ThreadEvent, ThreadId, TurnStatus, UserInput,
 };
 use qcc_plugin_host::services::{KvStore, ProcessBackend};
-use qcc_plugin_host::{
-    Grant, Manifest, PluginError, PluginHandle, PluginHost, Services, SessionStart,
-};
 /// What a test asks of a provider beyond a session's own requests, and its answers.
-pub use qcc_plugin_host::{Outcome, ProviderRequest};
-use qcc_runtime::{GrammarViolation, NewThread, Resolved, SequentialMint, ThreadEngine, Timeline};
+pub use qcc_plugin_host::{Grant, Outcome, Permissions, ProviderRequest};
+use qcc_plugin_host::{
+    Manifest, OutputFiles, PluginError, PluginHandle, PluginHost, Services, SessionStart,
+};
+use qcc_runtime::{
+    GrammarViolation, NewThread, OutputUpdate, Resolved, SequentialMint, ThreadEngine, Timeline,
+};
 
 pub use bench::home_folder;
 pub use bench::{Bench, BenchBuilder, Daemon, Network};
@@ -48,6 +50,7 @@ pub struct HarnessBuilder {
     provider: Option<ProviderId>,
     kv: Option<Box<dyn KvStore>>,
     processes: Option<Arc<dyn ProcessBackend>>,
+    temp_dir: Option<PathBuf>,
 }
 
 impl HarnessBuilder {
@@ -74,6 +77,13 @@ impl HarnessBuilder {
         self
     }
 
+    /// The temporary folder the `output-files` import reads from. Without one there are no
+    /// such files.
+    pub fn temp_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.temp_dir = Some(dir.into());
+        self
+    }
+
     pub fn build(self) -> Harness {
         let (tx, rx) = std::sync::mpsc::channel();
         let crash = Arc::new(Mutex::new(None));
@@ -84,6 +94,7 @@ impl HarnessBuilder {
         services.on_crash = Arc::new(move |_plugin, reason| {
             *crash_slot.lock().unwrap() = Some(reason.to_owned());
         });
+        services.output_files = OutputFiles::under(self.temp_dir.into_iter().collect());
         if let Some(kv) = self.kv {
             services.kv = kv;
         }
@@ -130,6 +141,7 @@ impl HarnessBuilder {
             crash,
             foreign_deltas: 0,
             rate_limits: Vec::new(),
+            printed: Vec::new(),
             model: None,
             effort: None,
             permission_mode: None,
@@ -156,6 +168,8 @@ pub struct Harness {
     /// Reports of the account's usage limits, which the daemon keeps per provider
     /// and never puts in the timeline.
     rate_limits: Vec<RateLimits>,
+    /// What items printed while they ran, which the timeline does not keep.
+    printed: Vec<(ItemId, String)>,
     model: Option<String>,
     effort: Option<String>,
     permission_mode: Option<PermissionMode>,
@@ -181,6 +195,7 @@ impl Harness {
             provider: None,
             kv: None,
             processes: None,
+            temp_dir: None,
         }
     }
 
@@ -361,6 +376,36 @@ impl Harness {
         Ok(())
     }
 
+    /// The latest open item's task.
+    pub fn running_task(&self) -> Option<ItemTask> {
+        let mut open: Vec<(ItemId, Option<ItemTask>)> = Vec::new();
+        for event in &self.events {
+            match &event.payload {
+                EventPayload::ItemStarted { item, .. } => {
+                    open.push((item.id.clone(), item.task.clone()));
+                }
+                EventPayload::ItemTaskChanged { item_id, task } => {
+                    open.iter_mut()
+                        .filter(|(id, _)| id == item_id)
+                        .for_each(|(_, known)| *known = Some(task.clone()));
+                }
+                EventPayload::ItemCompleted { item, .. } => open.retain(|(id, _)| *id != item.id),
+                _ => {}
+            }
+        }
+        open.into_iter().rev().find_map(|(_, task)| task)
+    }
+
+    /// Stop a task the agent runs, as the user does from qcc.
+    pub fn stop_task(&mut self, task: &str) -> Result<(), PluginError> {
+        let events = self.engine.stop_task(task, 0).expect("a task that can be stopped runs");
+        self.events.extend(events);
+        let thread = self.thread_id.clone();
+        self.call(ProviderRequest::StopTask { thread, task: task.to_owned() })?;
+        self.pump();
+        Ok(())
+    }
+
     pub fn stop(&mut self) -> Result<(), PluginError> {
         let thread = self.thread_id.clone();
         self.call(ProviderRequest::Stop { thread })?;
@@ -492,7 +537,22 @@ impl Harness {
         }));
         let events = self.engine.apply_deltas(deltas, 0);
         self.events.extend(events);
+        for update in self.engine.take_output_updates() {
+            let (item, text) = match update {
+                OutputUpdate::Append { item_id, text } => (item_id, text),
+                OutputUpdate::Replace(live) => (live.item_id, live.text),
+            };
+            match self.printed.iter_mut().find(|(known, _)| *known == item) {
+                Some((_, printed)) => printed.push_str(&text),
+                None => self.printed.push((item, text)),
+            }
+        }
         self.violations.extend(self.engine.take_violations());
+    }
+
+    /// What an item printed while it ran, as followers of the thread were told.
+    pub fn printed(&self, item: &ItemId) -> &str {
+        self.printed.iter().find(|(known, _)| known == item).map_or("", |(_, text)| text)
     }
 
     /// The rules every bridge owes the core. Returns one line per broken rule.

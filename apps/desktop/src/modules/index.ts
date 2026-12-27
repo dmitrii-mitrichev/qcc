@@ -3,6 +3,7 @@
 import type { UiModule } from "../ui/registry";
 import { activityModule } from "./activity";
 import { automationsModule } from "./automations";
+import { browserModule } from "./browser";
 import { changesModule } from "./changes";
 import { codeNavModule } from "./code-nav";
 import { contextModule } from "./context";
@@ -33,6 +34,7 @@ import { threadListModule } from "./thread-list";
 import { threadMenuModule } from "./thread-menu";
 import { timelineModule } from "./timeline";
 import { todosModule } from "./todos";
+import { turnSummaryModule } from "./turn-summary";
 import { updatesModule } from "./updates";
 import { voiceInputModule } from "./voice-input";
 import { waitsModule } from "./waits";
@@ -50,6 +52,7 @@ export const builtinModules: UiModule[] = [
   lineageModule,
   forkModule,
   rewindModule,
+  turnSummaryModule,
   threadControlsModule,
   voiceInputModule,
   threadMenuModule,
@@ -64,6 +67,7 @@ export const builtinModules: UiModule[] = [
   automationsModule,
   skillsModule,
   mentionsModule,
+  browserModule,
   contextModule,
   insightsModule,
   metricsModule,

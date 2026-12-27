@@ -4,10 +4,11 @@
 
 import { type ComponentType, type ReactNode, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+import { pressesShortcut } from "../../electron/shared.mjs";
 import type { Item, Project, ProviderInfo, Thread } from "../api/protocol.gen";
 import type { Placement } from "../state/blocks";
 import type { Found, Word, WordChars } from "../state/sourceText";
-import type { OpenTab, TabParams } from "../state/openTabs";
+import type { ClosedTab, OpenTab, TabParams } from "../state/openTabs";
 import { store } from "../state/store";
 import type { Timing } from "../state/durations";
 import type { ThreadGroup } from "../state/selectors";
@@ -61,6 +62,49 @@ export type ThreadBlock = BlockBase & {
   summary?: ComponentType<ThreadContext>;
   /** Beside the composer, drawn instead of the chip and popover made from `summary` and `render`. */
   chip?: ComponentType<ThreadContext>;
+  /** What stays of it under a side panel expanded over the whole thread (`store().expandPanel`). */
+  whenCovered?: ComponentType<ThreadContext>;
+  /** How the side panel's "+" menu offers it. */
+  menu?: BlockMenuEntry;
+  /** Called as a React hook where the thread is told of in short. Null: nothing worth telling. */
+  useGlance?: (context: ThreadContext) => Glance | null;
+};
+
+export type BlockMenuEntry = {
+  /** Instead of the block's own title. */
+  title?: string;
+  /** The key that opens it while the menu is open, a capital Latin letter. Without one the block
+   *  gets the first letter of its title if nothing else has it. */
+  letter?: string;
+  /** Beside the title, from what the app knows already: a menu reads nothing. Called as a React hook. */
+  useBrief?: (context: ThreadContext) => string | null;
+  /** The tab it opens, a new one if it likes; by default one that shows the block. Asked only when it is to be opened. */
+  tab?: (threadId: string) => ClosedTab;
+  /** Left out of the menu, as something else in the panel links to it, unless the user has placed it there. */
+  linked?: boolean;
+};
+
+export type Glance = {
+  /** A line of the thread's summary. */
+  work?: WorkLine;
+  /** What a side panel without tabs offers to open. */
+  cards?: readonly GlanceCard[];
+};
+
+/** `value` links to the block, `note` stands after it. `order` among the other lines. */
+export type WorkLine = { label: string; value: string; note?: ReactNode; tone?: GlanceTone; order: number };
+
+export type GlanceTone = "success" | "warning" | "danger";
+
+export const GLANCE_TONE: Record<GlanceTone, string> = { success: "text-(--green)", warning: "text-(--orange)", danger: "text-(--red)" };
+
+export type GlanceCard = {
+  key: string;
+  title: string;
+  text?: ReactNode;
+  tone?: GlanceTone;
+  /** Instead of showing the block. */
+  open?: () => void;
 };
 
 export type Block = AppBlock | ThreadBlock;
@@ -87,11 +131,21 @@ export type TabKind<P extends TabParams = TabParams> = {
   title: (params: P) => string;
   hint?: (params: P) => string;
   icon?: ComponentType<{ className?: string }>;
+  /** Instead of `title`, for one that changes while the tab is open. Called as a React hook. */
+  useTitle?: (params: P, threadId: string) => string;
+  /** Instead of `hint`, for one that changes too. Called as a React hook. */
+  useHint?: (params: P, threadId: string) => string;
+  /** Called as a React hook. */
+  useBadge?: (params: P, threadId: string) => ViewBadge | null;
+  /** Its content stands somewhere else for now, so the tab is not shown. */
+  hidden?: () => boolean;
   render: ComponentType<TabProps<P>>;
 };
 
 export type ViewBadge = {
   count: number;
+  /** Something goes on there, with nothing to count: a dot marks it while `count` is 0. Hollow: it waits. */
+  dot?: boolean | "hollow";
   tone?: "default" | "attention";
   /** Added to the tooltip. */
   label: string;
@@ -147,7 +201,7 @@ export type SourceDocument = {
   id: string;
   view: "file" | "diff";
   thread: Thread;
-  /** Relative to the thread's directory, as the daemon gave it. */
+  /** Relative to the thread's directory, absolute for a file outside it. */
   path: string;
   /** The highlighter's name for its language (`state/languages.ts`), null when not known. */
   language: string | null;
@@ -238,6 +292,8 @@ export type ItemRendererProps = {
   timing?: Timing;
   /** For the last reply of an ended turn: the whole turn's timing. */
   turn?: Timing;
+  /** When the task it ran was stopped at the user's word. */
+  stoppedAt?: number;
   /** For a call that runs a sub-agent: the sub-agent's steps so far. */
   steps?: readonly ItemEntry[];
 };
@@ -258,6 +314,27 @@ export type ItemMenuItem = {
 };
 
 export type ItemRenderer = ComponentType<ItemRendererProps>;
+
+/**
+ * Another look for some items of a kind that has a renderer: steps a module can tell in words of
+ * its own. The first that `takes` an item draws it, in `order`; the kind's renderer the rest.
+ */
+export type ItemViewer = {
+  id: string;
+  order: number;
+  /** Asked often, and must answer the same for the same item. */
+  takes: (item: Item) => boolean;
+  /** Kept out of the line that long runs of steps fold into, for what is to be seen at once. */
+  apart?: (item: Item) => boolean;
+  render: ItemRenderer;
+};
+
+/** Drawn under a settled reply of the agent, in `order`; renders nothing where it has nothing to say. */
+export type ReplyFooter = {
+  id: string;
+  order: number;
+  render: ComponentType<{ item: Item; thread: Thread }>;
+};
 
 export type Command = {
   id: string;
@@ -353,6 +430,21 @@ export type SidebarFootItem = {
   id: string;
   order: number;
   render: ComponentType;
+  /**
+   * The same in the collapsed sidebar's rail: an icon button with a tooltip to its right.
+   * Without one the item is left out there.
+   */
+  rail?: ComponentType;
+};
+
+/**
+ * A button of the collapsed sidebar's rail, above the screens', in `order`: what stands for
+ * something the expanded sidebar shows. Draws an icon button with a tooltip to its right.
+ */
+export type RailItem = {
+  id: string;
+  order: number;
+  render: ComponentType;
 };
 
 /**
@@ -364,6 +456,29 @@ export type NarrowBarItem = {
   id: string;
   order: number;
   render: ComponentType;
+};
+
+/**
+ * Drawn once for the window and never taken out, whatever screen or thread is shown: for what
+ * must not be made anew when it moves (a page of the browser). It lies over the screens and
+ * under menus, popovers and dialogs, and places itself.
+ */
+export type WindowLayer = {
+  id: string;
+  order: number;
+  render: ComponentType;
+};
+
+/** Another place than the system browser for links of a thread's texts. */
+export type LinkTarget = {
+  id: string;
+  order: number;
+  /** In a link's right-click menu. */
+  title: string;
+  icon?: ComponentType;
+  /** Whether a plain click on the address goes here. */
+  takes: (url: string) => boolean;
+  open: (threadId: string, url: string) => void;
 };
 
 /** A tab of an existing project's dialog, after the built-in "General", ordered by `order`. */
@@ -397,6 +512,8 @@ type Snapshot = {
   commands: readonly Command[];
   menu: readonly ThreadMenuItem[];
   itemMenu: readonly ItemMenuItem[];
+  itemViewers: readonly ItemViewer[];
+  replyFooters: readonly ReplyFooter[];
   groupActions: readonly GroupAction[];
   completions: readonly ComposerCompletion[];
   items: ReadonlyMap<string, ItemRenderer>;
@@ -405,8 +522,13 @@ type Snapshot = {
   sourceDecorators: readonly SourceDecorator[];
   settingsSections: readonly SettingsSection[];
   sidebarFoot: readonly SidebarFootItem[];
+  rail: readonly RailItem[];
   narrowBar: readonly NarrowBarItem[];
   projectSections: readonly ProjectSection[];
+  layers: readonly WindowLayer[];
+  linkTargets: readonly LinkTarget[];
+  /** Keys the window listens for besides the commands'. */
+  keys: readonly string[];
   dialog: DialogRenderer | null;
   changesOpener: ChangesOpener | null;
   pluginSettingsOpener: PluginSettingsOpener | null;
@@ -423,6 +545,8 @@ export class UiRegistry {
     commands: [],
     menu: [],
     itemMenu: [],
+    itemViewers: [],
+    replyFooters: [],
     groupActions: [],
     completions: [],
     items: new Map(),
@@ -431,8 +555,12 @@ export class UiRegistry {
     sourceDecorators: [],
     settingsSections: [],
     sidebarFoot: [],
+    rail: [],
     narrowBar: [],
     projectSections: [],
+    layers: [],
+    linkTargets: [],
+    keys: [],
     dialog: null,
     changesOpener: null,
     pluginSettingsOpener: null,
@@ -497,6 +625,24 @@ export class UiRegistry {
       itemMenu: [...this.snapshot.itemMenu.filter((other) => other.id !== item.id), item].sort(byOrder),
     });
     return this.track(() => this.update({ itemMenu: this.snapshot.itemMenu.filter((other) => other !== item) }));
+  }
+
+  itemViewer(viewer: ItemViewer): () => void {
+    this.update({
+      itemViewers: [...this.snapshot.itemViewers.filter((other) => other.id !== viewer.id), viewer].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ itemViewers: this.snapshot.itemViewers.filter((other) => other !== viewer) }),
+    );
+  }
+
+  replyFooter(footer: ReplyFooter): () => void {
+    this.update({
+      replyFooters: [...this.snapshot.replyFooters.filter((other) => other.id !== footer.id), footer].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ replyFooters: this.snapshot.replyFooters.filter((other) => other !== footer) }),
+    );
   }
 
   groupAction(action: GroupAction): () => void {
@@ -568,6 +714,11 @@ export class UiRegistry {
     return this.track(() => this.update({ sidebarFoot: this.snapshot.sidebarFoot.filter((other) => other !== item) }));
   }
 
+  railItem(item: RailItem): () => void {
+    this.update({ rail: [...this.snapshot.rail.filter((other) => other.id !== item.id), item].sort(byOrder) });
+    return this.track(() => this.update({ rail: this.snapshot.rail.filter((other) => other !== item) }));
+  }
+
   narrowBarItem(item: NarrowBarItem): () => void {
     this.update({
       narrowBar: [...this.snapshot.narrowBar.filter((other) => other.id !== item.id), item].sort(byOrder),
@@ -582,6 +733,32 @@ export class UiRegistry {
     return this.track(() =>
       this.update({ projectSections: this.snapshot.projectSections.filter((other) => other !== section) }),
     );
+  }
+
+  layer(layer: WindowLayer): () => void {
+    this.update({ layers: [...this.snapshot.layers.filter((other) => other.id !== layer.id), layer].sort(byOrder) });
+    return this.track(() => this.update({ layers: this.snapshot.layers.filter((other) => other !== layer) }));
+  }
+
+  linkTarget(target: LinkTarget): () => void {
+    this.update({
+      linkTargets: [...this.snapshot.linkTargets.filter((other) => other.id !== target.id), target].sort(byOrder),
+    });
+    return this.track(() =>
+      this.update({ linkTargets: this.snapshot.linkTargets.filter((other) => other !== target) }),
+    );
+  }
+
+  /**
+   * Names a shortcut a module listens for on the window by itself. Commands' are known already;
+   * a page inside the window gives up both.
+   */
+  listensFor(shortcut: string): () => void {
+    this.update({ keys: [...this.snapshot.keys, shortcut] });
+    return this.track(() => {
+      const at = this.snapshot.keys.indexOf(shortcut);
+      this.update({ keys: this.snapshot.keys.filter((_, index) => index !== at) });
+    });
   }
 
   command(command: Command): () => void {
@@ -678,30 +855,16 @@ export function useTabPosition(props: Pick<TabProps, "thread" | "tab">, read: ()
 
 export const ui = new UiRegistry();
 
+/** Every key combination the window acts on, whatever has the focus. */
+export function windowShortcuts(snapshot: Snapshot): string[] {
+  return [...new Set([...snapshot.keys, ...snapshot.commands.flatMap(({ shortcut }) => shortcut ?? [])])];
+}
+
 export function useUi<T>(select: (snapshot: Snapshot) => T): T {
   return useSyncExternalStore(ui.subscribe, () => select(ui.getSnapshot()));
 }
 
-/**
- * Keys named in a shortcut rather than typed: `+` would split it, and both share a
- * physical key with another character, so Shift is not part of them.
- */
-const NAMED_KEYS: Record<string, readonly string[]> = {
-  plus: ["+", "="],
-  minus: ["-", "_"],
-  left: ["arrowleft"],
-  right: ["arrowright"],
-};
-
 export function matchesShortcut(event: KeyboardEvent, shortcut: string): boolean {
-  const parts = shortcut.toLowerCase().split("+");
-  const key = parts.pop() ?? "";
-  const named = NAMED_KEYS[key];
-  const pressed = event.key.toLowerCase();
-  return (
-    (named ? named.includes(pressed) : pressed === key) &&
-    (event.ctrlKey || event.metaKey) === parts.includes("ctrl") &&
-    (named !== undefined || event.shiftKey === parts.includes("shift")) &&
-    event.altKey === parts.includes("alt")
-  );
+  const { key, ctrlKey, metaKey, shiftKey, altKey } = event;
+  return pressesShortcut({ key, control: ctrlKey, meta: metaKey, shift: shiftKey, alt: altKey }, shortcut);
 }

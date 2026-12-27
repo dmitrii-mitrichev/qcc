@@ -89,6 +89,10 @@ pub mod codes {
     pub const PLUGIN_ERROR: i32 = -32008;
     /// What was asked for belongs to a plugin the user turned off.
     pub const PLUGIN_DISABLED: i32 = -32009;
+    /// No desktop app is open to run a browser command.
+    pub const BROWSER_UNAVAILABLE: i32 = -32010;
+    /// The app could not run a browser command, or did not answer in time.
+    pub const BROWSER_FAILED: i32 = -32011;
 }
 
 /// Either kind of message a peer can receive.

@@ -1,7 +1,9 @@
 import { LayoutGridIcon } from "lucide-react";
 import { type ReactElement, type ReactNode, type Ref, useMemo } from "react";
 
-import { type SlotId, SLOTS, arrange, blocksIn, fits, moveBlock, placementOf } from "../state/blocks";
+import type { ThreadId } from "../api/protocol.gen";
+import { type SlotId, SLOTS, arrange, blocksIn, fits, isPinned, moveBlock, placementOf, resetBlock } from "../state/blocks";
+import { type ClosedTab, blockTab } from "../state/openTabs";
 import { store, useApp } from "../state/store";
 import { type Block, type ThreadContext, blockApplies, ui, useUi } from "./registry";
 import { Button } from "@/components/ui/button";
@@ -27,10 +29,16 @@ export function useArrangement() {
   return useMemo(() => arrange(blocks, layout), [blocks, layout]);
 }
 
-/** `slot: null` hides the block. */
-export function placeBlock(id: string, slot: SlotId | null, index?: number): void {
+/** `slot: null` hides the block. `pinned`: at the left end of the side panel. */
+export function placeBlock(id: string, slot: SlotId | null, index?: number, pinned = false): void {
   const { blockLayout } = store().getState();
-  store().setBlockLayout(moveBlock(ui.getSnapshot().blocks, blockLayout, id, slot, index));
+  store().setBlockLayout(moveBlock(ui.getSnapshot().blocks, blockLayout, id, slot, index, pinned));
+}
+
+/** Back to where it stands by default, if that is in the panel's menu; else to the end of the menu. */
+function unpinBlock({ id, placement }: Block): void {
+  if (placement.slot === "thread.panel" && !isPinned(placement)) store().setBlockLayout(resetBlock(store().getState().blockLayout, id));
+  else placeBlock(id, "thread.panel");
 }
 
 export function BlockContent({ block, context }: { block: Block; context?: ThreadContext }) {
@@ -40,29 +48,43 @@ export function BlockContent({ block, context }: { block: Block; context?: Threa
 
 const ARRANGE_COMMAND = "layout.edit";
 
-/** A block's right-click menu around `render`, the element that names it (a tab). */
-export function BlockMenu(props: { block: Block; render: ReactElement; children: ReactNode }) {
-  const { block } = props;
+/** Where a block may go from where it is, in its right-click menu. */
+export function BlockMenuItems({ block }: { block: Block }) {
   const layout = useApp((state) => state.blockLayout);
   const arrangeCommand = useUi((snapshot) => snapshot.commands.find((command) => command.id === ARRANGE_COMMAND));
-  const current = placementOf(block, layout).slot;
-  const targets = SLOTS.filter((slot) => slot.id !== current && fits(block.scope, slot.id));
+  const current = placementOf(block, layout);
+  const pinned = isPinned(current);
+  const targets = SLOTS.filter((slot) => slot.id !== current.slot && fits(block.scope, slot.id));
+  return (
+    <>
+      {current.slot === "thread.panel" && (
+        <ContextMenuItem onClick={() => (pinned ? unpinBlock(block) : placeBlock(block.id, "thread.panel", undefined, true))}>
+          {pinned ? "Unpin" : "Pin in the side panel"}
+        </ContextMenuItem>
+      )}
+      {targets.map((slot) => (
+        <ContextMenuItem key={slot.id} onClick={() => placeBlock(block.id, slot.id)}>
+          Move to {slot.title.toLowerCase()}
+        </ContextMenuItem>
+      ))}
+      <ContextMenuItem onClick={() => placeBlock(block.id, null)}>Hide</ContextMenuItem>
+      {arrangeCommand && (
+        <>
+          <ContextMenuSeparator />
+          <ContextMenuItem onClick={arrangeCommand.run}>{arrangeCommand.title}…</ContextMenuItem>
+        </>
+      )}
+    </>
+  );
+}
+
+/** A block's right-click menu around `render`, the element that names it (a tab). */
+export function BlockMenu(props: { block: Block; render: ReactElement; children: ReactNode }) {
   return (
     <ContextMenu>
       <ContextMenuTrigger render={props.render}>{props.children}</ContextMenuTrigger>
       <ContextMenuContent className="min-w-52">
-        {targets.map((slot) => (
-          <ContextMenuItem key={slot.id} onClick={() => placeBlock(block.id, slot.id)}>
-            Move to {slot.title.toLowerCase()}
-          </ContextMenuItem>
-        ))}
-        <ContextMenuItem onClick={() => placeBlock(block.id, null)}>Hide</ContextMenuItem>
-        {arrangeCommand && (
-          <>
-            <ContextMenuSeparator />
-            <ContextMenuItem onClick={arrangeCommand.run}>{arrangeCommand.title}…</ContextMenuItem>
-          </>
-        )}
+        <BlockMenuItems block={props.block} />
       </ContextMenuContent>
     </ContextMenu>
   );
@@ -75,18 +97,28 @@ export function useBlockSlot(id: string): SlotId | null {
   return block ? placementOf(block, layout).slot : null;
 }
 
+const tabOf = (block: Block, threadId: ThreadId): ClosedTab => (block.scope === "thread" && block.menu?.tab?.(threadId)) || blockTab(block.id);
+
 /**
- * Says whether it could: a block that is hidden or stands elsewhere is not opened behind the
- * user's back.
+ * Says whether it could: a block that is hidden or stands beside the composer is not opened
+ * behind the user's back.
  */
-export function showThreadBlock(id: string): boolean {
+export function showThreadBlock(id: string, threadId: ThreadId | null = store().getState().selected): boolean {
   const block = ui.getSnapshot().blocks.find((candidate) => candidate.id === id);
-  if (!block) return false;
-  const slot = placementOf(block, store().getState().blockLayout).slot;
-  if (slot === "thread.tabs") store().openThreadTab(id);
-  else if (slot === "thread.panel") store().openSidePanel(id);
+  if (!block || threadId === null) return false;
+  const place = placementOf(block, store().getState().blockLayout);
+  if (place.slot === "thread.tabs") store().showCentre(threadId, id);
+  else if (isPinned(place)) store().showTab(threadId, id);
+  else if (place.slot === "thread.panel") store().openTab(threadId, tabOf(block, threadId));
   else return false;
   return true;
+}
+
+/** For what the user has asked for by name: a block without a place of its own opens as a tab. */
+export function openThreadBlock(id: string, threadId: ThreadId): void {
+  if (showThreadBlock(id, threadId)) return;
+  const block = ui.getSnapshot().blocks.find((candidate) => candidate.id === id);
+  if (block) store().openTab(threadId, tabOf(block, threadId));
 }
 
 /** Each block draws its own frame; one with nothing to show for the thread takes no room. */

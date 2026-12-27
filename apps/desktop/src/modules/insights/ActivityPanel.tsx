@@ -17,9 +17,9 @@ import { cn } from "@/lib/utils";
 const LISTED = 6;
 
 /** "0s" would read as nothing. */
-const duration = (ms: number) => (ms > 0 && ms < 1000 ? "<1s" : elapsed(ms));
+export const duration = (ms: number) => (ms > 0 && ms < 1000 ? "<1s" : elapsed(ms));
 
-const statusWord: Record<Attention, string> = {
+export const statusWord: Record<Attention, string> = {
   active: "Running",
   waiting: "Waiting",
   failed: "Failed",

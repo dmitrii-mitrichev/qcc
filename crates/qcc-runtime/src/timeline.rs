@@ -60,6 +60,14 @@ impl Timeline {
         &self.pending_interactions
     }
 
+    /// The open item the agent runs as the task `id`.
+    pub fn item_of_task(&self, id: &str) -> Option<&Item> {
+        self.open_items
+            .values()
+            .map(|(_, item)| item)
+            .find(|item| item.task.as_ref().is_some_and(|task| task.id == id))
+    }
+
     pub fn queued_inputs(&self) -> &[(String, UserInput)] {
         &self.queued
     }
@@ -138,6 +146,15 @@ impl Timeline {
                     && let Some(buffer) = item.shape.text_mut()
                 {
                     buffer.push_str(text);
+                }
+                Ok(())
+            }
+            EventPayload::ItemTaskChanged { item_id, task } => {
+                let ordinal = self
+                    .ordinal_of(item_id)
+                    .ok_or_else(|| TimelineViolation::ItemNotOpen(item_id.clone()))?;
+                if let Some((_, item)) = self.open_items.get_mut(&ordinal) {
+                    item.task = Some(task.clone());
                 }
                 Ok(())
             }
@@ -222,6 +239,9 @@ impl Timeline {
             | EventPayload::UsageUpdated { .. }
             | EventPayload::McpServersChanged { .. }
             | EventPayload::WaitsChanged { .. }
+            | EventPayload::TaskStopping { .. }
+            | EventPayload::TaskStopped { .. }
+            | EventPayload::TaskStopFailed { .. }
             | EventPayload::McpDisabledChanged { .. }
             | EventPayload::SkillsChanged { .. }
             | EventPayload::ContextCompacted { .. }
@@ -284,13 +304,16 @@ impl Timeline {
     }
 }
 
-/// The open items a turn's end leaves open: sub-agent steps whose parent call is no
+/// The open items a turn's end leaves open: what runs in the background, sub-agent steps whose parent call is no
 /// longer open (it settled while its sub-agent went on in the background), and the
 /// steps under those.
 pub(crate) fn detached<'a>(open: impl Iterator<Item = &'a Item>) -> HashSet<ItemId> {
     let open: Vec<&Item> = open.collect();
-    let mut attached: HashSet<&ItemId> =
-        open.iter().filter(|item| item.parent.is_none()).map(|item| &item.id).collect();
+    let mut attached: HashSet<&ItemId> = open
+        .iter()
+        .filter(|item| item.parent.is_none() && !item.in_background())
+        .map(|item| &item.id)
+        .collect();
     loop {
         let before = attached.len();
         for item in &open {
@@ -302,7 +325,10 @@ pub(crate) fn detached<'a>(open: impl Iterator<Item = &'a Item>) -> HashSet<Item
             break;
         }
     }
-    open.iter().filter(|item| !attached.contains(&item.id)).map(|item| item.id.clone()).collect()
+    open.iter()
+        .filter(|item| item.in_background() || !attached.contains(&item.id))
+        .map(|item| item.id.clone())
+        .collect()
 }
 
 /// Status of an item its bridge left open when the turn settled. Streamed text keeps

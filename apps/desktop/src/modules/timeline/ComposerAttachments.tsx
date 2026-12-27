@@ -1,24 +1,24 @@
 // Composer attachments survive switching threads until sent, like the text.
 
-import { invoke } from "@tauri-apps/api/core";
-import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { open } from "@tauri-apps/plugin-dialog";
 import { useCallback, useEffect, useState } from "react";
 
-import { native } from "../../api/platform";
+import { backend } from "../../api/backend";
+import { invoke } from "../../api/invoke";
 import type { Attachment, NewAttachment } from "../../api/protocol.gen";
 import {
   type DraftAttachment,
   dataUrl,
   fromAttachment,
   fromFile,
+  fromNewAttachment,
   filePaths,
   fromPath,
   isPicture,
   problem,
   toNewAttachment,
 } from "../../state/attachments";
-import { AttachmentTile, PictureDialog } from "../../ui/kit";
+import { listenComposerFiles } from "../../state/composerInput";
+import { AttachmentTile, showPicture } from "../../ui/kit";
 
 const drafts = new Map<string, readonly DraftAttachment[]>();
 /** Guards against a second click opening another file dialog. */
@@ -101,33 +101,21 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
   );
 
   useEffect(() => {
-    if (!native) return;
-    let stop: (() => void) | undefined;
-    let live = true;
+    if (!backend) return;
     const me = Symbol();
     dropTargets.push(me);
-    try {
-      void getCurrentWebview()
-        .onDragDropEvent(({ payload }) => {
-          if (dropTargets.at(-1) !== me) return;
-          if (payload.type === "enter" || payload.type === "over") setDragging(true);
-          else setDragging(false);
-          if (payload.type === "drop") add(payload.paths.map(fromPath));
-        })
-        .then((unlisten) => {
-          if (live) stop = unlisten;
-          else unlisten();
-        })
-        .catch(() => {});
-    } catch {
-      // Outside the app's window there is nothing to drop on.
-    }
+    const stop = backend.onFileDrop(({ type, paths }) => {
+      if (dropTargets.at(-1) !== me) return;
+      setDragging(type === "enter" || type === "over");
+      if (type === "drop") add(paths.map(fromPath));
+    });
     return () => {
-      live = false;
-      stop?.();
+      stop();
       dropTargets.splice(dropTargets.indexOf(me), 1);
     };
   }, [add]);
+
+  useEffect(() => listenComposerFiles(threadId, (files) => add(files.map(fromNewAttachment))), [threadId, add]);
 
   const set = (next: readonly DraftAttachment[]) => {
     drafts.set(threadId, next);
@@ -143,8 +131,8 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
       if (picking) return;
       picking = true;
       try {
-        if (native) {
-          const picked = await open({ multiple: true, directory: false, title: "Attach files" });
+        if (backend) {
+          const picked = await backend.openDialog({ multiple: true, directory: false, title: "Attach files" });
           if (picked !== null) add((Array.isArray(picked) ? picked : [picked]).map(fromPath));
         } else {
           const files = await pickInBrowser();
@@ -175,7 +163,6 @@ export function useComposerAttachments(threadId: string): ComposerAttachments {
 }
 
 export function ComposerAttachmentList({ state }: { state: ComposerAttachments }) {
-  const [shown, setShown] = useState<{ name: string; url: string } | null>(null);
   return (
     <div className="flex w-full flex-wrap gap-2" aria-label="Attachments">
       {state.attachments.map((draft) => {
@@ -189,12 +176,11 @@ export function ComposerAttachmentList({ state }: { state: ComposerAttachments }
             path={"path" in draft.source ? draft.source.path : undefined}
             url={isPicture(draft.mime) && url ? url : undefined}
             problem={problem(draft)}
-            onOpen={url ? () => setShown({ name: draft.name, url }) : undefined}
+            onOpen={url ? () => showPicture(draft.name || "Pasted image", url) : undefined}
             onRemove={() => state.remove(draft.key)}
           />
         );
       })}
-      <PictureDialog name={shown?.name ?? ""} url={shown?.url ?? null} onClose={() => setShown(null)} />
     </div>
   );
 }

@@ -35,6 +35,12 @@ function useReader(threadId: string): ThreadChangesReader {
   return reader;
 }
 
+/** What was read of the thread's changes already, null before; reads nothing itself. */
+export function useKnownChanges(threadId: string) {
+  const reader = readers.get(threadId);
+  return useSyncExternalStore(reader.subscribe, reader.getState).changes;
+}
+
 /**
  * The list of files is read again when the agent settles an edit or a command, when a turn
  * ends, and on `reload`; each file's diff is read when a view shows it (`reader.want`).

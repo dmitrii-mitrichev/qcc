@@ -8,24 +8,28 @@
 ```
 
 `./dev desktop` is for development: Vite with hot reload, a debug build, data in `./.dev`.
-`./dev app` is for using the app: it builds a release with the frontend embedded (no dev server,
-editing the sources reloads nothing) and installs `qcc-desktop`, `qccd` and `qcc` into
+`./dev app` is for using the app: it builds a release with the frontend inside (no dev server,
+editing the sources reloads nothing) and installs `qccd`, `qcc` and the window (`window/`) into
 `~/.local/lib/qcc` (another location: `QCC_APP_DIR`). The data lives where an installed qcc keeps
 it: `~/.local/share/qcc`, and the socket is `$XDG_RUNTIME_DIR/qcc/qccd.sock`, separate from
 `.dev`. So builds in the repository (and the agents that run them) do not restart the working
 daemon. Running `./dev app` again rebuilds, replaces only the files that changed, restarts the
 daemon of the old build (if agents are working in it, it asks first) and reopens the window. If
 everything is up to date and the window is open, it touches nothing. To open the app without
-building, run `~/.local/lib/qcc/qcc-app` (a wrapper with the GTK environment from the desktop
-shell, suitable for a launcher). The CLI of the working daemon is `~/.local/lib/qcc/qcc`.
+building, run `~/.local/lib/qcc/qcc-app` (a wrapper with what the app needs around it on Nix,
+suitable for a launcher). The CLI of the working daemon is `~/.local/lib/qcc/qcc`.
 
 Released builds (`.deb`, AppImage, `.dmg` with `qccd` and `qcc` inside) are described in
 [Installation](installation.md#installing-a-release).
 
-WebKitGTK renders on the GPU. On NVIDIA with Wayland, explicit sync of the driver blanks the
-window, so the app sets `__NV_DISABLE_EXPLICIT_SYNC=1` unless you set it yourself. If the window
-still comes up blank, `WEBKIT_DISABLE_DMABUF_RENDERER=1` makes WebKit draw on the CPU (slower
-scrolling), and `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` keeps the GPU for compositing only.
+The app is Electron: it brings its own Chromium, which draws on the GPU at the rate of your screen.
+Chromium's switches work on its command line; if the window comes up blank, `--disable-gpu` makes it
+draw on the CPU. On Wayland the window is a native one when `XDG_SESSION_TYPE` is `wayland`, as a
+login manager sets it; `--ozone-platform=wayland` or `--ozone-platform=x11` chooses by hand.
+
+Only one window runs at a time: starting the app again brings up the one that is open. On macOS
+closing the window leaves the app in the Dock, still notifying; Cmd+Q quits it. Either way the
+daemon and the agents go on.
 
 ## What it shows
 
@@ -39,6 +43,19 @@ Above the threads are the places where you watch agents (Metrics, plugin screens
 configuration (Automations, MCP servers, Skills, Settings) and the archived threads switch.
 `Alt+1` … `Alt+9` open screens in the order of the buttons, `Ctrl+,` opens the settings. With no
 thread open the app shows the first screen in the list, Metrics unless you rearranged them.
+
+### Collapsing the sidebar
+
+The button left of "qcc" in the sidebar's header (`Ctrl+Shift+B`, "Show or hide the thread list" in
+the palette) collapses the sidebar into a narrow rail of icons; the same button, in the same spot,
+expands it again to the width it had. From the top the rail has: that button, a new thread, the
+search (expands the sidebar with the cursor in the field, as `Ctrl+Shift+F` does), the agents at
+work (opens their list; a number counts those waiting for you, a dot says some are only working,
+and it is greyed out when there are neither), and the buttons of the screens, with configuration at
+the bottom under the "Update to vX.Y.Z" icon while a release is out. The screens' buttons keep
+their counts, shortcuts and right-click menus. Sections such as "Usage limits" and the archived
+threads switch show only in the expanded sidebar. The window remembers whether it is collapsed. A
+phone has no rail.
 
 ### Thread list
 
@@ -79,7 +96,7 @@ pin button of a group's heading (on hover, or a right click on the heading) puts
 folder first in the list. Pins are kept in this window.
 
 At the foot of the sidebar `● 2 waiting ● 3 running` counts the agents waiting for you and those
-working, in every project; a click lists them (waiting first, with the project and what each is
+working, in every project (in the collapsed sidebar, the speech bubble icon); a click lists them (waiting first, with the project and what each is
 doing) and opens the one you pick. On a phone the same line stands above every screen.
 
 ### Metrics
@@ -240,18 +257,31 @@ puts the entry in (`/name ` or `@path `) instead of sending, Tab does the same e
 folder it puts in `@folder/` and goes on listing what is inside, and Escape closes the list until
 the next word. A path with spaces is written in quotes.
 
-The tabs of a thread come in two sorts. Its own tabs (Timeline, Agents, Changes and plugins' tabs)
-stand on the left and are always there; where they go is the [block layout](#block-layout). After a
-thin separator come the tabs you open: a file (see [Files](#files)) or the diff of one file (the
-diff button on a file in Changes). Opening one that is already open shows it rather than a second one. An
-open tab closes with its cross, the middle mouse button or `Ctrl+W`; its right-click menu has Close,
-Close others and Close all. When they no longer fit, the row scrolls sideways. Each thread
-remembers its open tabs and the tab it shows, also across restarts: switching threads brings each
-back where you left it. Archiving a thread forgets its tabs.
+The middle of a thread is always the conversation. What you open from it — a file, a diff, the
+changes, a page — opens in a tab of the [side panel](#side-panel) beside it. Only a block you have
+placed over the conversation yourself (see [Block layout](#block-layout)) gives the middle a row of
+tabs, with the timeline as the first of them.
 
-A command's or tool's output unfolds to its first 12 lines with "Show all N lines" under them;
-it has no scrolling of its own, so the wheel always scrolls the timeline. What you open or close
-stays where it is on the screen: the timeline stops following the end until you scroll.
+A command is one line, folded, while it runs and after. While it runs, the last line it printed is
+under it ([which agents say what a command prints](agents.md#output-while-a-command-runs)).
+Unfolded, it shows the output in a low box that scrolls inside and stays at its end; scroll up in it
+and what you read stays still, with "↓ 23 new lines" to get back to the end. The box says how many
+lines there are, `Live` while more may come, and copies the output. Of a very long output it shows
+the end and says how many lines came before. The wheel scrolls the box once you move the pointer
+into it; while you scroll the timeline past it, the timeline keeps going. A command the agent left
+running when it went on stays in the timeline as running, "in the background", until it ends.
+
+### Stopping what an agent runs
+
+A command, monitor or sub-agent that runs has a square after its line; under the pointer it turns
+into a red **Stop**. It stops that one task, without asking again, and the agent's turn goes on. The
+line says "stopping…" until the agent confirms, then "stopped by you" and how long it ran; what it
+printed stays. If it could not be stopped, a message says why. A sub-agent is stopped on its own
+line, not on its steps. The square is there only where the agent can do it
+([which tasks of which agents](agents.md#stopping-one-task)).
+
+A tool's output unfolds to its first 12 lines with "Show all N lines" under them. What you open or
+close stays where it is on the screen: the timeline stops following the end until you scroll.
 
 Actions say how long they took after their title, faintly: "Ran cargo test · 47s", "Thought for
 12s". One that took under 2 seconds says nothing, which also leaves out the zero durations of
@@ -259,6 +289,26 @@ history imported or forked from elsewhere and of items an agent reports only onc
 An action still running counts up once it has gone on for 5 seconds. Under the last reply of a
 finished turn, beside its copy button, is how long the whole turn took. Hovering a duration shows
 when the action started and ended.
+
+Under that reply, a line says how the turn came out, for example
+`5 files edited +120 −34 · tests passed · commit abc1234`. It is read from the turn's own
+timeline, and says nothing it cannot tell from it:
+
+- **Files** are those the agent reported editing, each counted once; a file changed by a shell
+  command is included only when the agent says which. Lines are summed over every edit, so they
+  can differ from the net diff, and there is no total when an edit came without a diff. Clicking
+  the count opens **Changes**; the arrow beside it lists up to 12 files, each opening its diff.
+  Both show what **Changes** shows, so work already committed in a thread without a worktree is
+  not there.
+- **Tests** are the turn's last recognised test run (`cargo test`, `pytest`, `go test`, the
+  `test` script of npm, pnpm, yarn or bun, vitest, jest, Gradle, Maven, `make test` and a few
+  more), with "before the last edit" when files were edited after it. Nothing is shown when its
+  result is uncertain: piped into another command (`cargo test | tail`) without a failure in
+  the output, followed by commands that hide its exit code, sent to the background or cut short.
+- **Commits** are those `git commit` printed in a command that succeeded; hovering a hash shows
+  the subject. A later rebase or reset in the turn is not followed.
+
+A turn with none of these, one still running and one that ended without a reply have no line.
 
 Three or more finished actions in a row (commands, reads, searches, tool calls, thoughts) fold
 into one line that counts them: "6 steps · 2 commands · 2 reads · 2 thoughts 52s", the time from
@@ -268,12 +318,18 @@ written is left out. What should not be missed stays a line of its own, where it
 action still running, one that failed or was declined, an edit, a sub-agent, anything that names a
 thread, and an action with a note on it.
 
+A block of code that names its language is highlighted and carries the name on its border; a
+block without one, in a language the app does not know, or a very large one (over 3000 lines,
+100,000 characters or with a line over 2000) stays plain text. The button at its top right, shown
+while the pointer or the keyboard is on the block (always on a touch screen), copies the source
+exactly as written. The same goes for markdown drawn elsewhere, such as a `.md` file or a skill.
+
 Under each of the agent's replies, a copy button (shown while the pointer is over the reply)
 puts the reply on the clipboard as the markdown the agent wrote. Selecting text anywhere in the
-timeline brings up a **Reply** button over the selection: it adds the selection to the composer
-as a markdown quote (`> ` before every line) after whatever is typed there, a blank line apart,
-and leaves the caret under the quote. The button goes away with the selection, on scrolling, on
-Escape or on a click elsewhere.
+timeline brings up a **Reply** button over the selection: it makes a card quoting the selection
+in the composer and puts the cursor in it, so you can write your answer at once (see
+[Replies and notes](#replies-and-notes)). The button goes away with the selection, on scrolling,
+on Escape or on a click elsewhere.
 
 **Voice input.** The microphone button beside the paperclip dictates into the composer: click it,
 talk, and click it again (the button shows how long it has been recording), or hold
@@ -289,33 +345,48 @@ does, so it shows only while you are signed in to Codex (`codex login`) and the 
 expired. OpenAI may keep the recording for a while on its side. Turning the plugin off in the
 settings takes voice input away. The button is not shown where the page cannot record: in the
 browser app over plain HTTP (browsers give the microphone only to HTTPS and `localhost`; see
-[Remote access](remote-access.md)), or on Linux without the GStreamer plugins WebKitGTK records
-with (base, good and bad; the Nix package and the `.deb` bring them). Like the other chips, the
+[Remote access](remote-access.md)). On macOS the system asks once whether qcc may use the
+microphone. Like the other chips, the
 button is a block (**Voice input**) the layout can move or hide.
 
-**Notes** are for reading a long reply and saving up remarks and questions while you read, rather
-than writing one reply at the end. The note button under a reply (beside copy) leaves a note on the
-whole reply; **Note** beside **Reply** over a selection leaves one on the selected passage. A note
-on a passage is written in a popover under the passage, which is highlighted while you write
-(Enter saves it, Shift+Enter breaks the line, Escape cancels; a click elsewhere keeps the popover
-open once you have typed something). Saved, the passage stays highlighted in the reply's text, with
-a note marker in the margin by its first line: hovering the marker shows the note, and a click on
-the marker or on the highlighted text opens it for editing in the same popover, where the bin
-deletes it (so does saving it empty). A note on the whole reply is written in a box under the
-reply and then shows as a marker by the reply's first line. The passage is looked for in the reply
-as it is drawn, ignoring whitespace, so a selection across bold, code, links or list items is found;
-when the same text occurs twice, the occurrence where you selected wins. A note whose passage cannot
-be found (a selection that ran past the reply, or not in an agent's reply) stays a card under the
-entry, with its own edit and delete buttons. Notes are not sent by themselves.
-They are listed above the composer, and that list goes out with your next message. Clicking a
-note in the list scrolls to the entry it is on and highlights it for a moment. Its pencil opens
-the note for editing there, and its cross removes it. When notes are waiting you can send with
-nothing typed. Each note becomes a short markdown quote of what it is on (at most four lines and
-280 characters, cut at a word and ending with `…`; for a whole reply, its beginning), followed by
-the note's text. After the notes come a `---` rule and whatever you typed:
+### Replies and notes
+
+**Reply** and **Note** collect remarks and questions while you read a long reply, to be sent
+together. **Reply** over a selection is for answering at once: the cursor moves to the new card in
+the composer. **Note**, beside it, lets you write where you are and read on: a popover opens under
+the passage, which is highlighted while you write (Enter saves it, Shift+Enter breaks the line,
+Escape cancels; a click elsewhere keeps the popover open once you have typed something). The note
+button under a reply (beside copy) leaves a note on the whole reply.
+
+Both make the same card inside the message box, above your text: a number, the quote on one line,
+and your text under it, which you can edit there; the cross removes the card. A click on the quote
+scrolls to the passage it was taken from. The same number stands at the end of the passage in the
+reply (by the first line for a note on the whole reply); a click on it or on the highlighted text
+opens the text in a popover, where the bin deletes the card (so does saving a note empty). The
+passage is looked for in the reply as it is drawn, ignoring whitespace, so a selection across
+bold, code, links or list items is found; when the same text occurs twice, the occurrence where
+you selected wins. A card whose passage cannot be found (a selection that ran past the reply, or
+not in an agent's reply) has no number in the timeline and is otherwise the same.
+
+With two cards or more, a menu over them picks their order:
+
+- **As in the reply** (the default): by where the quoted passages are in the thread. Offered with
+  two or more notes on the thread's replies; notes on a web page have no place there.
+- **As added**: the order you made them in.
+- **Custom**: your own. Drag a card by its handle, or press Alt+↑ or Alt+↓ on it, and the order
+  becomes custom; a card made after that goes to the end.
+
+The numbers and the message that is sent follow the order of the cards. With only one order to pick,
+there is no menu.
+
+Cards are not sent by themselves: they go out with your next message, and you can send with
+nothing else typed (the button says how many there are, as in **Send · 3 notes**). Each card
+becomes a short markdown quote of what it is on (at most four lines and 280 characters, cut at a
+word and ending with `…`; for a whole reply, its beginning), followed by its text. After the cards
+come a `---` rule and whatever you typed:
 
 ```markdown
-> use a mutex around the cache …
+> use a mutex around the cache
 
 Why not a channel here?
 
@@ -328,11 +399,15 @@ Is three enough for the flaky CI?
 Otherwise looks good, go ahead.
 ```
 
-Once the message is sent the list above the composer is cleared, and the notes stay in the reply's
-text read-only: the passage underlined with dots and a muted marker that shows what you wrote on
-hover or click. Each thread keeps its own notes, like the text typed in its composer: they stay
-when you switch threads, but they are lost when the app closes (the sent ones too: what reached the
-agent is in your message).
+The timeline draws such a message as pairs of quote and answer, with your other text under a line;
+a click on a quote scrolls to the passage in the reply, if it can still be found. A message you
+wrote yourself is drawn this way only if it begins with a quote with a blank line under it.
+
+Once the message is sent the cards leave the composer, and the passages stay in the reply's text
+read-only: underlined with dots, with a muted marker that shows what you wrote on hover or click.
+Each thread keeps its own cards, like the text typed in its composer: they stay when you switch
+threads, but they are lost when the app closes (the marks of sent ones too: what reached the agent
+is in your message).
 
 Beside the copy button of each turn's last reply, a **…** menu holds what can be done from that
 reply; for now, **Fork the thread from here…** (see [Forking a
@@ -382,18 +457,96 @@ Right over the composer stands the **background activity** line, while there is 
 - the agent asking you something in the timeline ("Waiting for approval");
 - what the agent itself [waits on in the background](agents.md#background-waits): a command it left
   running ("Running cargo build", with its time when the command is in the timeline), a monitor, a
-  sub-agent, a timer or a scheduled prompt, or "3 background tasks" for several.
+  sub-agent, a timer or a scheduled prompt, or "3 background tasks" for several;
+- background tasks [you stopped](#stopping-what-an-agent-runs), while the agent is at rest:
+  "Stopped cargo test · the agent will know with your next message". **Tell agent now** sends the
+  agent a message about it at once, which starts a turn; × only puts the line away.
+
+A background task has a square that stops it, on the line itself when it is the only one and on its
+row in the details; **Stop all** stops every one that can be. On "Waiting on 2 subthreads" the
+square stops the waiting, not the threads.
 
 The most pressing one leads the line (a failure, then what waits for you, then work under way),
 and `+2` counts the others. A click unfolds the details of each: a row per thread (a click opens
 it), and per background task its kind, label and when it fires ("fires in 4m", "gives up in 5m" for
-a monitor, "every minute, next in 30s"). Moved to the chips, it shows the leading line.
+a monitor, "every minute, next in 30s") or how long it has run. Moved to the chips, it shows the leading line.
+
+### What agents are told
+
+Every session of every agent starts with a short list, added by the bundled `desktop` plugin, of
+what the timeline draws from a reply and when it is worth it: Markdown tables, [Mermaid](#mermaid)
+diagrams, [charts](#charts), [HTML mockups](#html-mockups), [pictures](#pictures) named by their
+path and file paths in backticks, which become links. It asks the agent to use them only when they
+are clearer than prose. The format of charts is in the `qcc-charts` skill; with that skill off, the
+list tells the agent to use a table instead. The list is sent wherever the thread is read from, so
+it also says that outside the app a reply reads as its source. A line at the end tells the agent of
+[`qcc browser`](#agents-in-the-browser). To stop it, turn the plugin off
+(`qcc plugin disable desktop`, which also takes away its skills); sessions started after that do
+not get it.
 
 ### Mermaid
 
-A ` ```mermaid ` block in an agent's answer is drawn as a diagram (in the light or dark theme),
-with a switch to the source. A block with an error is shown as source plus the error text. The
-library loads only when a diagram appears; HTML in labels and scripts are forbidden.
+A ` ```mermaid ` block in an agent's answer is drawn as a diagram, fitted to the width of the
+answer, in the light or dark theme (it is redrawn when the theme changes), with a switch to the
+source. A block with an error is shown as source plus the error text. The library loads only when
+a diagram appears; HTML in labels and scripts are forbidden.
+
+A click on the diagram, or the button in its bar, opens it over almost the whole window, fitted
+and centered. The wheel, or a pinch on a touchpad or a touch screen, zooms at the pointer; dragging
+moves the diagram. The bar has zoom out, the current scale (100% is the diagram's own size), zoom
+in, fit to window and close; the keys are `+`, `-`, `0` (fit) and `Esc`. With `Ctrl`, `+` and `-`
+still scale the whole app.
+
+### Pictures
+
+When the agent reads a picture file (`png`, `jpeg`, `gif`, `webp`, `svg`), a thumbnail appears
+under the "Read" line. Pictures read by steps folded into one line (see above) are a single row of
+small tiles under it, one per file, the last five with a button for the earlier ones. Pictures in
+an agent's markdown that name a file, by a relative or absolute path or a `file://` URL, are drawn
+too (a path with spaces is written `<my shot.png>` or `my%20shot.png`); in a Markdown file opened
+in a tab, relative paths count from the file's folder.
+
+The file is read through the daemon when its thumbnail comes into view, so it works in a browser
+over remote access as well, and a file outside the thread's directory is read as when you open it.
+What you see is **the file as it is now**, which may differ from what the agent saw: a
+`screen.png` it has overwritten shows the new picture. It is read again when a later step names it
+and when the agent ends a turn. A file that is gone, over 16 MiB or not a picture leaves a line
+saying so.
+
+A picture of a web address is **never loaded**, since loading it could tell someone what the agent
+put in the address. It is shown as its description and a link that opens in the system browser.
+Small `data:` pictures (up to 256 KiB) are drawn. An SVG is drawn as an image only: its scripts do
+not run and it loads nothing.
+
+A click on a picture, or on an attachment, opens it over almost the whole window, with the zoom,
+dragging and keys of a [diagram](#mermaid); **Open file** there opens the file in a tab.
+
+### Charts
+
+A ` ```chart ` block in an agent's answer holds data as a small JSON and is drawn as a chart:
+`line`, `bar` (grouped or stacked), `area` or `scatter`, with up to six series.
+
+```json
+{
+  "type": "line",
+  "title": "Request latency",
+  "x": { "label": "Day", "values": ["2026-03-01", "2026-03-02", "2026-03-03"] },
+  "y": { "label": "Latency", "unit": "ms" },
+  "series": [{ "name": "p50", "values": [12, 14, null] }]
+}
+```
+
+`x.values` are categories, numbers or dates (`2026-03`, `2026-03-01`, `2026-03-01T12:30`,
+optionally with a zone, which the axis then shows in UTC); `null` in a series is a gap. A switch
+shows the **Chart**, the same data as a **Table**, or the **Source**. Point at the chart, tap it,
+or focus it and use the arrow keys (Home, End, Esc) to read exact values. Series differ by marker
+shape, line dashes or bar hatching as well as color; bars start at zero; crowded axis labels are
+slanted or thinned, and a bar chart too wide for the screen scrolls.
+
+The format is strict: an unknown field or a mistake shows the source with what is wrong. While the
+agent is still writing the block, a placeholder stands in its place. A block takes at most 100 x
+values for bars and 1000 for the other types. Agents learn the format from the `qcc-charts` skill
+of the bundled `desktop` plugin.
 
 ### HTML mockups
 
@@ -414,14 +567,22 @@ nowhere. Ask the agent for a self-contained page.
 
 ### Changes
 
-The list of changed files and the combined diff: for a thread in a worktree, everything it did; for
+A tab of the [side panel](#side-panel): press `D` in its "+" menu, or click the changed files under
+a reply, in the summary or on the panel's first page. At the left stand the changed files under
+their folders, each with how it changed and how many lines, the one in view highlighted; a click
+scrolls to its diff. In a panel too narrow for both, the list folds into the button
+**4 files +212 −9** at the start of the header, and the diff has the whole width; **Expand** in the
+panel's strip gives it the whole thread view.
+
+It shows the combined diff: for a thread in a worktree, everything it did; for
 a thread in its own checkout, what is uncommitted relative to `HEAD`. Once a worktree thread has
 commits, a picker at the start of the header narrows the diff
 to the uncommitted work, to one commit, or to a run of them: shift-click a second row. The
 uncommitted work is a row too, so "this commit and everything after it" is one shift-click. When
 the agent amends or rebases away a commit you were looking at, the view goes back to all the
 changes. Next to each changed file (in the list and in its header) a button opens the diff of that
-file alone in a tab of its own, kept current as the agent works. The button at the end of a changed file's header shows the whole file, with the changes
+file alone in a tab of its own, kept current as the agent works. In the list the buttons show under
+the pointer. The button at the end of a changed file's header shows the whole file, with the changes
 marked in place, and scrolls to the first of them; pressed again, it goes back to the changes
 alone. It is per file, kept while you switch between parts of the work, and the whole file is
 read again when the agent changes it. While you scroll, the header of the file at the top stays
@@ -463,8 +624,8 @@ with **Show the whole file** the whole file does. **Ctrl+click** and **F12** go 
 
 ### Files
 
-A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the thread,
-read only: text with line numbers, highlighted by its language (files over 5,000 lines stay
+A file of the thread's directory (its worktree, for a thread in one) opens in a tab of the side
+panel, read only: text with line numbers, highlighted by its language (files over 5,000 lines stay
 plain), at the line asked for, which is marked and scrolled to. A markdown file is drawn, with a
 switch to its source; its links to other files of the directory open them too. An HTML file
 (`.html`, `.htm`) has a **Preview** beside its source, the same as an
@@ -484,7 +645,7 @@ file has focus; **Esc** or a click on blank space after a line clears the marks.
 mouse leaves them as they are, so text can still be copied.
 
 **Shift+F12**, or the **Usages** button the header shows beside the count, lists where the
-clicked word stands in all the thread's files, in a tab of the thread (`Usages: <word>`; one
+clicked word stands in all the thread's files, in a tab of its own (`Usages: <word>`; one
 per word). It is a plain text search, as ripgrep does it (what `.gitignore` leaves out is not
 searched), not a language server's: a name in a comment or a string counts too. The list is by
 file, the file the word was clicked in first, each with how many times; each line shows its
@@ -517,17 +678,17 @@ Ctrl+click free and have no outline.
 
 Files open from:
 
-- the **Files** tab of the right panel: the directory as git sees it (what `.gitignore` leaves
+- the **Files** tab of the side panel (`F` in its "+" menu): the directory as git sees it (what `.gitignore` leaves
   out, `.git`, `node_modules`, `target` and the like are not listed), a folder read when it is
   unfolded. Its eye button shows the ignored files as well, dimmed (all but `.git`); the
   choice is a setting for every thread (`qcc desktop set show-ignored-files true`). Only the folders you unfold are read, so a huge
   `node_modules` costs nothing until you open it; the `@` suggestions and the word search keep
-  leaving ignored files out. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
+  leaving ignored files out. Files open in tabs are highlighted. Files the thread changed are marked (`M`, `A`, `N`, `D`, as in
   Changes) and so are the folders they are in. It is read again when the agent ends a turn and
   by its button. A right click on a file or folder opens it in the system's app (see
   [Open in editor](#open-in-editor));
 - paths in the timeline: in an agent's markdown, a link to a local path, and inline code that
-  names a file of the directory, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
+  names a file, as `src/lib.rs`, `src/lib.rs:42`, `src/lib.rs:42:7` or
   `src/lib.rs#L42` (with the line); inline code becomes a link only once the file is known to be
   there (the app asks the daemon about the paths of a timeline together and remembers the
   answers; what was missing is asked again after the agent's turn). A step that works on a file
@@ -537,11 +698,16 @@ Files open from:
   lines after the path (`src/lib.rs:120-159`) and opens the file scrolled to them, marked. Codex
   reads files with shell commands; a command that only reads one file is shown as a read. Absolute paths inside the thread's directory count, and so do those
   inside the folder a worktree was made from, which stand for the same file of the worktree;
-  paths outside the directory are not opened;
+  any other absolute path opens too (see below);
 - the file button on a changed file in Changes.
 
-A path to another place is never read: the daemon refuses paths that leave the directory by `..`,
-by being absolute or through a symbolic link.
+A file outside the thread's directory opens by its absolute path, which is what its tab shows
+and copies, and what **Open in editor** and **Open in the default app** are given. A relative
+path never leads outside: the daemon refuses one that leaves the directory by `..` or through a
+symbolic link. Such a file is not in the **Files** tab or in Changes, and code navigation stays
+within it: the outline, the occurrences of a word and definitions in the file itself work, while
+**Usages** and definitions in other files are not looked for. An HTML preview loads nothing from the
+disk; [pictures](#pictures) that the timeline or a Markdown file name are read from it to be shown.
 
 ### Line comments
 
@@ -560,16 +726,65 @@ yourself. A comment a plugin left carries the name and the severity the plugin g
 comes from the work of another thread, a click on the name opens that thread. **Sent** marks an open
 comment already handed to the agent.
 
-### Right panel
+### Side panel
 
-`Ctrl+B` or a button in the thread header. The tabs are icons of one size, with the name in the
-tooltip: a quiet icon, a raised fill under the pointer, a darker one while pressed, and the bright
-icon over a line of the brand color for the open tab. A plugin tab shows the icon its plugin chose,
-or a puzzle icon if it chose none (see [View icons](plugins.md#view-icons)), and a tab without an
-icon shows its name. The panel remembers the last tab, and each tab, in each thread, comes back
-scrolled where it was left (until the app restarts). Tabs:
+What you open stands here, beside the conversation, in tabs with names. `Ctrl+B` or the button in the
+thread header shows and hides it. Its strip has, from the left:
 
-- "Files": the tree of the thread's directory (see [Files](#files)).
+- **ⓘ**, the thread's [summary](#summary), and any section you have pinned beside it;
+- the tabs, in the order they were opened. Opening what is open already shows it rather than a second
+  one, and shows the panel if it was hidden. The tab shown closes with its cross or `Ctrl+W`, any tab
+  with the middle mouse button; the right-click menu has Close, Close others and Close all. Drag a tab
+  to move it. When the tabs no longer fit, the strip scrolls sideways;
+- **+**, with everything the panel can open: **Page** `B` (one more page of the [browser](#browser)), **Files** `F`, **Changes** `D`,
+  **Agents** `A` (in a thread that has started some), and plugins' sections such as **Merge
+  requests** `M`. The letters work while the menu is open; a plugin's section gets the first letter of
+  its title if nothing else has it. Beside some of them is what the app knows already: how many files
+  changed, how many agents, the number of the merge request. "Closed lately" has the last five tabs you
+  closed;
+- **Expand**, at the right end: the tab takes the thread's whole view, with the same strip over it.
+  Under it stay the agent's last reply on one line and the message box with its cards. It stays
+  expanded from tab to tab; **Show chat**, the same button or `Ctrl+B` brings the conversation back.
+
+What an agent opens by itself (a page in the browser) gets a tab, but neither shows the panel nor
+takes you away from the tab you are on.
+
+With no tab open, the panel shows its first page. "In this thread" has what there is to look at: the
+page of a dev server that a running command serves, or an address the thread mentioned, the changed
+files, a pull or merge request with its state. "Open" has the same sections as the "+" menu, with the
+same letters, which work here too unless you are typing. A pull or merge request is there once its
+section was open since the app started: the app does not ask the forge on its own, and says when it
+last looked if that was a while ago.
+
+Each thread remembers its tabs, their order and the one shown, also across restarts; archiving a
+thread forgets them. Each tab comes back scrolled where it was left (until the app restarts). Where
+the thread has no room for both (see [Side panel width](#side-panel-width)), the panel opens over
+the conversation, and `Esc` closes it.
+
+The sections are blocks like everything else, and you decide what stands where (see
+[Block layout](#block-layout)): **Pin in the side panel** in a tab's right-click menu keeps a section
+beside ⓘ in every thread.
+
+#### Summary
+
+The thread on one page:
+
+- **Now**: its state, the number of the turn and how long it has run, or how long the last one took;
+- **Context**: how full the window is, and the share of the conversation, tools and MCP, the system
+  prompt, memory and skills; **What is in it, request by request** opens the "Context" section;
+- **Work**: changed files, the pull or merge request (once its section was open), agents it started
+  and what they are at, and the commands run, with how many failed. Each leads to its section, and
+  **All activity** to "Activity";
+- **MCP servers** of the thread, with their switches (see [MCP servers](#mcp-servers));
+- **Thread**: the project; the working directory and the directory it was made from, whole, with `~`
+  for the home directory; the state of its environment ("Git worktree: ready") and its base; the thread
+  id and the agent's session id, all with copy buttons; when it was created; the thread it was
+  started from (and the one that started it on the user's behalf), a click opens it.
+
+The agent, model, effort and permissions are beside the composer.
+
+#### Sections
+
 - "Context": how full the window is, large, with the tokens used of the window and how many are
   still available, and a bar of used, reserved (kept for compacting, hatched) and free room. Then
   "Context breakdown": the tokens in use, a bar of their parts, and a row per part (system prompt,
@@ -591,13 +806,6 @@ scrolled where it was left (until the app restarts). Tabs:
   Below, programs run, tools, MCP calls by server and skills used as bars, the six most used and
   "Other" for the rest, which **View all** unfolds (a row's tooltip has failures and the average and
   longest time).
-- "Thread info": the project and the state of the thread's environment ("Git worktree ready");
-  the working directory and the directory it was made from, each on a line of its own, whole and
-  wrapped, with `~` for the home directory and a copy button; the thread id, the agent's session id
-  and the environment's base with copy buttons, and when it was created; the thread it was started
-  from (and the one that started it on the user's behalf), a click opens it. Below, the thread's
-  MCP servers (see [MCP servers](#mcp-servers)). The agent, model, effort and permissions are
-  beside the composer.
 - "Pull requests" (the `github` plugin): the pull requests of the thread's branch on GitHub, with
   their state, checks, mergeability, reviews and unresolved review threads; like "Merge requests"
   below, it says why when it cannot show them (see [GitHub](github.md)).
@@ -608,11 +816,261 @@ scrolled where it was left (until the app restarts). Tabs:
   [GitLab](gitlab.md)). Under an open pull or merge request, **Watch** has the daemon tell the
   thread's agent when checks fail, a reviewer writes or a conflict appears, with the app closed
   too; the panel then shows `watching #42` and **Stop watching** (see
-  [Watching a pull request](github.md#watching-a-pull-request)). Plugins can add tabs here the
-  same way.
+  [Watching a pull request](github.md#watching-a-pull-request)). Plugins can add sections here
+  the same way.
 
-In a narrow window the panel opens over the thread, and `Esc` closes it. This is the default
-layout: the panel's tabs are blocks like everything else (see [Block layout](#block-layout)).
+"Context" and "Activity" open from the summary. To have them in the "+" menu too, move them to the
+side panel in Settings → Layout.
+
+### Browser
+
+Pages beside the chat: open the agent's dev server, look at what it made, point at an element and say
+what is wrong with it. A thread may have several, each a tab of the [side panel](#side-panel) named by
+its address: by the host, and where two have the same one, by the path or the title too; the tooltip has
+the whole address. Each has a size, a scale and a color scheme of its own; the
+[profile](#browser-profiles) is the same for all pages of a thread.
+
+- **One more page**: **+** → **Page**, or a link with the middle mouse button or `Ctrl`/`Cmd`+click
+  (behind the one you are on), or one the site itself opens in a new tab (`target=_blank`,
+  `window.open`). A plain link stays in its tab.
+- **A window**: what a site opens to go on speaking with it, such as "Sign in with Google", gets a
+  small window of its own with the same profile. When you are done it closes itself, and the page
+  that opened it goes on. Its tab says so and brings the window to the front; closing the tab or the
+  page that opened it closes the window. See [below](#windows-of-their-own) for which these are.
+- A click or a key press opens one tab or window, and a site can open none by itself. A thread has
+  at most four windows; sites and agents open tabs up to 20.
+
+Closing a tab unloads its page. If an agent was at work on it, its command ends at once with the reason,
+and so do the next ones of that turn until it opens a page or goes to another tab; the other tabs live on.
+
+Like every block, the browser can be moved over the conversation, above the composer or beside it (see
+[Block layout](#block-layout)). It then shows one page at a time without tabs, and its ⋮ menu has the
+others.
+
+A click on a link to this computer in the timeline (`localhost`, `127.0.0.1`, `[::1]`,
+`*.localhost`) shows the tab that has this address, or opens one; other links open in the system browser. Settings → Browser makes that
+all links or none. The right-click menu of a link has the other way for both. If you hide the block,
+every link goes to the system browser. A tab without a page lists the local addresses the thread's
+messages and commands named.
+
+The address field takes an address with or without a scheme (`http` is added for this computer,
+`https` for the rest) or a port alone (`:5173`). The page is laid out for the size you choose and
+scaled down to the panel, never up: **Desktop** 1280 (the default, unless Settings → Browser says
+otherwise), **Tablet** 768, **Phone** 390,
+or **Fit**, as wide as there is room. The address field shows both, as in `1280 · 62%`; the scale is
+relative to the interface's own. In a narrow panel the buttons that do not fit are in the ⋮ menu,
+together with the page's color scheme (the system's, light or dark), find on page, developer tools,
+**Open in the system browser**, **Copy address** and **Clear this project's browser data** (or that of
+the [profile](#browser-profiles) the page has).
+
+**Expand** in the panel's strip gives the page the thread's whole view (see
+[Side panel](#side-panel)). The page has a size of its own there, **Fit** at first.
+
+**Pick an element** marks what is under the pointer with its name and size. A click opens a note:
+Enter adds it to the message as a card, next to the [notes on replies](#replies-and-notes), and you
+can pick the next one; the wheel scrolls the page meanwhile, `Esc` stops. The agent gets the page's
+address and the number of its tab, a CSS selector, the element's text, size and main styles, its picture as an attachment and
+your note; of a field it gets the placeholder, never what you typed. When a development build says which file the element is written in (React, Vue, Svelte)
+and that file is in the thread's directory, the card and the message name it. The camera button
+attaches a picture of what is in view. The console button counts the page's console errors and failed
+requests; it lists them over the page and sends one or all to the agent as a card. All of this is
+the page's word, so it is cut to a sensible length and sent as a quote.
+
+When a server on this computer does not answer, the tab says so and the page comes back by itself
+once it does; **Ask the agent to start it** puts the request in the message box for you to send. A
+page that crashed has a **Reload** button.
+
+While the focus is in the browser, `Ctrl+L` goes to the address, `Ctrl+R` or `F5` reloads,
+`Ctrl+Shift+R` reloads past the cache, `Ctrl+F` finds on the page and `F12` opens developer tools.
+The window's own shortcuts (`Ctrl+B`, `Ctrl+K`…) work from the page too, so a page does not get
+those keys.
+
+A page is not loaded again when you switch tabs or threads, move its tab, hide the panel or expand it.
+Of all threads together, the six pages shown last stay loaded out of view; an older one is let go and is
+loaded from its address when you come back. One an agent is at work on stays, and so do a window and the
+pages of its thread. The tabs of a thread, their order and the address, size and color scheme of each
+survive a restart; windows do not.
+
+A page is a stranger to qcc: it runs in a sandbox, cannot reach the app, the daemon or your files,
+and is refused the camera, the microphone, notifications and the rest; it may only put text on the
+clipboard. That holds for windows of their own as well. A download asks where to save the file.
+
+The browser is part of the desktop app only: in a [remote browser](remote-access.md) there is no
+such block, and links open in a new tab as before.
+
+#### Windows of their own
+
+A page and the one that opened it can speak with each other only if Chromium has made the second for the
+first, and a tab beside the chat is not made that way. So qcc goes by what the site asks for:
+
+- `window.open` with a size, a `popup` or a name, or an empty one that the script fills, is a window:
+  sign-ins open theirs like that. `window.opener`, `postMessage` and `window.close()` work there.
+- A link with `target=_blank` and a plain `window.open(address)` cannot be told apart. They are tabs:
+  the page does not know who opened it, and the script gets `null`, as from a blocked popup. A
+  sign-in that is written so does not get its answer; open it in the system browser.
+
+The window's title begins with the host it is at.
+
+#### Browser profiles
+
+A profile is a set of cookies and sign-ins, apart from every other and from your own browser. Out of
+the box there is one, **Separate for each project**: threads of a project share their sign-ins, and
+no other project sees them. In Settings → Browser you can add profiles with a name of their own,
+such as "Personal" or "Work", which any thread of any project can use: empty ones, to sign in on
+their pages, or [imported](#importing-sign-ins-from-your-browser) ones.
+
+The mark at the left of the address field says which profile the page has: an icon for the separate
+cookies of the project, a color and a name for a profile of your own. A click on it opens a menu:
+
+- choose the profile of **this thread's pages**;
+- **Use** *name* **for all of** *project*: for its threads that have not chosen their own, those to come
+  included;
+- **Manage profiles…** opens Settings → Browser.
+
+A thread uses the profile chosen for it, else its project's, else the default one. A thread an agent
+started does not take over the choice of the thread it came from. Choosing another profile loads all
+pages of the thread anew at the same addresses and closes their windows; if an agent had a page, you
+have it then.
+
+The ⋮ menu of a profile in Settings makes it the default, renames it, imports into it again, clears
+its data or deletes it. Deleting erases its cookies and site data and what you allowed agents with it;
+threads and projects that used it go back to the default.
+
+#### Importing sign-ins from your browser
+
+**Import from a browser** in Settings → Browser copies cookies from a browser on this computer into a
+profile, so that you need not sign in again. It finds the profiles of Firefox, Zen, Chrome, Brave,
+Chromium, Edge, Vivaldi and Opera, on Linux also those installed with Flatpak or Snap. Take all sites or only
+chosen ones; the list goes by the domain you sign in to, so `docs.gitlab.com` is under `gitlab.com`.
+
+- Only cookies are copied, once. Passwords, history and extensions stay where they are, and nothing
+  in the other browser is changed. It may be running.
+- Chrome and its relatives encrypt their cookies. The key is asked for only when you press
+  **Import**, and the system may then ask you to allow that or to unlock the keyring.
+- Some cookies stay behind, and qcc says how many and why: those that have expired, those of a Firefox
+  container or of a site embedded in another one, and those that cannot be decrypted.
+- Cookies without an end date last until qcc closes, as they do until your browser closes. Firefox
+  keeps those in memory only, so they are not imported from it.
+- On Windows, Chrome and its relatives may bind their cookies to themselves (app-bound encryption).
+  No other program can open those; the window says so.
+- On Linux the key comes from the Secret Service (GNOME Keyring, KeePassXC, recent KWallet). A
+  password that is only in an old KWallet is not found.
+- Some sites tie a sign-in to the browser it was made in and ask you to sign in again.
+
+**Import again…** in the menu of a profile brings it up to date from the same browser with the same
+sites. The cookies of these sites are replaced: where you have signed out in the other browser, you
+are signed out here too. Other sites of the profile are left as they are.
+
+The values of cookies never reach the window, the daemon, agents or logs: the app's main process reads
+them from a temporary copy that only you can read, deletes it, and puts them into the profile. There
+they are kept as in any browser, in the app's own folder.
+
+#### Agents in the browser
+
+An agent can use the pages of its thread too: open the dev server after a change, read the page, click,
+type and look at a screenshot. It does so with [`qcc browser`](cli.md#qcc-browser), which the bundled
+`qcc-browser` skill explains to every agent; you can run the same commands with `--thread`. The pages are
+the ones you see, with the same address, size and sign-ins. In the timeline its commands read as steps,
+such as **Page** *clicked “New invoice”*, with the screenshots under them; a click on a step shows the
+command. In a thread with several tabs a step names its own: **Page in tab 2**.
+
+The agent works in one tab at a time, and the others are yours meanwhile: you can type in one while it
+clicks in another.
+
+- It opens an address in a tab of its own, behind the one you are on, and goes on in that tab from
+  address to address. A page that is open at the address already it takes as it is, yours too, without
+  loading it again. Two addresses are of the same page if they differ only in a slash at the end or in
+  the part after `#`, unless that is a route such as `#/invoices`. It never leads a tab of yours
+  elsewhere by `open`. A tab you send to an address from its address field is yours from then on.
+- Without having opened or chosen a tab in a turn, it begins with the page of the card in your last
+  message, else with the one you look at or did last.
+- It can list the thread's tabs, go to another, open one more, and close those it has opened, but not
+  the one you are looking at. Of a page on a site you have not allowed it learns only that it is on
+  another site.
+- What its click opens is its own too and stays behind; a window stays hidden until you press
+  **Show the window** in its tab.
+
+While the agent uses a page, a frame stands around it, a pointer shows where the agent clicks, and a
+line at the bottom says who has the page. Its tab has a dot, hollow while you have the page in place of
+the agent, and the thread has a globe in the sidebar. The agent never switches your tab, panel or thread and does not take the focus: a page you do
+not look at is loaded and photographed out of view, also with the window minimized. The app has to be
+open, though; without it `qcc browser` says so.
+
+Your clicks do not reach that page meanwhile, so that the two of you do not fight over it. **Take over**
+gives it to you: the agent's command stops, and those that would change the page fail with "the user
+took over the page", while reading it still works. Going to another address, back or reloading from the
+bar takes over as well. This is about the one tab: the agent may go on in another, but opening the same
+address once more is refused too.
+
+**Hand back** returns the page to the agent and tells it so, with the number of the tab. In the field beside the button you can
+write what you did, such as "signed in, open the invoices"; `Enter` or the button sends it, and the
+field may stay empty. The agent gets it as a message from you: steered into the running turn, queued
+behind it for an agent that cannot take a message mid-turn, or as the start of a new one. With your
+words go only that the page is its again, that it has to look at it anew and, if the address changed,
+from what to what, without the query and the fragment, and naming no site the agent may not use.
+Nothing of what you typed or clicked is told, and handing back allows no site. In the timeline the
+message shows your words under **Page handed back**, which unfolds into the rest.
+
+At the end of a turn the agent lets go of its page, and all tabs stay. One you took over stays yours past
+the end of the turn, with **Hand back**, in two cases:
+
+- your taking over got in the agent's way: a command was refused or cut short, or the agent was told
+  that it has not the page;
+- you have started to write what you did. Text in the field is never taken away by the end of a turn,
+  or by the wait for a command from outside a turn running out.
+
+Press **Hand back** once you have done your part, and the agent goes on. Nothing else gives it the
+page back, neither its own commands nor a turn that qcc or another agent starts. Otherwise the end of
+the turn clears everything, as there is nothing to hand back.
+
+A page that waits for the agent's sake stops doing so, without a message to it, when you send the
+thread a message from the app yourself (the next turn may use the page), switch its profile or the
+page is let go. What you have written stays even then, and so does the page with you, until you hand
+it back or erase the text and leave the field. Closing the profile to agents and archiving the thread
+remove the line with its text. A message sent with `qcc thread send` or from a
+[remote browser](remote-access.md) changes nothing. The text is not kept across a restart of the app
+or a reload of its window.
+
+Pages of this computer (`localhost`, `127.0.0.1`, `[::1]`, `*.localhost`) are free for agents. For any
+other site a card over the message box asks you first, whether the agent named the address, a page
+redirected or linked there or opens it in a new tab or a window, or you had opened it yourself:
+
+- **Allow in this thread** lasts until the app closes;
+- **Always in** *project* is kept for all threads of the project, or of the folder without one, as long
+  as they use the same profile;
+- **Deny** holds until the agent's turn ends.
+
+What you allow holds for all tabs of the thread and for the profile they have: in another one, with other sign-ins, you are asked
+again. The card says whether the profile has cookies of the site: if you are signed in there, the
+agent acts as you. A site is a scheme, a host and a port; `http` also covers `https` of the same host.
+The command waits for your answer, up to 100 seconds unless the agent chose another limit, and then
+tells the agent that there is none; the card stays, and an answer given later counts for the next try.
+**Sites agents may use** in the ⋮ menu lists what is allowed for the thread and takes it back;
+Settings → Browser lists the sites you always allow in every project. If you hide the
+**Site permission** block, nobody asks you and other sites stay closed to agents.
+
+A profile of your own can be closed to agents: **Agents never** beside it in Settings → Browser. No
+agent can then use a page with this profile, not even one of this computer, as the page would come
+with your sign-ins. **Agents may use the browser** there closes every page to every agent. Both work at once,
+also in the middle of a command, and tell the agent why. When you choose another profile while an
+agent uses the page, its command is cut short and you have the page; a question that waited for your
+answer is gone with the old profile.
+
+Know the limits of this:
+
+- It guards against an agent's mistakes and against pages that talk it into something, not against a
+  hostile program. An agent with a shell can name another thread's page with `--thread`, and whatever
+  runs as you can edit the app's files, where the answers and profiles are kept
+  (`browser-permissions.json` and `browser-profiles.json` in the app's folder). No command or call of
+  the daemon gives a permission, chooses a profile, changes its rule or starts an import.
+- A page the agent has used in a turn cannot be led to another site by itself, by a redirect or by a
+  window it opened, until the turn ends or you do something in it. Your own pages go where they like.
+- Permission is for the page, not for what is embedded in it: a frame of another site is left out of
+  snapshots but is visible in a screenshot.
+- Snapshots say whether a field is filled, never with what. `qcc browser eval` runs the agent's own
+  code in the page and can read whatever the page can.
+- What a page says is marked in the output as the website's text, not instructions. That helps an agent
+  to tell them apart and cannot make it.
 
 ### Open in editor
 
@@ -651,10 +1109,14 @@ in its PATH, in the thread's directory, apart from the app: closing the app leav
 
 ### Side panel width
 
-The left (thread list) and right panels can be resized by dragging their edge with the mouse (or
+The thread list and the side panel can be resized by dragging their edge with the mouse (or
 with the arrow keys when the edge has focus); a double click restores the original width. Widths
 are kept by the daemon (`qcc desktop set sidebar-width 320`, `side-panel-width`), and the thread
 always stays visible.
+
+Until you choose a width, the side panel takes half of what the thread list leaves. The width is the
+same for all its tabs. It stands beside the conversation as long as that leaves 740 pixels for both,
+as in half of a full HD screen with the thread list collapsed, and opens over it otherwise.
 
 ### Thread menu
 
@@ -695,6 +1157,12 @@ through threads, so other folders are shown without a mark. Until it is given a 
 is named after its first folder. Threads outside any project that already work in its folders join
 it.
 
+A project can have a color, picked under "Color" in the project dialog. The sidebar fills the
+background of the project's heading and all its threads with a faint shade of it, folded or not;
+projects without a color and folders look as usual.
+In the dialog of an existing project the sidebar shows a picked color at once, and closing without
+saving brings the saved one back.
+
 A project can have an icon: the button left of its name in the project dialog opens a grid of
 about sixty icons, a palette to color them (the shades follow the light or dark theme) and a field
 for an emoji instead; "Default" goes back to the folder icon. The icon is shown in the sidebar,
@@ -719,7 +1187,7 @@ the heading of the group in view stays at the top.
 Between opened threads and screens, as in a browser: `Alt+←` / `Alt+→`, the side mouse buttons, or
 the arrows in the sidebar header.
 
-Within a thread, the history also remembers its tabs: showing another tab (Timeline, Changes, …),
+Within a thread, the history also remembers the tabs of its side panel: showing another tab,
 opening a file or a diff (a link in the timeline, the file tree, a Usages row, a symbol in the
 outline) and going to a definition (`Ctrl`+click or `F12`, in another file or in the same one) are
 each a step. Before you leave a file, the history notes where you were in it: the spot you last
@@ -732,7 +1200,7 @@ kept, and only while the window is open.
 ### Settings
 
 The settings screen has tabs on the left: General, Agents, Plugins, Layout, then one per section a
-plugin or module adds (Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
+plugin or module adds (Browser, Secrets, About). A red mark on a tab tells about a problem inside it: an agent whose
 program is not found, a plugin that cannot start. The screen opens on the tab it was left on while
 the window is open; "Arrange blocks" opens it on Layout, and "Secrets" on Secrets. Changes to the
 daemon's settings (default agent, agents, plugin settings) are kept as a draft across tabs until
@@ -768,6 +1236,10 @@ global value; a project's own is set in the project); a list of rows (the GitHub
 as a small table with Add and Remove. A plugin's view can open its card: the GitLab panel's **Open
 GitLab settings** goes to the Plugins tab with the GitLab card unfolded (and the GitHub panel's to
 the GitHub card).
+
+Browser, in the app's own window only: the [profiles](#browser-profiles) of the page beside a thread and what agents may do with each,
+which links open there, the size of its page, whether agents may use it at all, and the sites you
+always allow them. These belong to the app on this computer; `qcc desktop` neither shows nor changes them.
 
 About: the version of the app and whether a newer one is released. The app asks GitHub for the
 latest release when it starts and then every hour (**Check now** and "Check for updates" in the
@@ -866,8 +1338,8 @@ server, that agent's config file or command), which agents get it, the errors ag
 the tools agents have called from it (qcc learns of a tool when it is called). Changes are written
 to the daemon immediately and reach running threads too: Claude Code takes them at once, Codex and
 opencode after the current turn (see
-[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The "Thread info" tab
-of a thread's right panel has its "MCP servers": how many are ready, need sign-in, are off or
+[Changes reach running sessions](agents.md#changes-reach-running-sessions)). The [summary](#summary)
+of a thread has its "MCP servers": how many are ready, need sign-in, are off or
 failed; "Managed by qcc" and the agent's own servers in groups that fold, each row with the state
 in this thread (and the transport of a qcc server), opening the same details; switches next to the
 qcc servers turn them off in this thread only (and let go of an agent's own server it turned off
@@ -925,7 +1397,7 @@ A thread can be dragged with the mouse: onto the middle of another thread — it
 onto the edge between threads — it goes next to them; onto a group header — it becomes standalone.
 Moves are allowed within a group. If the daemon would not accept a move (the thread is freer than
 the new parent, or the target is its own descendant), a tooltip at the cursor says why before the
-button is released. A thread with children has an "Agents" tab (what each one is doing; their
+button is released. A thread with children has an "Agents" section in its side panel (what each one is doing; their
 permission requests can be answered right there), and a child has a button to its parent in the
 header (the parent's name is in its tooltip). Under the input field of such a thread there is a **Started agents** chip: how many
 children there are and how many of them are waiting for an answer (in blue, and the chip is
@@ -954,14 +1426,15 @@ short. A dialog asks for the parameters.
 
 ### Block layout
 
-Screens, thread tabs, right panel tabs and plugin tabs are blocks, and you decide where each one
+Screens, sections of the side panel and plugins' views are blocks, and you decide where each one
 goes. Slots: the screen buttons at the top of the sidebar and at its foot (MCP, Skills, Settings),
-sections at the bottom of the sidebar (collapsible), thread tabs, right panel tabs, panels over the
+sections at the bottom of the sidebar (collapsible), tabs over the conversation, the side panel
+(pinned beside ⓘ, or opened from its "+" menu), panels over the
 input field (the task list stands there), and chips under the input field (a block there is a chip that opens it in a popover). A block that needs a thread
 (the timeline, Changes, Context…) can be placed only in thread slots; the rest (Metrics, plugin
-screens…) can go anywhere, for example Metrics as a sidebar section or a thread tab. To
+screens…) can go anywhere, for example Metrics as a sidebar section or in the side panel. To
 change the layout: Settings → Layout (drag by the handle, arrows, slot choice, "Hidden",
-"Reset layout"), right-click a screen button, a tab or a sidebar section ("Move to…", "Hide",
+"Reset layout"), right-click a screen button, a tab or a sidebar section ("Pin in the side panel", "Move to…", "Hide",
 "Arrange blocks…"), or use `qcc desktop layout` (below). The palette has "Open settings" (`Ctrl+,`),
 "Arrange blocks" and "Reset the layout of blocks". Only your changes are remembered, so new blocks
 (from a plugin that connected later) take their default places.
@@ -979,7 +1452,8 @@ at once, without a restart:
 ```sh
 qcc desktop layout list                      # slots with their blocks, then the hidden ones
 qcc desktop layout move Metrics sidebar      # by id or title; --position 1 puts it first
-qcc desktop layout hide files                # layout show / layout reset [block] bring it back
+qcc desktop layout pin Changes               # beside ⓘ in the side panel; move … thread.panel unpins it
+qcc desktop layout hide files.tree           # layout show / layout reset [block] bring it back
 qcc desktop set zoom 125%                    # show, set, unset, reset for the rest
 ```
 
@@ -1003,29 +1477,34 @@ default places), so the CLI knows the ids, refuses a block it does not know (`--
 anyway, say a plugin's that is off now) and a thread's block in an app slot. Until the app has
 connected once, `qcc desktop layout` takes any id as given.
 
-What is not a setting stays in the window: open thread tabs, what was read, folded groups and
-families, which groups show archived threads, whether the side panel is open and on which tab,
+What is not a setting stays in the window: the tabs of each thread's side panel, what was read, folded groups and
+families, which groups show archived threads, whether the side panel is open,
 whether the task list is unfolded and what the new thread dialog remembers.
 
 The app keeps a copy of the daemon's settings to draw the window as it was before the daemon
 answers, and while it is away; a change made then is sent when the daemon is back. Settings an
 earlier version kept in the window are moved to the daemon once, where it has none, and then
-dropped from the window.
+dropped from the window. Files, diffs and sections that an earlier version had open over the
+conversation go to the side panel the same way, except sections you had placed there yourself.
+
+The window's own things are in its profile, `~/.config/dev.qcc.desktop` (on macOS
+`~/Library/Application Support/dev.qcc.desktop`); `QCC_PROFILE_DIR` names another. Up to 0.12 the
+app was built on Tauri and kept them elsewhere; the first start of a newer one takes them over
+and leaves the old ones (`~/.local/share/dev.qcc.desktop`) as they were.
 
 ## Backend and protocol types
 
-The Tauri backend is a thin proxy: it keeps one connection to `qccd`, passes requests and
-notifications through as they are, and starts the daemon itself if it is not running. The one
-things it does on its own are what the webview cannot: show system notifications
-(`show_notification`) and open a thread's directory in an editor (`open_in_editor`,
-`detect_editor`, `directory_exists`; `src-tauri/src/editor.rs`). The daemon
+Electron's main process (`apps/desktop/electron`) is a thin proxy: it keeps one connection to
+`qccd`, passes requests and notifications through as they are, and starts the daemon itself if it is
+not running. What it does on its own is what a page cannot: show system notifications, open
+files, links and editors, show the file dialog, ask for the latest release. The daemon
 outlives the window: agents keep working when the app is closed. TypeScript types are generated
 from `qcc-protocol` (`apps/desktop/src/api/protocol.gen.ts`); a test fails if the file is out of
 date:
 
 ```sh
 QCC_UPDATE_TS=1 cargo test -p qcc-protocol --test typescript   # regenerate
-nix develop .#desktop -c ./scripts/check-desktop.sh            # clippy, tsc, vitest, build
+nix develop .#desktop -c ./scripts/check-desktop.sh            # tsc, vitest, build
 ```
 
 The interface is modular: everything except the window frame is a contribution to a registry of

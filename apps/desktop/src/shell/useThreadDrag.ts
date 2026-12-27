@@ -1,5 +1,5 @@
-// Pointer events rather than HTML drag and drop: the Tauri window handles native drops
-// itself, and in a webview that takes the HTML events away.
+// Pointer events rather than HTML drag and drop, which touch screens lack and which the window
+// takes for files dropped into the message.
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -47,6 +47,9 @@ export function useThreadDrag() {
     setDrag(null);
     document.body.style.removeProperty("cursor");
   }, []);
+
+  // The list can be collapsed away in the middle of a drag.
+  useEffect(() => () => void document.body.style.removeProperty("cursor"), []);
 
   useEffect(() => {
     const move = (event: PointerEvent) => {

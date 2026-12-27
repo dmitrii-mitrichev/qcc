@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 qcc-domain.workspace = true
+qcc-scope.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
@@ -20,6 +21,9 @@ tracing.workspace = true
 ureq.workspace = true
 wasmtime.workspace = true
 wasmtime-wasi.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

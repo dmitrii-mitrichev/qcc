@@ -60,6 +60,7 @@ impl Provider for Codex {
             args: vec!["app-server".into()],
             env: start.env,
             cwd: Some(start.cwd.clone()),
+            workload: Some(start.thread.clone()),
         })?;
         let (bridge, handshake) = Bridge::new(Config {
             cwd: start.cwd,
@@ -105,6 +106,11 @@ impl Provider for Codex {
         let Ok(bridge) = self.sessions.bridge(&thread) else { return Ok(()) };
         let output = bridge.interrupt();
         self.sessions.apply(&thread, output)
+    }
+
+    fn stop_task(&mut self, stop: TaskStop) -> Result<(), String> {
+        let output = self.sessions.bridge(&stop.thread)?.stop_task(&stop.task)?;
+        self.sessions.apply(&stop.thread, output)
     }
 
     fn stop(&mut self, thread: String) -> Result<(), String> {
@@ -158,6 +164,7 @@ impl Codex {
             args: vec!["app-server".into()],
             env: Vec::new(),
             cwd,
+            workload: None,
         };
         Ok(Reply::Later(self.probes.start(&options, &stdin, Box::new(parser))?))
     }

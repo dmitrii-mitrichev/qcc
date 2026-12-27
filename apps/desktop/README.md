@@ -1,18 +1,16 @@
 # qcc desktop
 
-The control panel for qcc: a Tauri window over the daemon's API. The same build also runs in a
+The control panel for qcc: an Electron window over the daemon's API. The same build also runs in a
 browser, served by the daemon's remote gateway ([Remote access](../../docs/remote-access.md)).
 
 ```
-src-tauri/        the backend: one connection to qccd, requests and notifications passed through;
-                  system notifications (notifications.rs), which the webview cannot show, and
-                  starting the user's editor on a directory or a file (editor.rs), and asking
-                  GitHub for the latest release (releases.rs), as the webview's CSP keeps it offline;
-                  QR codes as SVG (qr.rs) for pairing a phone
+electron/         the shell: one connection to qccd, requests and notifications passed through, and
+                  what a page cannot do ([below](#the-shell))
 src/api/          the typed door to the daemon; protocol.gen.ts is generated from qcc-protocol;
-                  api.ts talks through the backend, web.ts through the gateway's WebSocket
+                  api.ts talks through the backend, web.ts through the gateway's WebSocket;
+                  backend.ts is the one door to the shell around the page
 src/state/        the store (mirror of the daemon) and pure folds: timeline, diff, block layout,
-                  delegated threads (children.ts: states, counts, filters of the Agents tab)
+                  delegated threads (children.ts: states, counts, filters of the Agents section)
 src/ui/registry   the extension points; src/ui/blocks: slots drawn under the user's layout
 src/ui/kit/       shared building blocks: Markdown, DiffView, InteractionPrompt (with
                   QuestionsPrompt, the card for questions asked together; its state is
@@ -23,6 +21,71 @@ src/components/ui shadcn components, added with the shadcn CLI and owned by us f
 src/shell/        the frame: sidebar, thread frame, command palette
 src/modules/      every feature, each a module that registers contributions
 ```
+
+## The shell
+
+`electron/` is the main process and the preload script. They pass JSON between the page and
+`qccd` and know nothing of threads.
+
+| File | |
+| --- | --- |
+| `main.cts` | the window, the commands the page may call, the schemes `qcc-app` and `qcc-plugin` |
+| `preload.cts`, `bridge.cts` | `window.qccDesktop`, all the page gets: `invoke`, `on`, `pathForFile` |
+| `daemon.cts`, `launch.cts` | the connection, and starting `qccd`: `QCC_DAEMON_BIN`, else the one beside the app, else from `PATH` |
+| `env.cts` | takes what Electron, an AppImage and our launchers put in the environment out of the daemon's and the editors' |
+| `editor.cts` | editors, `xdg-open` and `open` |
+| `policy.cts` | the content security policies, where a page may go, and what a page of the browser may do |
+| `guests.cts` | the pages of the [in-app browser](#in-app-browser): the one place that holds their `webContents`, by thread |
+| `agent.cts` | [agents at work](#agents-on-a-page) on those pages: `qcc browser` commands one after another, who has the page, which sites it may be on |
+| `drive.cts`, `snapshot.cts` | how a command is done on a page, and the page as text with its refs |
+| `permissions.cts` | the sites the user allowed agents, by project and [profile](#browser-profiles), and the file that keeps them |
+| `profiles.cts` | the browser's profiles, who uses which, what the user has set for the browser, and the file that keeps it |
+| `browser.cts` | the commands of the settings and the profile menu: profiles, imports, permissions |
+| `import/` | [cookies from other browsers](#importing-cookies) |
+| `commands.cts` | the commands as `qcc-protocol` has them; `src/api/browser.test.ts` compares the two |
+| `inspect.cts` | functions sent to such a page as text: the element at a point, its source file, scrolling |
+| `shared.mts` | what the main process and the page must agree on: loopback hosts, how a shortcut is matched, which profile a thread has |
+| `menu.cts` | the menu of macOS, without which copying and quitting have no keys, and the one of a right click |
+| `releases.cts` | asks GitHub for the latest release |
+| `tauriStorage.cts` | takes over what the window kept up to 0.12, when it was Tauri's; may go once nobody updates from there |
+
+Modules reach it through `src/api/backend.ts` only. A new command is an entry in `commands` of
+`main.cts` and a method of `backend.ts`; check its arguments, as they come from the page.
+
+What keeps a page harmless stays as it is: `sandbox` and `contextIsolation` on, no Node in the page,
+a content security policy without the network, no navigation, no new windows, commands from the
+app's own frame only. The pages of the in-app browser are not the app's and have rules of their
+own ([below](#security)). A packaged app also has Electron's fuses set (`electron/build/package.mjs`):
+no `ELECTRON_RUN_AS_NODE`, `NODE_OPTIONS` or `--inspect`, code only from `app.asar`. It has no
+developer tools; under `./dev desktop` they open with Ctrl+F12.
+
+`./dev desktop` serves the page from Vite, through the app's own scheme, so its origin, storage and
+policy are those of the built app. What changes in `src/` reloads; for `electron/` run it again.
+
+Packages are made by `electron/build/package.mjs` and tried by `electron/build/smoke.mjs`, which
+starts a built app with temporary directories and looks whether it connects to its own daemon; see
+[Releases](../../docs/releasing.md#making-a-release). In the Nix shell and packages Electron comes from
+nixpkgs. Keep the `electron` package in `package.json` equal to its version: releases download
+that one, and the types come from it.
+
+## Smooth scrolling
+
+A frame of a 144 Hz screen is 6.9 ms, so scrolling must not wait for the main thread:
+
+- A scroller has an opaque background of its own (`bg-background`, `var(--panel)`). Without one
+  Chromium draws all of it again in every frame instead of moving a layer, and compiling shaders on
+  the way freezes it. With `scrollbar-gutter: stable` the scroller's own background does not count,
+  so the timeline has it on a box around the content. `LAYER=1` of the benchmark tells which it is.
+- A row of the timeline that comes into view renders alone: the virtualizer's `getItemKey` keeps
+  its identity between renders (a new one estimates the height of every row again), and rows are
+  memoized, so what they are given must keep its identity too. `state/rowThread.ts` and
+  `state/traceGroups.ts` see to that while an answer streams.
+- What grows above the view after it was measured (a chart, a diagram, a page) does not move the
+  view: `modules/timeline/keepViewOnResize.ts`.
+- An answer being written is parsed by its end only (`state/markdownChunks.ts`).
+- Code seen before is drawn in its colors at once, from the caches in `lib/highlighter.tsx`.
+
+`bench/scroll` measures it (see `bench/scroll/README.md`).
 
 ## Styling
 
@@ -45,7 +108,7 @@ the ranges go into a named `Highlight`, and `::highlight(<name>)` rules at the e
 `styles.css` style it. The rendered markdown's nodes stay React's, so nothing has to be
 split or put back when the text or the notes change.
 
-The timeline has a text size of its own on top of the interface scale (the webview zoom):
+The timeline has a text size of its own on top of the interface scale (the page's zoom):
 `--timeline-text` on the root element, set from Settings (`modules/settings/scales.ts`).
 Tailwind's sizes are in `rem` and would not follow a font size set on an element, so the
 `.timeline-text` scope in `theme.css` redefines the theme variables they read (`--spacing`,
@@ -107,8 +170,8 @@ applies to a thread. The window has seven **slots** that show blocks (`state/blo
 | `views` | the screens' buttons at the top of the sidebar | nothing |
 | `views.foot` | the screens' buttons at its foot: setup and preferences | nothing |
 | `sidebar` | folding sections at the bottom of the sidebar | nothing |
-| `thread.tabs` | the tabs of the thread view | the thread |
-| `thread.panel` | the tabs of the side panel at the right of a thread | the thread |
+| `thread.tabs` | tabs over the conversation; with the timeline alone in it there is no strip | the thread |
+| `thread.panel` | the side panel of a thread: pinned at its left end, or offered by its "+" menu | the thread |
 | `thread.dock` | panels over the message box, one above another, in view while the timeline scrolls | the thread |
 | `thread.composer` | chips in the bar under the message box, each opening its block in a popover | the thread |
 
@@ -122,6 +185,24 @@ logic is pure and tested in `state/blocks.ts`; `ui/blocks.tsx` has the hooks the
 draws slots with (`useSlot`) and `placeBlock`. The slot ids are the protocol's
 `DesktopSlot`: the daemon and `qcc desktop layout` check places against the same set
 (`crates/qcc-protocol/src/desktop.rs` mirrors `arrange` and `moveBlock`).
+
+In `thread.panel` the order says one thing more: a block with a negative order is **pinned**
+(`isPinned`), the others are offered by the "+" menu and shown in a tab once asked for. So orders
+stored before there were pinned blocks still mean what they meant, and nobody's panel fills up.
+
+The side panel can be drawn over the whole thread (`store().expandPanel(thread, true)`, the button in
+its strip), whichever tab it shows. Under it stays what the thread's blocks leave there
+(`whenCovered`): the timeline leaves the last reply and the composer.
+
+### The collapsed sidebar
+
+`store().toggleSidebar()` (the button in the sidebar's header, `Ctrl+Shift+B`) swaps
+`shell/Sidebar.tsx` for `shell/Rail.tsx`, a column `RAIL_WIDTH` wide. Like the side panel's being
+open it is the window's own (`state/sidebar.ts`, local storage), and the width chosen for the list
+stays as it was. The rail is not a slot of its own: it draws the `views` and `views.foot` blocks
+with the sidebar's buttons (`shell/ViewButton.tsx`), the `railItem`s, and the `rail` faces of the
+`sidebarFootItem`s. The `sidebar` slot's sections are not shown there. The sidebar unmounts, so
+what it should come back with lives outside it (the search's query, where the list was scrolled).
 
 ### Settings in the daemon
 
@@ -156,8 +237,9 @@ works as a screen, a tab or a panel tab.
 
 | Extension point | Call | Built-in example |
 | --- | --- | --- |
-| A block: a screen, a sidebar section, a thread tab, a side panel tab, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
-| A kind of tab the user opens in a thread (a file, the diff of one file), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`) |
+| A block: a screen, a sidebar section, a section of the side panel, a tab over the conversation, a panel over the composer or a chip beside it | `ui.block` | `modules/metrics`, `modules/limits`, `modules/timeline`, `modules/changes`, `modules/files`, `modules/insights`, `modules/context`, `modules/lineage`, `modules/mcp`, `modules/skills`, `modules/todos` |
+| A kind of tab in the side panel (a file, the diff of one file, a page), and opening one | `ui.tabKind`, `ui.openTab` | `modules/files` (`file`), `modules/changes` (`diff`), `modules/browser` (`page`) |
+| How the "+" menu offers a section, and what the summary and the panel's first page say of it | `menu` and `useGlance` of `ui.block` | `modules/changes`, `modules/lineage`, `modules/browser`, `modules/plugin-ui` |
 | A control beside a file the window shows (the file viewer's header) | `ui.fileAction` | `modules/open-in-editor` |
 | Marks over code the window draws (a file in the viewer, a file's diff), fed by clicks and keys there | `ui.sourceDecorator` | `modules/code-nav` |
 | A badge on a thread's row in the sidebar | `ui.threadBadge` | `modules/todos` |
@@ -166,13 +248,20 @@ works as a screen, a tab or a panel tab.
 | A button on a project or folder in the sidebar, and an entry of its heading's right-click menu | `ui.groupAction` | `modules/new-thread`, `modules/projects`, `modules/thread-list` |
 | Where a link in a plugin's view to a file (and line) of a thread's changes goes; without one it goes to the thread | `ui.changesOpener` | `modules/changes` |
 | How a timeline item is drawn (a call that runs a sub-agent also gets its `steps`) | `ui.itemRenderer` | `modules/timeline/items.tsx`, `modules/todos` |
+| Another look for some items of a kind that has a renderer: `takes` picks them, `apart` keeps them out of folded runs of steps | `ui.itemViewer` | `modules/browser` (`PageStep`) |
 | An entry of the "…" menu under a reply, disabled with a reason when it cannot run; with `button`, also a button beside the menu | `ui.itemMenuItem` | `modules/fork`, `modules/rewind` |
+| A line under a settled reply of the agent | `ui.replyFooter` | `modules/turn-summary` |
 | A completion list in the composer, opened by a trigger character (`/`, `@`) | `ui.composerCompletion` | `modules/skills`, `modules/mentions` |
-| Text put into a thread's composer: at the end (`changeComposer`, the caret after it) or at the caret (`insertIntoComposer`); kept in the thread's draft while no composer is drawn | `state/composerInput.ts` | `modules/timeline/QuoteSelection.tsx`, `modules/voice-input` |
+| Text put into a thread's composer at the caret of the field last written in (`insertIntoComposer`); kept in the thread's draft while no composer is drawn | `state/composerInput.ts` | `modules/voice-input` |
+| A file attached to a thread's next message (`attachToComposer`), and a card on something in a page (`addPageCard`) | `state/composerInput.ts`, `state/threadNotes.ts` | `modules/browser` |
+| Something drawn once for the window that must outlive every screen, over them and under menus and dialogs | `ui.layer` | `modules/browser` |
+| Where links of a thread's texts go instead of the system browser; also an entry of their right-click menu | `ui.linkTarget` | `modules/browser` |
+| A key the module listens for on the window by itself, so that a page inside the window gives it up; commands' shortcuts are known already | `ui.listensFor` | `modules/voice-input` |
 | A command (palette, shortcut, sidebar buttons) | `ui.command` | `modules/new-thread`, `modules/projects`, `modules/settings` |
 | A modal dialog | `ui.showDialog` | `modules/new-thread` |
 | A tab of the Settings screen, after Layout | `ui.settingsSection` | `modules/secrets`, `modules/updates` |
-| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
+| A notice at the foot of the sidebar, above its buttons, drawn only while it has something to say; its `rail` is the icon-sized face the collapsed sidebar draws, and without one it is left out there | `ui.sidebarFootItem` | `modules/updates`, `modules/thread-list` |
+| A button of the collapsed sidebar's rail, above the screens' | `ui.railItem` | `modules/thread-list` |
 | The same on a phone, above every screen | `ui.narrowBarItem` | `modules/thread-list` |
 | A tab of a project's dialog, after General | `ui.projectSection` | `modules/secrets` |
 
@@ -181,8 +270,8 @@ section's id, or one of `GENERAL_TAB`, `AGENTS_TAB`, `PLUGINS_TAB`, `LAYOUT_TAB`
 `modules/settings/tabs.ts`. The tab chosen last is kept for the session.
 
 A screen is a button in the sidebar, so a block gives an `icon` (a lucide component;
-plugin blocks get a generic one) and may give `useBadge`, a count on the button (a
-hook, called while the button is drawn). Whether a screen's
+plugin blocks get a generic one) and may give `useBadge`, a count on the button or, on a tab of the
+panel, a `dot` (a hook, called while the button is drawn). Whether a screen's
 button stands in the top row or at the foot with setup and preferences is not a
 property of the block but its slot, `views` or `views.foot`, so the user can move it.
 The navigation module binds `Alt+1`…`Alt+9` to the screens in the order of their
@@ -249,8 +338,14 @@ long (a completed wait for `COMPLETED_SHOWN_MS`, a failed one until dismissed or
 message) is decided in `state/subthreads.ts` (`backgroundActivities`), tested beside it. A block
 in this slot may render nothing once its moment passes; `BlockStack` then leaves no gap for it.
 `modules/waits` keeps the hourglass with the soonest countdown, or the count, on the thread's card
-and sidebar row; the wording and how often the clock ticks (`tickMs`: every second in the last two
+and sidebar row (`passive` waits, which do not bring the agent back, are left out of it); the wording and how often the clock ticks (`tickMs`: every second in the last two
 minutes, else every 15 s) are in `state/waits.ts`.
+
+Stopping one task is `store().stopTask`: which steps and waits offer it, and which are being
+stopped, `state/stops.ts` reads from the `Thread` (`waits`, `stopping`, `stopped`), so the timeline
+(`modules/timeline/stopStep.tsx`) and the bar always agree. The button (`StopButton` from the kit)
+goes in `ItemTrace`'s `actions`, beside what folds the line, never in it. A stopped step keeps
+`stoppedTs` in its timeline entry, which also keeps it out of step groups.
 
 Threads an agent starts through `qcc thread spawn` are drawn in the timeline as a **Subthreads**
 card (`modules/subthreads/SubthreadsTrace.tsx`) instead of the commands. Which threads a step
@@ -286,12 +381,14 @@ others.
 
 ### Open tabs
 
-A thread's view has two sorts of tabs. Its blocks (the `thread.tabs` slot: Timeline,
-Agents, Changes, plugins' tabs) stand on the left, are always there and are placed by
-the layout. After a separator stand the tabs the user **opened**: instances of a kind
-of tab, made by an action (a click on a file), each closed by its cross, the middle
-button, `Ctrl+W` (`modules/tabs`) or its right-click menu (close, close others, close
-all); a row too long for the window scrolls sideways. A module draws a kind:
+The conversation always stands in the middle; what is opened beside it is a tab of the side panel: a
+**kind** and a **key**, so one kind may have several tabs (files) and asking again for the same key
+shows the one that is there. The strip (`shell/PanelStrip.tsx`) has the pinned blocks, then the open
+tabs, the "+" menu and the button that expands the panel. A tab is closed by its cross, the middle
+button, `Ctrl+W` (`modules/tabs`) or its right-click menu, and dragged to another place; the strip
+scrolls sideways, and the pinned part stays in view. A block of the layout opens as a tab of the kind
+`block` with its id as the key (`blockTab`); a page of the browser is of the kind `page` with its number
+as the key (`pageTab`). A module draws a kind of its own:
 
 ```tsx
 ui.tabKind<{ path: string; line?: number }>({
@@ -304,23 +401,37 @@ ui.tabKind<{ path: string; line?: number }>({
 });
 ```
 
+`useTitle` and `useHint` stand in for `title` and `hint` where they change while the tab is open,
+`useBadge` puts a dot or a count on it, `hidden` keeps the tab out of the strip while its content stands elsewhere,
 and any module opens one without knowing who draws it:
 `ui.openTab(thread.id, { kind: "file", params: { path, line } })`. It says whether the
-kind is drawn at all, goes to the thread unless `{ select: false }`, and on a key
+kind is drawn at all, goes to the thread and shows its panel unless `{ select: false }`, and on a key
 already open shows that tab with the new `params`; `tab.opened` counts the times it was
 asked for, so a view can scroll to `params.line` again. There are no preview tabs:
 each open is a tab of its own, deduplicated by key.
 
-Each thread keeps its open tabs and the tab it shows (a block's id or an open tab's) in
+Each thread keeps its open tabs, their order, the one shown and the five closed last in
 the store (`threadTabs`, pure logic in `state/openTabs.ts`), saved in the window's
-storage (`qcc.thread-tabs`), so a thread comes back on the tab it was left on, after a
+storage (`qcc.panel-tabs`), so a thread comes back as it was left, after a
 restart too. `params` must therefore be JSON. Tabs of a kind no module draws any more are
 dropped at start (`dropUnknownTabKinds`); the tabs of archived threads and of threads the
 daemon no longer lists are forgotten. Closing the tab shown shows its right neighbour,
-else its left one, else the block shown last.
+else its left one, else the panel's first page. `migrateTabs` reads what versions before the panel had
+tabs kept (`qcc.thread-tabs`, the section shown, the pages); it runs once, when there is no
+`qcc.panel-tabs` yet.
+
+The panel shows a tab, a pinned block or, with neither, its first page (`shell/PanelStart.tsx`): what
+there is in the thread and what can be opened. `ui/panel.ts` works out what the strip and the menu
+hold; `state/panelMenu.ts` gives the letters: a block's own (`menu.letter`) first, then for the others
+the first letter of the title if it is free. `menu.tab` says which tab an entry opens, a new one if it likes. A block with `menu.linked` is reached from elsewhere (Context from the
+summary), so the menu offers it only when the user placed it in the panel.
+
+`useGlance` is how the summary and the first page speak of a block without knowing it: a line for the
+summary's Work (`WorkLine`) and cards (`GlanceCard`). It is called whenever they are drawn, so it tells
+only what the window knows already and never makes a request of its own.
 
 Back and forward (`state/history.ts`, driven by the store) remember a `Place`: the thread or
-screen and, in a thread, the tab it showed — a block's id, or an open tab's kind, key and
+screen and, in a thread, what its panel showed — a pinned block's id, or an open tab's kind, key and
 `params`, enough to open it again if it was closed. Selecting a thread, `store().showTab`
 on the thread shown and `ui.openTab` (hence `openFile`) are places gone to; a module needs
 no code of its own for that. `ui.openTab(…, { record: false })` changes a tab where it
@@ -337,7 +448,7 @@ in view (`modules/files/position.ts`). Going back to a place opens its tab with 
 
 `modules/files` draws the `file` kind of tab (`FileViewer.tsx`: `thread.read_file`, lines
 virtualized and highlighted with shiki, markdown drawn through `ui/kit/Markdown` or as
-source, pictures from their bytes) and puts the **Files** block in the side panel
+source, pictures from their bytes) and puts the **Files** section in the side panel
 (`FileTree.tsx`: `thread.list_dir` per folder as it is unfolded, the changed files marked
 from the same reader as Changes, `useChanges` in `ui/kit`). What is unfolded, what each
 folder held and the rows that shows are `state/fileTree.ts`: a row's path is its folder's
@@ -422,7 +533,7 @@ tree-sitter grammars and their `queries/tags.scm`, no language server and no ind
   a function in a type is a `method`), the name's span, and `depth` by nesting. It runs in
   `lib/tags.worker.ts`; the window asks through `lib/tagsClient.ts` (`fileTags`), which keeps
   the last 64 files' tags by path and text. The worker fetches the `.wasm` assets, so the CSP in
-  `tauri.conf.json` allows `'wasm-unsafe-eval'` and `connect-src 'self'`. The tests
+  `electron/policy.cts` allows `'wasm-unsafe-eval'` and `connect-src 'self'`. The tests
   (`lib/tags.test.ts`) run the same code under node, reading the `.wasm` from `node_modules`.
 - `modules/code-nav/definitions.ts` finds a name's definitions: the tags of the document looked
   from (a file; not a diff, whose lines are not a file), else `thread.search` for the name as a
@@ -455,14 +566,14 @@ the agent stops.
 Header controls, menu entries and item renderers are not blocks: they are small parts of
 a frame the shell already draws, not units the user would move.
 
-The side panel stays in view beside whichever thread tab is open, so it is the place
-for what is worth glancing at while reading the timeline. By default
-it holds Files, Context and, from `modules/insights`, Activity (turns and
+The side panel stands beside the conversation. Pinned in it is the summary (block `thread.summary` of
+`modules/insights`, `SummaryPanel.tsx`): the thread's state, how full its context is, its work (the
+`WorkLine`s of all blocks), its MCP servers with their switches, drawn by `ThreadMcp` of `modules/mcp`,
+and where it runs (directory, environment, project, session, the parent). Qcc's skills are switched only
+for all threads, on the Skills screen. Its links open Activity (turns and
 their times, errors, unanswered questions, commands, and from `state/tools.ts` the tools, MCP
-calls by server, skills and programs used) and Thread (directory, environment, project,
-session, the parent, then the thread's MCP servers with their switches, drawn by `ThreadMcp` of
-`modules/mcp`; qcc's skills are switched only for all threads, on the Skills screen). What the composer's chips
-show (agent, model, effort, permissions) and what Changes lists is not repeated there. Blocks that
+calls by server, skills and programs used) and Context. What the composer's chips
+show (agent, model, effort, permissions) is not repeated there. Blocks that
 were retired (`insights.usage`, `insights.details`, `mcp.panel`, `skills.panel`, `changes.panel`) are listed in
 `RETIRED_BLOCKS` in `state/blocks.ts`: a stored layout forgets them, and a side panel left on
 one opens its successor. The numbers come from `state/stats.ts`, folded from the same events
@@ -473,12 +584,14 @@ spent over all its sessions; from `state/context.ts` — the agent's own breakdo
 reckoning from the usage reports marked as an estimate. Each part keeps one color group
 whatever else the window holds. The Metrics view adds up the same tool rows across threads
 from the daemon's `usage.tools` buckets (`modules/metrics/ToolsSection.tsx`).
-`modules/changes` adds the Changes tab (block `changes`, in the thread's tabs, not in the side
-panel): the diff of a thread's worktree, or of
+`modules/changes` adds the Changes section (block `changes`): the changed files by folder
+(`state/changedFolders.ts`) and beside them the diff of a thread's worktree, or of
 the uncommitted work in its own git checkout,
 read again whenever the agent settles an edit or a command, so it keeps up with the agent. Diffs (`ui/kit/DiffView`) are highlighted with shiki by the language the file
 name suggests (`state/languages.ts`); a view adds its own rows to a diff through a
-`DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines.
+`DiffAddon`, which is how `modules/changes/review.tsx` puts comments under lines. In a panel too narrow
+for both, the list folds into a button that opens it over the diff; the section goes by its own width,
+not the window's.
 
 Changes stay fast however much the agent changed. The tab, the diff tabs and the Files tree share
 one reader per thread (`state/changes.ts`): it reads the list of files (`thread.changes`) and then
@@ -500,15 +613,20 @@ lines. Search (`state/diffSearch.ts`) runs over those files and the paths; its m
 the `search` source decorations.
 Where a comment goes once the code has moved is decided in `state/comments.ts`; the
 comments themselves live in the store, read with `comment.list` and kept current by
-`comments.updated`. Ctrl+B or the button in the thread header shows and hides the panel;
-in a window too narrow for it, it opens over the thread and Escape puts it away.
+`comments.updated`.
+
+Ctrl+B or the button in the thread header shows and hides the panel. It stands beside the conversation
+when the room the list of threads leaves is enough for both (`panelFitsBeside` in `state/layout.ts`,
+`hooks/use-room.ts`), else it opens over the thread and Escape puts it away. All tabs share one width:
+the user's or, until they drag its edge, half of the room (over the thread, where it need not leave any
+room, a fixed one).
 
 The composer takes attachments: the paperclip opens the system file dialog, `Ctrl+V`
 pastes images or files from the clipboard (a file manager's copied files come as a
-`text/uri-list`), and files dropped anywhere on the window (Tauri's drag-drop event)
+`text/uri-list`), and files dropped anywhere on the window (`onFileDrop` of the backend)
 join the message being written. Picked files go to the daemon by path; pasted ones by
 their bytes. Thumbnails of picked pictures are read by the backend command
-`attachment_preview`, since the webview cannot read files. The pure part lives in
+`attachment_preview`, since the page cannot read files. The pure part lives in
 `state/attachments.ts`; `ui/kit/Attachments.tsx` draws the tiles in the composer and
 under a sent message, whose pictures are read back with `thread.attachment`. Whether
 the agent looks at images is its provider's `images` capability; the paperclip's hint
@@ -550,7 +668,7 @@ thread's composer listens while it is drawn and takes the caret and the focus, a
 text sent while it is not drawn waits in the thread's draft. That is how the Reply
 button over a selection (`QuoteSelection.tsx`, drawn outside the scrolling viewport,
 whose paint containment would clip it) adds a quote, formatted by `state/quote.ts`.
-Copying goes through `util/clipboard.ts`, the webview's clipboard API, and `CopyButton`
+Copying goes through `util/clipboard.ts`, the page's clipboard API, and `CopyButton`
 in `ui/kit` (the reply's copy button under each agent message).
 
 A project's icon is drawn everywhere by `ProjectIconView` (`ui/kit/ProjectIcon.tsx`),
@@ -596,6 +714,162 @@ List it in `src/modules/index.ts` and it is part of the app. `ui.deactivate(id)`
 out everything the module registered; activating the same id again replaces it, which
 is how contributions that arrive at runtime stay current.
 
+### In-app browser
+
+`modules/browser` shows the pages beside a thread, each in a `<webview>`. `researches/in-app-browser.md`
+(Russian) says why that and not `WebContentsView`, and what was measured.
+
+An element moved in the document loads its page again. So the `<webview>`s stand in a layer of the
+window (`PageLayer`, `ui.layer`) and never move; a page's tab draws only the bar and an empty place with
+a CSS `anchor-name`, and the layer puts the page shown there with anchor positioning,
+in the same frame as the panel's edge moves. An anchor in a portal drawn after the layer would not be
+found, so beside the composer the block is a chip that expands the page instead of a popover. The
+page's own size is laid out in full and scaled with `transform`. Pages keep their order in the
+document as others come and go.
+
+A page is a thread and a number (`PageRef`; the window's maps go by `PageId`, both in one string). The
+window gives the numbers out (`nextId` in `pages.ts`) and never one twice, as agents call tabs by them.
+The tabs of the kind `page` say which pages a thread has and in what order; what else is kept of each
+(address, sizes, scheme, who opened it) is in `qcc.browser-pages`. Before there were several, a thread's
+page was its whole entry there: `parsePages` makes it page 1, which is the key its tab always had. A page
+the agent opens makes the tab without showing it. Closing a tab unloads the page and tells the main
+process (`browser_close`): the agent's command that runs on it ends at once with the reason, and its
+later ones in the turn are refused until it opens a page or goes to another tab. Where the user has
+placed the browser's block in another slot, it stands there and shows one page (`currentPage`); the tabs
+are kept but hidden, and the ⋮ menu lists the pages.
+
+An element begins at `about:blank`, whoever opened it. At `did-attach` it cannot name its web contents yet
+and `getWebContentsId` throws, as it does once the element is out of the document; `dom-ready` comes at
+once for a blank page, however long the real one takes. Then it is bound and led to its address.
+
+**What a page opens** is decided in the main process (`electron/openings.cts`, `Guests.opens`), where one
+press of the user or the agent is good for one opening. A link or a plain `window.open` becomes a tab:
+the window is asked for one more page. What needs its opener becomes a `BrowserWindow` made of the web
+contents Chromium created for it: a `<webview>` cannot take these. It gets the locked preferences and the
+session of its opener, is a `Guest` like any other before anything is loaded in it, and has a tab that
+stands for it (`apart`), whose panel says where the page is. It closes with its opener or its tab.
+
+Out of view a page has `visibility: hidden` and its last size: it is not laid out anew, costs no
+frames, and cannot be captured. To capture one, draw it as `1px` by `1px` with `overflow: hidden`
+instead; with `opacity: 0` or outside the window it is not drawn either.
+
+Chromium keeps a scaled page only as sharp as it is on the screen, and `capturePage` stretches that
+back. So pictures go through `takePicture` (`capture.ts`), never `pageOf(thread).capture` directly:
+for the picture the page gets a transform of the same look whose axes have length 1 (`pageTransform`
+with `full`), under a parent with `preserve-3d` and no `overflow`. The switch would make small text
+twitch, so a still of the window lies over the page meanwhile. The page is not laid out anew. A
+hidden page drawn as `1px` by `1px` needs the same.
+
+| Piece | |
+| --- | --- |
+| `state/browser.ts` | the rules: addresses, sizes and fitting, which pages stay loaded, what a thread mentioned, where the note stands |
+| `modules/browser/pages.ts` | which pages are loaded, where the one shown stands, what is open over it, what is saved |
+| `modules/browser/capture.ts` | pictures of a page at its own size, however small the panel draws it |
+| `api/browser.ts` | `pageOf(page)`: `load`, `go`, `find`, `inspect`, `capture`, …; nothing else talks to a page, so what stands behind it can be replaced |
+| `modules/browser/profiles.tsx`, `BrowserSettings.tsx`, `ImportDialog.tsx` | the profile in the address field, the settings tab, the import; their words are in `state/browserProfiles.ts` |
+| `electron/guests.cts` | the other side of it: `Guests.of(page)` has the page's `webContents` |
+| `electron/openings.cts` | what a page may open: a tab, a window or nothing |
+
+The main process tells the state of each page (`browser-page`): address, title, history, failure,
+problems. When a loopback server refuses the connection, it asks the port every second and
+reloads the page when it answers. Keys the window acts on (`windowShortcuts` and the browser's own)
+are taken from the page in `before-input-event` and pressed again on its `<webview>` element, from
+where they go the way of any other key. Picking draws its marks in the window, over the page:
+the page is asked what is at a point in fractions of its viewport, from an isolated world, and gets no
+events and no elements of ours. Only `sourceAt` runs in the page's own world, as frameworks leave
+their marks there. A color scheme goes through `webContents.debugger`; open developer tools do not
+disturb it, nor picking.
+
+#### Browser profiles
+
+A **jar** is one set of cookies and storage, that is, a partition of Electron (`browserPartition` in
+`policy.cts`). `cookieJar(profile, project)` in `shared.mts` names it: the project's own for "Separate
+for each project" (`EACH_PROJECT`), `own:<id>` for a named profile. A project's jar must go on giving
+the partition it always gave: the user's sign-ins are in it.
+
+The main process keeps profiles and choices and tells the window of every change
+(`browser-profiles`). An element keeps its partition for good, so `followProfiles` (`pages.ts`) makes the
+pages of a thread anew when its jar is another: the one in view at once, the others when they are shown.
+The main process does not wait for that: `Guests.at(page, jar)` finds a page only with the session of the jar that is asked for, so no agent's
+command reaches the old page in between.
+
+A deleted profile is erased at once; its folder in `Partitions` can only be deleted while no session
+holds it, so it is noted (`erase`) and goes at the next start.
+
+#### Importing cookies
+
+`electron/import` reads what other browsers keep. `browsers.cts` finds the profiles, `copy.cts` opens a
+copy of a database with `node:sqlite`, `firefox.cts` and `chromium.cts` read it, `keys.cts` gets the key
+(`keyring.cts` over `dbus.cts` on Linux), and `importer.cts` puts the cookies into a jar. The formats
+are in `researches/in-app-browser.md`.
+
+- Values stay in the main process. Commands return names of sites and numbers, and no error repeats
+  what was read; tests look for that.
+- Nothing of the other browser is opened but a copy, in a directory of mode 0700 that is removed
+  whatever happens. Listing sites decrypts nothing and asks for no key.
+- To try it, make profiles of your own under a temporary `HOME`, which is where browsers are looked for,
+  and give the app a D-Bus session of its own. `import/fakes.ts` writes such databases.
+
+`tldts` tells which hosts are one site. `electron/build/stage.mjs` copies it beside the main process:
+it is the only library there.
+
+#### Agents on a page
+
+`qcc browser` reaches the page through the daemon. On connecting, the main process declares itself the
+browser's host (`browser.host`; only over the unix socket). A `browser.request` notification brings a
+command with a number, and `browser.answer` returns its outcome by that number; `browser.cancelled` says
+that nobody waits any more, `browser.done` that the turn has ended. The daemon knows nothing of what
+the commands do.
+
+The main process does the work by itself (`Agents` in `agent.cts`). It asks the window (`browser-ask`,
+served by `modules/browser/agent.ts`) only for what only the window can do: make the `<webview>`, draw
+a hidden one, take a picture, set the size, and keep the focus where the user has it. It tells the
+window who has which page, where the pointer is and what is asked (`browser-agent`), from which
+`AgentOverlay`, `SiteQuestion` and the badges are drawn.
+
+- **Tabs.** A thread's `Session` has the tab commands are for (`current`) and a `Tab` for each page the
+  agent has had to do with: who has it, its refs, what it wanted to do. `pick` chooses the first one of a
+  turn, `goTo` changes it, `done` forgets it. A tab the agent leaves for another within the turn is no
+  longer held, so the user can use it, but still watched (`leave`): a window the agent works in could
+  lead its opener anywhere. The user's first press or key there ends that. What a click opens is told to
+  the holder of the page (`Holder.opens`) and dealt with in `settle`: the site is asked about before
+  anything is loaded, and the answer names the tab.
+
+- **Sites.** `permit` is asked before a page is loaded, before it is read or changed, and once more
+  before the answer goes out. While the agent has the page, `will-frame-navigate` and `will-redirect`
+  stop the page's own way to a site that is not allowed; the command asks the user and then opens the
+  address itself, so a form sent there arrives as a plain `GET`. The answer comes from the app's own
+  page (`browser_answer_site`); neither the daemon nor its settings know of permissions.
+- **Profiles.** A command runs for a `Place`: the thread, its project and the profile at the moment it
+  began, as the main process knows it. Permissions are looked up by it. When the user chooses another
+  profile, `profilesChanged` cuts the running command, drops the question and gives the page to the
+  user; a profile closed to agents, or the switch for all, refuses every command, `status` too.
+- **Input.** The mouse goes through `Input.dispatchMouseEvent`. Keys do not: over CDP they land in the
+  widget that has the window's focus, which is the message box, so they go through the guest's
+  `sendInputEvent` and `insertText`. Both are trusted events. `select` and date fields are set by
+  script. A press moves the focus into the page for a few milliseconds; `borrowFocus` hands what the
+  user types meanwhile back to where they type, the window or another page. From page to page the focus
+  goes back only by way of an element of the window (`focusThroughWindow` in `agent.ts`), and a key
+  pressed in that moment is passed on to the page.
+- **Refs** belong to DOM nodes (`backendNodeId`), are never given out twice in a thread, so that one of
+  another tab is known for what it is, and end with the document.
+- **Text of the page** goes in fields of its own (`page`, `element`, `content`); `message` holds only
+  our words. The CLI prints the former between marks with a random number the page cannot know.
+- A command from outside a turn has no `browser.done`, so the page is let go 10 seconds after it.
+
+#### Security
+
+`will-attach-webview` lets in only our partitions and replaces the element's `webPreferences`:
+sandbox and context isolation on, no Node, no preload, no `webviewTag`. Each project and each named
+profile has a partition of its own (`persist:qcc-browser-…`). What Electron allows by default is refused for each such session,
+as a new session has none of the app's handlers: every permission but `clipboard-sanitized-write`,
+navigation to anything but `http`, `https` and `about:blank` (redirects included), tabs and windows
+without a press, more than four windows of a thread, downloads without a click. A window a page opens
+has the same preferences, session and guards, and nothing it asked for but its size. The schemes `qcc-app` and `qcc-plugin` are
+served to the app's session only, and commands are answered only to the app's own page. The rules are
+in `policy.cts`, with tests. What a page says of itself (names, text, errors) is cut where it is read
+and quoted in the message (`noteMarkdown`), so that it can neither end the quote nor write markdown.
+
 ### Voice input
 
 `modules/voice-input` is the **Voice input** block (`voice-input`), a `chip` in `thread.composer`
@@ -612,21 +886,16 @@ The shortcut (Ctrl+Shift+Space: held, it records until let go; tapped, it toggle
 caught on the window in the capture phase while the chip is drawn, which is for the shown thread
 only. Leaving the thread mid-recording ends it, and the text lands in that thread's draft.
 
-The window grants the page the microphone (`allow_microphone` in `src-tauri/src/main.rs`; nothing
-else is granted, and plugins' iframes, of another origin, stay off it). On Linux WebKitGTK records
-and encodes through GStreamer: the dev shell and the Nix package carry `gst-plugins-base`, `-good`
-and `-bad` (MediaRecorder runs `uritranscodebin` from bad); without them `MediaRecorder` offers no
-type and the chip stays away, or with some missing a recording cannot be finished and says so after
-5 s. To try it on a virtual display, a debug build started with `QCC_MOCK_MICROPHONE=1` records
-WebKit's mock device (a tone) instead of a microphone; the `provider-echo` plugin with its
-`transcribe` setting on (`qcc plugin set provider-echo transcribe true`) turns any recording into
-`heard <n> bytes of <type>` without a service. Keep the real audio server out of reach there
-(`PULSE_SERVER=unix:/nonexistent`): without the mock, WebKit may still open a device through ALSA.
+The shell grants the page the microphone (`electron/main.cts`; nothing else is granted, and
+plugins' iframes, of another origin, stay off it). To try it without one, start the app with
+`--use-fake-device-for-media-stream`, which records Chromium's fake device (beeps); the
+`provider-echo` plugin with its `transcribe` setting on (`qcc plugin set provider-echo transcribe
+true`) turns any recording into `heard <n> bytes of <type>` without a service.
 
 ## In a browser
 
-`main.tsx` picks the transport: in the app's window (`native` from `src/api/platform.ts`, which is
-Tauri's `isTauri()`) the backend's `rpc` command and events, in a browser `WebSocketApi`
+`main.tsx` picks the transport: in the app's window (`native` from `src/api/platform.ts`, which
+looks for the shell's bridge) the backend's `rpc` command and events, in a browser `WebSocketApi`
 (`src/api/web.ts`), which implements the same `Api` against `/ws` of the page's own host. It sends
 the device's token as its first message, keeps the daemon state (`connecting`, `connected`,
 `disconnected` with a reason) as the backend does, reconnects with a growing pause and at once when
@@ -644,7 +913,7 @@ the daemon state says the page is not paired) and the "This device" tab. In test
 false; a test of desktop behavior mocks `../../api/platform` (see `modules/plugin-ui/index.test.ts`).
 
 Below 720px (`NARROW` in `state/layout.ts`; the window's minimum width is larger) the shell shows
-one column: the sidebar, or what was opened from it with a button back. Under the list and the screens (not a thread) `shell/PhoneTabs.tsx` draws the bottom tabs:
+one column: the sidebar (never collapsed there), or what was opened from it with a button back. Under the list and the screens (not a thread) `shell/PhoneTabs.tsx` draws the bottom tabs:
 Threads and the `views.foot` slot, with More for what passes five; which tab is lit and what a
 press does is `state/phoneTabs.ts`. A press on the shown screen's tab remounts it (its `key`), so a
 screen that keeps what it opened inside in React state returns to its root. A thread opened there
@@ -675,9 +944,9 @@ tools shows the phone's layout.
 
 Plugins of the daemon contribute through the same registry. `modules/plugin-ui` reads
 `ui.contributions` on every connection and turns each entry into a registration: a
-block (an `app` view becomes a block of the screens, a `threadTab` a thread block
-offered for all threads or only for the plugin's own providers, a `threadPanel` the
-same in the panel beside the thread; the user can move
+block (an `app` view becomes a block of the screens, a `threadTab` or a
+`threadPanel` a section of the side panel, offered for all threads or only for the plugin's own
+providers; the user can move
 either to any slot that fits it, like a built-in block; its icon is looked up by name in
 `modules/plugin-ui/icons.ts`, puzzle if unknown) or the renderer of the plugin's
 extension items. What a plugin draws is a tree of UI nodes;
@@ -687,7 +956,7 @@ and ignores everything else, so a plugin's view is data and never code.
 A view can also be a page of the plugin's web bundle (`web` in the contribution).
 `modules/plugin-ui/PluginWebView.tsx` shows it in a sandboxed frame served by the
 backend under `qcc-plugin://<plugin-id>/`: an origin of its own, a response policy
-without network access, no Tauri IPC. The page reaches its plugin through
+without network access, no bridge to the shell. The page reaches its plugin through
 `postMessage({ qcc: 1, id, action, value })`; the app forwards it as `ui.action` for
 that plugin only and posts the answer back.
 
@@ -719,7 +988,7 @@ Rules that keep modules independent:
   are mounted, so a renderer is unmounted when its item scrolls away. State that should
   survive that, like whether something is unfolded, goes through `useRemembered` from
   `src/ui/kit` instead of `useState`; `ItemTrace` already does this.
-- WebKit has no scroll anchoring. Something in the timeline that opens or closes on a
+- Safari, which shows the app on a phone, has no scroll anchoring. Something in the timeline that opens or closes on a
   click calls `keep(element)` from `useKeepInPlace` (`src/ui/kit`) right before the
   change: the element stays put on the screen, and the timeline stops following its end
   until the reader scrolls. Do not put a box that scrolls by itself into the timeline:

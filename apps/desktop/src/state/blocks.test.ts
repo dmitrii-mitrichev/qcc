@@ -8,8 +8,10 @@ import {
   currentBlockId,
   dropIndex,
   fits,
+  isPinned,
   moveBlock,
   parseLayout,
+  placementOf,
   resetBlock,
 } from "./blocks";
 
@@ -49,6 +51,26 @@ describe("block layout", () => {
     const layout = moveBlock(blocks, {}, "changes", "thread.panel", 1);
     expect(ids(blocksIn(blocks, layout, "thread.panel"))).toEqual(["usage", "changes", "details"]);
     expect(ids(blocksIn(blocks, layout, "thread.tabs"))).toEqual(["timeline"]);
+  });
+
+  it("pins a block in the side panel, apart from those in its menu", () => {
+    const pinned = (layout: Layout) =>
+      ids(blocksIn(blocks, layout, "thread.panel").filter((block) => isPinned(placementOf(block, layout))));
+    expect(pinned({})).toEqual([]);
+    let layout = moveBlock(blocks, {}, "changes", "thread.panel", undefined, true);
+    layout = moveBlock(blocks, layout, "details", "thread.panel", 0, true);
+    expect(pinned(layout)).toEqual(["details", "changes"]);
+    expect(ids(blocksIn(blocks, layout, "thread.panel"))).toEqual(["details", "changes", "usage"]);
+    // Nothing is written for one that has not moved.
+    expect(layout.usage).toBeUndefined();
+    layout = moveBlock(blocks, layout, "changes", "thread.panel", 0);
+    expect(pinned(layout)).toEqual(["details"]);
+    expect(ids(blocksIn(blocks, layout, "thread.panel"))).toEqual(["details", "changes", "usage"]);
+  });
+
+  it("leaves what an earlier version placed in the side panel unpinned", () => {
+    const layout = parseLayout({ changes: { slot: "thread.panel", order: 0 } });
+    expect(isPinned(placementOf(blocks[3]!, layout))).toBe(false);
   });
 
   it("reorders within a slot", () => {

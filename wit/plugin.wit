@@ -12,7 +12,7 @@
 /// (`turn-ended`: `turn-events`; `thread-changed`: `thread-events`;
 /// `session-opening`: `session-context`; `native-memory-read`: `read-native-memory`;
 /// `transcription`: `transcription`).
-package qcc:plugin@0.18.0;
+package qcc:plugin@0.20.0;
 
 /// The vocabulary shared by imports and exports.
 interface types {
@@ -390,6 +390,11 @@ interface types {
     after-ms: option<u64>,
     /// How often it fires, in the agent's words (`Every minute`), for a recurring one.
     every: option<string>,
+    /// The provider takes `stop-task` with this `id`: qcc offers the user to stop it.
+    can-stop: bool,
+    /// The agent does not come back when it ends, as with a server it left running:
+    /// the thread counts as done without it.
+    passive: bool,
   }
 
   record session-model {
@@ -401,6 +406,31 @@ interface types {
     effort: option<string>,
   }
 
+  /// What a running command or tool call printed.
+  record output-delta {
+    key: item-key,
+    text: string,
+  }
+
+  /// The agent's own handle on a running item: a shell process, a background task.
+  record item-task {
+    key: item-key,
+    /// The agent's id of the task. A wait with the same id stands for this item.
+    id: string,
+    /// The agent went on without waiting for it. The item stays open past the turn's
+    /// end; close it when the task ends, in whatever turn or none. Whatever is still
+    /// open when the session ends is settled by the core.
+    background: bool,
+    /// The provider takes `stop-task` with this `id`: qcc offers the user to stop it.
+    can-stop: bool,
+  }
+
+  /// A task the agent would not stop, and why, for the user.
+  record task-stop-failure {
+    id: string,
+    message: string,
+  }
+
   variant delta {
     /// The provider took a prompt. Items never open a turn; only this does.
     turn-open,
@@ -410,6 +440,12 @@ interface types {
     /// Streamed text; opens the item on first sight of the key.
     item-text-delta(text-delta),
     item-text-close(text-close),
+    /// What an open item printed since the last such delta: shown while it runs and
+    /// never stored. The close carries the output that stays. One for an item that is
+    /// not open is dropped.
+    item-output-delta(output-delta),
+    /// The task the agent runs an open item as; a later one replaces it.
+    item-task(item-task),
     usage(usage-snapshot),
     interaction-request(interaction-ask),
     /// The durable handle of this provider session, for a bridge that learns it only
@@ -440,6 +476,9 @@ interface types {
     /// the one before. The waits end with the session; an agent that keeps none
     /// never sends this.
     waits(list<agent-wait>),
+    /// The agent would not stop a task (`stop-task`). When it did, close the item and
+    /// report the waits without it: the core tells by them that it is stopped.
+    task-stop-failed(task-stop-failure),
     /// What the context window holds now, part by part. Only from a provider that
     /// declares `context-usage`.
     context-usage(context-usage),
@@ -1030,6 +1069,12 @@ interface types {
     resolution: interaction-resolution,
   }
 
+  record task-stop {
+    thread: thread-id,
+    /// The `id` of an `item-task` or an `agent-wait`.
+    task: string,
+  }
+
   variant provider-request {
     start(session-start),
     /// A user message that starts a turn. The core sends it only while no turn runs.
@@ -1042,6 +1087,10 @@ interface types {
     /// Release the session. After returning, the plugin holds nothing for the thread.
     stop(thread-id),
     resolve-interaction(interaction-answer),
+    /// The user stops one task, during a turn or between turns; the turn goes on. Sent
+    /// only for one reported with `can-stop`. Ask the agent and return: the core waits
+    /// for the task to end, or for `task-stop-failed`. An error refuses at once.
+    stop-task(task-stop),
     /// The models the agent offers. Usually answered `deferred`: asking the agent
     /// means running it.
     list-models,
@@ -1312,6 +1361,9 @@ interface types {
     process: u64,
     /// Absent when the process was killed by a signal.
     code: option<s32>,
+    /// The system killed it because memory ran out. Only known for a process with a
+    /// `workload`, and not on every system: false may also mean that nobody can tell.
+    out-of-memory: bool,
   }
 
   /// What a server answered to `http.send`.
@@ -1532,6 +1584,12 @@ interface process {
     /// Added to a minimal base environment; the daemon's own is not inherited.
     env: list<tuple<string, string>>,
     cwd: option<string>,
+    /// Set for a process that does a thread's work and starts programs of its own: an
+    /// agent's session, a setup script. Where the system can, the host keeps it and all
+    /// it starts apart from the daemon and from other workloads, so that running out of
+    /// memory ends this one alone. A short name for the system's tools to show, usually
+    /// the thread's id. Leave it out for quick helpers (git, a version check).
+    workload: option<string>,
   }
 
   /// Start a process. Its output and exit arrive as events carrying the returned id.
@@ -1716,6 +1774,25 @@ interface files {
   head: func(root: root, path: string, max-bytes: u32) -> result<option<string>, string>;
 }
 
+/// Permission `output-files`, which names the files: `["agent-{uid}/*/tasks/*.output"]`.
+/// What an agent's command prints, from the file in the system's temporary folder the
+/// agent has it written to.
+interface output-files {
+  record chunk {
+    text: string,
+    /// Where the next read goes on.
+    next: u64,
+    /// How long the file is now.
+    size: u64,
+  }
+
+  /// The file from `offset` on, up to `max-bytes` (at most 256 KiB) and in whole
+  /// characters; none when there is no such file. `path` is absolute or relative to the
+  /// temporary folder; `{uid}` in it is the user's id. A link anywhere below the
+  /// temporary folder and a file of another user are refused.
+  read: func(path: string, offset: u64, max-bytes: u32) -> result<option<chunk>, string>;
+}
+
 /// Permission `project-keys`. What a folder or a thread's folder belongs to, the
 /// same for every copy of one repository (`project-key`).
 interface project-keys {
@@ -1804,6 +1881,7 @@ world plugin {
   import threads;
   import comments;
   import files;
+  import output-files;
   import views;
   import notifications;
   import secrets;

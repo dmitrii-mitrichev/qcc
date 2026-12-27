@@ -25,6 +25,7 @@ export function ResizeHandle({
   bounds,
   room,
   resize,
+  reset,
   label,
 }: {
   edge: "left" | "right";
@@ -32,6 +33,8 @@ export function ResizeHandle({
   bounds: Bounds;
   room?: () => number;
   resize: (width: number, done: boolean) => void;
+  /** What a double click does instead of going to the initial width. */
+  reset?: () => void;
   label: string;
 }) {
   const drag = useRef<Drag | null>(null);
@@ -95,7 +98,7 @@ export function ResizeHandle({
       onPointerMove={onPointerMove}
       onPointerUp={finish}
       onPointerCancel={finish}
-      onDoubleClick={() => resize(clampWidth(bounds.initial, limited()), true)}
+      onDoubleClick={() => (reset ? reset() : resize(clampWidth(bounds.initial, limited()), true))}
       onKeyDown={onKeyDown}
     >
       <div className="mx-auto h-full w-0.5 bg-transparent transition-colors group-hover:bg-primary/50 group-focus-visible:bg-primary group-active:bg-primary" />

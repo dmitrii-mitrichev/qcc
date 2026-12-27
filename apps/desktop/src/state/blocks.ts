@@ -22,8 +22,13 @@ export const SLOTS: readonly SlotInfo[] = [
   { id: "views", title: "Screens", hint: "Buttons at the top of the sidebar, each a screen of its own", provides: "app" },
   { id: "views.foot", title: "Setup screens", hint: "Buttons at the foot of the sidebar, out of the threads' way", provides: "app" },
   { id: "sidebar", title: "Sidebar", hint: "Sections at the bottom of the sidebar, always in view", provides: "app" },
-  { id: "thread.tabs", title: "Thread tabs", hint: "Tabs of the thread view", provides: "thread" },
-  { id: "thread.panel", title: "Thread side panel", hint: "Tabs of the panel beside a thread", provides: "thread" },
+  { id: "thread.tabs", title: "Over the conversation", hint: "Tabs in the middle, in place of the conversation", provides: "thread" },
+  {
+    id: "thread.panel",
+    title: "Thread side panel",
+    hint: "Opened from the panel's “+” menu as tabs, or pinned at its left end",
+    provides: "thread",
+  },
   {
     id: "thread.dock",
     title: "Above the composer",
@@ -42,7 +47,11 @@ export function slotInfo(slot: SlotId): SlotInfo {
   return SLOTS.find((info) => info.id === slot) as SlotInfo;
 }
 
-/** A null slot means hidden. */
+/**
+ * A null slot means hidden. In the side panel a block with a negative order is pinned at the left
+ * end; the others are offered in the "+" menu. No earlier version wrote one, so whoever placed a
+ * block there before finds it in the menu.
+ */
 export type Placement = { slot: SlotId | null; order: number };
 
 export type BlockInfo = { id: string; scope: Scope; placement: Placement };
@@ -81,13 +90,22 @@ export function blocksIn<B extends BlockInfo>(blocks: readonly B[], layout: Layo
   return arrange(blocks, layout).slots[slot];
 }
 
+export function isPinned({ slot, order }: Placement): boolean {
+  return slot === "thread.panel" && order < 0;
+}
+
+/** It is in view without a tab of the side panel. */
+export function standsByItself(place: Placement): boolean {
+  return isPinned(place) || place.slot === "thread.tabs" || place.slot === "thread.dock";
+}
+
 /** Gaps between orders, so a block arriving later can stand between. */
 const STEP = 10;
 
 /**
- * `index` counts among the slot's blocks without the moved one. Every block of the
- * target slot gets its order written down, so the order the user sees is the order
- * that stays.
+ * `index` counts among the slot's blocks without the moved one, in the side panel among the
+ * pinned or the others. Every one of them gets its order written down, so the order the user sees
+ * is the order that stays.
  */
 export function moveBlock(
   blocks: readonly BlockInfo[],
@@ -95,6 +113,7 @@ export function moveBlock(
   id: string,
   slot: SlotId | null,
   index = Number.POSITIVE_INFINITY,
+  pinned = false,
 ): Layout {
   const block = blocks.find((candidate) => candidate.id === id);
   if (!block || (slot !== null && !fits(block.scope, slot))) return layout;
@@ -103,11 +122,15 @@ export function moveBlock(
     next[id] = { slot: null, order: 0 };
     return prune(blocks, next);
   }
-  const others = blocksIn(blocks, layout, slot).filter((other) => other.id !== id);
+  const pins = pinned && slot === "thread.panel";
+  const others = blocksIn(blocks, layout, slot).filter(
+    (other) => other.id !== id && isPinned(placementOf(other, layout)) === pins,
+  );
   const at = Math.max(0, Math.min(index, others.length));
   const ordered = [...others.slice(0, at), block, ...others.slice(at)];
+  const first = pins ? -ordered.length : 0;
   ordered.forEach((member, position) => {
-    next[member.id] = { slot, order: position * STEP };
+    next[member.id] = { slot, order: (first + position) * STEP };
   });
   return prune(blocks, next);
 }

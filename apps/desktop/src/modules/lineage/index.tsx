@@ -3,6 +3,7 @@
 import { NetworkIcon, UsersIcon } from "lucide-react";
 
 import type { UiModule } from "../../ui/registry";
+import { agentsLine } from "../../state/lineage";
 import { ChildrenChip, ChildrenGlance } from "./ChildrenGlance";
 import { AGENTS, ChildrenView, ParentLink } from "./LineageViews";
 
@@ -20,7 +21,9 @@ export const lineageModule: UiModule = {
       title: "Agents",
       hint: "The threads this one started",
       scope: "thread",
-      placement: { slot: "thread.tabs", order: 5 },
+      placement: { slot: "thread.panel", order: 30 },
+      menu: { letter: "A", useBrief: ({ children }) => String(children.length) },
+      useGlance: ({ children }) => ({ work: agentsLine(children) }),
       icon: UsersIcon,
       when: ({ children }) => children.length > 0,
       render: ({ thread }) => <ChildrenView parent={thread} />,

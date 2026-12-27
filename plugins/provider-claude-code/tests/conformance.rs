@@ -8,7 +8,9 @@ use qcc_domain::{
     EventPayload, InteractionResolution, ItemShape, ItemStatus, PermissionMode, SubAgent,
     TurnStatus, WaitKind,
 };
-use qcc_plugin_testkit::{Harness, ScriptStep, ScriptedProcesses, script_from_recording};
+use qcc_plugin_testkit::{
+    Grant, Harness, Permissions, ScriptStep, ScriptedProcesses, script_from_recording,
+};
 use serde_json::Value;
 
 fn fixture(name: &str) -> PathBuf {
@@ -427,6 +429,62 @@ fn a_command_left_running_is_waited_on_until_it_ends() {
     assert!(harness.thread().waits.is_empty());
 }
 
+/// The file `waits-background`'s command prints to, in a temporary folder of its own.
+#[cfg(unix)]
+fn with_output_file(text: &str) -> tempfile::TempDir {
+    use std::os::unix::fs::MetadataExt;
+
+    let temp = tempfile::tempdir().unwrap();
+    let uid = temp.path().metadata().unwrap().uid();
+    let session = "4dca7928-b4ca-45c5-ba6c-0df4e4a1e90c";
+    let tasks = temp.path().join(format!("claude-{uid}/-work/{session}/tasks"));
+    std::fs::create_dir_all(&tasks).unwrap();
+    std::fs::write(tasks.join("bwl6mh2v4.output"), text).unwrap();
+    temp
+}
+
+#[cfg(unix)]
+fn command_with_its_file(grant: Grant) -> (Harness, ItemShape) {
+    let temp = with_output_file("finished\n\n[exited with code 0]\n");
+    let processes = ScriptedProcesses::from_recordings([recording("waits-background").as_str()]);
+    let mut harness = Harness::bundled("provider-claude-code")
+        .processes(processes)
+        .temp_dir(temp.path())
+        .grant(grant)
+        .build();
+    harness.start(Some("Run sleep 15 in the background")).unwrap();
+    harness.wait_turns(2);
+    harness.wait_until("the command to close", |harness| {
+        harness.completed_items().iter().any(|item| item.in_background())
+    });
+    let command = harness.completed_items().into_iter().find(|item| item.in_background()).unwrap();
+    (harness, command.shape)
+}
+
+#[cfg(unix)]
+#[test]
+fn what_a_command_prints_is_read_from_its_file() {
+    let (harness, shape) = command_with_its_file(Grant::AllRequested);
+    harness.assert_conformant();
+    let ItemShape::Command { output, exit_code, .. } = shape else { panic!("a command") };
+    assert_eq!((output.as_deref(), exit_code), (Some("finished\n"), Some(0)));
+}
+
+#[cfg(unix)]
+#[test]
+fn without_the_permission_the_file_is_not_read() {
+    let granted = Permissions {
+        deltas: true,
+        timers: true,
+        kv: true,
+        process: vec!["claude".into()],
+        ..Permissions::default()
+    };
+    let (_, shape) = command_with_its_file(Grant::Only(granted));
+    let ItemShape::Command { output, .. } = shape else { panic!("a command") };
+    assert!(output.unwrap().starts_with("Command running in background"));
+}
+
 #[test]
 fn a_monitor_is_waited_on_until_it_ends_or_gives_up() {
     let (mut harness, _) = replay(&["waits-monitor"]);
@@ -648,4 +706,42 @@ fn a_report_handed_back_from_the_background_is_its_last_word() {
     assert!(under[2].starts_with("say The README at /work/README.md states"), "{under:?}");
     // The call's own result only tells the model how to wait for it.
     assert_eq!(agent_call(&harness).0, None);
+}
+
+/// The user stops the command the turn waits for: Claude sees it killed and goes on.
+#[test]
+fn a_command_is_stopped_within_its_turn() {
+    let (mut harness, _) = replay(&["stop-command"]);
+    harness.start(Some("Count to 30")).unwrap();
+    harness.wait_until("the command to have a task", |h| h.running_task().is_some());
+    let task = harness.running_task().unwrap();
+    assert!(task.can_stop && !task.background);
+    harness.stop_task(&task.id).unwrap();
+    harness.wait_turns(1);
+    golden(&harness, "stop-command");
+    let stopped = &harness.thread().stopped;
+    assert_eq!((stopped.len(), &stopped[0].id), (1, &task.id));
+    assert_eq!(stopped[0].label, "for i in $(seq 1 30); do echo LINE$i; sleep 1; done");
+    assert_eq!(harness.turn_statuses(), [(TurnStatus::Completed, None)]);
+}
+
+/// A sub-agent in the background is stopped with whatever it runs. Claude takes that up in a
+/// turn of its own, as it does when one ends by itself.
+#[test]
+fn a_sub_agent_in_the_background_is_stopped() {
+    let (mut harness, _) = replay(&["stop-subagent"]);
+    harness.start(Some("Count slowly in a sub-agent")).unwrap();
+    harness.wait_until("the sub-agent's command to run", |h| h.running_task().is_some());
+    // Its steps are not stopped one by one.
+    assert!(!harness.running_task().unwrap().can_stop);
+    let wait = harness.thread().waits[0].clone();
+    assert_eq!((wait.kind, wait.can_stop, wait.passive), (WaitKind::Agent, true, false));
+    harness.stop_task(&wait.id).unwrap();
+    harness.wait_turns(2);
+    golden(&harness, "stop-subagent");
+    assert!(harness.thread().waits.is_empty() && harness.thread().stopping.is_empty());
+    let stopped = &harness.thread().stopped;
+    assert_eq!((stopped.len(), stopped[0].label.as_str()), (1, "Count slowly"));
+    assert!(stopped[0].background && stopped[0].item_id.is_none());
+    assert_eq!(turns_of_its_own(&harness), 1);
 }
